@@ -39,7 +39,7 @@ def dataset(name, cities, year, months, days, materials, seed):
 
 
 DATASETS = {
-    "D1": dataset("S13-D1 training, 16 cities, 2023", ALL_CITIES, 2023, list(range(1, 13)), 3, 512, 0),
+    "D1": dataset("S13-D1 training, 16 cities, 2023", ALL_CITIES, 2023, list(range(1, 13)), 5, 1024, 0),
     "D2": dataset("S13-D2 temporal hold-out, 2022", HOLDOUT_CITIES, 2022, list(range(1, 13)), 1, 64, 7),
     "D3": dataset("S13-D3 smoke", ["dubai", "sydney"], 2023, [1, 7], 1, 32, 0),
 }

@@ -2,6 +2,8 @@
 
 set -Eeuo pipefail
 
+#   MAIN_WORKERS=2 SURROGATE_WORKERS=4 ./start-all.sh
+
 # ============================================================
 # Radiative Cooling Platform Startup Script
 #

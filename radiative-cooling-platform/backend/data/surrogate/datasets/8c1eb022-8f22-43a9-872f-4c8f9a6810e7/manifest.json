@@ -1,0 +1,1873 @@
+{
+  "chunks": [
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "fcbcaea2864deccd9e5e6d5f3215b8bd5bcfa82d4e9d00bceffb8ddb73e0a1ed",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "b7d80cc0944d98f4a2f8ff2264fcc640a07a63da8cc1e4c322d0416e58e5b3f7"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "2749c2b3a534baec684de3b9079f3d6961df0b4cce3e240beefcc3ddc4bc609f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c4311a9b9a96f2f62c013ddb304a48d5aa3e5aa28210de5f52d2595ba9a0d346"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "d61b2d7fa0705204d7f60e87e8008d2229b0929f37b7784f6fc842721d0b7406",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "14c39582674f7543066ea0e436b30eef565dec339f78250c738467da02644598"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "52cad7b0350c6d8b965fd415aaae6680b795a7059fa715face514f63cbdc0cde",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8f4762511759f62a85792ca5f731dde3a1d765e9b6fcc8e1b5ac3f14c3402f6c"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "96e2953009b53a804948dd72e263fe43ff8adac56dc727b52d81e91b482bf0d7",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "addbb36bfd9ed9416ba712bda56f3865ac4afbc4d7c9974f4b336ed553180051"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "34809adc5258f154ef732c3d9c6911d49881e334d325f4cee04786a0cb4eb2c1",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "1f79bc44018e2917528f1d723b753f1db6aa24ba777e9ece676eef78b4dd8dd0"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "238ac9c224614450c825abe57fc96eee4f4ed9493ea8a5b1b4a17411ac4773fc",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3795086b08c145a47848bf8b699de9306b797cb8fdec00ac02a9f064de2a40c2"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "f4e44981b99877cc83706b5b4ed9b2bf00209d14512b6b9db7475c1d3c49838d",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "972be6cd47da6e159cf2bbc63d85719bb1372986451848b23744725b547b8d7a"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "e42707aed3f8e1d3e556978e8f7a946b2baab488f10acd6edd0560697527c1a1",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "df34b25b32c1ed95cf8f1ed762b6eba2c26b1f767cf096a55fb8892735fb298d"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "c464e8943d41b29af4a85e20f87019d106e96384bbf4ed8a507eaefdcf7dcf20",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "be095966b41ff4fdc9b458e61d3ff2760cb4b2e79893a574d71bf917d3a2d783"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "18cc04f44122989f7f59c472d4510fbc5c71024e07f8ee184b57dc1a455bbde4",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ea6d8cf2c54d012bd91e05dc5cadd21a39581427653ea7c9eace74b2559358d6"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "0ff8c7a3a6983936fb0b9b5f1506b90820ecb3009b00e72a91bafdb894c18b1a",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "fceec826c8646211335e02563a8e6e70247267e20faf7b30fdb0ea4a7d3da153"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "f4945e09ee46388bb16eaa832ac1df6d97ddcf099cce2ef63a912c2ee1d92811",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5702a2d51b915ba5f3d77a458f2bf217b33dd4eb0e45d2a5f63382d3007cd576"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "de69269568154d75f423738f2ebbd3de29bc84e94a826702ece9009483326c01",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "1559addeb78688f8ca7098f683e4f339e8ce2a92aad6949ea1cff8070504107e"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "b805102284a73e240910ba09e0fdb1e19bb5398e5e9c588a1e360b57c0d4ad9e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "213e9b4b163b1816924b32fcb3636ad4291951713c7a68063aa76ca517845f8b"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "aadbd119364d1a855b040575200035b775c628fa93e671592ac47e5ddc5e28b0",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e2defcb06b5d11fed25455c6f9c13d3c51984ae50e574ebbed329366a4d55318"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "bc3c20cf0562fd29cd264cd4f291913ac5b9bf888135c6eaf61df3b59841c40e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a368cb824358db3b51ab45bef59e84d68159707f62cba119fd1a773e11eaf04f"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "a4d0748da4808befa7e0001ff58b1064175b70d67fba6dcd5e2ea859afe052a0",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "621dd022068b4b4e24a938276edecd919742d354009d22d284c58804742bd33c"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "6403552c41e99b4250698b7ac39a81289cb07c95ca29d5e7063a45d95efef33c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "156cff484d3958f1286bb085da60e77128f5c28ffe0a595e278cf67b09a356c5"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "48f1ef8c5b71c5e185f7700187bf94c72b00fcac7963d135e6fe29a7fe59d973",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "b47348e3accb7c85ec195da089bf090e851e1c6f751d42db5a822d423c1a2de4"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "47961c2db75e73aec867692334b050da017ffcf62d24ed3123f37afc394dddd8",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "02f19cb55e0dfc1e01e24ff7e59350c57150e98019cc7876fc93380a04527b99"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "f13b314dc2b4b4068c9497b597817a610da856ad5e005907f240a24a1c13096c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "37750b5a3dac18c3a81b87e844534458433525d3fd2418c9d08faf4439266e54"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "0559c3b96ca04cba599df651977fff7058c6fc1b9672349981c3a390f538e716",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "fb6fdd158725442e9e86b864c1f4cb7d27c95cabb9b45c726a23417a7aebf6c7"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "cbc6cb51c0f0f22f70e3349e710b4b4a54b067d54850310468926f43f8245acc",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "293cae17573bbda4d28b1f70f494b9c69ae8f158c1c6d863b00e9fbd3241bde7"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "617fea990661c18df4f8087f63fcf5d9071e5eb2b2d4e3338d47054ad3f54de8",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c61fbf99047ee55bc9786564abc71fb1bceccf40ec8f8fb8de6989e63971e7f5"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "98be4664126996e1a817958037e2cd2bf8a0a4e4cb8da89eb89e819def679971",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a9e0cfa4852518c948d93ffa4b0dd1fa0ccd499835d6a19fd5ff1a630034b7af"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "f481704841aeff63860b5dc731aa973d4beb784c6a9c91d6b8580a8ccfd8c39d",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5e9140ec4125623fdc4637eddea5699995be289d30de977751bfc668c54fedf8"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "7ac83f77f414162ecba82fee2508844f8639ce95579d154116519d5669833499",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "7c7fc9e6e2e3062575b6daf002f675d343e818ceb7a2f7f18d834e1d4295633a"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "40ba573d8646eeb77c412e435e7ad208427187e051a710f52bc5e0e8d0229274",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "657266144e32ec7040c689f8c4a69ca22ce66cd56f2a2e1af6240f80d40c5a3b"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "80d95b95bc7433402a2b4da6f9d14482baacf7f5c84095f89655d1388b4c574f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "74a9120da3661c9c6a99f01ae587cb26dcd7aff15d44ed740c10fd28ec7c3914"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "4a878c5ddbd49a468e30aa66ac99a79478bcb546cecc6b55e947324baf09c05f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "0141426b8fd084793ce5860deb7cf3a20448c78a862aacecbe425093f5fe22e7"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "0bcc54ea9171db422fbe092d17d846b228003e57d2996a74ece05d464fbd0044",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3c23dbd179aa73541c039eccd41b55efd0312a009e2b46c537b829b5857b0913"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "4a79cdcaa7d225a04be9eaf99e601267be7d556889e6ed4f96d8589b329b6d0f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "60c7bf721be7a798710b92d4013b5a3e7a94800f1431d539c100ac2cf1d1ccdf"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "1c373b69f91ccc0daef7db156379d2ca5f12664d766bc08e1b7c6af5c1837c24",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d9779002539a6b7fe1bf2fac96e61b8fc77b7e566850326b5f259d36c5df3b7c"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "f3f95f054062ff1046788cb6f73a309710c5e2efe753fc673ee7047d582aafcb",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "acd37b7bd034f7323ae1fd4d89ecf1434249a48189725a97321523f4a6465782"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "fd324852344a7627942d6647568677d3c7aa3965118f971efc9c660bcc5c2963",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "dcb0901413aa4ab738f209f98b2d3aca6adc8c8addff583f8a615cbdcbd54a6f"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "010c0ba4caea1ded53f59c8828c613d56e9bd31416c9afc51eb4b69bc74effcd",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "78059e1e1575abe30d79c552cac8d99374a8fa55dc0870ada93bce356740e1af"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "dca9ba2fa00914e7063496b95c90bf83fbac0ab9358673ed309bc349df39bb71",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8be3717e472d64124a205107b7c9e1377f866299c9363e5bd8ab9902d2a60d97"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "37e9fa3d6cf394297f769f7762e3511af7bc4a2e79af5518b491b016d252e3e1",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c49573648913c7423f3815ba403f6a5ffefb2ebaf1d4c2e33a82a26c2a9d8d4d"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "89ca856f3c59574301d233dec462e7fa849e43d0d4a4457f57c06ab2d0fad08a",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "2b16a05a89c30416707746c4a21b29211d544d5b3010087bc522cba1a8ea3952"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "8ea6901576e5a88a965f29927e006362594f07f03ab32e9060a1abf77895ceb6",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8928fd378ff79c396362bd3e48d03eeacb815703b3f05d6b565578ac6d0b7778"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "22557470161b3919d6741b44b2b50b59f0add49bc6f283898e48c18c3e673020",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f0fada749e2cb8ac94cb7e8027d3d9fdc4432933c51477d1eb59b6c3353f264d"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "f30611ea9481f21841d3caac0e080c22b802ff456ab11788818d19023b33142b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ec12fe5a673188963873da812ab2f2c06d7d7cb131a10abd537a090da9931f11"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "f3ed162718c50d831f2b44dbd230313e5a8065aacc0a6fb43cbd009fe7159103",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "b0ca4dfe0ad609e906cc59116c7492aef50f47e9fcab696393b78eaca2c48e0f"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "9a10f0ff3b97702bd67421d043457124ef38b85b7d1427448c6d3c9ce6dece7e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "1a796ec5094f7eaacf3f24bc18aaf046f8a0944783d80a455f804d55d08c5c51"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "d71e06ecec7b5dc404bcadc535e28d855ca99c49ef53e93032af6a7b0468b938",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "84288270c880e8d5832ab25a89f257e83754432ac93a1b182217ba2cc2d3d799"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "22f4f78197d4821d35efe69f5e02cd43c33015ec1cf41b6d23136a6e3e84933f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c837ed8d0c486a5a6667fe91c861a7859ed6dad48a2b296b362c8e0ba4ba728a"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "d75bc3f18e69cdb58825885ebeeec18440b87b09b4e939c6813e31cc80dd3b48",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f6a0b5c880e5d6e25d841cdda0cdea09091356d3230d60a4f9605336e4d7cc28"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "c5698ebe97539ba2c5a258665fc2df1ff065c704e13601691dc69d139c2d9614",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8c1fafe1b4697a0c58630a6993514d2ffcce1482d40f2ab822100bf2657dcf5f"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "ab42939cbc27d0e13b8fe0dd07d9d1bd1c4efb1889a517ca985e30bdaa940884",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "410dc016be08b6f3b56266a97986be16bf54a76cbffeca8f6ed24b86c760aa4f"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "d787468c92bea571caa4e56d86a17541613a165ea55c56317ae33b1e719bbb30",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6ab07372b41bed99ccf899c56249524a58def16bf3020e7d9241a7d024c5951b"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "e08985b2d1d0b0b5b55360afeddc5d17fa3bce028db2357603e25cc4ee80d7a2",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "68878f58c6928cb6cf5c01405d566f6e4a1308eb36daa032cd32eac3fb06f729"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "213de058709a50b23e6ebc9f022afa0d8f2acd38053574765cc796571cfdc355",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6208e75e42bc37141bc991db8d22ea069a1320ce6a27d660c0f4bc5d7e8c2219"
+    },
+    {
+      "city_id": "dubai",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-dubai-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "ade2632a6585bc50921090512912485da26cf786fb9668a850cc74df438ada78",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "aa7edfc95f7f27ce47d1e5358d2180e1f1677389d6b7a464c218df39e45d81f8"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "15143a2bc951fd8183083110dea41f9097813972b8b526271ba396ff00a7a17f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "65bed4fba2d9d62be71f1efea7be5ed17ba92f1ddfe70f7de23a8f2c44a62b02"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "80d4d611fd275ebe7c69a2c84259e2b9f7f2ea12e3ee4a34a74e46630e2daa69",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8e73625c97291b42f32ac64e13f1ce78fda825aa0c1afe8c3d371ee9a1a86654"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "03f508e107b037b3d21fb9856c031d265f0ec198b45879faac3620e6e6c23ffa",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "192c5fc187a073ec74fe734021db29ade6517d72b4cc1eac0e3ca62e6812ac97"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "c81a4761c87bc534d41e27541ceafe19ed3dd446e01ac5b48dbd6fc8b33eef82",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "83c6c494bcba25a018e4291fd3856c7a2c7070c33ab5e1869b5114b9336bc02a"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "f1123596ddc93576bafff608a140503f1e3d90067294f9b0635bf3ef74b8db3c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "758fc883f0964104512fc5299d9529c99455e72fb12db8598aa073177b2473d9"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "7cf18178e0d5e6fcf0efc74fe532d8754e33fd813551cf795ff2f5414108c107",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "9a34f374152674df4fb907a2bd6b260f5a7114d3b61c1d7d22a06cd87fe9f418"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "56e439141171190f1d87f5cdb9cfa831d35086a7a95bdc6eba16b5a748e6d290",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "7821798fa0f7ac4356a19225e306d7964d9945e717b61342c63d3469b4c42a85"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "5859be5bd65ef8c749a41d7749866094de2ea85a71361b71664687205069afc5",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "0a46a6cd8f6c528dd5c789d4939e70d0582d2647ec59ba36574eeacd1b603f34"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "6b8e45e92831983fc758c5620d404cbf0504bd58848ce3c0ef66a1e88a66a115",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "362c0452aebfebbb20ad4532916de84f4dc255e31fcac7234e333959e47a70af"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "f93f865f15ce9744d3778254ada299bc369f3e2e59400267a679d18ee21b35e7",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "636c00de19ebe231dd3be5779da1cdc4de3b3357d1c8c387f6603ae588fa120b"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "0a8a5810a90868497a3ad044c2e006fcc5574d817b2d6d193754262fe5d01455",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f2f1dc502f977bf1bf84f225c2982f09021a46742a91baa1583f2dfc1039b421"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "f97a05dd3ef36af5c20ae0150f30aef7d43d6774c67d082e7c207161ab8aca7b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8f09aee800e19c05ea29973d95960fdb3b6b0169e8156210bfaf5d966aace457"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "c140c0959405aadd6a5e052b41f6acf9302c1af88192930304f26a39c5b3cd10",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "da5c48cacf532e01b8bc21a453e521a8faeb24aae356cd9aa825c67b907a4c59"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "567638aab0315204885780df18285f283c1d7b9842d8394853079ca167798019",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "9621cdaa068e721e6b67798f3b40924acf81b12960c86338151df9dd5b3fcfac"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "94d92a7c04f76b0d09acc4af7d0a3d59f0e0978f5fbc5cbd0cc75ae175ada088",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "b2f678548713159cd336f62c6566e077b7fa463e6ec2f5002602f749c3bbdf31"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "f5fab48894dc40599b3e499ffc39e5324f60f833ed376150f90401548221f96a",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "22fce546234a60e741db0dcf19c37378baa8a5e0dbb2ba3a16d3314d583a9965"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "bfb200446daf3413a914246d600a50528444680f5e0fc33424716ea9a255d379",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "07c7417e73f89fa7a0719ac43be545137cfc0fd37d56bca99b3a606c4c395b68"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "a3af24c32b4c27066541347e57ed889723aee3c61cb8839e7195f6a9ceae86bf",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d8676941c7eb096e7c8ab1b8bf21ff227a0af1b898ff7e1f76edc0e2f9529a28"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "33e182d8550f9c5ae065f81aae5e44d978c2b8de52e846a1ba906acf62707da7",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "760fdba39424864daf4e19b8c7e194d3b04df66ed25116c83927991f0c9c7413"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "7debba7d2c7651ac2435e8f7f32164a7ec152bbf3a42e80c7b5efa56ad1c7459",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "512cd76feed0963d559666d9eeb2e62387971cc9074089fa65b32f16c25dd8b4"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "b32173ed54c13e9f9d57121743fdd0f95835a9c84611763f395f2f45285032d7",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "38795582a57839e76d6562844e9a6a339db3c9d6cafcf43cf8f53e94706433f1"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "1bc7a6433adaabb236559a3ee53ab24415f3dde5f8d9e30767a35f738279c27c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "4af208fc65216098c5955692bbf818c7445865a3107d46d13138ba4e387dff89"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "a26bd512b3d9e0a3f3c9b4ff384f7b427480eb41993bf262d516d2a38d55b571",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f2ea00e0acd9233b97e48dc56013ae7e640eaade782deef47c4ca7a8bd9bc567"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "20987deb74ed934acd2bdc05adff6147b6d6df9bf9d79c698cd3323252a42238",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ba7367d97d5242c791892293347f21b548f86b902b990c667ab777bc95f6be70"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "a0f0c0563c1bb4624fc2326d19219838aea0724adfafcbf30fe1c07829916315",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "745e4c4ed5aeace0a811fe87d3778f7fab8b6bc63bf8fa2437509f6994b1018a"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "75617119ad1407124d1cd7575e707ee21323f4f1c4f328527e7405f64d2f6fcd",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "013b63604903884e0dec647318fc2dff0b8456018ee83b473fdff50edb51afeb"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "a7f16dc61461223821ab917d07aabe359bd4a14d52cde9eaed4498418991f91d",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f812eb544d16b92ed2648039dae551cfcc0f7f1e485090ba827a00d0abff03f6"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "86c5f7e2dc4e3a20ac649606e8e417a589068161b33a045d64bde238eb2c4afc",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "815a1542a987225b352d86f5d2323d7f942dea97477bdf2c087b740fe7f49ed6"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "373afc365ed14ffc688a5faac9998fec9ef9afd55cc1062711480ed11c57d8af",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "729856b9befa4360b179f718c30954fdebf08e51039065b91322d5fecb796cb8"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "4c3e2566eecea0657a8fdf542b5d979e8264528598cba64c4eed399ec7ed2848",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "7fc6507bf687b230f0db6553028da0104a7a79f171b21aae92cf73e8b5f404c2"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "e326ea11e29c65d8c37a88b7ff17e00b2fbc224f2f04334bf37eec85d6ea5cf4",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "287bf432e9e8dd21d784fd2ef893eead7d092b138998db7065d3bd7f639421e0"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "33218d544a64fe2f1293b68397e9bba296567e45315c4d28187d4625f57a339e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "b8edc7072b8a7f9ac1dbcc9d99d3db7ec9baf7b4cb04d5cb38efe75b6b0014d5"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "78f9976652f804778afa56ef3157799a6fbceffb98235d29ec4db9e0b7b96f30",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "4a2dfbd211c374d75a203027ec14d2d54e632c6e14cc1aff1410687d71947678"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "b8ceafa901adc62996da682ed778d84c4dc70bae22afa9ba3b3493c369ffd124",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a0cc815ca9b0ade26773f15a8019396a5b1e0397afd57dd3eb3cf256e6da8319"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "2deb99ebd7334376af8fb5ded410875921a663a434a7044b0ad7f5391f715f29",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f9adb3bbeeb1e6bc9a679375772e6026b8433a9852e14e39d1c9c792b3df1cf5"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "d325e198cf14a7c2a7a816133527d9f85ba40ad2a3180514c9d3d0c5cf5a4d21",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f773bea6bb7829af257d8e7bd3d15d366336abacc098dc4db538a3973145e6ff"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "c8d94be54c37dbd16b437fd7aeaa1b7bef01e4cf70a87cc0958b50b248b0cefd",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "be0d740efd8e708542461c5ed11e6ab059c2af572ebb62dc78e9515187b29b5f"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "38c7c3a8c767d938fdf149b63eee4e4f926461b24a887ae90c0aa9b265c8d3c3",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "1c2c14b76ec01fc36facd924e98cf8fbbf180c071f8e8366a119bfb1ea12cd43"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "af3e668f207158ef45d4099b6d4b704a9a392181e0b31e65e0dbfe7d9a63b43c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ad4e17e33526cf8aac943581be6992f4bf0ae3b507106dde7fce3fce2c602872"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "52eea921c0fe1bc7aa3aa3aaa3e79f641372352330495613f9b04a8193d6cfd4",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "126fb09617da46560e575c1b64265062d8642073e570831a4546d07659669cec"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "cc2e800a11389ef93a99278403f4e207a615b4ef2f4e6a10a68a7ad1add0514a",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "82626ad5a55d7dd131d2a529715fa8ea9d360cee6d9875636a61aa95850c878d"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "3da0bd5b86acf34522473990a72f59c40d853e11803de8e8a538446dda45b694",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "bbf4141bd543c893bd97370b6fbb4581278c1f4d25a40dca49ff710331e7377f"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "460f49fcc36e37fc2be26ab0c664f4111a53d96f333a73b6fd5ae66772ad61b7",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "4b5895c54b19f79c13373c09fa45c24277fe64505698c4e8f2d1187d9960fe25"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "313ffbfda89657d713c94adde4420fb43b82e4463ab3657b5502c24286dc3378",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "28ac4d989553c24d8d8f602f1d150ba9f8867254e4a53c142d5c5eddf2119a96"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "0fd622432abdd750315bafaf468d4e621972226dce15e97a397cab6125836d34",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6262c793146edff21396341c74bead1205cbf9ef4d2571386690a4dce780470c"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "bf2ac70acd6e51494c512beaeb773af8dae8a336679ed6f79c49e55ef1b7d13d",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "98eed01ec57437c86b0faa1de0792d5cd9295304c14eff1fc4d2a4736f08717e"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "35dbcd6d9e15ed2adb4c29b3c6fb0bfeed966e7a6c7a361198daee2ab55dbc30",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "34ecc20c432519714ce1181e3f1cb37354dcc8b9c823a45c6b682f5b85c254bd"
+    },
+    {
+      "city_id": "guangzhou",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-guangzhou-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "2e66478c8df527e5883d5404c30266dbcd8381c13ae5a09e934800875df65461",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "63ef8c33438549d340b47af0759e2e4110387e39b2c76a038c7d1d82e690af4e"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "19beedad9b32973516a695a6dd6965aa4a0d154916f42de673bb6ed5ca1c3339",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "0cc91738d3577b994df71b0796b987cf1692aa9c0d155efb2c12d4ebbb221164"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "7a2bb80a3f8720f992a4dd438965996d66246128deaefc663d54a462dda50e41",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "4a4143c232187127cafb31556398f3a81f81bf0765ffa75950f4e207c8bf6f36"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "efd131e1bf063f1f077130f33d7017ab80abba3ed0356cd031ac2426c9b9d01a",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "26ea337b9fbc4c6b807e55e0743ede36920123a877a1e613645ba43e82927b78"
+    },
+    {
+      "city_id": "lhasa",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lhasa-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "d10d75a274b5addb008b084ffdb21969281f2fbf1086748b7ec0def45758de7c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e1662570b5a9dc10e80a901488c46f9b8987b60ba5b5b2c2fca1246404ebc5f7"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "199c55962db35f29e254825df6d68d6a7470de5d651df9411eea9c9757865679",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3e27a94afb316ac5c92bd68e0bb1b01492044c6b62130b4712e87cd31289349d"
+    },
+    {
+      "city_id": "singapore",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-singapore-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "7b1e0a126f87bfa9b4f7255d8e55f240dfd4c210dbe49782e218678e34db99ed",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e0bfb01e3b1042ba189e8e1cc9550af1ad1f2eaddad8e2b44faffae2c4e36f76"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "ed8cf5544d220aad798b3d30f1d445ae4fc1c525b43289b1ad3801beb76242a5",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "cade087643911326d631a35ca957dbffd148f800bb5d2317e0a9a49c64ee526d"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "3d2eb759b35c8aa7c92ae12d255adb10c824662a7415e75c4f4cc854a444e941",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "579aa3e51b2fcad48fde1d49a441b5f85e361274d89b15a3722523aa93fd025f"
+    },
+    {
+      "city_id": "delhi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-delhi-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "09fc24078dc1040cc61aaf515037717f73e18857c484e05cfa76ac9c559f6cad",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "cabf337d48ce2cff4612023ee1535d06cc2be512201513597251f801714293b1"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "950c61d3d850223ae716a09b0a7b3f9f67bc9bdf7712d0417fb3cb3e45bdb04f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "238eb15c1e32fc8d72c231a26393dd6b8fdd173d9456de19c2c0011209f9df55"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "de9ed377652a7d7e796fc955143c73ae53f18b79821d1ef1ea072e52190afada",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d713cfaaf9d301c1329d7471d4ffe9e24a85b6ab61e6172218283885a4144d35"
+    },
+    {
+      "city_id": "riyadh",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-riyadh-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "0a59ce4d02660b31c031d8106bff4ecd27869cdd6aa7ea96bc78c08dc9e58f0c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d3d74cf5d5203a068be670ebed6803e2a3af182c36bea6de5c0dd81471d11d77"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "7cbcb8bccc636329f51379876158b46d1c88a9e6a950ebceaaca6be13fca1676",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "29943869eea7d7a1d43c204b1d0f5423cae61636fe1bf3c089c729676bea3b54"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "1d06eed5efbcea659b2d69a80fd1448a76eb3fc9cae035b8567f0f867521bd39",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e00bd857653d059c5c61578ce52ebdfcf257547d3abedb753185d39482188bf2"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "adfa84938820711fba3072da0232866bff3189ba24baa3f88893bcee41a638d5",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ff11e8e30b87fc518e2dd8f998dcd7d7f82ac353766ee4732bf4d7c6f3722b0c"
+    },
+    {
+      "city_id": "cairo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-cairo-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "668636c0895854e07623a01fac9b445be02d58d6cc34ae92066606869fe50731",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c2279f0368745189e757f8b3796f808466b3c9711b8753dfcaf9f9cecc4e6688"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "d389d8c4a29ae6f439f6954f2341e3dfb66531118c389007c1bb947f46b0e49f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a3f9cbdea4afb0250629801340901d575111cd21c2f67dd13a69bc821f346774"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "49b96512b06fb56e298c28d7939ab38b030a6bf295c1a46d48ed0eb250da5515",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5434ff52924db5308489fc22f037421fd4dc97fb400498a3f0365b6a8f6b91aa"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "0b58e2e1737473ec58f031c2a17e608eb1afaa9a5a45e19240a95f062d00abef",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a286a0734460fd1884434fca017baa876d5691f70ef1b4ba4a921166cdd73a07"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "fdba0a20bcfc7777ce0d4d9f28f9bd7d1d18f0bcaa88c5b345873fa91703e2a8",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8d2a69d497438380a2856ef45ef2ecf1c8321519decdb60d6e81dcde9961108f"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "43ba72088751b5474e783c6bca97544c293db58b6744bf75e721ffebf1b275ca",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5cac1f2c6c183ccfb720340f5d0753c3cdb1343cb7f5719790cd70a94b9e8de0"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "293faa519a226eca6639423573304a72dce54008b57182d37c45de54c0e8dc99",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "b79654816047a041ba486ac65baae66148bb6e2876c6244233b133769e3ec27b"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "6c9cda573fb4eca86a4142c1f36a7724eacc5ded4e9302e339da5ce480371b79",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8403121c7a211fdd6699cda86b0948e3a7e3a58fea9c671c66dc8b5782231e4b"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "d7807f57d281d81620eb38760ff2c144dfb0ea1aaf025fed083124c877d3af8c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3ae861e39986e96b3bf266ab32d6754891d812826ce269e1055cc195b451f8f7"
+    },
+    {
+      "city_id": "lagos",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-lagos-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "3677db15de1d39f7b094a8cc9862a399cd822d32d61b729d49739d9296bbe1ac",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6943f24aff048e07874c369b52cc646493ce84eb2b82a2d535730db584915853"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "19e7413fd7dba880f7ff0d029a143eac2a2478b7f41a03c7a88f3107ac2a08a9",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3b5524a8644e14fa062d2a1ccfb27f38c0895ca585d3eee643e96a640a6238d5"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "9f9f7ca47a41ef990ac66f630f3fb3954c103bdd099a10b9727e07ab3e3e98fb",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "aeb330303cfb624fd96952fadeaab9ccaa6619cd5b9ce63959364a8106188cfb"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "bbf02afadf25351684640067c247cb96e4a62ae9fbca66fd2d986f795fb8318e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "22cf117c7bea8427511823cca20aa1b99c290d37eefb16ddbeda5b7dcf84c397"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "556e7ad7d5d7b066941a79a9b0a2437dc78377ad1ec0fb7eaae096c8ac6a610e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6901cc86a15b026c9c61a620f6638c2cbcba0a764bcd78d1f77086908999633f"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "be988469bcc4a8788f62bbde64e7b7afab2dc16e6592c4c390552dd81d3d7b40",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d7f5a711a295bc821c7bb53ec1ecb2a77639562a9cac03af3b1746cc8523d8b0"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "084450f33f8f4e3efdc157cc96ee5979b59ef643542760225c8ab2c15cce2c99",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "713048d7b75cb4e3761d2d44a1737d456add9c4c17fdc42353894522103b1d03"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "6cf9cd67b9d8fc97c7de3b4207ec7bd59bf1256e95a629e8334f3915d7216fb4",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "2a1085d9a6c7cbb683334ba556f6cd5e7be0482d09d947258acbcb3eddfdfcc7"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "a468267ba9f2c472abe3dc1034c268f6f3646765d07dbc8a78a62aa1ab3066fa",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c224079cd7e192186c820a0cd7edb166a884c8ab59aa32444db591143a99b46e"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "d0f7551368fe377d151c9c6739928b5f61c61dc64e770055361eab895093dfa7",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "7bf6f1027f79d96426ff6ad3a7a72d93136612b5f0f87dc814125007f9869c89"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "2987dfdfec8d5974517c3af2c733188f3624d050b2bca55924d7cccb093188b0",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "96c5e2a402b25b66a7cbb1bf57607994c00a7ce300ef7720e9ce10e43c8d0323"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "9f885115f88828569d35f19cdf25ff779e39800cb0090a26b9a968411591485b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "1391b4acda09431bed072dc13e7d1fac50149b0f173a7a355facba8c96a78c76"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "4719dddf4ce64be805a27818c12ba4f6cd6d7a7fb5a256cee91829e0af9c32ec",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "8b57efd8ce6b80fe1522a57910f1c1b78caeab41352351f9d6209a71fe7025b4"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "e6fdf913106a564c085881f57a4cb57d9d19347c4542f0cdd7afd4c389cf5b10",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "92cd439658561b4bca40b49d811882eef3086f5c76696ce8090db7911837f636"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "d405b27bcb48838b981d6348bf4cfdb9f585a8800e8c34c8b52cefbc69560900",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "babccfef5ca6f80c4a288f520528eb1c03286155f334a9c2a214f43bd7db40cf"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "ab043a51a79904589e597115e3f05fc7efdc3cda1c463cde6e6ae44657ff999e",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6af24148a2ddc919a7947ed87853e28395f9225108c9f9483b149ae83ed7e4bb"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "1c6cefd7c2ce6b6fff5c2293cfc7b2d32e99fca218aaf11814133903e358ee5b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "0989075a67ed85acd91b069b857ca88b7511773739a199d733e8fd250e8d959c"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "5adba9d631b57e6069efb60384d5201629a0e29477c1c8041c441bc14166927c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "0d1ce219fdf3e9cb0fb3d70c44c9af1a93a85fb8efeaa6255e186f923456af9a"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "4009acd5d190a4a5fd3469362c1e2d7856c43543f9b603b1d70247af6e3552c0",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "37fd18e3caed8c65457137d116e45b0eda2e89a78694ec05b2ba8aad35f6073c"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "5b6f8539a627facbe5440ced85ebf22f1137631b9f7059e85744618fbf184ae2",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f7d31e66400dfd980629fbd29e545e6ee3ac7798379152a5e8b243ab4cccd275"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "b28b54bc4bc67da130fab9c0761014ac857b4eee8205679035aa98581b7f5566",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "370b8e08b6851bf380f1c1ba82ec65b846a51af9265db8df8015520379f31810"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "b53f775ef5187cfc7f4321c9b8eb5f50240f906ff1ae3174e17f8649f0f8fe03",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e60cd02ef6eef3e83fc5c8c457ad7e74e7cb8b021d90cd981fe43a89c5251a29"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "f270843c8d4f4b96fc7ee2c1951e1b9f48d98182e6b1cbeac57ba607a85450de",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e8863412ce5191fa9240dcd4e6e9e1fc3a4ac0f4aa2b77a896569f591626abb5"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "3eb3d2e43e0b1107d9efe366734eebfe483050f91b929372bc001bef1b8b8b3c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "4c2897f5822a337ac6f574a8bee7183319746e0b244c4997d4df41f92a8fd501"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "d0c4a75968f204b079152368b924d8fa0d6b96ec5aa0ba18ec249aa64daca088",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "9c54901b8f796cbc0b341222a3f41ee08798a47550a5e068a191272448294b73"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-02.parquet",
+      "month": 2,
+      "rows": 5120,
+      "sha256": "fc2e9845b28e3e7834da87c3d4a2aaa78bfeabfc00ddde9980838e85cfd936d3",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "75506dbecfa9c107e7007d009782280409ff30e14962786a0ff698416142c0f5"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "5f93270b6aadd34f2083f5a0fc164496448a956dd9cc81ae98d73db4493c1816",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "261aa14094315ec87894f3023818f98eac0d35269033e64fce5a4494a658b622"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "ec9af2ecc1c4193292108451465a9c436fb13160250d88cbd415059ec13e0e78",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d7a644440908ae439c3118dea77b3db04b68dde2ae45099eb702d1b48546adea"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "5173dbd819e594be5f4df46104905d0f5964142c8e7a0539fffa50069de0ab18",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "d809434d6ffec2c4bc07dd6d469ba40304ae197c7816d6dce04382ca6b33a265"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "fe79f877fbe4e2504c45ae182a957a3dec90e76e8b97916783946acc6953a063",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a24aa13a7088c60d9f6580def8feac67cda30588e071e105d8e17c68437aa82f"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "a1c8745d2957aac9c3bbb20c395c6a223547d7085036e4c0a81b81ea2646b034",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "dd0f378fe3f8d5276b2c06ae7abd224609ad8c89dd8252f931e07138c34bbb62"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "c2247ce573ffd2e3bbf34c40706024666a52d3274d1d1174bb4d02a171bcf449",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "129fcdd6d3645d2f175d4ee46c5de5da953c7d5ec710283aad6d3bff949b5119"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "f0a0e898bd05f1d1c0dfd36d6924fb2b2c26f48b20b4e24d8c252f65bed048db",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5c731352496748a827b48a9c1426f7d48fe0f24064c0fdd294dc58e684bceeb3"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "36335965944fb968eeb5c822f9b507e5b8f74a2bab3fbfa0cfcd17ba30e6b06b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6d053f0b8b664728f5f4dc6d8a25597aa52f3ef0ef6466c5f33b5716dd0a3821"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "d2fc7b165d0446abf5e77add03a0e7928ee0a0a905fee6e1b9118b68d63ab395",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ad3c51c9b0f56201892b55079cd4606327de49c68f63fadfb0077d7bcc113cb9"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "83bd86897ab4908599c6f1e62516073de6281ff803e5a2a306ac759feb30b888",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "409abeb27939cd3189a796c2dee40ba7ccd3ac41763c35d2e5d33ecf307c6c91"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "3575131c2db1c18aaf4a98ecbb928201caf6d760fd1c4949756f6c0621d4ef63",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "16e52fa2de6cd15ad1ccafb5e8f7fa94c554e9a5dbd9ea6dd9361f4ad8b78235"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "7d451ff14d113f15915da04ae705142a6411791e6b639fdd6924250190c6a6ec",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "cde252f6b47e42e22bef42e9ce3b77aa53dd298c9d88b794824a3aa24013907c"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "1f997282658ff3c14289ab9692747a77d27bd28871d1ed0a0c10aeed508b9ffb",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6264b93ba0cab815bd3ac296482c7f20f8f94c616b9f4dd4eb6c09f3b956c61e"
+    },
+    {
+      "city_id": "mexico-city",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-mexico-city-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "b50f25e30c13b919fcf83fdec8b9ea59ad01a455920e86f98f1ea3b0959364e8",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "9c3479d3c10ed1bc6fbad24b6f697c9573f8deda7a89d677a5fa088e481fb55c"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "f794c73bdd2e0cabdf968a9b8d82b81dd64b8458434755e5f2d7480be237b07a",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "e8f356700334f9853ad08a1ad8cf5f4418fe71955343b2cc964d051764aa3c0c"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "2935f2bb43733152e8696b7b7b396285c620a9b5747ac943563e85eb427db9f2",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3c834907ece25ef144f22fb63ae28eed9d31ef758ef1e4d8219ccc71cd1c18eb"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "23d99a10b6b5494b92488f88a9492b8d0f8c2008da0a0c4fd09cc9b428491df2",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "da888e9bdb9cb9504ca66f6269fe72be53e573dc0abef83e89e76ae05bd95df2"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "5bd5cca13b710fc68378cd1ba1dbc9cfebbea567766e79168f35534a4f100958",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5184cb34bc3e47777d39101c88e6b4af8b6c1b8e00838a783e88966b140458df"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "4fe8bd89984f53384591dc392158924522975835a6fc0c684d8fd27e3a484a59",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "03e7c63ccbb255089fa27927d52a29f31da8c493d2d1729a145fe7104e57aeaf"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "09179eacaa8cd13c47849da42250620d788818cbffec6537f8031ca4230e4819",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "a3b825ca0a026c667e8efcb16ad873df66e7f75348a920aa6f43fd05f90b8229"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "6d54fabd266a8d82fd781be6fa996f603613c93e11888c01a27112ab4471576c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "1b2c3cbe2e8d98696f46f58bbe45028f07cbe2c3c43c7832c1d4af1ce93f119c"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-06.parquet",
+      "month": 6,
+      "rows": 5120,
+      "sha256": "a62ee223f51e42547bfd59c39dfb1778f0073b757df4efeed35e5c7156a67465",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5d62ff74c3df4476964b5bdff42dac85802d3f13e93e6b4a03c8bd721d20ca2d"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "272e09f2c8dce8d581c214036fa6dc0e2a3eb3ce577392ae72d52b2cf534f977",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6273e33c794025d79a5bcff1e088591c7e59706e696bc826bcf7c6596fa98e34"
+    },
+    {
+      "city_id": "nairobi",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-nairobi-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "faded553ca0891b1045e259b74a732b36517baaf74209a4cc6bd4f21d15aedfa",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "4e10978bdd80434f770ff07cb7d9815099d41c3bd031856f69088010e4b062db"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "88f804fe66ceef7d450b6493ece86ea8d40f2b17d1d8d214f71b6d7812d4cb79",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "3af52f105966fca7ffd1326cf9cf13d639810008237750b98c57e3496378bc88"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "dab33c808d587b7d070cd0413e1821470468a692131f095c8e21a226b49f0d8b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "349a516c1f7ae451c88329ce7b0823d83e816faac6c057d9d2e9c2512363ec97"
+    },
+    {
+      "city_id": "phoenix",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-phoenix-09.parquet",
+      "month": 9,
+      "rows": 5120,
+      "sha256": "e610ef54ebb9efcd913df4d928afafdd5be9185c5a9a72a768629e2b7839f951",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "0dd1067ab45a1940be94677f02982504054c5a80e18c476226326931617fc86a"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-01.parquet",
+      "month": 1,
+      "rows": 5120,
+      "sha256": "c5cbb4408ec0b6326f7840b6cd33631728bf0f2621429a5de1bb15bdf569c654",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "c8a94487cc5dbf7e3cb05de053544a6dfed79b512c6b2894071112ce698c3cdd"
+    },
+    {
+      "city_id": "houston",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-houston-05.parquet",
+      "month": 5,
+      "rows": 5120,
+      "sha256": "a481e40feab45fc4102b2f07c334b24ffd06375838d1a1d64a6d721a15f1f7a4",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "894499c7657fdcaf3624360bf4ad95be03d43f9d450beef0e8aa04d66531b3fb"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "0605c038e7da4dddf20da54ae41bce5afe9adbc2279884573bac45c9ca7d9a43",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "6993d784cc2100c03a74415ae3ad1d5b43b11ba642d5b07ad0cf2f1df1d949e4"
+    },
+    {
+      "city_id": "manaus",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-manaus-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "97db895e83a6076f13f9c5bfea8da6222c6ac46d3d8b12a0572fbad958f01def",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "999c92411fedfeec7af466cf2501ad2a1b5311c32b4bbfd3b81a19e0a400b3e4"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-03.parquet",
+      "month": 3,
+      "rows": 5120,
+      "sha256": "41452ef3e29c47f4d82c3f53a555bbd389e52670ce973e5e322a97b24f53ade4",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ee646c1a5ab296b5e5e4afc9410e6686bbc8ee218ea418195b8ae3161f30aa0e"
+    },
+    {
+      "city_id": "sao-paulo",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sao-paulo-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "30a224db4493cba8c4d193085eeb55b4281adc8a4744cb67b55eb11c2b47617b",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "413670ee09ab73c7ed6fa964c1d00f9e68e2062c11cff7192a414fbab7efdb0e"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "c123060e7c915b52e69fe90d765ece6e9238b5fb988b6cc2c236cc1cb1a8496f",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f2caa2cae7ed16e0605fe46a226e75476a3175553b61d7f9e2393d48cdb66106"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-08.parquet",
+      "month": 8,
+      "rows": 5120,
+      "sha256": "d2209eba5d38fc8768ea16a9a78f50c5065e244eb724442b05009a4b4ac1048c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "ea22cf272d0eda2f2af62d8344a5dd9a7cd61838ffa667de672a8b65bd288d84"
+    },
+    {
+      "city_id": "darwin",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-darwin-12.parquet",
+      "month": 12,
+      "rows": 5120,
+      "sha256": "c6a01977c11156af37328e7ff3a4b504e39463611175b1936d2a2701a29e30d0",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "416804467c80c50ae11c494168ca9c39c44f22bcf5facdf9a867146c4100b904"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-04.parquet",
+      "month": 4,
+      "rows": 5120,
+      "sha256": "52a5508337e94a6a973578667a05ae96f226b8142d1105e6bb003cf43623a29c",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "f703f165367e67d478e34b2ab1b0214ab8fdce71cb2f7697514c59ce8e58fac2"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-07.parquet",
+      "month": 7,
+      "rows": 5120,
+      "sha256": "02a26fbcbf287dd568a4b44700285d34ca9d95df9786c15cf99770ee6b97722d",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "fe0c96489bdf8e39e45da7d89dc0262e094bcd7dac09ebe7845738f315d36863"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-10.parquet",
+      "month": 10,
+      "rows": 5120,
+      "sha256": "b9fec8660c40a88103cdaab4a93c1e0f1870f5bce1b587dc845717dca9389441",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "5ad361f00d8cb795a2d4ebfbe59ae57be189505d36af91381f4b2f503d811052"
+    },
+    {
+      "city_id": "sydney",
+      "file": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\surrogate\\datasets\\8c1eb022-8f22-43a9-872f-4c8f9a6810e7\\part-sydney-11.parquet",
+      "month": 11,
+      "rows": 5120,
+      "sha256": "4e79e51efcabb90855abbbdd00a59d6a109b9db9c58843047dce74c5c0468466",
+      "skipped_samples": 0,
+      "weather_payload_sha256": "dad193594987d242778c81a8cfe3e88ed4dee28d7d608acceac895c5a6d74cd3"
+    }
+  ],
+  "context_sha256": "549e9f78dbf7f0a74e9f56aeac4baf4beb817619c62cee9003917d86e4b7e965",
+  "dataset_id": "8c1eb022-8f22-43a9-872f-4c8f9a6810e7",
+  "materials_file": "materials.parquet",
+  "model_version": "0.11.0",
+  "parameter_fingerprint": "38ef6d3a2f68eb94b7596c80af61020156ae0b15ec9d6485bde6cefdfd8d4796",
+  "row_count": 983040,
+  "spec": {
+    "base_material": {
+      "absorbed_solar_to_body_fraction": 0.35,
+      "clothing_area_factor": null,
+      "clothing_insulation_clo": 0.4,
+      "evaporative_resistance_m2pa_w": null,
+      "infrared_emissivity": 0.95,
+      "infrared_emissivity_ground_facing": null,
+      "infrared_emissivity_window": null,
+      "infrared_transmittance": 0.0,
+      "material_version_id": null,
+      "name": "RC candidate",
+      "parameter_sources": null,
+      "projected_solar_area_factor": 0.25,
+      "solar_reflectance": 0.9,
+      "solar_transmittance": 0.0,
+      "source_reference": null,
+      "source_type": null
+    },
+    "city_ids": [
+      "dubai",
+      "guangzhou",
+      "lhasa",
+      "singapore",
+      "delhi",
+      "riyadh",
+      "cairo",
+      "lagos",
+      "nairobi",
+      "phoenix",
+      "houston",
+      "mexico-city",
+      "manaus",
+      "sao-paulo",
+      "darwin",
+      "sydney"
+    ],
+    "control_material": {
+      "absorbed_solar_to_body_fraction": 0.35,
+      "clothing_area_factor": null,
+      "clothing_insulation_clo": 0.5,
+      "evaporative_resistance_m2pa_w": null,
+      "infrared_emissivity": 0.9,
+      "infrared_emissivity_ground_facing": null,
+      "infrared_emissivity_window": null,
+      "infrared_transmittance": 0.0,
+      "material_version_id": null,
+      "name": "Conventional clothing",
+      "parameter_sources": null,
+      "projected_solar_area_factor": 0.25,
+      "solar_reflectance": 0.3,
+      "solar_transmittance": 0.0,
+      "source_reference": null,
+      "source_type": null
+    },
+    "core_threshold_c": 38.0,
+    "duration_minutes": 120,
+    "environment_assumptions": {
+      "fixed_sky_offset_k": 15.0,
+      "ground_albedo": 0.2,
+      "ground_emissivity": 0.95,
+      "ground_soil_conductance_w_m2k": 15.0,
+      "mean_radiant_temperature_method": "ground_energy_balance",
+      "radiation_time_convention": "instantaneous_linear",
+      "sky_offset_base_k": 5.0,
+      "sky_offset_humidity_range_k": 10.0,
+      "sky_temperature_method": "brutsaert_cloud",
+      "sky_view_factor": 0.5,
+      "solar_mrt_gain_cap_k": 15.0,
+      "solar_mrt_gain_k_per_w_m2": 0.012,
+      "wind_speed_scaling_factor": 1.0,
+      "zone_view_separation": 0.5
+    },
+    "local_start_hour": 12,
+    "material_count": 1024,
+    "months": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "name": "S13-D1 training, 16 cities, 2023",
+    "output_interval_minutes": 5,
+    "person": {
+      "body_mass_kg": 70.0,
+      "body_surface_area_m2": 1.8,
+      "initial_core_temperature_c": 36.8,
+      "initial_skin_temperature_c": 33.7,
+      "met": 2.8,
+      "position": "standing",
+      "walking_speed_m_s": 1.11
+    },
+    "sample_days_per_month": 5,
+    "seed": 0,
+    "skin_threshold_c": 35.0,
+    "variables": [
+      {
+        "demand_direction": null,
+        "demand_weight": 1.0,
+        "lower": 0.3,
+        "name": "solar_reflectance",
+        "upper": 0.98
+      },
+      {
+        "demand_direction": null,
+        "demand_weight": 1.0,
+        "lower": 0.05,
+        "name": "infrared_emissivity",
+        "upper": 0.99
+      },
+      {
+        "demand_direction": null,
+        "demand_weight": 1.0,
+        "lower": 0.05,
+        "name": "infrared_emissivity_ground_facing",
+        "upper": 0.99
+      },
+      {
+        "demand_direction": null,
+        "demand_weight": 1.0,
+        "lower": 0.2,
+        "name": "clothing_insulation_clo",
+        "upper": 0.8
+      }
+    ],
+    "year": 2023
+  }
+}
