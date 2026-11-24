@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Any  
 from app.schemas.environment import EnvironmentAssumptions
 
 from pydantic import (
@@ -160,6 +160,10 @@ class GlobalBatchCreate(BaseModel):
 
     exposure_match_mode: ExposureMatchMode = "all"
 
+    # Stage 14 (ADR 0013): thresholds of the heat-stress outcome metrics.
+    skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
+    core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    
     person: PersonInput
     control_material: MaterialInput
     rc_material: MaterialInput
@@ -224,6 +228,14 @@ class DailyAdaptationResult(BaseModel):
     maximum_skin_improvement_c: float
 
     weather_from_cache: bool
+    
+    # Stage 14 (ADR 0013). None on checkpoints written before Stage 14.
+    control_skin_excess_degree_hours: float | None = None
+    rc_skin_excess_degree_hours: float | None = None
+    control_core_excess_degree_hours: float | None = None
+    rc_core_excess_degree_hours: float | None = None
+    control_peak_core_temperature_c: float | None = None
+    rc_peak_core_temperature_c: float | None = None
 
 # Stage 12. Exposure-window means of the longwave boundary temperatures.
     mean_sky_temperature_c: float | None = None
@@ -267,6 +279,14 @@ class MonthlyAdaptationResult(BaseModel):
     final_skin_improvement_c: float | None = None
     beneficial: bool | None = None
 
+    # Stage 14: weight-day sums over all samples of the month.
+    control_skin_excess_degree_hours: float | None = None
+    rc_skin_excess_degree_hours: float | None = None
+    control_core_excess_degree_hours: float | None = None
+    rc_core_excess_degree_hours: float | None = None
+    control_core_exceedance_days: int | None = None
+    rc_core_exceedance_days: int | None = None
+
 
 class HeatwaveEvent(BaseModel):
     start_date_local: datetime
@@ -282,6 +302,21 @@ class HeatwaveEvent(BaseModel):
 
     beneficial_day_count: int = Field(ge=0)
 
+class HeatStressSummary(BaseModel):
+    """Annual heat-stress outcome under the configured daily exposure (ADR 0013)."""
+
+    skin_threshold_c: float
+    core_threshold_c: float
+    total_weighted_days: int
+    control_skin_excess_degree_hours: float
+    rc_skin_excess_degree_hours: float
+    skin_excess_degree_hours_avoided: float
+    skin_excess_reduction_percent: float | None
+    control_core_excess_degree_hours: float
+    rc_core_excess_degree_hours: float
+    core_excess_degree_hours_avoided: float
+    control_core_exceedance_days: int
+    rc_core_exceedance_days: int
 
 class GlobalCityResultResponse(BaseModel):
     id: str
@@ -351,6 +386,8 @@ class GlobalCityResultResponse(BaseModel):
     heatwave_analysis_available: bool | None = None
     heatwave_unavailable_reason: str | None = None
     heatwave_temperature_basis: str | None = None
+
+    heat_stress: HeatStressSummary | None = None
 
 class GlobalBatchResponse(BaseModel):
     id: str
@@ -457,3 +494,57 @@ class CityCheckpointListResponse(BaseModel):
     items: list[CityCheckpointResponse]
     # First month a resumed worker would compute; == end_month + 1 when complete.
     resume_from_month: int
+
+class BatchComparisonMember(BaseModel):
+    id: str
+    name: str
+    status: str
+    created_at: datetime
+    completed_city_count: int
+    environment_label: str
+    model_version: str | None
+    rc_material_name: str
+    met: float
+    walking_speed_m_s: float
+
+
+class ComparisonRow(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    metric: str
+    values: list[float | None]   # aligned with members
+    deltas: list[float | None]   # value - baseline value
+
+
+class ComparisonSummary(BaseModel):
+    metric: str
+    batch_id: str
+    city_count: int
+    mean: float | None
+    mean_delta: float | None
+
+
+class RankAgreement(BaseModel):
+    metric: str
+    batch_id: str
+    city_count: int
+    spearman: float | None
+
+
+class RequestDifference(BaseModel):
+    field: str
+    values: list[Any]
+
+
+class BatchComparisonResponse(BaseModel):
+    baseline_batch_id: str
+    members: list[BatchComparisonMember]
+    metrics: list[str]
+    common_city_ids: list[str]
+    missing_city_ids: dict[str, list[str]]
+    rows: list[ComparisonRow]
+    summary: list[ComparisonSummary]
+    rank_agreement: list[RankAgreement]
+    request_differences: list[RequestDifference]
+    warnings: list[str]

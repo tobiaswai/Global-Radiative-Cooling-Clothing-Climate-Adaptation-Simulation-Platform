@@ -1,16 +1,18 @@
 "use client";
 
 import {
+  Suspense,
   useEffect,
   useMemo,
   useState,
 } from "react";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createGlobalBatch,
   estimateGlobalBatch,
+  getGlobalBatch,
   getGlobalCities,
 } from "@/lib/api-client";
 
@@ -66,6 +68,10 @@ const initialRequest: GlobalBatchCreate = {
   minimum_solar_radiation_w_m2: 300,
 
   exposure_match_mode: "all",
+
+  skin_threshold_c: 35,
+  core_threshold_c: 38,
+
   environment_assumptions: DEFAULT_ENVIRONMENT_ASSUMPTIONS,
 
   person: {
@@ -100,7 +106,23 @@ const initialRequest: GlobalBatchCreate = {
 
 
 export default function GlobalAnalysisPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-slate-950 p-10 text-slate-400">
+          Loading…
+        </main>
+      }
+    >
+      <GlobalAnalysisForm />
+    </Suspense>
+  );
+}
+
+
+function GlobalAnalysisForm() {
   const router = useRouter();
+  const sourceBatchId = useSearchParams().get("from");
 
   const [
     cities,
@@ -153,12 +175,22 @@ export default function GlobalAnalysisPage() {
 
         setCities(response);
 
-        setRequest((current) => ({
-          ...current,
-          city_ids: response.map(
-            (city) => city.id,
-          ),
-        }));
+        if (sourceBatchId) {
+          const source = await getGlobalBatch(sourceBatchId);
+          if (disposed) return;
+          setRequest({
+            ...initialRequest,
+            ...source.request,
+            name: `${source.request.name} (copy)`,
+          });
+        } else {
+          setRequest((current) => ({
+            ...current,
+            city_ids: response.map(
+              (city) => city.id,
+            ),
+          }));
+        }
       } catch (caughtError) {
         if (!disposed) {
           setError(
@@ -180,7 +212,7 @@ export default function GlobalAnalysisPage() {
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [sourceBatchId]);
 
   const canEstimate =
     request.city_ids.length > 0 &&
@@ -724,6 +756,36 @@ export default function GlobalAnalysisPage() {
                   ...current,
                   exposure_match_mode:
                     value as ExposureMatchMode,
+                }))
+              }
+            />
+
+            <NumberField
+              label="Skin Threshold (heat stress)"
+              value={request.skin_threshold_c}
+              min={30}
+              max={42}
+              step={0.1}
+              suffix="°C"
+              onChange={(skin_threshold_c) =>
+                setRequest((current) => ({
+                  ...current,
+                  skin_threshold_c,
+                }))
+              }
+            />
+
+            <NumberField
+              label="Core Threshold (heat stress)"
+              value={request.core_threshold_c}
+              min={36.5}
+              max={41}
+              step={0.1}
+              suffix="°C"
+              onChange={(core_threshold_c) =>
+                setRequest((current) => ({
+                  ...current,
+                  core_threshold_c,
                 }))
               }
             />

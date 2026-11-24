@@ -19,7 +19,7 @@ from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
 from app.services.surrogate.jobs import dataset_to_detail, dataset_to_response, model_to_detail, model_to_response
-from app.services.surrogate.registry import SurrogateArtifactError
+from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArtifactOutdatedError
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
@@ -183,6 +183,8 @@ async def predict(request: SurrogatePredictRequest, session: Session = Depends(g
         return await run_prediction(session, request)
     except SurrogateModelNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    except SurrogateArtifactOutdatedError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except WeatherDataError as error:
         raise HTTPException(status_code=422, detail=error.to_detail()) from error
     except SurrogateArtifactError as error:

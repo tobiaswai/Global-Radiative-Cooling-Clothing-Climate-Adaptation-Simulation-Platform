@@ -12,6 +12,7 @@ from app.schemas.surrogate import (
     SurrogateModelResponse,
     SurrogateTrainingCreate,
     ValidationReport,
+    CURRENT_BUNDLE_FORMAT,
 )
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
@@ -65,6 +66,8 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         parameter_fingerprint=m.parameter_fingerprint, stale=model_is_stale(m),
         headline_mae=headline_mae(m.report_json), error_message=m.error_message,
         created_at=m.created_at, updated_at=m.updated_at, completed_at=m.completed_at,
+        bundle_format=m.bundle_format,
+        outdated=m.status == "completed" and m.bundle_format != CURRENT_BUNDLE_FORMAT,
     )
 
 

@@ -9,11 +9,16 @@ from uuid import uuid4
 
 import joblib
 
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT
 from app.services.surrogate.dataset_io import file_sha256
 
 
 class SurrogateArtifactError(RuntimeError):
     pass
+
+
+class SurrogateArtifactOutdatedError(SurrogateArtifactError):
+    """The artifact was written by an older bundle format; the model must be retrained."""
 
 
 def save_bundle(bundle: dict, path: Path) -> str:
@@ -32,6 +37,10 @@ def load_bundle(path: str, sha256: str) -> dict:
     if file_sha256(artifact) != sha256:
         raise SurrogateArtifactError(f"artifact checksum mismatch: {path}")
     bundle = joblib.load(artifact)
-    if bundle.get("format") != 1:
-        raise SurrogateArtifactError("unsupported artifact format")
+    version = bundle.get("format")
+    if version != CURRENT_BUNDLE_FORMAT:
+        raise SurrogateArtifactOutdatedError(
+            f"artifact format {version} is not supported (current {CURRENT_BUNDLE_FORMAT}); "
+            "retrain the model"
+        )
     return bundle

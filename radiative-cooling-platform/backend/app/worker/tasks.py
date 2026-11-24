@@ -504,6 +504,7 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
                     "heatwave_events": analysis.get("heatwave_events", []),
                     "data_quality": data_quality,
                     "metric_definitions": analysis.get("metric_definitions", {}),
+                    "heat_stress": analysis.get("heat_stress"),
                 },
                 monthly_json=monthly_json,
                 completed_month_count=analysis["completed_month_count"],

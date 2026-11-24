@@ -18,6 +18,10 @@ SurrogateModelStatus = Literal["queued", "training", "completed", "failed"]
 ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
+FeatureSet = Literal["base", "physics_informed"]
+
+# Stage 14: format 2 = conformal margins applied to the deployed estimators + feature_set.
+CURRENT_BUNDLE_FORMAT = 2
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -176,6 +180,8 @@ class SurrogateTrainingCreate(BaseModel):
     minimum_interval_coverage: float = Field(default=0.75, gt=0.0, le=1.0)
     max_rows: int | None = Field(default=None, ge=1000)
     random_seed: int = 0
+    feature_set: FeatureSet = "physics_informed"
+
 
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
@@ -230,7 +236,9 @@ class ValidationReport(BaseModel):
     prediction_microseconds_per_row: float
     physics_seconds_per_simulation: float | None = None
     sklearn_version: str
-
+# Stage 14
+    feature_set: str = "base"
+    conformal_margins: dict[str, float] = Field(default_factory=dict)
 
 class SurrogateModelResponse(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
@@ -249,7 +257,9 @@ class SurrogateModelResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
-
+# Stage 14
+    bundle_format: int | None = None
+    outdated: bool = False
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate

@@ -75,3 +75,84 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
         "surround_temperature_mean_c": mean(surround),
         "surround_temperature_max_c": max(surround),
     }
+
+# --------------------------------------------------------------------------
+# Stage 14: physics-informed features (ADR 0011 amendment)
+# --------------------------------------------------------------------------
+import pandas as pd  # noqa: E402
+
+from app.schemas.environment import EnvironmentAssumptions  # noqa: E402
+from app.schemas.simulation import MaterialInput, PersonInput  # noqa: E402
+from app.services.model_parameters import get_parameter_value  # noqa: E402
+from app.services.solar import HEMISPHERE_FRACTION, solar_absorptance  # noqa: E402
+from app.services.two_node import effective_radiation_area_ratio  # noqa: E402
+
+SIGMA = get_parameter_value("stefan_boltzmann_constant")
+FALLBACK_SKY_OFFSET = get_parameter_value("fallback_sky_temperature_offset")
+KELVIN_OFFSET = 273.15
+
+# Per-material quantities (not features themselves; inputs of the derived features).
+MATERIAL_QUANTITIES: tuple[str, ...] = (
+    "q_solar_absorptance",
+    "q_projected_area_factor",
+    "q_emissivity_sky",
+    "q_emissivity_ground",
+)
+
+DERIVED_FEATURES: tuple[str, ...] = (
+    "incident_solar_mean_w_m2",
+    "absorbed_solar_proxy_w_m2",
+    "sky_exchange_proxy_w_m2",
+    "ground_exchange_proxy_w_m2",
+)
+
+
+def material_quantities(material: MaterialInput) -> dict[str, float]:
+    ground = material.infrared_emissivity_ground_facing
+    return {
+        "q_solar_absorptance": solar_absorptance(material),
+        "q_projected_area_factor": float(material.projected_solar_area_factor),
+        "q_emissivity_sky": float(material.infrared_emissivity),
+        "q_emissivity_ground": float(material.infrared_emissivity if ground is None else ground),
+    }
+
+
+def derived_features(
+    table: pd.DataFrame, *, person: PersonInput, assumptions: EnvironmentAssumptions
+) -> pd.DataFrame:
+    """First-order energy terms the trees would otherwise have to rebuild from products.
+
+    `table` holds WEATHER_FEATURES and MATERIAL_QUANTITIES. Proxies use window means
+    and the air temperature as the reference surface temperature; they are monotone
+    transforms of the physics, not part of it.
+    """
+
+    def column(name: str) -> np.ndarray:
+        return table[name].to_numpy(dtype=float)
+
+    area = effective_radiation_area_ratio(person.position)
+    f_sky = assumptions.sky_view_factor
+    ghi, dni, dhi = column("ghi_mean_w_m2"), column("dni_mean_w_m2"), column("dhi_mean_w_m2")
+    projected = column("q_projected_area_factor")
+
+    split = np.isfinite(dni) & np.isfinite(dhi)
+    diffuse = HEMISPHERE_FRACTION * area * (f_sky * np.nan_to_num(dhi) + assumptions.ground_albedo * ghi)
+    incident = np.where(split, projected * np.nan_to_num(dni) + diffuse, projected * ghi)
+
+    air_c = column("air_temperature_mean_c")
+    sky_c = column("sky_temperature_mean_c")
+    air_k = air_c + KELVIN_OFFSET
+    sky_k = np.where(np.isfinite(sky_c), sky_c, air_c - FALLBACK_SKY_OFFSET) + KELVIN_OFFSET
+    surround_k = column("surround_temperature_mean_c") + KELVIN_OFFSET
+
+    return pd.DataFrame(
+        {
+            "incident_solar_mean_w_m2": incident,
+            "absorbed_solar_proxy_w_m2": column("q_solar_absorptance") * incident,
+            "sky_exchange_proxy_w_m2": column("q_emissivity_sky") * f_sky * SIGMA * (air_k**4 - sky_k**4),
+            "ground_exchange_proxy_w_m2": (
+                column("q_emissivity_ground") * (1.0 - f_sky) * SIGMA * (surround_k**4 - air_k**4)
+            ),
+        },
+        index=table.index,
+    )

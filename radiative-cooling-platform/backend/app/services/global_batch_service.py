@@ -155,6 +155,7 @@ def city_result_to_response(
             now,
         ),
         checkpoint_months=list(checkpoint_months or []),
+        heat_stress=analytics.get("heat_stress"),
     )
 
 
@@ -412,6 +413,12 @@ def refresh_batch_status(
             if item.exposure_coverage_percent is not None
         ]
         
+        avoided = [
+            ((item.analytics_json or {}).get("heat_stress") or {}).get("skin_excess_degree_hours_avoided")
+            for item in completed_results
+        ]
+        avoided = [v for v in avoided if v is not None]
+        
         batch.summary_json = {
             "completed_city_count": len(
                 completed_results
@@ -441,6 +448,9 @@ def refresh_batch_status(
                 )
                 if skin_values
                 else None
+            ),
+            "mean_skin_excess_degree_hours_avoided": (
+                round(sum(avoided) / len(avoided), 4) if avoided else None
             ),
         }
 

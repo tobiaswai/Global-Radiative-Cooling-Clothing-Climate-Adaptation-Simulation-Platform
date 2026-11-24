@@ -49,3 +49,16 @@ Inference
 - Chunk tasks rely on Celery redelivery (acks_late), not leases; a chunk running longer
   than the broker visibility timeout can be computed twice (results are identical).
 - joblib artifacts are pickles: only load artifacts produced by this server.
+
+## Amendment (Stage 14)
+- Bug fix: Stage 13 refitted the deployed estimators without calibration groups, so
+  every bundle had a conformal margin of 0 while CV reports were calibrated. Fixed;
+  bundle format 2; format-1 models are marked not accepted by migration c3f5a8d1e924.
+- Feature sets: `base` (Stage 13) and `physics_informed` (default), which adds incident
+  and absorbed solar proxies and sky / ground longwave exchange proxies computed from
+  window means and per-material quantities. The domain box still covers weather
+  features and variable bounds only.
+- Temporal hold-out is judged on in-domain rows (out-of-domain rows go to physics);
+  the out-of-domain share per feature is reported.
+- Stuck chunks (running > SURROGATE_CHUNK_TIMEOUT_SECONDS) are re-queued up to
+  SURROGATE_CHUNK_MAX_ATTEMPTS; stuck training runs are failed by surrogate.reap_stuck.

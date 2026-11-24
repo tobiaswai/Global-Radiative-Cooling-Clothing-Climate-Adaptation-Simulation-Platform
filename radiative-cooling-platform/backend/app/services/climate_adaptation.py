@@ -37,6 +37,11 @@ from app.services.exposure_statistics import (
     compute_exposure_window_statistics,
     time_weighted_mean,
 )
+from app.services.heat_stress import (
+    sample_heat_stress,
+    summarize_heat_stress,
+    summarize_month_heat_stress,
+)
 from app.services.scenario_summary import pair_scenarios
 from app.services.weather import (
     get_historical_weather_range,
@@ -64,6 +69,7 @@ CheckpointCallback = Callable[
     [list[MonthlyAdaptationResult], int, int],
     None,
 ]
+
 
 class DataQualitySummary(TypedDict):
     skipped_sample_count: int
@@ -104,6 +110,8 @@ class CityClimateAdaptationSummary(TypedDict):
     data_quality: DataQualitySummary
     metric_definitions: dict[str, Any]
     monthly_results: list[dict[str, Any]]
+    heat_stress: dict | None
+
 
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
     """Machine-readable definitions of derived metrics (see docs/metrics.md)."""
@@ -140,7 +148,30 @@ def build_metric_definitions(request: GlobalBatchCreate) -> dict:
                 "[local_start_hour, local_start_hour + duration_minutes]; "
                 "padding hours are excluded"
             ),
-        }
+        },
+        "skin_excess_degree_hours_avoided": {
+            "display_name": "Skin excess degree-hours avoided by the RC garment",
+            "formula": (
+                "sum_samples weight_days * (DH_control - DH_rc), "
+                "DH = integral of max(0, T_skin - skin_threshold_c) dt over the exposure window"
+            ),
+            "interpretation": (
+                "Heat-stress dose removed per year under the configured daily exposure. All sampled "
+                "days count, not only exposure-eligible ones. Not a clinical limit."
+            ),
+            "inputs": {
+                "skin_threshold_c": request.skin_threshold_c,
+                "duration_minutes": request.duration_minutes,
+            },
+            "statistics_window": "exposure window; exact piecewise-linear integral",
+        },
+        "core_exceedance_days": {
+            "display_name": "Weighted days with peak core temperature above the threshold",
+            "formula": "sum_samples weight_days * [peak T_core > core_threshold_c]",
+            "interpretation": "Reported separately for control and RC garments.",
+            "inputs": {"core_threshold_c": request.core_threshold_c},
+            "statistics_window": "exposure window",
+        },
     }
 
 
@@ -198,6 +229,7 @@ def summarize_month(
     month: int,
     samples: list[DailyAdaptationResult],
     skipped: list[SkippedSample] | None = None,
+    core_threshold_c: float | None = None,
 ) -> MonthlyAdaptationResult:
     skipped = list(skipped or [])
 
@@ -243,6 +275,12 @@ def summarize_month(
         else None
     )
 
+    heat = (
+        {}
+        if core_threshold_c is None
+        else summarize_month_heat_stress(samples, core_threshold_c)
+    )
+
     return MonthlyAdaptationResult(
         month=month,
         sampled_day_count=len(samples),
@@ -260,6 +298,7 @@ def summarize_month(
         samples=samples,
         skipped_samples=skipped,
         skipped_weighted_days=sum(s.weight_days for s in skipped),
+        **heat,
     )
 
 
@@ -413,8 +452,15 @@ async def analyze_city_climate_adaptation(
                 )
                 completed_sample_count += 1
                 continue
-            
+
             paired = pair_scenarios(simulation.control, simulation.radiative_cooling)
+
+            stress = sample_heat_stress(
+                simulation.control,
+                simulation.radiative_cooling,
+                skin_threshold_c=request.skin_threshold_c,
+                core_threshold_c=request.core_threshold_c,
+            )
 
             exposure = compute_exposure_window_statistics(sample_weather)
             daily_maximum_air_temperature_c = compute_daily_maximum_air_temperature(
@@ -427,7 +473,7 @@ async def analyze_city_climate_adaptation(
             average_core_improvement_c = paired.average_core_c
             maximum_skin_improvement_c = paired.maximum_skin_c
             final_skin_improvement_c = paired.final_skin_c
-            
+
             exposure_eligible = is_exposure_eligible(
                 mean_air_temperature_c=exposure.mean_air_temperature_c,
                 mean_solar_radiation_w_m2=exposure.mean_solar_radiation_w_m2,
@@ -472,11 +518,16 @@ async def analyze_city_climate_adaptation(
                         maximum_skin_improvement_c, 4
                     ),
                     weather_from_cache=month_weather.source.from_cache,
-                    daily_maximum_air_temperature_c=round_optional(daily_maximum_air_temperature_c),
-                    mean_sky_temperature_c=_series_mean(simulation.radiative_cooling, "sky_temperature_c"),
+                    daily_maximum_air_temperature_c=round_optional(
+                        daily_maximum_air_temperature_c
+                    ),
+                    mean_sky_temperature_c=_series_mean(
+                        simulation.radiative_cooling, "sky_temperature_c"
+                    ),
                     mean_surround_temperature_c=_series_mean(
                         simulation.radiative_cooling, "surround_temperature_c"
                     ),
+                    **stress,
                 )
             )
 
@@ -486,6 +537,7 @@ async def analyze_city_climate_adaptation(
             month=month,
             samples=month_samples,
             skipped=month_skipped,
+            core_threshold_c=request.core_threshold_c,
         )
 
         monthly_results.append(monthly_result)
@@ -607,7 +659,13 @@ async def analyze_city_climate_adaptation(
         "monthly_results": [
             r.model_dump(mode="json") for r in monthly_results
         ],
+        "heat_stress": summarize_heat_stress(
+            monthly_results,
+            skin_threshold_c=request.skin_threshold_c,
+            core_threshold_c=request.core_threshold_c,
+        ),
     }
+
 
 def _series_mean(result, attribute: str) -> float | None:
     points = [

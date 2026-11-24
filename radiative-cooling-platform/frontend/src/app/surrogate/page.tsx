@@ -150,6 +150,7 @@ export default function SurrogatePage() {
                       </span>
                     )}
                     {m.stale && <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">stale</span>}
+                    {m.outdated && <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">outdated – retrain</span>}
                     {m.error_message && <p className="text-xs text-red-300">{m.error_message}</p>}
                   </td>
                   <td className="px-5 py-3 text-xs text-slate-300">

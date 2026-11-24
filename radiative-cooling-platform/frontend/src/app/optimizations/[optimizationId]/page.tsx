@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ConvergenceChart } from "@/components/optimization/convergence-chart";
 import { RequirementMapChart } from "@/components/optimization/requirement-map-chart";
-import { cancelOptimization, getOptimization } from "@/lib/api-client";
+import { cancelOptimization, getOptimization, getOptimizationExportUrl } from "@/lib/api-client";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import {
   METRIC_LABELS,
@@ -102,11 +102,27 @@ export default function OptimizationDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-4">
-              <LeaseBadge leaseState={job.lease_state} leaseOwner={job.lease_owner}
-                lastHeartbeatAt={job.last_heartbeat_at} leaseExpiresAt={job.lease_expires_at} />
+              <LeaseBadge
+                leaseState={job.lease_state}
+                leaseOwner={job.lease_owner}
+                lastHeartbeatAt={job.last_heartbeat_at}
+                leaseExpiresAt={job.lease_expires_at}
+              />
+              {result && (
+                <a
+                  href={getOptimizationExportUrl(job.id)}
+                  className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300"
+                >
+                  Download export
+                </a>
+              )}
               {!terminal && (
-                <button type="button" onClick={handleCancel} disabled={cancelling || job.status === "cancelling"}
-                  className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50">
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={cancelling || job.status === "cancelling"}
+                  className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50"
+                >
                   {job.status === "cancelling" ? "Cancel requested…" : "Cancel"}
                 </button>
               )}
@@ -218,17 +234,32 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
           {parameterNames.map((name) => (
             <tr key={name} className="border-b border-slate-800">
               <td className="px-3 py-2 text-slate-300">{VARIABLE_LABELS[name]}</td>
-              {columns.map(([label, c]) => <td key={label} className="px-3 py-2 font-mono">{formatNumber(c?.parameters[name], 3)}</td>)}
+              {columns.map(([label, c]) => (
+                <td key={label} className="px-3 py-2 font-mono">
+                  {formatNumber(c?.parameters[name], 3)}
+                </td>
+              ))}
             </tr>
           ))}
           <tr className="border-b border-slate-800">
             <td className="px-3 py-2 text-slate-300">Material demand</td>
-            {columns.map(([label, c]) => <td key={label} className="px-3 py-2">{formatNumber(c?.material_demand, 3)}</td>)}
+            {columns.map(([label, c]) => (
+              <td key={label} className="px-3 py-2">
+                {formatNumber(c?.material_demand, 3)}
+              </td>
+            ))}
           </tr>
           {metricNames.map((name) => (
-            <tr key={name} className={`border-b border-slate-800 ${highlighted.has(name) ? "bg-cyan-950/30" : ""}`}>
+            <tr
+              key={name}
+              className={`border-b border-slate-800 ${highlighted.has(name) ? "bg-cyan-950/30" : ""}`}
+            >
               <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
-              {columns.map(([label, c]) => <td key={label} className="px-3 py-2">{formatNumber(c?.metrics?.[name], 3)}</td>)}
+              {columns.map(([label, c]) => (
+                <td key={label} className="px-3 py-2">
+                  {formatNumber(c?.metrics?.[name], 3)}
+                </td>
+              ))}
             </tr>
           ))}
           {constraintLabels.map((label) => (
@@ -237,7 +268,10 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
               {columns.map(([column, c]) => {
                 const value = c?.constraint_excess?.[label];
                 return (
-                  <td key={column} className={`px-3 py-2 ${value !== undefined && value > 0 ? "text-red-300" : "text-emerald-300"}`}>
+                  <td
+                    key={column}
+                    className={`px-3 py-2 ${value !== undefined && value > 0 ? "text-red-300" : "text-emerald-300"}`}
+                  >
                     {formatSignedNumber(value, 4)}
                   </td>
                 );
@@ -247,8 +281,17 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
           <tr>
             <td className="px-3 py-2 text-slate-300">Constraints satisfied</td>
             {columns.map(([label, c]) => (
-              <td key={label} className={`px-3 py-2 ${c?.feasible ? "text-emerald-300" : "text-red-300"}`}>
-                {c ? (c.metrics ? (c.feasible ? "yes" : `no (normalised ${formatNumber(c.constraint_violation, 3)})`) : "impossible") : "—"}
+              <td
+                key={label}
+                className={`px-3 py-2 ${c?.feasible ? "text-emerald-300" : "text-red-300"}`}
+              >
+                {c
+                  ? c.metrics
+                    ? c.feasible
+                      ? "yes"
+                      : `no (normalised ${formatNumber(c.constraint_violation, 3)})`
+                    : "impossible"
+                  : "—"}
               </td>
             ))}
           </tr>
@@ -259,11 +302,13 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
 }
 
 function SensitivityTable({ result, request }: { result: OptimizationResult; request: OptimizationCreate }) {
-  const metrics = Array.from(new Set<MetricName>([
-    ...(request.objective.metric === "material_demand" ? [] : [request.objective.metric as MetricName]),
-    ...request.constraints.map((c) => c.metric),
-    "mean_skin_temperature_c",
-  ]));
+  const metrics = Array.from(
+    new Set<MetricName>([
+      ...(request.objective.metric === "material_demand" ? [] : [request.objective.metric as MetricName]),
+      ...request.constraints.map((c) => c.metric),
+      "mean_skin_temperature_c",
+    ]),
+  );
 
   return (
     <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -276,14 +321,22 @@ function SensitivityTable({ result, request }: { result: OptimizationResult; req
         <thead className="border-b border-slate-700 text-slate-400">
           <tr>
             <th className="px-3 py-2">Variable</th>
-            {metrics.map((m) => <th key={m} className="px-3 py-2">{METRIC_LABELS[m]}</th>)}
+            {metrics.map((m) => (
+              <th key={m} className="px-3 py-2">
+                {METRIC_LABELS[m]}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {result.sensitivities!.map((s) => (
             <tr key={s.name} className="border-b border-slate-800">
               <td className="px-3 py-2 text-slate-300">{VARIABLE_LABELS[s.name]}</td>
-              {metrics.map((m) => <td key={m} className="px-3 py-2 font-mono">{formatSignedNumber(s.full_range_effects[m], 4)}</td>)}
+              {metrics.map((m) => (
+                <td key={m} className="px-3 py-2 font-mono">
+                  {formatSignedNumber(s.full_range_effects[m], 4)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -302,10 +355,12 @@ function RunRecord({ result }: { result: OptimizationResult }) {
         {result.generations} generations · {result.elapsed_seconds.toFixed(1)} s
       </p>
       <p className="mt-1">
-        Objective normalised as (value − {formatNumber(result.objective_reference, 4)}) / {formatNumber(result.objective_scale, 3)}.
+        Objective normalised as (value − {formatNumber(result.objective_reference, 4)}) /{" "}
+        {formatNumber(result.objective_scale, 3)}.
       </p>
       <p className="mt-1 font-mono text-xs">
-        model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 16)}… · {result.algorithm_message}
+        model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 16)}… ·{" "}
+        {result.algorithm_message}
       </p>
     </section>
   );

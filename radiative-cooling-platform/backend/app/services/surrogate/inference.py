@@ -21,18 +21,20 @@ from app.schemas.surrogate import (
     SurrogatePredictRequest,
     SurrogatePredictResponse,
     TargetPrediction,
+    CURRENT_BUNDLE_FORMAT,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import required_weather_variables
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
 from app.services.surrogate.context import current_fingerprint
-from app.services.surrogate.features import weather_features
+from app.services.surrogate.features import derived_features, material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.registry import load_bundle
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
+import pandas as pd
 
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
@@ -50,7 +52,11 @@ def resolve_model(session: Session, model_id: str | None) -> SurrogateModel:
         return model
     model = session.scalar(
         select(SurrogateModel)
-        .where(SurrogateModel.status == "completed", SurrogateModel.accepted.is_(True))
+        .where(
+            SurrogateModel.status == "completed",
+            SurrogateModel.accepted.is_(True),
+            SurrogateModel.bundle_format == CURRENT_BUNDLE_FORMAT,
+        )
         .order_by(SurrogateModel.completed_at.desc())
         .limit(1)
     )
@@ -146,8 +152,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         return trusted_model and not entry.violations
 
     if request.mode != "physics" and valid:
-        columns = bundle["feature_columns"]
-        matrix = np.asarray([[e.features[c] for c in columns] for e in valid], dtype=float)
+        matrix = feature_matrix(valid, bundle, spec)
         outputs = {t: bundle["estimators"][t].predict(matrix) for t in targets}
         for i, entry in enumerate(valid):
             entry.surrogate = {
@@ -224,3 +229,24 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
     ))
+
+def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
+    """Vectorised domain_violations: True where every bounded feature is inside its range."""
+    mask = np.ones(len(frame), dtype=bool)
+    for name, (low, high) in ranges.items():
+        if name not in frame.columns:
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
+        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
+    return mask
+
+
+def feature_matrix(entries: list["_Entry"], bundle: dict, spec: SurrogateDatasetCreate) -> np.ndarray:
+    table = pd.DataFrame([e.features for e in entries])
+    if bundle.get("feature_set", "base") == "physics_informed":
+        quantities = pd.DataFrame([material_quantities(e.material) for e in entries])
+        derived = derived_features(pd.concat([table, quantities], axis=1),
+                                   person=spec.person, assumptions=spec.environment_assumptions)
+        table = pd.concat([table, derived], axis=1)
+    return table[bundle["feature_columns"]].to_numpy(dtype=float)

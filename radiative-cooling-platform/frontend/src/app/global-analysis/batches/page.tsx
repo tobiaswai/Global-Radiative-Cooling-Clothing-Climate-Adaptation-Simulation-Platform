@@ -17,6 +17,17 @@ export default function GlobalBatchListPage() {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+
+  function toggle(id: string) {
+    setSelected((current) =>
+      current.includes(id)
+        ? current.filter((x) => x !== id)
+        : current.length >= 6
+          ? current
+          : [...current, id],
+    );
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -56,12 +67,26 @@ export default function GlobalBatchListPage() {
             <p className="text-sm text-cyan-400">Global Analysis</p>
             <h1 className="mt-2 text-3xl font-bold">Analysis Batches</h1>
           </div>
-          <Link
-            href="/global-analysis"
-            className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
-          >
-            New Batch
-          </Link>
+          <div className="flex gap-3">
+            {selected.length >= 2 ? (
+              <Link
+                href={`/global-analysis/compare?ids=${selected.join(",")}`}
+                className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
+              >
+                Compare selected ({selected.length})
+              </Link>
+            ) : (
+              <span className="rounded-lg border border-slate-800 px-5 py-2.5 text-slate-500">
+                Select 2–6 batches to compare
+              </span>
+            )}
+            <Link
+              href="/global-analysis"
+              className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
+            >
+              New Batch
+            </Link>
+          </div>
         </header>
 
         {error && (
@@ -72,6 +97,7 @@ export default function GlobalBatchListPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
               <tr>
+                <th className="px-5 py-4" />
                 <th className="px-5 py-4">Batch</th>
                 <th className="px-5 py-4">Status</th>
                 <th className="px-5 py-4">Progress</th>
@@ -84,6 +110,15 @@ export default function GlobalBatchListPage() {
             <tbody>
               {items.map((batch) => (
                 <tr key={batch.id} className="border-t border-slate-800 bg-slate-950">
+                  <td className="px-5 py-4">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(batch.id)}
+                      onChange={() => toggle(batch.id)}
+                      className="h-4 w-4 accent-cyan-400"
+                      aria-label={`Select ${batch.id}`}
+                    />
+                  </td>
                   <td className="px-5 py-4">
                     <Link
                       href={`/global-analysis/${batch.id}`}

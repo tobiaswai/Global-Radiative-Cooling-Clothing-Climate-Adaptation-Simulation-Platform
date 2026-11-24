@@ -1,4 +1,4 @@
-"""Training and validation of surrogate models (Stage 13, ADR 0011)."""
+"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroup
 
 from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
+    CURRENT_BUNDLE_FORMAT,
     DEFAULT_MAE_THRESHOLDS,
     AcceptanceCheck,
     SplitReport,
@@ -23,20 +24,26 @@ from app.schemas.surrogate import (
     ValidationReport,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
-from app.services.surrogate.features import WEATHER_FEATURES
+from app.services.surrogate.features import (
+    DERIVED_FEATURES,
+    MATERIAL_QUANTITIES,
+    WEATHER_FEATURES,
+    derived_features,
+    material_quantities,
+)
+from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
 
-BUNDLE_FORMAT = 1
 GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
+CALIBRATION_FRACTION = 0.25
+MIN_CALIBRATION_GROUPS = 3
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
     6: "JJA", 7: "JJA", 8: "JJA", 9: "SON", 10: "SON", 11: "SON",
 }
 
-CALIBRATION_FRACTION = 0.25
-MIN_CALIBRATION_GROUPS = 3
 
 def season_label(month: int, latitude: float) -> str:
     """Northern-hemisphere-equivalent meteorological season."""
@@ -44,8 +51,33 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def feature_columns_for(spec: SurrogateDatasetCreate) -> list[str]:
-    return [*WEATHER_FEATURES, *spec.variable_names]
+def feature_columns_for(spec: SurrogateDatasetCreate, feature_set: str = "base") -> list[str]:
+    columns = [*WEATHER_FEATURES, *spec.variable_names]
+    if feature_set == "physics_informed":
+        columns += list(DERIVED_FEATURES)
+    return columns
+
+
+def material_quantity_frame(spec: SurrogateDatasetCreate) -> pd.DataFrame:
+    materials, _ = sample_materials(spec)
+    return pd.DataFrame([{"material_index": m.index, **material_quantities(m.material)} for m in materials])
+
+
+def add_feature_set(frame: pd.DataFrame, spec: SurrogateDatasetCreate, feature_set: str) -> pd.DataFrame:
+    """Append derived features. `spec` must be the spec that generated `frame` (its Sobol materials)."""
+    if feature_set == "base":
+        return frame
+    quantities = frame[["material_index"]].merge(
+        material_quantity_frame(spec), on="material_index", how="left", validate="many_to_one"
+    )
+    if quantities[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
+        raise ValueError("dataset rows reference materials that the dataset spec does not produce")
+    quantities.index = frame.index
+    derived = derived_features(
+        pd.concat([frame, quantities[list(MATERIAL_QUANTITIES)]], axis=1),
+        person=spec.person, assumptions=spec.environment_assumptions,
+    )
+    return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
 
 
 @dataclass
@@ -82,6 +114,17 @@ def conformal_margin(y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha:
     return float(np.quantile(scores, level, method="higher"))
 
 
+def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
+    if split == "grouped_kfold":
+        return (frame["city_id"].astype(str) + "|" + frame["sample_date"].astype(str)).to_numpy()
+    if split == "leave_one_city":
+        return frame["city_id"].astype(str).to_numpy()
+    if split == "leave_one_season":
+        return np.asarray([season_label(int(m), float(lat))
+                           for m, lat in zip(frame["month"], frame["latitude"])])
+    raise ValueError(f"unknown split {split}")
+
+
 def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
     """Calibrate against unseen cities when possible, otherwise unseen days."""
     cities = frame["city_id"].astype(str).to_numpy()
@@ -113,25 +156,11 @@ def fit_target(features: np.ndarray, target: np.ndarray, training: SurrogateTrai
     )
 
 
-def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
-    if split == "grouped_kfold":
-        return (frame["city_id"].astype(str) + "|" + frame["sample_date"].astype(str)).to_numpy()
-    if split == "leave_one_city":
-        return frame["city_id"].astype(str).to_numpy()
-    if split == "leave_one_season":
-        return np.asarray([season_label(int(m), float(lat))
-                           for m, lat in zip(frame["month"], frame["latitude"])])
-    raise ValueError(f"unknown split {split}")
-
-
 def _folds(groups: np.ndarray, split: str) -> list[tuple[np.ndarray, np.ndarray]]:
     distinct = len(np.unique(groups))
     if distinct < 2:
         return []
-    if split == "grouped_kfold":
-        splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct))
-    else:
-        splitter = LeaveOneGroupOut()
+    splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct)) if split == "grouped_kfold" else LeaveOneGroupOut()
     return list(splitter.split(groups, groups=groups))
 
 
@@ -163,17 +192,15 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
             estimator = fit_target(features[train_index], observed[t][train_index], training, fold_groups)
             out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index]))
 
-    group_mae: dict[str, dict[str, float]] = {}
-    for group in np.unique(groups):
-        mask = groups == group
-        group_mae[str(group)] = {
-            t: round(float(np.mean(np.abs(observed[t][mask] - out_of_fold[t][0][mask]))), 6)
+    group_mae = {
+        str(group): {
+            t: round(float(np.mean(np.abs(observed[t][groups == group] - out_of_fold[t][0][groups == group]))), 6)
             for t in targets
         }
-
+        for group in np.unique(groups)
+    }
     return SplitReport(
-        split=split,
-        fold_count=len(folds),
+        split=split, fold_count=len(folds),
         metrics=[target_metrics(t, observed[t], *out_of_fold[t]) for t in targets],
         group_mae=group_mae,
     )
@@ -197,6 +224,7 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
 
 
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate) -> dict[str, tuple[float, float]]:
+    """Domain box: weather features and variable bounds only (derived features are functions of these)."""
     ranges: dict[str, tuple[float, float]] = {}
     for column in WEATHER_FEATURES:
         values = frame[column].dropna()
@@ -232,18 +260,20 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        training: SurrogateTrainingCreate, *,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
-    frame = prepare_frame(frame, spec, training)
-    columns = feature_columns_for(spec)
+    frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
+    columns = feature_columns_for(spec, training.feature_set)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
-    final_groups = calibration_groups(frame)
-    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training, final_groups)
-                  for t in targets}
+
     splits = [
         report for split in training.validation_splits
         if (report := cross_validate(frame, features, targets, training, split)) is not None
     ]
-    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training) for t in targets}
+
+    # Stage 14 fix: the deployed estimators are calibrated exactly like the CV folds.
+    # Stage 13 refitted them without groups afterwards, so every bundle had margin = 0.
+    groups = calibration_groups(frame)
+    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training, groups) for t in targets}
 
     timing = features[:TIMING_ROWS]
     timer = perf_counter()
@@ -265,13 +295,15 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         prediction_microseconds_per_row=round(per_row, 3),
         physics_seconds_per_simulation=physics_seconds_per_simulation,
         sklearn_version=sklearn.__version__,
+        feature_set=training.feature_set,
+        conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
     )
     return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec))
 
 
 def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
                         frame: pd.DataFrame) -> list[TargetMetrics]:
-    """Metrics of a trained bundle on an independent dataset (temporal hold-out)."""
+    """Metrics of a trained bundle on an independent, already feature-augmented dataset."""
     features = frame[columns].to_numpy(dtype=float)
     results = []
     for target, estimator in estimators.items():
@@ -284,11 +316,12 @@ def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[st
 def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
                  training: SurrogateTrainingCreate, model_id: str, dataset_id: str | None) -> dict:
     return {
-        "format": BUNDLE_FORMAT,
+        "format": CURRENT_BUNDLE_FORMAT,
         "model_id": model_id,
         "dataset_id": dataset_id,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
+        "feature_set": training.feature_set,
         "targets": list(outcome.estimators),
         "estimators": outcome.estimators,
         "feature_columns": outcome.feature_columns,

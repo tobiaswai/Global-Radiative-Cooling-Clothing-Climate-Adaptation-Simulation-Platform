@@ -51,6 +51,22 @@ export type GlobalCity = {
 };
 
 
+export type HeatStressSummary = {
+  skin_threshold_c: number;
+  core_threshold_c: number;
+  total_weighted_days: number;
+  control_skin_excess_degree_hours: number;
+  rc_skin_excess_degree_hours: number;
+  skin_excess_degree_hours_avoided: number;
+  skin_excess_reduction_percent: number | null;
+  control_core_excess_degree_hours: number;
+  rc_core_excess_degree_hours: number;
+  core_excess_degree_hours_avoided: number;
+  control_core_exceedance_days: number;
+  rc_core_exceedance_days: number;
+};
+
+
 export type GlobalBatchCreate = {
   name: string;
   city_ids: string[];
@@ -89,6 +105,9 @@ export type GlobalBatchCreate = {
 
   exposure_match_mode: ExposureMatchMode;
 
+  skin_threshold_c: number;
+  core_threshold_c: number;
+
   person: PersonInput;
   control_material: MaterialInput;
   rc_material: MaterialInput;
@@ -115,8 +134,16 @@ export type DailyAdaptationResult = {
   maximum_skin_improvement_c: number;
 
   weather_from_cache: boolean;
-  mean_sky_temperature_c?: number | null; 
+  mean_sky_temperature_c?: number | null;
   mean_surround_temperature_c?: number | null;
+
+  // Heat-stress sample fields (Step 3.1 / SAMPLE_FIELDS)
+  control_skin_excess_degree_hours?: number | null;
+  rc_skin_excess_degree_hours?: number | null;
+  skin_excess_degree_hours_avoided?: number | null;
+  control_core_excess_degree_hours?: number | null;
+  rc_core_excess_degree_hours?: number | null;
+  control_core_exceeded?: number | null;
 };
 
 
@@ -132,7 +159,7 @@ export type MonthlyAdaptationResult = {
 
   exposure_coverage_percent: number;
   skipped_weighted_days?: number;
-  
+
   climate_adaptation_rate_percent:
     | number
     | null;
@@ -166,6 +193,14 @@ export type MonthlyAdaptationResult = {
   beneficial?:
     | boolean
     | null;
+
+  // Heat-stress monthly fields (Step 3.1 / MONTHLY_FIELDS)
+  control_skin_excess_degree_hours?: number | null;
+  rc_skin_excess_degree_hours?: number | null;
+  skin_excess_degree_hours_avoided?: number | null;
+  control_core_excess_degree_hours?: number | null;
+  rc_core_excess_degree_hours?: number | null;
+  control_core_exceedance_days?: number | null;
 };
 
 
@@ -333,6 +368,9 @@ export type GlobalCityResult = {
   heatwave_analysis_available?: boolean | null;
   heatwave_unavailable_reason?: string | null;
   heatwave_temperature_basis?: string | null;
+
+  // Heat-stress summary (Stage 6.1)
+  heat_stress?: HeatStressSummary | null;
 };
 
 
@@ -528,6 +566,14 @@ export type GeoJsonFeatureProperties = {
     | null;
 
   longest_heatwave_days:
+    | number
+    | null;
+
+  skin_excess_degree_hours_avoided?:
+    | number
+    | null;
+
+  skin_excess_reduction_percent?:
     | number
     | null;
 };

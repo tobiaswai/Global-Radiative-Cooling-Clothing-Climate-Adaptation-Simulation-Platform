@@ -18,6 +18,7 @@ export type SurrogateModel = {
   accepted: boolean; targets: MetricName[]; model_version: string; parameter_fingerprint: string;
   stale: boolean; headline_mae: Partial<Record<MetricName, number>>;
   error_message: string | null; created_at: string; updated_at: string; completed_at: string | null;
+  bundle_format: number | null; outdated: boolean;
 };
 
 export type TargetMetrics = {
@@ -33,6 +34,7 @@ export type ValidationReport = {
   passed: boolean; nominal_interval_coverage: number; training_seconds: number;
   prediction_microseconds_per_row: number; physics_seconds_per_simulation: number | null;
   sklearn_version: string;
+  feature_set: string; conformal_margins: Record<string, number>;
 };
 
 export type SurrogateModelDetail = SurrogateModel & {

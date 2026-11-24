@@ -103,7 +103,11 @@ class Settings(BaseSettings):
     CHECKPOINT_EVERY_MONTHS: int = 1         # 目前每月一筆
     # Stage 13 surrogate datasets and model artifacts
     surrogate_directory: Path = BACKEND_DIRECTORY / "data" / "surrogate"
-
+    # Stage 14: recovery of surrogate work whose worker died
+    SURROGATE_CHUNK_TIMEOUT_SECONDS: int = 3 * 3600
+    SURROGATE_CHUNK_MAX_ATTEMPTS: int = 4
+    SURROGATE_TRAINING_TIMEOUT_SECONDS: int = 6 * 3600
+    SURROGATE_REAPER_INTERVAL_SECONDS: int = 600
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

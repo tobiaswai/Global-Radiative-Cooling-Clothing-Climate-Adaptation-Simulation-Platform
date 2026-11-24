@@ -93,3 +93,5 @@ class SurrogateModel(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stage 14: None for artifacts written before format 2 (no conformal calibration).
+    bundle_format: Mapped[int | None] = mapped_column(Integer, nullable=True)

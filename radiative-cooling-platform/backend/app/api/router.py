@@ -4,7 +4,7 @@
 from fastapi import APIRouter
 
 from app.api import (benchmarks, global_batches, materials, model, ops, optimizations,
-                     simulations, surrogates, weather)
+                     simulations, surrogates, weather, comparisons)
 
 api_router = APIRouter()
 
@@ -18,5 +18,6 @@ for router in (
     ops.router,
     optimizations.router,
     surrogates.router,
+    comparisons.router,
 ):
     api_router.include_router(router)

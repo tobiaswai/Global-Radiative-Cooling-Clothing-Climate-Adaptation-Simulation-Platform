@@ -84,6 +84,160 @@
           "title": "ActivityPreset",
           "type": "object"
         },
+        "BatchComparisonMember": {
+          "properties": {
+            "completed_city_count": {
+              "title": "Completed City Count",
+              "type": "integer"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "environment_label": {
+              "title": "Environment Label",
+              "type": "string"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "met": {
+              "title": "Met",
+              "type": "number"
+            },
+            "model_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "rc_material_name": {
+              "title": "Rc Material Name",
+              "type": "string"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "walking_speed_m_s": {
+              "title": "Walking Speed M S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "status",
+            "created_at",
+            "completed_city_count",
+            "environment_label",
+            "model_version",
+            "rc_material_name",
+            "met",
+            "walking_speed_m_s"
+          ],
+          "title": "BatchComparisonMember",
+          "type": "object"
+        },
+        "BatchComparisonResponse": {
+          "properties": {
+            "baseline_batch_id": {
+              "title": "Baseline Batch Id",
+              "type": "string"
+            },
+            "common_city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Common City Ids",
+              "type": "array"
+            },
+            "members": {
+              "items": {
+                "$ref": "#/components/schemas/BatchComparisonMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "metrics": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Metrics",
+              "type": "array"
+            },
+            "missing_city_ids": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "Missing City Ids",
+              "type": "object"
+            },
+            "rank_agreement": {
+              "items": {
+                "$ref": "#/components/schemas/RankAgreement"
+              },
+              "title": "Rank Agreement",
+              "type": "array"
+            },
+            "request_differences": {
+              "items": {
+                "$ref": "#/components/schemas/RequestDifference"
+              },
+              "title": "Request Differences",
+              "type": "array"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/components/schemas/ComparisonRow"
+              },
+              "title": "Rows",
+              "type": "array"
+            },
+            "summary": {
+              "items": {
+                "$ref": "#/components/schemas/ComparisonSummary"
+              },
+              "title": "Summary",
+              "type": "array"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "baseline_batch_id",
+            "members",
+            "metrics",
+            "common_city_ids",
+            "missing_city_ids",
+            "rows",
+            "summary",
+            "rank_agreement",
+            "request_differences",
+            "warnings"
+          ],
+          "title": "BatchComparisonResponse",
+          "type": "object"
+        },
         "BenchmarkMetric": {
           "properties": {
             "final_difference_c": {
@@ -608,6 +762,111 @@
           "title": "ClothingSummary",
           "type": "object"
         },
+        "ComparisonRow": {
+          "properties": {
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "deltas": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Deltas",
+              "type": "array"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "city_id",
+            "city_name",
+            "country",
+            "metric",
+            "values",
+            "deltas"
+          ],
+          "title": "ComparisonRow",
+          "type": "object"
+        },
+        "ComparisonSummary": {
+          "properties": {
+            "batch_id": {
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "city_count": {
+              "title": "City Count",
+              "type": "integer"
+            },
+            "mean": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean"
+            },
+            "mean_delta": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Delta"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            }
+          },
+          "required": [
+            "metric",
+            "batch_id",
+            "city_count",
+            "mean",
+            "mean_delta"
+          ],
+          "title": "ComparisonSummary",
+          "type": "object"
+        },
         "DailyAdaptationResult": {
           "properties": {
             "average_core_improvement_c": {
@@ -621,6 +880,39 @@
             "beneficial": {
               "title": "Beneficial",
               "type": "boolean"
+            },
+            "control_core_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Core Excess Degree Hours"
+            },
+            "control_peak_core_temperature_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Peak Core Temperature C"
+            },
+            "control_skin_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Skin Excess Degree Hours"
             },
             "daily_maximum_air_temperature_c": {
               "anyOf": [
@@ -683,6 +975,39 @@
                 }
               ],
               "title": "Mean Surround Temperature C"
+            },
+            "rc_core_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Core Excess Degree Hours"
+            },
+            "rc_peak_core_temperature_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Peak Core Temperature C"
+            },
+            "rc_skin_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Skin Excess Degree Hours"
             },
             "sample_date_local": {
               "format": "date-time",
@@ -1427,6 +1752,13 @@
             "control_material": {
               "$ref": "#/components/schemas/MaterialInput"
             },
+            "core_threshold_c": {
+              "default": 38.0,
+              "maximum": 41.0,
+              "minimum": 36.5,
+              "title": "Core Threshold C",
+              "type": "number"
+            },
             "daily_stride_days": {
               "default": 1,
               "maximum": 7.0,
@@ -1575,6 +1907,13 @@
               "minimum": 1.0,
               "title": "Sample Days Per Month",
               "type": "integer"
+            },
+            "skin_threshold_c": {
+              "default": 35.0,
+              "maximum": 42.0,
+              "minimum": 30.0,
+              "title": "Skin Threshold C",
+              "type": "number"
             },
             "start_month": {
               "default": 1,
@@ -2324,6 +2663,16 @@
               ],
               "title": "Exposure Coverage Percent"
             },
+            "heat_stress": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HeatStressSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "heatwave_analysis_available": {
               "anyOf": [
                 {
@@ -2625,6 +2974,82 @@
             }
           },
           "title": "HTTPValidationError",
+          "type": "object"
+        },
+        "HeatStressSummary": {
+          "description": "Annual heat-stress outcome under the configured daily exposure (ADR 0013).",
+          "properties": {
+            "control_core_exceedance_days": {
+              "title": "Control Core Exceedance Days",
+              "type": "integer"
+            },
+            "control_core_excess_degree_hours": {
+              "title": "Control Core Excess Degree Hours",
+              "type": "number"
+            },
+            "control_skin_excess_degree_hours": {
+              "title": "Control Skin Excess Degree Hours",
+              "type": "number"
+            },
+            "core_excess_degree_hours_avoided": {
+              "title": "Core Excess Degree Hours Avoided",
+              "type": "number"
+            },
+            "core_threshold_c": {
+              "title": "Core Threshold C",
+              "type": "number"
+            },
+            "rc_core_exceedance_days": {
+              "title": "Rc Core Exceedance Days",
+              "type": "integer"
+            },
+            "rc_core_excess_degree_hours": {
+              "title": "Rc Core Excess Degree Hours",
+              "type": "number"
+            },
+            "rc_skin_excess_degree_hours": {
+              "title": "Rc Skin Excess Degree Hours",
+              "type": "number"
+            },
+            "skin_excess_degree_hours_avoided": {
+              "title": "Skin Excess Degree Hours Avoided",
+              "type": "number"
+            },
+            "skin_excess_reduction_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Skin Excess Reduction Percent"
+            },
+            "skin_threshold_c": {
+              "title": "Skin Threshold C",
+              "type": "number"
+            },
+            "total_weighted_days": {
+              "title": "Total Weighted Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "skin_threshold_c",
+            "core_threshold_c",
+            "total_weighted_days",
+            "control_skin_excess_degree_hours",
+            "rc_skin_excess_degree_hours",
+            "skin_excess_degree_hours_avoided",
+            "skin_excess_reduction_percent",
+            "control_core_excess_degree_hours",
+            "rc_core_excess_degree_hours",
+            "core_excess_degree_hours_avoided",
+            "control_core_exceedance_days",
+            "rc_core_exceedance_days"
+          ],
+          "title": "HeatStressSummary",
           "type": "object"
         },
         "HeatwaveEvent": {
@@ -4112,6 +4537,39 @@
               ],
               "title": "Climate Adaptation Rate Percent"
             },
+            "control_core_exceedance_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Core Exceedance Days"
+            },
+            "control_core_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Core Excess Degree Hours"
+            },
+            "control_skin_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Skin Excess Degree Hours"
+            },
             "eligible_sample_count": {
               "default": 0,
               "title": "Eligible Sample Count",
@@ -4154,6 +4612,39 @@
               "minimum": 1.0,
               "title": "Month",
               "type": "integer"
+            },
+            "rc_core_exceedance_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Core Exceedance Days"
+            },
+            "rc_core_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Core Excess Degree Hours"
+            },
+            "rc_skin_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Skin Excess Degree Hours"
             },
             "representative_date_local": {
               "anyOf": [
@@ -5340,6 +5831,41 @@
           "title": "PrototypeBenchmarkOutput",
           "type": "object"
         },
+        "RankAgreement": {
+          "properties": {
+            "batch_id": {
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "city_count": {
+              "title": "City Count",
+              "type": "integer"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "spearman": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Spearman"
+            }
+          },
+          "required": [
+            "metric",
+            "batch_id",
+            "city_count",
+            "spearman"
+          ],
+          "title": "RankAgreement",
+          "type": "object"
+        },
         "ReferencePortParity": {
           "description": "Port vs. library after 60 minutes (the only duration the library runs).",
           "properties": {
@@ -5372,6 +5898,25 @@
             "maximum_absolute_difference_c"
           ],
           "title": "ReferencePortParity",
+          "type": "object"
+        },
+        "RequestDifference": {
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "values": {
+              "items": {},
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "field",
+            "values"
+          ],
+          "title": "RequestDifference",
           "type": "object"
         },
         "RequirementCell": {
@@ -7062,6 +7607,17 @@
               "title": "Base Parameters",
               "type": "object"
             },
+            "bundle_format": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bundle Format"
+            },
             "completed_at": {
               "anyOf": [
                 {
@@ -7134,6 +7690,11 @@
             "name": {
               "title": "Name",
               "type": "string"
+            },
+            "outdated": {
+              "default": false,
+              "title": "Outdated",
+              "type": "boolean"
             },
             "parameter_fingerprint": {
               "title": "Parameter Fingerprint",
@@ -7262,6 +7823,17 @@
               "title": "Accepted",
               "type": "boolean"
             },
+            "bundle_format": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bundle Format"
+            },
             "completed_at": {
               "anyOf": [
                 {
@@ -7319,6 +7891,11 @@
             "name": {
               "title": "Name",
               "type": "string"
+            },
+            "outdated": {
+              "default": false,
+              "title": "Outdated",
+              "type": "boolean"
             },
             "parameter_fingerprint": {
               "title": "Parameter Fingerprint",
@@ -7546,6 +8123,15 @@
           "properties": {
             "dataset_id": {
               "title": "Dataset Id",
+              "type": "string"
+            },
+            "feature_set": {
+              "default": "physics_informed",
+              "enum": [
+                "base",
+                "physics_informed"
+              ],
+              "title": "Feature Set",
               "type": "string"
             },
             "l2_regularization": {
@@ -7953,12 +8539,24 @@
               "title": "Acceptance",
               "type": "array"
             },
+            "conformal_margins": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Conformal Margins",
+              "type": "object"
+            },
             "feature_columns": {
               "items": {
                 "type": "string"
               },
               "title": "Feature Columns",
               "type": "array"
+            },
+            "feature_set": {
+              "default": "base",
+              "title": "Feature Set",
+              "type": "string"
             },
             "nominal_interval_coverage": {
               "title": "Nominal Interval Coverage",
@@ -8509,6 +9107,122 @@
           "summary": "Compare With Gagge",
           "tags": [
             "benchmarks"
+          ]
+        }
+      },
+      "/api/v1/comparisons/global-batches": {
+        "get": {
+          "operationId": "compare_global_batches_api_v1_comparisons_global_batches_get",
+          "parameters": [
+            {
+              "description": "comma-separated batch ids",
+              "in": "query",
+              "name": "ids",
+              "required": true,
+              "schema": {
+                "description": "comma-separated batch ids",
+                "title": "Ids",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "baseline",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Baseline"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/BatchComparisonResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Compare Global Batches",
+          "tags": [
+            "comparisons"
+          ]
+        }
+      },
+      "/api/v1/comparisons/global-batches/export": {
+        "get": {
+          "operationId": "export_global_batch_comparison_api_v1_comparisons_global_batches_export_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "ids",
+              "required": true,
+              "schema": {
+                "title": "Ids",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "baseline",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Baseline"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Global Batch Comparison",
+          "tags": [
+            "comparisons"
           ]
         }
       },
@@ -9993,6 +10707,46 @@
             }
           },
           "summary": "Cancel Optimization",
+          "tags": [
+            "optimizations"
+          ]
+        }
+      },
+      "/api/v1/optimizations/{job_id}/export": {
+        "get": {
+          "operationId": "export_optimization_api_v1_optimizations__job_id__export_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "job_id",
+              "required": true,
+              "schema": {
+                "title": "Job Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Optimization",
           "tags": [
             "optimizations"
           ]

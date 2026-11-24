@@ -67,6 +67,7 @@ ANNUAL_METRIC_KEYS = (
     "heatwave_event_count",
     "longest_heatwave_days",
     "heatwave_events",
+    "heat_stress",
 )
 
 

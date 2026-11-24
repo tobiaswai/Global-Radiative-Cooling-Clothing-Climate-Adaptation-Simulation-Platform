@@ -53,4 +53,9 @@ celery_app.conf.beat_schedule = {
         "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
+        "reap-stuck-surrogate-work": {
+        "task": "surrogate.reap_stuck",
+        "schedule": settings.SURROGATE_REAPER_INTERVAL_SECONDS,
+        "options": {"queue": "default"},
+    },
 }

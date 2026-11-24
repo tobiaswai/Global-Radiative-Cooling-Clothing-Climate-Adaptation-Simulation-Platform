@@ -9,6 +9,7 @@ import { BatchReliabilityPanel } from "@/components/global/batch-reliability-pan
 import { CheckpointTimeline } from "@/components/global/checkpoint-timeline";
 import { CityCheckpointList } from "@/components/global/city-checkpoint-list";
 import { DataQualityPanel } from "@/components/global/data-quality-panel";
+import { HeatStressPanel } from "@/components/global/heat-stress-panel";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import {
   cancelGlobalBatch,
@@ -185,6 +186,13 @@ export default function GlobalBatchPage() {
           </div>
 
           <div className="flex flex-wrap gap-3">
+            <Link
+              href={`/global-analysis?from=${batch.id}`}
+              className="rounded-lg border border-slate-700 px-5 py-2 text-slate-200 hover:bg-slate-800"
+            >
+              Duplicate &amp; edit
+            </Link>
+
             {canRetry && (
               <button
                 type="button"
@@ -299,6 +307,7 @@ export default function GlobalBatchPage() {
                   <th className="px-4 py-4">Mean Skin</th>
                   <th className="px-4 py-4">P90 Skin</th>
                   <th className="px-4 py-4">P95 Skin</th>
+                  <th className="px-4 py-4">Skin °C·h avoided</th>
                   <th className="px-4 py-4">Heatwaves</th>
                   <th className="px-4 py-4">Samples</th>
                 </tr>
@@ -427,6 +436,10 @@ function CityResultRow({
       <td className="px-4 py-4">{formatNumber(result.skin_improvement_p95_c, " °C")}</td>
 
       <td className="px-4 py-4">
+        {formatNumber(result.heat_stress?.skin_excess_degree_hours_avoided ?? null, " °C·h")}
+      </td>
+
+      <td className="px-4 py-4">
         {result.heatwave_event_count ?? "—"}
         {result.longest_heatwave_days !== null && (
           <p className="mt-1 text-xs text-slate-500">Longest: {result.longest_heatwave_days} days</p>
@@ -509,6 +522,8 @@ function CityDetailPanel({
       </div>
 
       <MonthlyResultsTable result={result} />
+
+      <HeatStressPanel stress={result.heat_stress} />
 
       <CityCheckpointList
         batchId={batchId}

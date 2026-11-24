@@ -9,6 +9,9 @@ backend/docs/acceptance/stage-10-spectral/optimization-summary.json
 backend/docs/acceptance/stage-10-spectral/optimization-summary.md
 backend/docs/acceptance/stage-11-radiant/optimization-summary.json
 backend/docs/acceptance/stage-11-radiant/optimization-summary.md
+backend/docs/acceptance/stage-13-surrogate/README.md
+backend/docs/acceptance/stage-13-surrogate/golden-refresh.md
+backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md
 backend/docs/acceptance/stage-2/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
@@ -30,6 +33,8 @@ backend/docs/decisions/0007-two-band-longwave-and-requirement-search.md
 backend/docs/decisions/0008-physical-radiant-environment.md
 backend/docs/decisions/0009-physical-environment-default.md
 backend/docs/decisions/0010-two-zone-garment-longwave.md
+backend/docs/decisions/0011-physics-trained-surrogate.md
+backend/docs/decisions/0012-walking-relative-air-speed.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 backend/tests/__init__.py
@@ -43,6 +48,7 @@ backend/tests/fixtures/dubai_2h/request.json
 backend/tests/fixtures/dubai_2h/request_params.json
 backend/tests/helpers/__init__.py
 backend/tests/helpers/environment.py
+backend/tests/test_activity.py
 backend/tests/test_api.py
 backend/tests/test_batch_single_consistency.py
 backend/tests/test_body.py
@@ -82,6 +88,7 @@ backend/tests/test_solar.py
 backend/tests/test_spectral_summary.py
 backend/tests/test_spectrum_parser.py
 backend/tests/test_stage12_defaults.py
+backend/tests/test_stage13_fixes.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
 backend/tests/test_stage_4_2_sampling.py
@@ -93,6 +100,7 @@ backend/tests/test_stage_4_4_checkpoint.py
 backend/tests/test_stage_8_observability.py
 backend/tests/test_stage_8_resume_benchmark.py
 backend/tests/test_stage_9_leases_and_provenance.py
+backend/tests/test_surrogate_core.py
 backend/tests/test_two_node.py
 backend/tests/test_weather_api.py
 backend/tests/test_weather_extras.py
@@ -17856,6 +17864,61 @@ parameter_fingerprint: 10003d40... -> <fill>
 
 ```
 
+### File: `backend/docs/acceptance/stage-13-surrogate/README.md`
+```markdown
+# Stage 13 acceptance: P0 fixes, walking, physics-trained surrogate
+
+Record raw commands and observed values; an entry without a value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| N0a | Re-run Stage 9 drill 9 (global_large batch, kill -9 worker) | re-queued task on `global_large` | |
+| N0b | Golden refresh (golden-refresh.md) | all temperatures unchanged; version labels changed | |
+| N0c | Export ZIP of a default batch | README shows ground_energy_balance / brutsaert_cloud | |
+| N1 | D3 smoke: create, generate, finalize, train | dataset completed; model completed; report renders | |
+| N2 | D1 generation (16 cities x 12 months x 3 days x 512 materials) | <1 % failed chunks; record rows, simulations, wall time, workers | |
+| N3 | Train M1 on D1; save /report.md as validation-report.md | leave-one-city and leave-one-season meet thresholds -> accepted | |
+| N4 | evaluate_surrogate.py M1 on D2 (2022) | MAE within 1.5x thresholds; coverage >= 0.70 | |
+| N5 | Cost: report µs/material vs physics s/simulation; /predict latency for 42 materials | sweep request < 1 s after weather cache warm | |
+| N6 | Fallback drills: (a) material outside bounds -> source physics; (b) model with passed=false -> physics; (c) bump MODEL_VERSION locally -> stale=true, training refuses dataset (409) | as stated | |
+| N7 | Sweep UI vs physics: 10 random designs, "Verify with physics" | physics value inside interval for >= 7 of 10 | |
+
+If N3 fails: increase material_count to 1024 or sample_days_per_month to 5, or inspect
+per-city MAE in the report (a single extreme city, e.g. Lhasa, may need its own dataset).
+Do not lower thresholds without recording the reason in ADR 0011.
+```
+
+### File: `backend/docs/acceptance/stage-13-surrogate/golden-refresh.md`
+```markdown
+# Stage 13 golden refresh (Dubai 2023-07-15 12:00, 2 h, legacy_stage1)
+
+Causes: MODEL_PARAMETER_SET_VERSION 5.0.0 -> 6.0.0 (label fix, no constant changed in
+Stage 13); MODEL_VERSION 0.10.0 -> 0.11.0 (ADR 0012). The fixture person does not walk.
+
+| metric | before | after | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 2.1232 | <fill> | must be 0 |
+| final_core_temperature_improvement_c | 1.9117 | <fill> | must be 0 |
+| average_skin_temperature_improvement_c | 1.2876 | <fill> | must be 0 |
+
+parameter_fingerprint: 80d30c26... -> <fill>
+```
+
+### File: `backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md`
+```markdown
+# Temporal hold-out – S13-M1 on 2022
+
+Model `e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca`, dataset `b67ab4d9-0b37-4c17-8603-d43b62b5b6b1`, 3072 rows.
+
+| target | n | MAE | threshold | RMSE | R² | coverage |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1073 | 0.05 | 0.2016 | 0.9801 | 0.719 |
+| mean_core_cooling_c | 3072 | 0.0316 | 0.03 | 0.0438 | 0.9851 | 0.697 |
+| skin_excess_degree_hours | 3072 | 0.1321 | 0.1 | 0.1893 | 0.9915 | 0.657 |
+| peak_core_temperature_c | 3072 | 0.0800 | 0.05 | 0.1174 | 0.9898 | 0.643 |
+
+```
+
 ### File: `backend/docs/acceptance/stage-2/golden-refresh.md`
 ```markdown
 # Stage 2 golden refresh (Dubai 2023-07-15 12:00, 2 h)
@@ -19133,77 +19196,128 @@ is what radiates to the sky. A uniform garment must compromise (K3: eps_W 0.5).
 - The ground-facing zone has the same solar optics as the rest of the garment.
 ```
 
-### File: `backend/docs/environment-assumptions.md`
+### File: `backend/docs/decisions/0011-physics-trained-surrogate.md`
 ```markdown
-# Environment assumptions
-
-ERA5 (via Open-Meteo) supplies air temperature, RH, 10 m wind and GHI.
-Everything else the two-node model needs is derived by
-`app/services/environment_model.py` using `EnvironmentAssumptions`, which is
-part of every weather-driven request and echoed in every response.
-
-| field | default | what it controls | status |
-|---|---|---|---|
-| mean_radiant_temperature_method | air_plus_solar_linear | T_mrt = T_air + min(cap, gain·GHI) | assumed (Stage 1 prototype) |
-| solar_mrt_gain_k_per_w_m2 / solar_mrt_gain_cap_k | 0.012 / 15 | slope and cap above | assumed |
-| sky_temperature_method | humidity_offset | T_sky = T_air − (5 + 10·(1−RH)) | assumed |
-| sky_temperature_method = swinbank | — | clear-sky T_sky = 0.0552·T_air[K]^1.5 (Swinbank 1963) | literature |
-| sky_view_factor | 0.5 | share of view occupied by sky | assumed; open site |
-| wind_speed_scaling_factor | 1.0 | 10 m → body height | assumed; 0.67 ≈ log profile to 1.1 m |
-| ground_albedo | 0.2 | reflected-diffuse shortwave term (ADR 0006) | assumed |
-
-What these do **not** represent: cloud-cover dependent sky emissivity, 
-ground surface temperature, urban canyon geometry, solar-altitude dependent f_p
-(the solar term uses GHI only).
-
-Selective emitters (infrared_emissivity_window set, ADR 0007): the sky is split
-into the 8-13 um window, whose emissivity is back-calculated from T_sky above,
-and the rest of the spectrum, treated as a blackbody at T_air. The non-sky part
-of the view is a blackbody at T_mrt in every band. With the default
-air_plus_solar_linear rule, T_mrt can exceed T_air by up to 15 K, which favours
-low out-of-window emissivity; repeat key results with equal_to_air.
-
-# ADR 0008: physical sky and ground temperatures
+# ADR 0011: physics-trained surrogate models
 
 ## Context
-Since Stage 5 the body-incident shortwave (beam, sky diffuse, ground reflected)
-is computed explicitly. The legacy rule T_mrt = T_air + min(15 K, 0.012 GHI)
-still raises the longwave temperature of the non-sky view with GHI, so the
-sun is counted twice and the surroundings act as a hot longwave source.
-Stage 10 experiment G was designed to expose the consequence: optimizers
-favour low (out-of-window) emissivity in Dubai.
+Brief section 4.5: global multi-city x multi-material evaluation is too slow for
+interactive sweeps (~0.05-0.1 s per 2 h simulation). The physics engine stays the
+source of truth; a surrogate only accelerates exploration.
 
 ## Decision
-New, opt-in methods using ERA5 variables available from Open-Meteo:
-- sky_temperature_method = brutsaert_cloud:
-  eps = c + (1 - c) 1.24 (e_a[hPa]/T_a[K])^(1/7), T_sky = eps^(1/4) T_a,
-  c = ERA5 total cloud cover. Consistent with ADR 0007: overcast -> T_sky = T_air.
-- mean_radiant_temperature_method = ground_energy_balance: the non-sky view is
-  the ground surface at the root of
-  (1 - rho_g) GHI + eps_g sigma T_sky^4 = eps_g sigma T_g^4 + h_g (T_g - T_a) + K (T_g - T_soil),
-  h_g = 2.8 + 3.0 v (Watmuff 1977), T_soil = ERA5 0-7 cm layer.
-- Extra Open-Meteo variables are requested only when these methods are active;
-  default requests, caches and payload hashes are byte-identical.
-- Time series record the sky and surroundings temperatures used.
+Dataset
+- Unit: (city, sample day, exposure window, material). Weather days come from the
+  same weighted sampling as optimization (3 days/month default); materials are a
+  scrambled Sobol sample (power of two) over declared decision-variable ranges,
+  shared across all weather samples (crossed design). Impossible garments are dropped.
+- Fixed per dataset ("context", hashed as context_sha256): start hour, duration,
+  output interval, thresholds, person, control garment, fixed fields of the base
+  garment, environment assumptions, variable ranges. A model is only valid in its context.
+- Features: exposure-window means/maxima of the *derived* environment (air T, RH,
+  vapour pressure, body-height wind, GHI, DNI, DHI, modelled T_sky and T_surround)
+  plus the material variables. No city id or latitude: the model must generalise
+  through weather, which leave-one-city validation tests.
+- Labels: the nine EvaluationMetrics of the candidate vs the control (compute_metrics).
+- Generation is chunked by (city, month), written as Parquet with SHA-256, and
+  stamped with MODEL_VERSION and parameter_fingerprint.
+
+Model
+- scikit-learn HistGradientBoostingRegressor per target: squared-error point model
+  plus quantile models (default 0.1 / 0.9), widened by split-conformal calibration
+  (CQR) on ~25 % held-out training cities; lower <= point <= upper enforced.
+- Validation: grouped k-fold by (city, day), leave-one-city, leave-one-season
+  (hemisphere-adjusted). Acceptance requires, for leave-one-city and leave-one-season,
+  MAE <= per-target threshold and interval coverage >= 0.75 (nominal 0.80).
+- Artifacts: joblib bundle with checksum, feature ranges, context and provenance.
+
+Inference
+- Surrogate output is used ("source = surrogate") only if the model is accepted,
+  not stale (same MODEL_VERSION and parameter_fingerprint) and every feature lies
+  inside the training range. Otherwise the request falls back to physics
+  (bounded per request) or reports "none".
 
 ## Consequences
-- MODEL_PARAMETER_SET_VERSION 6.0.0 (4 constants), MODEL_VERSION 0.9.0.
-  Default trajectories unchanged; fingerprints and checkpoint request hashes change.
-- Defaults are NOT switched. Switching is a Stage 12 decision gated by experiment K.
+- Any physics change invalidates datasets and models automatically (stale flag).
+- Reported conclusions and final material recommendations use physics results.
 
 ## Limitations
-- Steady ground balance: no thermal inertia beyond the 0-7 cm layer, so the
-  afternoon peak is reached too early and the evening ground is too cool.
-- K (surface-soil conductance) is assumed; experiment K4 quantifies its effect.
-- Horizontal open ground only; walls, shading and urban canyons are not modelled.
-- Using ERA5 total cloud cover as the Crawford-Duchon cloud fraction is an approximation.
+- Domain check is a per-feature box, not a density estimate; joint extrapolation
+  inside the box is possible and is quantified only by the validation splits.
+- Conformal calibration assumes held-out cities are exchangeable with new cities;
+  coverage for cities far outside the training climate is not guaranteed.
+- Chunk tasks rely on Celery redelivery (acks_late), not leases; a chunk running longer
+  than the broker visibility timeout can be computed twice (results are identical).
+- joblib artifacts are pickles: only load artifacts produced by this server.
+```
+
+### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
+```markdown
+# ADR 0012: walking speed enters the relative air speed
+
+## Context
+The project brief asks for street-walking scenarios (e.g. two hours in Dubai).
+Until Stage 12 only `met` described activity; the body saw the ambient wind only,
+although walking at 1.1 m/s in still air roughly triples h_c relative to 3.1 W/(m^2 K).
+
+## Decision
+- `PersonInput.walking_speed_m_s` (default 0, <= 2.5 m/s).
+- Relative air speed v_rel = sqrt(v_wind^2 + v_walk^2): the RMS relative speed for a
+  walking direction uniformly distributed against the wind. It replaces the wind in
+  h_c, Re,a (through h_c) and w_max. The ground balance keeps the ambient wind.
+- Activity presets (standing, slow/moderate/brisk walk) set met and walking speed
+  together; values from ISO 8996:2004 Annex B (to be verified against the standard).
+- Zero walking returns the wind speed exactly, so existing results are bit-identical.
+
+## Consequences
+- MODEL_VERSION 0.11.0; parameter registry unchanged (6.0.0 after the Stage 13 version fix).
+- Checkpoints of earlier versions are not resumable (model_version differs).
+- Must precede the surrogate dataset (ADR 0011).
+
+## Limitations
+- Clothing pumping (reduced insulation and evaporative resistance when walking),
+  body-segment swing and solar-geometry changes with heading are not modelled.
+- A fixed heading against the wind would give |v_wind - v_walk|; the RMS form is a
+  direction-averaged approximation.
+```
+
+### File: `backend/docs/environment-assumptions.md`
+```markdown
+# Environment assumptions (Stage 12 defaults, ADR 0009)
+
+ERA5 via Open-Meteo supplies air temperature, RH, 10 m wind, GHI, DNI, DHI and,
+for the default physical environment, total cloud cover and 0-7 cm soil temperature.
+`app/services/environment_model.py` derives the remaining boundary conditions from
+`EnvironmentAssumptions`, which is stored with every request and echoed in every result.
+
+| field | default | controls | status |
+|---|---|---|---|
+| mean_radiant_temperature_method | ground_energy_balance | non-sky longwave temperature = ground surface balance | ADR 0008 |
+| sky_temperature_method | brutsaert_cloud | T_sky from Brutsaert + ERA5 cloud cover | ADR 0008 |
+| ground_emissivity | 0.95 | ground longwave emissivity | assumed |
+| ground_soil_conductance_w_m2k | 15 | surface - 0-7 cm soil coupling | assumed |
+| ground_albedo | 0.2 | reflected shortwave on body and ground absorption | assumed |
+| sky_view_factor | 0.5 | sky share of the view; zone areas of two-zone garments | assumed |
+| zone_view_separation | 0.5 | hemisphere separation of two-zone garments | assumed (ADR 0010) |
+| wind_speed_scaling_factor | 1.0 | 10 m wind -> body height | assumed |
+| radiation_time_convention | instantaneous_linear | hourly irradiance interpolation | approximation |
+
+Presets: `open_ground_physical` (default) and `legacy_stage1`
+(air_plus_solar_linear + humidity_offset). Requests stored without
+`environment_assumptions` are loaded as `legacy_stage1`.
+
+Walking (Stage 13, ADR 0012) changes the relative air speed at the body only;
+the ground balance keeps using the ambient wind.
+
+Not represented: urban canyons and shading, ground thermal inertia below 0-7 cm,
+measured downwelling longwave, angle-dependent projected area factor.
 ```
 
 ### File: `backend/docs/model-parameters.md`
 ```markdown
 # Model parameters
 
-Parameter set version: `5.0.0`  
+Parameter set version: `6.0.0`  
 SHA-256: `4e08b169ffe11abb73de5a6b130c0cca4a5880cd848c2f6f9f3e42c189ab524c`
 
 Generated by `scripts/render_model_parameters_doc.py`. Do not edit by hand.
@@ -19760,8 +19874,8 @@ def test_creates_missing_parent_directories(
     }
   ],
   "duration_minutes": 120,
-  "model_version": "0.10.0",
-  "parameter_fingerprint": "80d30c26549f43a45fa553e843ea2b1a73788bf23819c0b72b8fb9d3d6103e7b",
+  "model_version": "0.11.0",
+  "parameter_fingerprint": "11af93da5f589d89b6bb51fe23d7ecdae3caf3c8bba0c262b92089ade126795b",
   "parameter_snapshot": {
     "environment_assumptions": {
       "fixed_sky_offset_k": 15.0,
@@ -19780,7 +19894,7 @@ def test_creates_missing_parent_directories(
       "zone_view_separation": 0.5
     },
     "model_parameter_set_sha256": "4e08b169ffe11abb73de5a6b130c0cca4a5880cd848c2f6f9f3e42c189ab524c",
-    "model_parameter_set_version": "5.0.0",
+    "model_parameter_set_version": "6.0.0",
     "model_parameters": {
       "atmospheric_window_lower_um": 8.0,
       "atmospheric_window_upper_um": 13.0,
@@ -20058,6 +20172,51 @@ def make_fake_fetch(weather: WeatherTimeSeries, assumptions: EnvironmentAssumpti
         return with_physical_series(weather) if extra_variables else weather
 
     return fake
+```
+
+### File: `backend/tests/test_activity.py`
+```python
+import numpy as np
+import pytest
+
+from app.schemas.activity import ACTIVITY_PRESETS
+from app.schemas.simulation import PersonInput
+from app.services.two_node import calculate_fluxes, relative_air_speed_m_s, simulate_material
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("wind", [0.0, 0.37, 1.5, 6.17])
+def test_zero_walking_returns_wind_exactly(wind):
+    assert relative_air_speed_m_s(wind, 0.0) == wind
+
+
+@pytest.mark.unit
+def test_relative_speed_is_rms_over_walking_direction():
+    wind, walk = 2.0, 1.2
+    angle = np.linspace(0.0, 2.0 * np.pi, 200_000, endpoint=False)
+    rms = np.sqrt(np.mean((wind - walk * np.cos(angle)) ** 2 + (walk * np.sin(angle)) ** 2))
+    assert relative_air_speed_m_s(wind, walk) == pytest.approx(rms, rel=1e-6)
+
+
+@pytest.mark.unit
+def test_walking_in_still_air_raises_evaporative_capacity(environment, person, control_material):
+    still = environment.model_copy(update={"wind_speed_m_s": 0.0})
+    standing = calculate_fluxes(36.8, 33.7, still, person, control_material)
+    walking = calculate_fluxes(36.8, 33.7, still, person.model_copy(update={"walking_speed_m_s": 1.11}), control_material)
+    assert walking.maximum_evaporation > standing.maximum_evaporation
+
+
+@pytest.mark.unit
+def test_walking_is_recorded(environment, person, control_material):
+    result = simulate_material(30, 5, environment, person.model_copy(update={"walking_speed_m_s": 1.0}), control_material)
+    assert result.body.walking_speed_m_s == 1.0
+    assert any("walking" in note for note in result.assumptions_applied)
+
+
+@pytest.mark.unit
+def test_presets_are_valid_person_inputs():
+    for preset in ACTIVITY_PRESETS.values():
+        PersonInput(met=preset.met, walking_speed_m_s=preset.walking_speed_m_s)
 ```
 
 ### File: `backend/tests/test_api.py`
@@ -21104,6 +21263,16 @@ def test_environment_presets_are_mirrored():
     text = _read("environment-assumptions.ts")
     for name in ENVIRONMENT_PRESETS:
         assert re.search(rf"\b{name}\b", text), f"preset {name} missing in frontend"
+        
+@pytest.mark.unit
+def test_activity_presets_are_mirrored():
+    from app.schemas.activity import ACTIVITY_PRESETS
+    text = _read("activity-presets.ts")
+    for name, preset in ACTIVITY_PRESETS.items():
+        match = re.search(rf"{name}:\s*\{{[^}}]*met:\s*([0-9.]+),\s*walking_speed_m_s:\s*([0-9.]+)", text)
+        assert match, name
+        assert float(match.group(1)) == pytest.approx(preset.met)
+        assert float(match.group(2)) == pytest.approx(preset.walking_speed_m_s)
 ```
 
 ### File: `backend/tests/test_gagge_benchmark.py`
@@ -21778,13 +21947,14 @@ from app.schemas.provenance import MATERIAL_PHYSICAL_FIELD_ORDER
 from app.schemas.simulation import MaterialInput
 from app.services.material_fields import build_material_field_manifest
 from app.services.planck import broadband_emissivity
+from app.services import model_parameters as mp
 
 
 @pytest.mark.unit
 def test_manifest_covers_every_physical_field_in_order():
     manifest = build_material_field_manifest()
     assert [f.name for f in manifest.fields] == list(MATERIAL_PHYSICAL_FIELD_ORDER)
-    assert manifest.parameter_set_version == "5.0.0"
+    assert manifest.parameter_set_version == mp.MODEL_PARAMETER_SET_VERSION
     assert "absorbed_solar_to_body_fraction" not in [f.name for f in manifest.fields]
 
 @pytest.mark.unit
@@ -22731,6 +22901,7 @@ PERSON_PERTURBATIONS = {
     "initial_core_temperature_c": 37.4,
     "initial_skin_temperature_c": 31.0,
     "position": "sitting",  # Stage 5
+    "walking_speed_m_s": 1.11,
 }
 
 
@@ -24119,6 +24290,69 @@ def test_explicit_stored_assumptions_are_kept():
     ).model_dump(mode="json")
     loaded = load_stored_request(WeatherSimulationRequest, payload)
     assert loaded.environment_assumptions.mean_radiant_temperature_method == "ground_energy_balance"
+```
+
+### File: `backend/tests/test_stage13_fixes.py`
+```python
+from contextlib import nullcontext
+from datetime import timedelta
+from importlib.util import find_spec
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from app.core.time import utc_now
+from app.models.global_batch import GlobalBatchJob, GlobalCityResult
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.global_batch import GlobalBatchCreate
+from app.services import model_parameters as mp
+from app.services.global_batch_export import build_readme_text
+from app.worker import tasks
+
+
+@pytest.mark.integration
+def test_reaper_requeues_city_on_its_batch_queue(db_session, monkeypatch, person, control_material, rc_material):
+    request = GlobalBatchCreate(city_ids=["dubai"], execution_profile="large", person=person,
+                                control_material=control_material, rc_material=rc_material)
+    batch = GlobalBatchJob(id=str(uuid4()), status="running", stage="analyzing_cities", progress=0,
+                           total_city_count=1, request_json=request.model_dump(mode="json"))
+    db_session.add(batch)
+    db_session.flush()
+    city = GlobalCityResult(id=str(uuid4()), batch_id=batch.id, city_id="dubai", city_name="Dubai",
+                            country="UAE", latitude=25.2, longitude=55.3, status="running", stage="x",
+                            progress=10, retry_count=0, lease_owner="dead",
+                            lease_expires_at=utc_now() - timedelta(minutes=10))
+    db_session.add(city)
+    db_session.commit()
+
+    calls: list[dict] = []
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: nullcontext(db_session))
+    monkeypatch.setattr(tasks.run_global_city_analysis_task, "apply_async", lambda **kw: calls.append(kw))
+
+    tasks.reap_expired_leases()
+
+    assert calls == [{"args": [city.id], "queue": "global_large"}]
+
+
+@pytest.mark.unit
+def test_readme_reports_stored_environment():
+    physical = SimpleNamespace(id="b", status="completed",
+                               request_json={"environment_assumptions": EnvironmentAssumptions().model_dump(mode="json")})
+    legacy = SimpleNamespace(id="b", status="completed", request_json={})
+    assert "ground_energy_balance / brutsaert_cloud" in build_readme_text(physical)
+    assert "air_plus_solar_linear / humidity_offset" in build_readme_text(legacy)
+
+
+@pytest.mark.unit
+def test_parameter_set_version_matches_adr_0008():
+    assert mp.MODEL_PARAMETER_SET_VERSION == "6.0.0"
+    assert "brutsaert_coefficient" in mp.MODEL_PARAMETERS
+
+
+@pytest.mark.unit
+def test_stale_environment_module_is_removed():
+    assert find_spec("app.services.environment") is None
 ```
 
 ### File: `backend/tests/test_stage_4_2_export.py`
@@ -25730,6 +25964,203 @@ def test_retry_without_resume_deletes_checkpoint_rows(client, db_session):
     db_session.expire_all()
     assert db_session.scalar(select(GlobalCityCheckpoint).where(GlobalCityCheckpoint.city_result_id == city.id)) is None
     assert db_session.get(GlobalCityResult, city.id).status == "queued"
+```
+
+### File: `backend/tests/test_surrogate_core.py`
+```python
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.optimization import DecisionVariable
+from app.schemas.surrogate import SurrogateDatasetCreate, SurrogatePredictRequest, SurrogateTrainingCreate
+from app.services.optimization import evaluator as evaluator_module
+from app.services.surrogate.features import WEATHER_FEATURES, weather_features
+from app.services.surrogate.generation import LABEL_COLUMNS, frame_columns, generate_chunk
+from app.services.surrogate.inference import domain_violations, predict_from_weather
+from app.services.surrogate.sampling import sample_materials
+from app.services.surrogate.training import build_bundle, season_label, train_and_validate
+from app.services.weather_interpolation import WeatherInterpolator
+from tests.helpers.environment import LEGACY
+from tests.test_stage_8_resume_benchmark import SyntheticWeatherProvider
+
+RHO = DecisionVariable(name="solar_reflectance", lower=0.3, upper=0.98)
+EPS = DecisionVariable(name="infrared_emissivity", lower=0.05, upper=0.99)
+
+
+def make_spec(person, control_material, rc_material, **overrides) -> SurrogateDatasetCreate:
+    payload = dict(city_ids=["dubai", "guangzhou", "lhasa", "sydney"], year=2023, months=[7],
+                   sample_days_per_month=1, local_start_hour=12, duration_minutes=120,
+                   output_interval_minutes=10, person=person, control_material=control_material,
+                   base_material=rc_material, environment_assumptions=LEGACY,
+                   variables=[RHO, EPS], material_count=16)
+    payload.update(overrides)
+    return SurrogateDatasetCreate(**payload)
+
+
+# --- spec, sampling, features ---------------------------------------------
+
+@pytest.mark.unit
+def test_material_count_must_be_power_of_two(person, control_material, rc_material):
+    with pytest.raises(ValidationError, match="power of two"):
+        make_spec(person, control_material, rc_material, material_count=100)
+
+
+@pytest.mark.unit
+def test_sampling_is_deterministic_and_rejects_impossible_garments(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material, material_count=64, variables=[
+        DecisionVariable(name="solar_reflectance", lower=0.5, upper=1.0),
+        DecisionVariable(name="solar_transmittance", lower=0.0, upper=0.5),
+    ])
+    first, rejected = sample_materials(spec)
+    second, _ = sample_materials(spec)
+    assert [m.parameters for m in first] == [m.parameters for m in second]
+    assert rejected > 0 and len(first) + rejected == 64
+    assert all(m.parameters["solar_reflectance"] + m.parameters["solar_transmittance"] <= 1 + 1e-6 for m in first)
+
+
+@pytest.mark.unit
+def test_weather_features_are_complete(hourly_weather):
+    features = weather_features(WeatherInterpolator.from_series(hourly_weather, assumptions=LEGACY), 120)
+    assert set(features) == set(WEATHER_FEATURES)
+    assert features["air_temperature_max_c"] >= features["air_temperature_mean_c"]
+    assert features["sky_temperature_mean_c"] < features["air_temperature_mean_c"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("month", "latitude", "season"),
+                         [(1, 25.0, "DJF"), (1, -33.0, "JJA"), (7, -12.0, "DJF"), (10, 1.0, "SON")])
+def test_season_is_hemisphere_adjusted(month, latitude, season):
+    assert season_label(month, latitude) == season
+
+
+# --- generation (offline physics) -------------------------------------------
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_chunk_generation_is_deterministic(monkeypatch, person, control_material, rc_material):
+    monkeypatch.setattr(evaluator_module, "get_historical_weather_range", SyntheticWeatherProvider())
+    spec = make_spec(person, control_material, rc_material, duration_minutes=60)
+
+    first = await generate_chunk(spec, "dubai", 7)
+    second = await generate_chunk(spec, "dubai", 7)
+
+    assert list(first.frame.columns) == frame_columns(spec)
+    assert len(first.frame) == 16
+    assert np.isfinite(first.frame[list(LABEL_COLUMNS)].to_numpy(dtype=float)).all()
+    assert first.simulation_count == 17
+    pd.testing.assert_frame_equal(first.frame, second.frame)
+
+
+# --- training and inference on a synthetic response surface ------------------
+
+def synthetic_frame(seed: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    rows = []
+    for city, latitude in (("a", 25.0), ("b", 10.0), ("c", -20.0), ("d", 40.0)):
+        for month in range(1, 13):
+            for day in (5, 20):
+                weather = {name: float(rng.normal()) for name in WEATHER_FEATURES}
+                weather["air_temperature_mean_c"] = 30 + 5 * np.sin(month / 12 * 2 * np.pi) * np.sign(latitude) + rng.normal()
+                for index in range(16):
+                    rho, eps = rng.uniform(0.3, 0.98), rng.uniform(0.05, 0.99)
+                    y = 2 * rho + 0.4 * eps + 0.05 * (weather["air_temperature_mean_c"] - 30) + rng.normal(0, 0.02)
+                    rows.append({"city_id": city, "latitude": latitude, "month": month,
+                                 "sample_date": f"2023-{month:02d}-{day:02d}", "weight_days": 15,
+                                 "material_index": index, **weather, "solar_reflectance": rho,
+                                 "infrared_emissivity": eps, **{t: y for t in LABEL_COLUMNS}})
+    return pd.DataFrame(rows)
+
+
+def fast_training(**overrides) -> SurrogateTrainingCreate:
+    payload = dict(dataset_id="d", targets=["mean_skin_cooling_c"], max_iter=60, min_samples_leaf=10,
+                   mae_thresholds={"mean_skin_cooling_c": 0.2})
+    payload.update(overrides)
+    return SurrogateTrainingCreate(**payload)
+
+
+@pytest.mark.unit
+def test_training_reports_all_splits_and_accepts_learnable_surface(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    outcome = train_and_validate(synthetic_frame(), spec, fast_training())
+
+    splits = {s.split: s for s in outcome.report.splits}
+    assert set(splits) == {"grouped_kfold", "leave_one_city", "leave_one_season"}
+    assert splits["leave_one_city"].fold_count == 4
+    assert splits["leave_one_city"].metrics[0].mae < 0.15
+    assert 0.5 < splits["leave_one_city"].metrics[0].interval_coverage <= 1.0
+    assert outcome.report.passed
+    assert outcome.feature_ranges["solar_reflectance"] == (0.3, 0.98)
+
+
+@pytest.fixture
+def bundle(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    outcome = train_and_validate(synthetic_frame(), spec, fast_training(validation_splits=[]))
+    result = build_bundle(outcome, spec=spec, training=fast_training(), model_id="m", dataset_id="d")
+    result["feature_ranges"].update({name: (-1e9, 1e9) for name in WEATHER_FEATURES})
+    return result
+
+
+@pytest.mark.unit
+def test_domain_violations_ignore_missing_features():
+    assert domain_violations({"a": 0.5, "b": float("nan")}, {"a": (0, 1), "b": (0, 1)}) == []
+    assert domain_violations({"a": 1.5}, {"a": (0, 1)}) == ["a"]
+
+
+@pytest.mark.unit
+def test_out_of_domain_point_falls_back_to_physics(bundle, hourly_weather):
+    request = SurrogatePredictRequest(city_id="dubai", sample_date=date(2023, 7, 15), materials=[
+        {"solar_reflectance": 0.9, "infrared_emissivity": 0.9},
+        {"solar_reflectance": 0.995, "infrared_emissivity": 0.9},
+        {"solar_reflectance": 0.9, "made_up": 1.0},
+    ])
+    response = predict_from_weather(bundle=bundle, model_id="m", model_name="t", accepted=True,
+                                    request=request, weather=hourly_weather)
+    inside, outside, invalid = response.predictions
+
+    assert inside.source == "surrogate" and inside.physics is None
+    surrogate = inside.surrogate["mean_skin_cooling_c"]
+    assert surrogate.lower <= surrogate.value <= surrogate.upper
+    assert not outside.within_domain and outside.source == "physics"
+    assert outside.out_of_domain_features == ["solar_reflectance"]
+    assert not invalid.valid and invalid.source == "none"
+    assert response.physics_evaluations == 1
+
+
+@pytest.mark.unit
+def test_rejected_model_never_reports_surrogate_source(bundle, hourly_weather):
+    request = SurrogatePredictRequest(city_id="dubai", sample_date=date(2023, 7, 15),
+                                      materials=[{"solar_reflectance": 0.9, "infrared_emissivity": 0.9}])
+    response = predict_from_weather(bundle=bundle, model_id="m", model_name="t", accepted=False,
+                                    request=request, weather=hourly_weather)
+    assert response.predictions[0].source == "physics"
+    assert any("validation thresholds" in w for w in response.warnings)
+
+
+@pytest.mark.unit
+def test_stale_model_is_flagged(bundle, hourly_weather):
+    stale_bundle = {**bundle, "model_version": "0.0.0"}
+    request = SurrogatePredictRequest(city_id="dubai", sample_date=date(2023, 7, 15),
+                                      materials=[{"solar_reflectance": 0.9, "infrared_emissivity": 0.9}],
+                                      physics_fallback=False)
+    response = predict_from_weather(bundle=stale_bundle, model_id="m", model_name="t", accepted=True,
+                                    request=request, weather=hourly_weather)
+    assert response.stale and response.predictions[0].source == "none"
+    
+from app.services.surrogate.training import conformal_margin
+
+
+@pytest.mark.unit
+def test_conformal_margin_widens_undercovering_interval():
+    y = np.linspace(-1.0, 1.0, 101)
+    lower, upper = np.full(101, -0.5), np.full(101, 0.5)
+    margin = conformal_margin(y, lower, upper, alpha=0.2)
+    covered = np.mean((y >= lower - margin) & (y <= upper + margin))
+    assert margin > 0 and covered >= 0.8
 ```
 
 ### File: `backend/tests/test_two_node.py`

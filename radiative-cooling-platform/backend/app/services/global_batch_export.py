@@ -9,6 +9,22 @@ from app.models.global_batch import (
     GlobalCityResult,
 )
 from app.schemas.environment import LEGACY_PRESET, preset_assumptions
+from app.services.heat_stress import MONTHLY_FIELDS, SAMPLE_FIELDS
+
+HEAT_STRESS_SUMMARY_FIELDS: tuple[str, ...] = (
+    "skin_threshold_c",
+    "core_threshold_c",
+    "control_skin_excess_degree_hours",
+    "rc_skin_excess_degree_hours",
+    "skin_excess_degree_hours_avoided",
+    "skin_excess_reduction_percent",
+    "control_core_excess_degree_hours",
+    "rc_core_excess_degree_hours",
+    "core_excess_degree_hours_avoided",
+    "control_core_exceedance_days",
+    "rc_core_exceedance_days",
+)
+
 
 def get_attribute(
     obj: Any,
@@ -20,6 +36,14 @@ def get_attribute(
         name,
         default,
     )
+
+
+def heat_stress_of(result: Any) -> dict[str, Any]:
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if not isinstance(analytics, dict):
+        return {}
+    return analytics.get("heat_stress") or {}
+
 
 def get_heatwave_events(
     result: GlobalCityResult,
@@ -46,6 +70,7 @@ def get_heatwave_events(
         for event in events
         if isinstance(event, dict)
     ]
+
 
 def build_geojson_properties(
     result: GlobalCityResult,
@@ -157,7 +182,14 @@ def build_geojson_properties(
             "longest_heatwave_days",
             0,
         ),
+        "skin_excess_degree_hours_avoided": heat_stress_of(result).get(
+            "skin_excess_degree_hours_avoided"
+        ),
+        "skin_excess_reduction_percent": heat_stress_of(result).get(
+            "skin_excess_reduction_percent"
+        ),
     }
+
 
 def build_batch_geojson(
     batch: GlobalBatchJob,
@@ -302,6 +334,7 @@ def build_city_summary_csv(
             "started_at",
             "completed_at",
             "error_message",
+            *HEAT_STRESS_SUMMARY_FIELDS,
         ]
     )
 
@@ -487,6 +520,10 @@ def build_city_summary_csv(
                     result,
                     "error_message",
                 ),
+                *[
+                    heat_stress_of(result).get(f)
+                    for f in HEAT_STRESS_SUMMARY_FIELDS
+                ],
             ]
         )
 
@@ -517,6 +554,7 @@ def build_monthly_results_csv(
             "average_skin_improvement_c",
             "average_core_improvement_c",
             "maximum_skin_improvement_c",
+            *MONTHLY_FIELDS,
         ]
     )
 
@@ -589,6 +627,10 @@ def build_monthly_results_csv(
                             "improvement_c"
                         )
                     ),
+                    *[
+                        monthly_result.get(f)
+                        for f in MONTHLY_FIELDS
+                    ],
                 ]
             )
 
@@ -704,9 +746,10 @@ def build_sample_results_csv(
             "final_skin_improvement_c",
             "average_core_improvement_c",
             "maximum_skin_improvement_c",
-            "mean_sky_temperature_c", 
+            "mean_sky_temperature_c",
             "mean_surround_temperature_c",
             "weather_from_cache",
+            *SAMPLE_FIELDS,
         ]
     )
 
@@ -807,6 +850,10 @@ def build_sample_results_csv(
                         sample.get("mean_sky_temperature_c"),
                         sample.get("mean_surround_temperature_c"),
                         sample.get("weather_from_cache"),
+                        *[
+                            sample.get(f)
+                            for f in SAMPLE_FIELDS
+                        ],
                     ]
                 )
 
@@ -897,6 +944,7 @@ def build_heatwave_events_csv(
             )
 
     return output.getvalue()
+
 
 def build_city_result_json(
     result: GlobalCityResult,
@@ -1106,7 +1154,9 @@ def build_city_result_json(
             result,
             "completed_at",
         ),
+        "heat_stress": heat_stress_of(result) or None,
     }
+
 
 def build_batch_json(
     batch: GlobalBatchJob,
@@ -1364,6 +1414,7 @@ def build_batch_export_zip(
         )
 
     return memory_file.getvalue()
+
 
 def stored_environment(request: dict[str, Any]) -> dict[str, Any]:
     """Environment assumptions a batch ran with (ADR 0009: missing -> legacy_stage1)."""

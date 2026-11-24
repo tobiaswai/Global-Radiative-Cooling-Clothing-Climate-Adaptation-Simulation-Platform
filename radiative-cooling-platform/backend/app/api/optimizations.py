@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.services.material_resolution import resolve_request_materials
 from app.services.optimization.jobs import optimization_to_detail, optimization_to_response
 from app.services.optimization.search_space import build_search_space
 from app.services.optimization.service import estimate_optimization
+from app.services.optimization.export import build_optimization_export_zip
 from app.worker.celery_app import celery_app
 from app.worker.optimization_tasks import run_optimization_task
 
@@ -117,3 +119,14 @@ def cancel_optimization(job_id: str, session: Session = Depends(get_db)) -> Opti
     session.commit()
     session.refresh(job)
     return optimization_to_response(job, now=db_now(session))
+
+@router.get("/{job_id}/export")
+def export_optimization(job_id: str, session: Session = Depends(get_db)) -> Response:
+    job = session.get(OptimizationJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Optimization job not found")
+    if job.result_json is None:
+        raise HTTPException(status_code=409, detail=f"optimization has no result (status {job.status})")
+    content = build_optimization_export_zip(optimization_to_detail(job, now=db_now(session)))
+    return Response(content=content, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="optimization-{job_id}.zip"'})

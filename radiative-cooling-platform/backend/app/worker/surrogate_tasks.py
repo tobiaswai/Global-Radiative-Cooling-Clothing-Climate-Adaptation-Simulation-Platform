@@ -16,7 +16,7 @@ from sqlalchemy import func, select, update
 from app.core.time import utc_now
 from app.db.session import SessionLocal
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
-from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateTrainingCreate
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT, SurrogateDatasetCreate, SurrogateTrainingCreate
 from app.services.surrogate.context import current_fingerprint
 from app.services.surrogate.dataset_io import (
     chunk_path, dataset_directory, load_frame, model_artifact_path, write_frame, write_json,
@@ -26,6 +26,8 @@ from app.services.surrogate.registry import save_bundle
 from app.services.surrogate.training import build_bundle, train_and_validate
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
+from datetime import timedelta
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -231,9 +233,56 @@ def train_surrogate_task(self, model_id: str) -> dict:
 
     with SessionLocal() as session:
         session.execute(update(SurrogateModel).where(SurrogateModel.id == model_id).values(
-            status="completed", accepted=outcome.report.passed,
+            status="completed", accepted=outcome.report.passed, bundle_format=CURRENT_BUNDLE_FORMAT,
             report_json=outcome.report.model_dump(mode="json"),
             artifact_path=str(path), artifact_sha256=sha, completed_at=func.now(), error_message=None,
         ))
         session.commit()
     return {"model_id": model_id, "status": "completed", "accepted": outcome.report.passed}
+
+@celery_app.task(name="surrogate.reap_stuck")
+def reap_stuck_surrogate_work() -> dict:
+    """Recover chunks and training runs whose worker died (Stage 14).
+
+    Chunks are idempotent (deterministic content, atomic write), so re-queuing a chunk
+    that is in fact still running only costs compute.
+    """
+    now = utc_now()
+    chunk_cutoff = now - timedelta(seconds=settings.SURROGATE_CHUNK_TIMEOUT_SECONDS)
+    training_cutoff = now - timedelta(seconds=settings.SURROGATE_TRAINING_TIMEOUT_SECONDS)
+    requeued: list[str] = []
+    exhausted: set[str] = set()
+
+    with SessionLocal() as session:
+        stuck = session.scalars(
+            select(SurrogateDatasetChunk)
+            .where(SurrogateDatasetChunk.status == "running",
+                   SurrogateDatasetChunk.started_at < chunk_cutoff)
+            .with_for_update(skip_locked=True)
+        ).all()
+        for chunk in stuck:
+            if chunk.attempt < settings.SURROGATE_CHUNK_MAX_ATTEMPTS:
+                chunk.status = "queued"
+                chunk.error_message = f"re-queued by reaper after attempt {chunk.attempt}"
+                requeued.append(chunk.id)
+            else:
+                chunk.status, chunk.completed_at = "failed", now
+                chunk.error_message = f"gave up after {chunk.attempt} attempt(s) without completion"
+                exhausted.add(chunk.dataset_id)
+
+        failed_models = session.scalars(
+            update(SurrogateModel)
+            .where(SurrogateModel.status == "training", SurrogateModel.started_at < training_cutoff)
+            .values(status="failed", completed_at=func.now(),
+                    error_message="training exceeded SURROGATE_TRAINING_TIMEOUT_SECONDS "
+                                  "or its worker died; resubmit")
+            .returning(SurrogateModel.id)
+        ).all()
+        session.commit()
+
+    for chunk_id in requeued:
+        generate_dataset_chunk_task.apply_async(args=[chunk_id], queue=SURROGATE_QUEUE)
+    for dataset_id in exhausted:
+        finalize_dataset(dataset_id)
+    return {"requeued_chunks": requeued, "failed_models": list(failed_models),
+            "finalized_datasets": sorted(exhausted)}

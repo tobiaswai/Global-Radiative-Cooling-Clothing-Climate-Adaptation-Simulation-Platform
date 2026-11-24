@@ -940,3 +940,22 @@ export const predictSurrogate = (body: SurrogatePredictRequest) =>
 export function getSurrogateReportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
 }
+
+import type { BatchComparison } from "@/types/comparison";
+
+function comparisonQuery(ids: string[], baseline?: string | null): string {
+  const parameters = new URLSearchParams({ ids: ids.join(",") });
+  if (baseline) parameters.set("baseline", baseline);
+  return parameters.toString();
+}
+
+export const compareGlobalBatches = (ids: string[], baseline?: string | null) =>
+  getJson<BatchComparison>(`/api/v1/comparisons/global-batches?${comparisonQuery(ids, baseline)}`, "Comparison failed");
+
+export function getComparisonExportUrl(ids: string[], baseline?: string | null): string {
+  return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
+}
+
+export function getOptimizationExportUrl(id: string): string {
+  return `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`;
+}

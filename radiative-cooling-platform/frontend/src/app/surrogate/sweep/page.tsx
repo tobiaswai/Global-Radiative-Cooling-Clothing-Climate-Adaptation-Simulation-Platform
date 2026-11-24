@@ -51,7 +51,7 @@ function SweepContent() {
     Promise.all([listSurrogateModels(), getCities()])
       .then(([modelList, cityList]) => {
         if (disposed) return;
-        const usable = modelList.items.filter((m) => m.status === "completed");
+        const usable = modelList.items.filter((m) => m.status === "completed" && !m.outdated);
         setModels(usable);
         setCities(cityList);
         setSelectedId((current) => current ?? usable.find((m) => m.accepted)?.id ?? usable[0]?.id ?? null);
