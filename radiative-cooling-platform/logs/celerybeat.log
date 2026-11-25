@@ -3015,3 +3015,6 @@
 [2026-11-25 10:48:36,942: INFO/MainProcess] Scheduler: Sending due task reap-expired-job-leases (simulation.reap_expired_leases)
 [2026-11-25 10:48:37,141: INFO/MainProcess] Scheduler: Sending due task reap-expired-city-leases (global_batch.reap_expired_leases)
 [2026-11-25 10:48:37,177: INFO/MainProcess] Scheduler: Sending due task reap-expired-optimization-leases (optimization.reap_expired_leases)
+[2026-11-25 10:49:36,942: INFO/MainProcess] Scheduler: Sending due task reap-expired-job-leases (simulation.reap_expired_leases)
+[2026-11-25 10:49:37,141: INFO/MainProcess] Scheduler: Sending due task reap-expired-city-leases (global_batch.reap_expired_leases)
+[2026-11-25 10:49:37,178: INFO/MainProcess] Scheduler: Sending due task reap-expired-optimization-leases (optimization.reap_expired_leases)
