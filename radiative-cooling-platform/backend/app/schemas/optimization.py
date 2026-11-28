@@ -84,6 +84,7 @@ ObjectiveName = Literal[
 OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
 LeaseState = Literal["none", "live", "expired"]
 ObjectiveTrend = Literal["improves", "worsens", "flat", "mixed"]
+InitializationStrategy = Literal["latinhypercube", "surrogate"]
 
 
 class DecisionVariable(BaseModel):
@@ -160,7 +161,12 @@ class OptimizationCreate(BaseModel):
     )
 
     requirement_map: RequirementMapSpec | None = Field(default_factory=RequirementMapSpec)
-
+    # Stage 15 (ADR 0015): where DE starts. Physics still evaluates every member.
+    initialization: InitializationStrategy = "latinhypercube"
+    surrogate_model_id: str | None = None
+    surrogate_candidate_count: int = Field(default=1024, ge=64, le=8192)
+    surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
+    
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
         self.city_id = self.city_id.strip().lower()
@@ -197,6 +203,16 @@ class OptimizationCreate(BaseModel):
 
     def samples_per_month(self, month: int) -> int:
         return min(self.sample_days_per_month, calendar.monthrange(self.year, month)[1])
+
+    @model_validator(mode="after")
+    def check_initialization(self):
+        if self.initialization == "surrogate":
+            if not self.surrogate_model_id:
+                raise ValueError("surrogate_model_id is required when initialization is 'surrogate'")
+            n = self.surrogate_candidate_count
+            if n < 64 or n > 8192 or n & (n - 1):
+                raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
+        return self
 
 
 class OptimizationEstimate(BaseModel):
@@ -352,7 +368,7 @@ class OptimizationJobDetail(OptimizationJobResponse):
     request: OptimizationCreate
     history: list[GenerationRecord]
     result: OptimizationResult | None
-
+    initialization: dict | None = None  # Stage 15 warm-start report
 
 class OptimizationJobListResponse(BaseModel):
     items: list[OptimizationJobResponse]

@@ -41,6 +41,7 @@ def run_differential_evolution(
     space: SearchSpace | None = None,
     objective: ObjectiveFunction | None = None,
     on_generation: Callable[[GenerationRecord], None] | None = None,
+    init: np.ndarray | None = None,           # Stage 15
 ) -> DifferentialEvolutionOutcome:
     space = space or build_search_space(request)
     objective = objective or ObjectiveFunction(request)
@@ -84,7 +85,7 @@ def run_differential_evolution(
         popsize=request.population_multiplier,
         maxiter=request.max_generations,
         rng=np.random.default_rng(request.seed),
-        init="latinhypercube",
+        init=init if init is not None else "latinhypercube",
         updating="immediate",
         polish=False,
         tol=0.0,

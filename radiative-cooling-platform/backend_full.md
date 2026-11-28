@@ -17,6 +17,7 @@ backend/alembic/versions/a1f4c2d9e7b3_stage4_material_library_links.py
 backend/alembic/versions/a7c4e2f9b1d3_stage13_surrogate.py
 backend/alembic/versions/b4d8e2a6c1f3_stage_inverse_optimization_jobs.py
 backend/alembic/versions/b83aed15c819_add_material_version_and_spectrum_tables.py
+backend/alembic/versions/c3f5a8d1e924_stage14_surrogate_bundle_format.py
 backend/alembic/versions/c7d2e9f4a1b8_stage3_material_version_clothing_area_factor.py
 backend/alembic/versions/d7e1f3a9b2c4_stage10_material_ir_window_emissivity.py
 backend/alembic/versions/df85b07c9163_add_stage_4_4_checkpoint_and_analytics_.py
@@ -26,6 +27,7 @@ backend/alembic/versions/f0a1b2c3d4e5_stage9_job_leases_and_checkpoint_provenanc
 backend/app/__init__.py
 backend/app/api/__init__.py
 backend/app/api/benchmarks.py
+backend/app/api/comparisons.py
 backend/app/api/errors.py
 backend/app/api/global_batches.py
 backend/app/api/materials.py
@@ -66,6 +68,7 @@ backend/app/schemas/surrogate.py
 backend/app/schemas/weather.py
 backend/app/services/__init__.py
 backend/app/services/annual_sampling.py
+backend/app/services/batch_comparison.py
 backend/app/services/body.py
 backend/app/services/checkpoints.py
 backend/app/services/climate_adaptation.py
@@ -79,6 +82,7 @@ backend/app/services/gagge_reference.py
 backend/app/services/global_batch_export.py
 backend/app/services/global_batch_service.py
 backend/app/services/ground_surface.py
+backend/app/services/heat_stress.py
 backend/app/services/job_service.py
 backend/app/services/job_state.py
 backend/app/services/leases.py
@@ -88,6 +92,7 @@ backend/app/services/material_resolution.py
 backend/app/services/model_parameters.py
 backend/app/services/optimization/__init__.py
 backend/app/services/optimization/evaluator.py
+backend/app/services/optimization/export.py
 backend/app/services/optimization/jobs.py
 backend/app/services/optimization/metrics.py
 backend/app/services/optimization/objective.py
@@ -138,6 +143,7 @@ backend/scripts/run_stage10_experiments.py
 backend/scripts/run_stage11_experiments.py
 backend/scripts/run_stage12_experiments.py
 backend/scripts/run_stage13_experiments.py
+backend/scripts/run_stage14_experiments.py
 backend/scripts/summarize_optimizations.py
 ```
 
@@ -1160,6 +1166,36 @@ def downgrade() -> None:
 
 ```
 
+### File: `backend/alembic/versions/c3f5a8d1e924_stage14_surrogate_bundle_format.py`
+```python
+"""Stage 14: surrogate bundle format; retire format-1 models (no conformal calibration).
+
+Revision ID: c3f5a8d1e924
+Revises: 7fb86c07f070
+"""
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = "c3f5a8d1e924"
+down_revision = "7fb86c07f070"  # the empty "check" revision left by Stage 13 is the current head
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.add_column("surrogate_models", sa.Column("bundle_format", sa.Integer(), nullable=True))
+    op.execute(
+        "UPDATE surrogate_models SET accepted = false, "
+        "error_message = 'Stage 14: artifact format 1 has no conformal calibration; retrain this model' "
+        "WHERE status = 'completed'"
+    )
+
+
+def downgrade() -> None:
+    op.drop_column("surrogate_models", "bundle_format")
+```
+
 ### File: `backend/alembic/versions/c7d2e9f4a1b8_stage3_material_version_clothing_area_factor.py`
 ```python
 """stage3 material version clothing area factor
@@ -1495,6 +1531,55 @@ def compare_with_gagge(
             status_code=500,
             detail=f"Gagge benchmark calculation failed：{error}",
         ) from error
+```
+
+### File: `backend/app/api/comparisons.py`
+```python
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.session import get_db
+from app.models.global_batch import GlobalBatchJob
+from app.schemas.global_batch import BatchComparisonResponse
+from app.services.batch_comparison import ComparisonError, compare_batches, comparison_csv
+
+router = APIRouter(prefix="/api/v1/comparisons", tags=["comparisons"])
+
+
+def _load(session: Session, ids: str) -> list[GlobalBatchJob]:
+    wanted = [item.strip() for item in ids.split(",") if item.strip()]
+    batches = session.scalars(
+        select(GlobalBatchJob).options(selectinload(GlobalBatchJob.city_results))
+        .where(GlobalBatchJob.id.in_(wanted))
+    ).all()
+    by_id = {b.id: b for b in batches}
+    unknown = [i for i in wanted if i not in by_id]
+    if unknown:
+        raise HTTPException(status_code=404, detail=f"Global batch not found: {', '.join(unknown)}")
+    return [by_id[i] for i in wanted]
+
+
+def _compare(session: Session, ids: str, baseline: str | None) -> BatchComparisonResponse:
+    try:
+        return compare_batches(_load(session, ids), baseline)
+    except ComparisonError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+@router.get("/global-batches", response_model=BatchComparisonResponse)
+def compare_global_batches(ids: str = Query(..., description="comma-separated batch ids"),
+                           baseline: str | None = None, session: Session = Depends(get_db)):
+    return _compare(session, ids, baseline)
+
+
+@router.get("/global-batches/export")
+def export_global_batch_comparison(ids: str = Query(...), baseline: str | None = None,
+                                   session: Session = Depends(get_db)) -> Response:
+    content = comparison_csv(_compare(session, ids, baseline))
+    return Response(content=content.encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="global-batch-comparison.csv"'})
 ```
 
 ### File: `backend/app/api/errors.py`
@@ -3127,6 +3212,7 @@ def ops_status(session: Session = Depends(get_db)) -> OpsStatusResponse:
 ### File: `backend/app/api/optimizations.py`
 ```python
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -3146,6 +3232,7 @@ from app.services.material_resolution import resolve_request_materials
 from app.services.optimization.jobs import optimization_to_detail, optimization_to_response
 from app.services.optimization.search_space import build_search_space
 from app.services.optimization.service import estimate_optimization
+from app.services.optimization.export import build_optimization_export_zip
 from app.worker.celery_app import celery_app
 from app.worker.optimization_tasks import run_optimization_task
 
@@ -3245,6 +3332,17 @@ def cancel_optimization(job_id: str, session: Session = Depends(get_db)) -> Opti
     session.commit()
     session.refresh(job)
     return optimization_to_response(job, now=db_now(session))
+
+@router.get("/{job_id}/export")
+def export_optimization(job_id: str, session: Session = Depends(get_db)) -> Response:
+    job = session.get(OptimizationJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Optimization job not found")
+    if job.result_json is None:
+        raise HTTPException(status_code=409, detail=f"optimization has no result (status {job.status})")
+    content = build_optimization_export_zip(optimization_to_detail(job, now=db_now(session)))
+    return Response(content=content, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="optimization-{job_id}.zip"'})
 ```
 
 ### File: `backend/app/api/router.py`
@@ -3255,7 +3353,7 @@ def cancel_optimization(job_id: str, session: Session = Depends(get_db)) -> Opti
 from fastapi import APIRouter
 
 from app.api import (benchmarks, global_batches, materials, model, ops, optimizations,
-                     simulations, surrogates, weather)
+                     simulations, surrogates, weather, comparisons)
 
 api_router = APIRouter()
 
@@ -3269,6 +3367,7 @@ for router in (
     ops.router,
     optimizations.router,
     surrogates.router,
+    comparisons.router,
 ):
     api_router.include_router(router)
 ```
@@ -3840,7 +3939,7 @@ from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
 from app.services.surrogate.jobs import dataset_to_detail, dataset_to_response, model_to_detail, model_to_response
-from app.services.surrogate.registry import SurrogateArtifactError
+from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArtifactOutdatedError
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
@@ -4004,6 +4103,8 @@ async def predict(request: SurrogatePredictRequest, session: Session = Depends(g
         return await run_prediction(session, request)
     except SurrogateModelNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    except SurrogateArtifactOutdatedError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except WeatherDataError as error:
         raise HTTPException(status_code=422, detail=error.to_detail()) from error
     except SurrogateArtifactError as error:
@@ -4410,7 +4511,11 @@ class Settings(BaseSettings):
     CHECKPOINT_EVERY_MONTHS: int = 1         # 目前每月一筆
     # Stage 13 surrogate datasets and model artifacts
     surrogate_directory: Path = BACKEND_DIRECTORY / "data" / "surrogate"
-
+    # Stage 14: recovery of surrogate work whose worker died
+    SURROGATE_CHUNK_TIMEOUT_SECONDS: int = 3 * 3600
+    SURROGATE_CHUNK_MAX_ATTEMPTS: int = 4
+    SURROGATE_TRAINING_TIMEOUT_SECONDS: int = 6 * 3600
+    SURROGATE_REAPER_INTERVAL_SECONDS: int = 600
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
@@ -5960,6 +6065,8 @@ class SurrogateModel(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Stage 14: None for artifacts written before format 2 (no conformal calibration).
+    bundle_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
 ```
 
 ### File: `backend/app/schemas/__init__.py`
@@ -6243,7 +6350,7 @@ def preset_assumptions(name: str) -> EnvironmentAssumptions:
 ### File: `backend/app/schemas/global_batch.py`
 ```python
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Any  
 from app.schemas.environment import EnvironmentAssumptions
 
 from pydantic import (
@@ -6404,6 +6511,10 @@ class GlobalBatchCreate(BaseModel):
 
     exposure_match_mode: ExposureMatchMode = "all"
 
+    # Stage 14 (ADR 0013): thresholds of the heat-stress outcome metrics.
+    skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
+    core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    
     person: PersonInput
     control_material: MaterialInput
     rc_material: MaterialInput
@@ -6468,6 +6579,14 @@ class DailyAdaptationResult(BaseModel):
     maximum_skin_improvement_c: float
 
     weather_from_cache: bool
+    
+    # Stage 14 (ADR 0013). None on checkpoints written before Stage 14.
+    control_skin_excess_degree_hours: float | None = None
+    rc_skin_excess_degree_hours: float | None = None
+    control_core_excess_degree_hours: float | None = None
+    rc_core_excess_degree_hours: float | None = None
+    control_peak_core_temperature_c: float | None = None
+    rc_peak_core_temperature_c: float | None = None
 
 # Stage 12. Exposure-window means of the longwave boundary temperatures.
     mean_sky_temperature_c: float | None = None
@@ -6511,6 +6630,14 @@ class MonthlyAdaptationResult(BaseModel):
     final_skin_improvement_c: float | None = None
     beneficial: bool | None = None
 
+    # Stage 14: weight-day sums over all samples of the month.
+    control_skin_excess_degree_hours: float | None = None
+    rc_skin_excess_degree_hours: float | None = None
+    control_core_excess_degree_hours: float | None = None
+    rc_core_excess_degree_hours: float | None = None
+    control_core_exceedance_days: int | None = None
+    rc_core_exceedance_days: int | None = None
+
 
 class HeatwaveEvent(BaseModel):
     start_date_local: datetime
@@ -6526,6 +6653,21 @@ class HeatwaveEvent(BaseModel):
 
     beneficial_day_count: int = Field(ge=0)
 
+class HeatStressSummary(BaseModel):
+    """Annual heat-stress outcome under the configured daily exposure (ADR 0013)."""
+
+    skin_threshold_c: float
+    core_threshold_c: float
+    total_weighted_days: int
+    control_skin_excess_degree_hours: float
+    rc_skin_excess_degree_hours: float
+    skin_excess_degree_hours_avoided: float
+    skin_excess_reduction_percent: float | None
+    control_core_excess_degree_hours: float
+    rc_core_excess_degree_hours: float
+    core_excess_degree_hours_avoided: float
+    control_core_exceedance_days: int
+    rc_core_exceedance_days: int
 
 class GlobalCityResultResponse(BaseModel):
     id: str
@@ -6595,6 +6737,8 @@ class GlobalCityResultResponse(BaseModel):
     heatwave_analysis_available: bool | None = None
     heatwave_unavailable_reason: str | None = None
     heatwave_temperature_basis: str | None = None
+
+    heat_stress: HeatStressSummary | None = None
 
 class GlobalBatchResponse(BaseModel):
     id: str
@@ -6701,6 +6845,60 @@ class CityCheckpointListResponse(BaseModel):
     items: list[CityCheckpointResponse]
     # First month a resumed worker would compute; == end_month + 1 when complete.
     resume_from_month: int
+
+class BatchComparisonMember(BaseModel):
+    id: str
+    name: str
+    status: str
+    created_at: datetime
+    completed_city_count: int
+    environment_label: str
+    model_version: str | None
+    rc_material_name: str
+    met: float
+    walking_speed_m_s: float
+
+
+class ComparisonRow(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    metric: str
+    values: list[float | None]   # aligned with members
+    deltas: list[float | None]   # value - baseline value
+
+
+class ComparisonSummary(BaseModel):
+    metric: str
+    batch_id: str
+    city_count: int
+    mean: float | None
+    mean_delta: float | None
+
+
+class RankAgreement(BaseModel):
+    metric: str
+    batch_id: str
+    city_count: int
+    spearman: float | None
+
+
+class RequestDifference(BaseModel):
+    field: str
+    values: list[Any]
+
+
+class BatchComparisonResponse(BaseModel):
+    baseline_batch_id: str
+    members: list[BatchComparisonMember]
+    metrics: list[str]
+    common_city_ids: list[str]
+    missing_city_ids: dict[str, list[str]]
+    rows: list[ComparisonRow]
+    summary: list[ComparisonSummary]
+    rank_agreement: list[RankAgreement]
+    request_differences: list[RequestDifference]
+    warnings: list[str]
 ```
 
 ### File: `backend/app/schemas/job.py`
@@ -8127,6 +8325,10 @@ SurrogateModelStatus = Literal["queued", "training", "completed", "failed"]
 ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
+FeatureSet = Literal["base", "physics_informed"]
+
+# Stage 14: format 2 = conformal margins applied to the deployed estimators + feature_set.
+CURRENT_BUNDLE_FORMAT = 2
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -8285,6 +8487,8 @@ class SurrogateTrainingCreate(BaseModel):
     minimum_interval_coverage: float = Field(default=0.75, gt=0.0, le=1.0)
     max_rows: int | None = Field(default=None, ge=1000)
     random_seed: int = 0
+    feature_set: FeatureSet = "physics_informed"
+
 
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
@@ -8339,7 +8543,9 @@ class ValidationReport(BaseModel):
     prediction_microseconds_per_row: float
     physics_seconds_per_simulation: float | None = None
     sklearn_version: str
-
+# Stage 14
+    feature_set: str = "base"
+    conformal_margins: dict[str, float] = Field(default_factory=dict)
 
 class SurrogateModelResponse(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
@@ -8358,7 +8564,9 @@ class SurrogateModelResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
-
+# Stage 14
+    bundle_format: int | None = None
+    outdated: bool = False
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -8776,6 +8984,195 @@ def estimate_sample_count(
     ) * request.sample_days_per_month
 ```
 
+### File: `backend/app/services/batch_comparison.py`
+```python
+"""Side-by-side comparison of global batches (Stage 14, ADR 0013)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import math
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import numpy as np
+from scipy.stats import spearmanr
+
+from app.schemas.global_batch import (
+    BatchComparisonMember,
+    BatchComparisonResponse,
+    ComparisonRow,
+    ComparisonSummary,
+    GlobalBatchCreate,
+    RankAgreement,
+    RequestDifference,
+)
+from app.services.global_batch_export import heat_stress_of, stored_environment
+from app.services.reproducibility import flatten_snapshot
+from app.services.stored_requests import load_stored_request
+
+MIN_BATCHES = 2
+MAX_BATCHES = 6
+MIN_RANK_CITIES = 3
+REQUEST_DIFF_EXCLUDED = frozenset({"name", "city_ids", "execution_profile", "resume_from_checkpoint"})
+
+
+def _stress(field: str) -> Callable[[Any], float | None]:
+    return lambda result: heat_stress_of(result).get(field)
+
+
+COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
+    "climate_adaptation_rate_percent": lambda r: r.climate_adaptation_rate_percent,
+    "exposure_coverage_percent": lambda r: r.exposure_coverage_percent,
+    "annual_average_skin_improvement_c": lambda r: r.annual_average_skin_improvement_c,
+    "annual_average_core_improvement_c": lambda r: r.annual_average_core_improvement_c,
+    "skin_improvement_p90_c": lambda r: r.skin_improvement_p90_c,
+    "skin_excess_degree_hours_avoided": _stress("skin_excess_degree_hours_avoided"),
+    "core_excess_degree_hours_avoided": _stress("core_excess_degree_hours_avoided"),
+    "rc_core_exceedance_days": _stress("rc_core_exceedance_days"),
+}
+
+
+class ComparisonError(ValueError):
+    pass
+
+
+def _finite(value: Any) -> float | None:
+    if value is None:
+        return None
+    value = float(value)
+    return value if math.isfinite(value) else None
+
+
+def _model_version(batch: Any) -> str | None:
+    for result in batch.city_results:
+        provenance = ((result.analytics_json or {}).get("data_quality") or {}).get("checkpoint_provenance") or {}
+        if provenance.get("model_version"):
+            return provenance["model_version"]
+    return None
+
+
+def _member(batch: Any) -> BatchComparisonMember:
+    request = load_stored_request(GlobalBatchCreate, batch.request_json)
+    environment = stored_environment(batch.request_json or {})
+    return BatchComparisonMember(
+        id=batch.id, name=request.name, status=batch.status, created_at=batch.created_at,
+        completed_city_count=sum(r.status == "completed" for r in batch.city_results),
+        environment_label=(f"{environment['mean_radiant_temperature_method']} / "
+                           f"{environment['sky_temperature_method']}"),
+        model_version=_model_version(batch),
+        rc_material_name=request.rc_material.name,
+        met=request.person.met,
+        walking_speed_m_s=request.person.walking_speed_m_s,
+    )
+
+
+def request_differences(batches: Sequence[Any]) -> list[RequestDifference]:
+    flats = [
+        flatten_snapshot(load_stored_request(GlobalBatchCreate, b.request_json)
+                         .model_dump(mode="json", exclude=set(REQUEST_DIFF_EXCLUDED)))
+        for b in batches
+    ]
+    keys = sorted(set().union(*flats))
+    return [
+        RequestDifference(field=key, values=[flat.get(key) for flat in flats])
+        for key in keys
+        if len({repr(flat.get(key)) for flat in flats}) > 1
+    ]
+
+
+def _spearman(a: list[float], b: list[float]) -> float | None:
+    """Rank agreement of cities; None when undefined (too few cities or a constant metric)."""
+    if len(a) < MIN_RANK_CITIES:
+        return None
+    x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    if np.ptp(x) == 0.0 or np.ptp(y) == 0.0:
+        return None  # every city has the same value: ranks carry no information
+    value = float(spearmanr(x, y).statistic)
+    return None if math.isnan(value) else round(value, 4)
+
+
+def compare_batches(batches: Sequence[Any], baseline_id: str | None = None) -> BatchComparisonResponse:
+    ids = [b.id for b in batches]
+    if not MIN_BATCHES <= len(ids) <= MAX_BATCHES:
+        raise ComparisonError(f"compare between {MIN_BATCHES} and {MAX_BATCHES} batches")
+    if len(set(ids)) != len(ids):
+        raise ComparisonError("batch ids must be unique")
+    baseline_id = baseline_id or ids[0]
+    if baseline_id not in ids:
+        raise ComparisonError("baseline must be one of the compared batches")
+    base = ids.index(baseline_id)
+
+    completed = [{r.city_id: r for r in b.city_results if r.status == "completed"} for b in batches]
+    requested = set().union(*({r.city_id for r in b.city_results} for b in batches))
+    common = sorted(set.intersection(*(set(c) for c in completed)))
+    missing = {b.id: sorted(requested - set(c)) for b, c in zip(batches, completed)}
+
+    rows: list[ComparisonRow] = []
+    summary: list[ComparisonSummary] = []
+    ranks: list[RankAgreement] = []
+    for metric, getter in COMPARISON_METRICS.items():
+        matrix = [[_finite(getter(c[city])) for c in completed] for city in common]
+        for city, values in zip(common, matrix):
+            reference = completed[base][city]
+            rows.append(ComparisonRow(
+                city_id=city, city_name=reference.city_name, country=reference.country, metric=metric,
+                values=[None if v is None else round(v, 6) for v in values],
+                deltas=[None if v is None or values[base] is None else round(v - values[base], 6) for v in values],
+            ))
+        for j, batch in enumerate(batches):
+            present = [row[j] for row in matrix if row[j] is not None]
+            pairs = [(row[base], row[j]) for row in matrix if row[base] is not None and row[j] is not None]
+            summary.append(ComparisonSummary(
+                metric=metric, batch_id=batch.id, city_count=len(present),
+                mean=round(float(np.mean(present)), 6) if present else None,
+                mean_delta=round(float(np.mean([b - a for a, b in pairs])), 6) if pairs else None,
+            ))
+            if j != base:
+                ranks.append(RankAgreement(
+                    metric=metric, batch_id=batch.id, city_count=len(pairs),
+                    spearman=_spearman([a for a, _ in pairs], [b for _, b in pairs]),
+                ))
+
+    members = [_member(b) for b in batches]
+    warnings: list[str] = []
+    if not common:
+        warnings.append("the batches have no completed city in common")
+    if len({m.model_version for m in members if m.model_version}) > 1:
+        warnings.append("batches were computed with different model versions; differences mix physics and setup")
+    unfinished = [m.name for m in members if m.status not in ("completed", "partial_completed")]
+    if unfinished:
+        warnings.append("not finished: " + ", ".join(unfinished))
+    if len(common) < MIN_RANK_CITIES:
+        warnings.append(f"rank agreement needs at least {MIN_RANK_CITIES} common cities")
+    constant = sorted({
+        r.metric for r in ranks if r.spearman is None and r.city_count >= MIN_RANK_CITIES
+    })
+    if constant:
+        warnings.append(
+            "rank agreement undefined (same value in every common city) for: " + ", ".join(constant)
+        )
+
+    return BatchComparisonResponse(
+        baseline_batch_id=baseline_id, members=members, metrics=list(COMPARISON_METRICS),
+        common_city_ids=common, missing_city_ids=missing, rows=rows, summary=summary,
+        rank_agreement=ranks, request_differences=request_differences(batches), warnings=warnings,
+    )
+
+
+def comparison_csv(comparison: BatchComparisonResponse) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    labels = [f"{chr(65 + i)} {m.name}" for i, m in enumerate(comparison.members)]
+    writer.writerow(["city_id", "city_name", "country", "metric",
+                     *[f"value [{label}]" for label in labels],
+                     *[f"delta vs baseline [{label}]" for label in labels]])
+    for row in comparison.rows:
+        writer.writerow([row.city_id, row.city_name, row.country, row.metric, *row.values, *row.deltas])
+    return output.getvalue()
+```
+
 ### File: `backend/app/services/body.py`
 ```python
 """Body thermal mass (Stage 3, ADR 0001).
@@ -9023,6 +9420,11 @@ from app.services.exposure_statistics import (
     compute_exposure_window_statistics,
     time_weighted_mean,
 )
+from app.services.heat_stress import (
+    sample_heat_stress,
+    summarize_heat_stress,
+    summarize_month_heat_stress,
+)
 from app.services.scenario_summary import pair_scenarios
 from app.services.weather import (
     get_historical_weather_range,
@@ -9050,6 +9452,7 @@ CheckpointCallback = Callable[
     [list[MonthlyAdaptationResult], int, int],
     None,
 ]
+
 
 class DataQualitySummary(TypedDict):
     skipped_sample_count: int
@@ -9090,6 +9493,8 @@ class CityClimateAdaptationSummary(TypedDict):
     data_quality: DataQualitySummary
     metric_definitions: dict[str, Any]
     monthly_results: list[dict[str, Any]]
+    heat_stress: dict | None
+
 
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
     """Machine-readable definitions of derived metrics (see docs/metrics.md)."""
@@ -9126,7 +9531,30 @@ def build_metric_definitions(request: GlobalBatchCreate) -> dict:
                 "[local_start_hour, local_start_hour + duration_minutes]; "
                 "padding hours are excluded"
             ),
-        }
+        },
+        "skin_excess_degree_hours_avoided": {
+            "display_name": "Skin excess degree-hours avoided by the RC garment",
+            "formula": (
+                "sum_samples weight_days * (DH_control - DH_rc), "
+                "DH = integral of max(0, T_skin - skin_threshold_c) dt over the exposure window"
+            ),
+            "interpretation": (
+                "Heat-stress dose removed per year under the configured daily exposure. All sampled "
+                "days count, not only exposure-eligible ones. Not a clinical limit."
+            ),
+            "inputs": {
+                "skin_threshold_c": request.skin_threshold_c,
+                "duration_minutes": request.duration_minutes,
+            },
+            "statistics_window": "exposure window; exact piecewise-linear integral",
+        },
+        "core_exceedance_days": {
+            "display_name": "Weighted days with peak core temperature above the threshold",
+            "formula": "sum_samples weight_days * [peak T_core > core_threshold_c]",
+            "interpretation": "Reported separately for control and RC garments.",
+            "inputs": {"core_threshold_c": request.core_threshold_c},
+            "statistics_window": "exposure window",
+        },
     }
 
 
@@ -9184,6 +9612,7 @@ def summarize_month(
     month: int,
     samples: list[DailyAdaptationResult],
     skipped: list[SkippedSample] | None = None,
+    core_threshold_c: float | None = None,
 ) -> MonthlyAdaptationResult:
     skipped = list(skipped or [])
 
@@ -9229,6 +9658,12 @@ def summarize_month(
         else None
     )
 
+    heat = (
+        {}
+        if core_threshold_c is None
+        else summarize_month_heat_stress(samples, core_threshold_c)
+    )
+
     return MonthlyAdaptationResult(
         month=month,
         sampled_day_count=len(samples),
@@ -9246,6 +9681,7 @@ def summarize_month(
         samples=samples,
         skipped_samples=skipped,
         skipped_weighted_days=sum(s.weight_days for s in skipped),
+        **heat,
     )
 
 
@@ -9399,8 +9835,15 @@ async def analyze_city_climate_adaptation(
                 )
                 completed_sample_count += 1
                 continue
-            
+
             paired = pair_scenarios(simulation.control, simulation.radiative_cooling)
+
+            stress = sample_heat_stress(
+                simulation.control,
+                simulation.radiative_cooling,
+                skin_threshold_c=request.skin_threshold_c,
+                core_threshold_c=request.core_threshold_c,
+            )
 
             exposure = compute_exposure_window_statistics(sample_weather)
             daily_maximum_air_temperature_c = compute_daily_maximum_air_temperature(
@@ -9413,7 +9856,7 @@ async def analyze_city_climate_adaptation(
             average_core_improvement_c = paired.average_core_c
             maximum_skin_improvement_c = paired.maximum_skin_c
             final_skin_improvement_c = paired.final_skin_c
-            
+
             exposure_eligible = is_exposure_eligible(
                 mean_air_temperature_c=exposure.mean_air_temperature_c,
                 mean_solar_radiation_w_m2=exposure.mean_solar_radiation_w_m2,
@@ -9458,11 +9901,16 @@ async def analyze_city_climate_adaptation(
                         maximum_skin_improvement_c, 4
                     ),
                     weather_from_cache=month_weather.source.from_cache,
-                    daily_maximum_air_temperature_c=round_optional(daily_maximum_air_temperature_c),
-                    mean_sky_temperature_c=_series_mean(simulation.radiative_cooling, "sky_temperature_c"),
+                    daily_maximum_air_temperature_c=round_optional(
+                        daily_maximum_air_temperature_c
+                    ),
+                    mean_sky_temperature_c=_series_mean(
+                        simulation.radiative_cooling, "sky_temperature_c"
+                    ),
                     mean_surround_temperature_c=_series_mean(
                         simulation.radiative_cooling, "surround_temperature_c"
                     ),
+                    **stress,
                 )
             )
 
@@ -9472,6 +9920,7 @@ async def analyze_city_climate_adaptation(
             month=month,
             samples=month_samples,
             skipped=month_skipped,
+            core_threshold_c=request.core_threshold_c,
         )
 
         monthly_results.append(monthly_result)
@@ -9593,7 +10042,13 @@ async def analyze_city_climate_adaptation(
         "monthly_results": [
             r.model_dump(mode="json") for r in monthly_results
         ],
+        "heat_stress": summarize_heat_stress(
+            monthly_results,
+            skin_threshold_c=request.skin_threshold_c,
+            core_threshold_c=request.core_threshold_c,
+        ),
     }
+
 
 def _series_mean(result, attribute: str) -> float | None:
     points = [
@@ -10930,6 +11385,22 @@ from app.models.global_batch import (
     GlobalCityResult,
 )
 from app.schemas.environment import LEGACY_PRESET, preset_assumptions
+from app.services.heat_stress import MONTHLY_FIELDS, SAMPLE_FIELDS
+
+HEAT_STRESS_SUMMARY_FIELDS: tuple[str, ...] = (
+    "skin_threshold_c",
+    "core_threshold_c",
+    "control_skin_excess_degree_hours",
+    "rc_skin_excess_degree_hours",
+    "skin_excess_degree_hours_avoided",
+    "skin_excess_reduction_percent",
+    "control_core_excess_degree_hours",
+    "rc_core_excess_degree_hours",
+    "core_excess_degree_hours_avoided",
+    "control_core_exceedance_days",
+    "rc_core_exceedance_days",
+)
+
 
 def get_attribute(
     obj: Any,
@@ -10941,6 +11412,14 @@ def get_attribute(
         name,
         default,
     )
+
+
+def heat_stress_of(result: Any) -> dict[str, Any]:
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if not isinstance(analytics, dict):
+        return {}
+    return analytics.get("heat_stress") or {}
+
 
 def get_heatwave_events(
     result: GlobalCityResult,
@@ -10967,6 +11446,7 @@ def get_heatwave_events(
         for event in events
         if isinstance(event, dict)
     ]
+
 
 def build_geojson_properties(
     result: GlobalCityResult,
@@ -11078,7 +11558,14 @@ def build_geojson_properties(
             "longest_heatwave_days",
             0,
         ),
+        "skin_excess_degree_hours_avoided": heat_stress_of(result).get(
+            "skin_excess_degree_hours_avoided"
+        ),
+        "skin_excess_reduction_percent": heat_stress_of(result).get(
+            "skin_excess_reduction_percent"
+        ),
     }
+
 
 def build_batch_geojson(
     batch: GlobalBatchJob,
@@ -11223,6 +11710,7 @@ def build_city_summary_csv(
             "started_at",
             "completed_at",
             "error_message",
+            *HEAT_STRESS_SUMMARY_FIELDS,
         ]
     )
 
@@ -11408,6 +11896,10 @@ def build_city_summary_csv(
                     result,
                     "error_message",
                 ),
+                *[
+                    heat_stress_of(result).get(f)
+                    for f in HEAT_STRESS_SUMMARY_FIELDS
+                ],
             ]
         )
 
@@ -11438,6 +11930,7 @@ def build_monthly_results_csv(
             "average_skin_improvement_c",
             "average_core_improvement_c",
             "maximum_skin_improvement_c",
+            *MONTHLY_FIELDS,
         ]
     )
 
@@ -11510,6 +12003,10 @@ def build_monthly_results_csv(
                             "improvement_c"
                         )
                     ),
+                    *[
+                        monthly_result.get(f)
+                        for f in MONTHLY_FIELDS
+                    ],
                 ]
             )
 
@@ -11625,9 +12122,10 @@ def build_sample_results_csv(
             "final_skin_improvement_c",
             "average_core_improvement_c",
             "maximum_skin_improvement_c",
-            "mean_sky_temperature_c", 
+            "mean_sky_temperature_c",
             "mean_surround_temperature_c",
             "weather_from_cache",
+            *SAMPLE_FIELDS,
         ]
     )
 
@@ -11728,6 +12226,10 @@ def build_sample_results_csv(
                         sample.get("mean_sky_temperature_c"),
                         sample.get("mean_surround_temperature_c"),
                         sample.get("weather_from_cache"),
+                        *[
+                            sample.get(f)
+                            for f in SAMPLE_FIELDS
+                        ],
                     ]
                 )
 
@@ -11818,6 +12320,7 @@ def build_heatwave_events_csv(
             )
 
     return output.getvalue()
+
 
 def build_city_result_json(
     result: GlobalCityResult,
@@ -12027,7 +12530,9 @@ def build_city_result_json(
             result,
             "completed_at",
         ),
+        "heat_stress": heat_stress_of(result) or None,
     }
+
 
 def build_batch_json(
     batch: GlobalBatchJob,
@@ -12286,6 +12791,7 @@ def build_batch_export_zip(
 
     return memory_file.getvalue()
 
+
 def stored_environment(request: dict[str, Any]) -> dict[str, Any]:
     """Environment assumptions a batch ran with (ADR 0009: missing -> legacy_stage1)."""
     stored = request.get("environment_assumptions")
@@ -12453,6 +12959,7 @@ def city_result_to_response(
             now,
         ),
         checkpoint_months=list(checkpoint_months or []),
+        heat_stress=analytics.get("heat_stress"),
     )
 
 
@@ -12710,6 +13217,12 @@ def refresh_batch_status(
             if item.exposure_coverage_percent is not None
         ]
         
+        avoided = [
+            ((item.analytics_json or {}).get("heat_stress") or {}).get("skin_excess_degree_hours_avoided")
+            for item in completed_results
+        ]
+        avoided = [v for v in avoided if v is not None]
+        
         batch.summary_json = {
             "completed_city_count": len(
                 completed_results
@@ -12739,6 +13252,9 @@ def refresh_batch_status(
                 )
                 if skin_values
                 else None
+            ),
+            "mean_skin_excess_degree_hours_avoided": (
+                round(sum(avoided) / len(avoided), 4) if avoided else None
             ),
         }
 
@@ -12864,6 +13380,89 @@ def solve_ground_surface_temperature_c(
     raise RuntimeError(
         f"Ground surface balance did not converge (T_a = {air_c:.2f} C, GHI = {ghi_w_m2:.0f})"
     )
+```
+
+### File: `backend/app/services/heat_stress.py`
+```python
+"""Heat-stress outcomes of an exposure (Stage 14, ADR 0013)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from app.schemas.global_batch import HeatStressSummary
+from app.services.optimization.metrics import excess_integral
+
+SAMPLE_FIELDS: tuple[str, ...] = (
+    "control_skin_excess_degree_hours",
+    "rc_skin_excess_degree_hours",
+    "control_core_excess_degree_hours",
+    "rc_core_excess_degree_hours",
+    "control_peak_core_temperature_c",
+    "rc_peak_core_temperature_c",
+)
+MONTHLY_SUM_FIELDS: tuple[str, ...] = SAMPLE_FIELDS[:4]
+MONTHLY_FIELDS: tuple[str, ...] = (*MONTHLY_SUM_FIELDS, "control_core_exceedance_days", "rc_core_exceedance_days")
+
+
+def excess_degree_hours(result: Any, attribute: str, threshold_c: float) -> float:
+    minutes = [p.minute for p in result.time_series]
+    values = [getattr(p, attribute) for p in result.time_series]
+    return excess_integral(minutes, values, threshold_c) / 60.0
+
+
+def sample_heat_stress(control: Any, rc: Any, *, skin_threshold_c: float, core_threshold_c: float) -> dict[str, float]:
+    return {
+        "control_skin_excess_degree_hours": round(excess_degree_hours(control, "skin_temperature_c", skin_threshold_c), 6),
+        "rc_skin_excess_degree_hours": round(excess_degree_hours(rc, "skin_temperature_c", skin_threshold_c), 6),
+        "control_core_excess_degree_hours": round(excess_degree_hours(control, "core_temperature_c", core_threshold_c), 6),
+        "rc_core_excess_degree_hours": round(excess_degree_hours(rc, "core_temperature_c", core_threshold_c), 6),
+        "control_peak_core_temperature_c": float(control.peak_core_temperature_c),
+        "rc_peak_core_temperature_c": float(rc.peak_core_temperature_c),
+    }
+
+
+def summarize_month_heat_stress(samples: Sequence[Any], core_threshold_c: float) -> dict[str, Any]:
+    """Weight-day sums. {} if any sample predates Stage 14; zeros for a month without samples."""
+    if any(getattr(s, "control_skin_excess_degree_hours", None) is None for s in samples):
+        return {}
+    result: dict[str, Any] = {
+        field: round(sum(s.weight_days * getattr(s, field) for s in samples), 6) for field in MONTHLY_SUM_FIELDS
+    }
+    result["control_core_exceedance_days"] = sum(
+        s.weight_days for s in samples if s.control_peak_core_temperature_c > core_threshold_c)
+    result["rc_core_exceedance_days"] = sum(
+        s.weight_days for s in samples if s.rc_peak_core_temperature_c > core_threshold_c)
+    return result
+
+
+def summarize_heat_stress(monthly_results: Sequence[Any], *, skin_threshold_c: float,
+                          core_threshold_c: float) -> dict | None:
+    if not monthly_results or any(m.control_skin_excess_degree_hours is None for m in monthly_results):
+        return None
+
+    def total(field: str) -> float:
+        return float(sum(getattr(m, field) or 0 for m in monthly_results))
+
+    control_skin, rc_skin = total("control_skin_excess_degree_hours"), total("rc_skin_excess_degree_hours")
+    control_core, rc_core = total("control_core_excess_degree_hours"), total("rc_core_excess_degree_hours")
+    return HeatStressSummary(
+        skin_threshold_c=skin_threshold_c,
+        core_threshold_c=core_threshold_c,
+        total_weighted_days=int(sum(m.total_weighted_days for m in monthly_results)),
+        control_skin_excess_degree_hours=round(control_skin, 4),
+        rc_skin_excess_degree_hours=round(rc_skin, 4),
+        skin_excess_degree_hours_avoided=round(control_skin - rc_skin, 4),
+        skin_excess_reduction_percent=(
+            None if control_skin <= 0 else round((control_skin - rc_skin) / control_skin * 100.0, 2)
+        ),
+        control_core_excess_degree_hours=round(control_core, 4),
+        rc_core_excess_degree_hours=round(rc_core, 4),
+        core_excess_degree_hours_avoided=round(control_core - rc_core, 4),
+        control_core_exceedance_days=int(total("control_core_exceedance_days")),
+        rc_core_exceedance_days=int(total("rc_core_exceedance_days")),
+    ).model_dump()
 ```
 
 ### File: `backend/app/services/job_service.py`
@@ -14289,6 +14888,122 @@ class MaterialEvaluator:
             for key, metrics in self._cache.items()
             if metrics is not None
         ]
+```
+
+### File: `backend/app/services/optimization/export.py`
+```python
+"""Export of an optimization job as a ZIP (Stage 14)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import zipfile
+from typing import Any, get_args
+
+from app.schemas.optimization import CandidateEvaluation, MetricName, OptimizationJobDetail
+from app.services.optimization.objective import constraint_label
+
+METRIC_FIELDS: tuple[str, ...] = get_args(MetricName)
+
+
+def _csv(header: list[str], rows: list[list[Any]]) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(header)
+    writer.writerows(rows)
+    return output.getvalue()
+
+
+def _roles(detail: OptimizationJobDetail) -> list[tuple[str, CandidateEvaluation]]:
+    result = detail.result
+    pairs = [("baseline", result.baseline), ("best", result.best),
+             ("best_corner", result.best_corner), ("most_demanding", result.optical_upper_bound)]
+    return [(role, c) for role, c in pairs if c is not None]
+
+
+def candidates_csv(detail: OptimizationJobDetail) -> str:
+    roles = _roles(detail)
+    parameters = sorted({k for _, c in roles for k in c.parameters})
+    excess = sorted({k for _, c in roles for k in c.constraint_excess})
+    rows = []
+    for role, c in roles:
+        metrics = c.metrics.model_dump() if c.metrics else {}
+        rows.append([role, c.feasible, c.objective_value, c.constraint_violation, c.material_demand,
+                     *[c.parameters.get(p) for p in parameters],
+                     *[metrics.get(m) for m in METRIC_FIELDS],
+                     *[c.constraint_excess.get(k) for k in excess]])
+    header = ["role", "feasible", "objective_value", "constraint_violation", "material_demand",
+              *parameters, *METRIC_FIELDS, *[f"excess: {k}" for k in excess]]
+    return _csv(header, rows)
+
+
+def history_csv(detail: OptimizationJobDetail) -> str:
+    parameters = sorted({k for record in detail.history for k in record.best_parameters})
+    rows = [[r.generation, r.evaluation_count, r.penalised_objective, r.best_metric_value, r.best_feasible,
+             *[r.best_parameters.get(p) for p in parameters]] for r in detail.history]
+    return _csv(["generation", "evaluation_count", "penalised_objective", "best_metric_value",
+                 "best_feasible", *parameters], rows)
+
+
+def requirement_map_csv(detail: OptimizationJobDetail) -> str | None:
+    grid = detail.result.requirement_map
+    if grid is None:
+        return None
+    rows = []
+    for j, y in enumerate(grid.y_values):
+        for i, x in enumerate(grid.x_values):
+            cell = grid.cells[j][i]
+            rows.append([x, y, cell is None, None if cell is None else cell.metric_value,
+                         None if cell is None else cell.constraint_violation,
+                         None if cell is None else cell.feasible])
+    return _csv([grid.x_variable, grid.y_variable, "physically_impossible", "metric_value",
+                 "constraint_violation", "feasible"], rows)
+
+
+def sensitivities_csv(detail: OptimizationJobDetail) -> str:
+    rows = [[s.name, s.probe_low, s.probe_high, metric, effect]
+            for s in detail.result.sensitivities for metric, effect in sorted(s.full_range_effects.items())]
+    return _csv(["variable", "probe_low", "probe_high", "metric", "full_range_effect"], rows)
+
+
+def readme_markdown(detail: OptimizationJobDetail) -> str:
+    request, result = detail.request, detail.result
+    lines = [
+        f"# {detail.name}", "",
+        f"- Job: `{detail.id}`  City: {request.city_id}  Year: {request.year}  Months: {request.months}",
+        f"- Objective: {request.objective.sense} `{request.objective.metric}`",
+        "- Constraints: " + ("; ".join(constraint_label(c) for c in request.constraints) or "none"),
+        f"- Verdict: **{result.verdict}**: {result.message}", "",
+        "## Best design", "",
+        *[f"- `{k}` = {v:.4f}" for k, v in sorted(result.best.parameters.items())], "",
+        "## Warnings", "", *([f"- {w}" for w in result.warnings] or ["- none"]), "",
+        "## Provenance", "",
+        f"- model_version `{result.model_version}`, parameter_fingerprint `{result.parameter_fingerprint}`",
+        f"- {result.sample_count} sample day(s), {len(result.skipped_samples)} skipped, "
+        f"{result.evaluation_count} evaluations, {result.simulation_count} simulations",
+        *[f"- weather payload {month}: `{sha}`" for month, sha in sorted(result.weather_payload_sha256.items())],
+        "",
+        "Files: candidates.csv, history.csv, sensitivities.csv, requirement-map.csv (if built), result.json.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def build_optimization_export_zip(detail: OptimizationJobDetail) -> bytes:
+    if detail.result is None:
+        raise ValueError("optimization has no result")
+    memory = io.BytesIO()
+    with zipfile.ZipFile(memory, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("README.md", readme_markdown(detail))
+        archive.writestr("candidates.csv", candidates_csv(detail))
+        archive.writestr("history.csv", history_csv(detail))
+        archive.writestr("sensitivities.csv", sensitivities_csv(detail))
+        grid = requirement_map_csv(detail)
+        if grid is not None:
+            archive.writestr("requirement-map.csv", grid)
+        archive.writestr("result.json", json.dumps(detail.model_dump(mode="json"), indent=2, ensure_ascii=False))
+    return memory.getvalue()
 ```
 
 ### File: `backend/app/services/optimization/jobs.py`
@@ -16840,6 +17555,87 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
         "surround_temperature_mean_c": mean(surround),
         "surround_temperature_max_c": max(surround),
     }
+
+# --------------------------------------------------------------------------
+# Stage 14: physics-informed features (ADR 0011 amendment)
+# --------------------------------------------------------------------------
+import pandas as pd  # noqa: E402
+
+from app.schemas.environment import EnvironmentAssumptions  # noqa: E402
+from app.schemas.simulation import MaterialInput, PersonInput  # noqa: E402
+from app.services.model_parameters import get_parameter_value  # noqa: E402
+from app.services.solar import HEMISPHERE_FRACTION, solar_absorptance  # noqa: E402
+from app.services.two_node import effective_radiation_area_ratio  # noqa: E402
+
+SIGMA = get_parameter_value("stefan_boltzmann_constant")
+FALLBACK_SKY_OFFSET = get_parameter_value("fallback_sky_temperature_offset")
+KELVIN_OFFSET = 273.15
+
+# Per-material quantities (not features themselves; inputs of the derived features).
+MATERIAL_QUANTITIES: tuple[str, ...] = (
+    "q_solar_absorptance",
+    "q_projected_area_factor",
+    "q_emissivity_sky",
+    "q_emissivity_ground",
+)
+
+DERIVED_FEATURES: tuple[str, ...] = (
+    "incident_solar_mean_w_m2",
+    "absorbed_solar_proxy_w_m2",
+    "sky_exchange_proxy_w_m2",
+    "ground_exchange_proxy_w_m2",
+)
+
+
+def material_quantities(material: MaterialInput) -> dict[str, float]:
+    ground = material.infrared_emissivity_ground_facing
+    return {
+        "q_solar_absorptance": solar_absorptance(material),
+        "q_projected_area_factor": float(material.projected_solar_area_factor),
+        "q_emissivity_sky": float(material.infrared_emissivity),
+        "q_emissivity_ground": float(material.infrared_emissivity if ground is None else ground),
+    }
+
+
+def derived_features(
+    table: pd.DataFrame, *, person: PersonInput, assumptions: EnvironmentAssumptions
+) -> pd.DataFrame:
+    """First-order energy terms the trees would otherwise have to rebuild from products.
+
+    `table` holds WEATHER_FEATURES and MATERIAL_QUANTITIES. Proxies use window means
+    and the air temperature as the reference surface temperature; they are monotone
+    transforms of the physics, not part of it.
+    """
+
+    def column(name: str) -> np.ndarray:
+        return table[name].to_numpy(dtype=float)
+
+    area = effective_radiation_area_ratio(person.position)
+    f_sky = assumptions.sky_view_factor
+    ghi, dni, dhi = column("ghi_mean_w_m2"), column("dni_mean_w_m2"), column("dhi_mean_w_m2")
+    projected = column("q_projected_area_factor")
+
+    split = np.isfinite(dni) & np.isfinite(dhi)
+    diffuse = HEMISPHERE_FRACTION * area * (f_sky * np.nan_to_num(dhi) + assumptions.ground_albedo * ghi)
+    incident = np.where(split, projected * np.nan_to_num(dni) + diffuse, projected * ghi)
+
+    air_c = column("air_temperature_mean_c")
+    sky_c = column("sky_temperature_mean_c")
+    air_k = air_c + KELVIN_OFFSET
+    sky_k = np.where(np.isfinite(sky_c), sky_c, air_c - FALLBACK_SKY_OFFSET) + KELVIN_OFFSET
+    surround_k = column("surround_temperature_mean_c") + KELVIN_OFFSET
+
+    return pd.DataFrame(
+        {
+            "incident_solar_mean_w_m2": incident,
+            "absorbed_solar_proxy_w_m2": column("q_solar_absorptance") * incident,
+            "sky_exchange_proxy_w_m2": column("q_emissivity_sky") * f_sky * SIGMA * (air_k**4 - sky_k**4),
+            "ground_exchange_proxy_w_m2": (
+                column("q_emissivity_ground") * (1.0 - f_sky) * SIGMA * (surround_k**4 - air_k**4)
+            ),
+        },
+        index=table.index,
+    )
 ```
 
 ### File: `backend/app/services/surrogate/generation.py`
@@ -16998,18 +17794,20 @@ from app.schemas.surrogate import (
     SurrogatePredictRequest,
     SurrogatePredictResponse,
     TargetPrediction,
+    CURRENT_BUNDLE_FORMAT,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import required_weather_variables
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
 from app.services.surrogate.context import current_fingerprint
-from app.services.surrogate.features import weather_features
+from app.services.surrogate.features import derived_features, material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.registry import load_bundle
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
+import pandas as pd
 
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
@@ -17027,7 +17825,11 @@ def resolve_model(session: Session, model_id: str | None) -> SurrogateModel:
         return model
     model = session.scalar(
         select(SurrogateModel)
-        .where(SurrogateModel.status == "completed", SurrogateModel.accepted.is_(True))
+        .where(
+            SurrogateModel.status == "completed",
+            SurrogateModel.accepted.is_(True),
+            SurrogateModel.bundle_format == CURRENT_BUNDLE_FORMAT,
+        )
         .order_by(SurrogateModel.completed_at.desc())
         .limit(1)
     )
@@ -17123,8 +17925,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         return trusted_model and not entry.violations
 
     if request.mode != "physics" and valid:
-        columns = bundle["feature_columns"]
-        matrix = np.asarray([[e.features[c] for c in columns] for e in valid], dtype=float)
+        matrix = feature_matrix(valid, bundle, spec)
         outputs = {t: bundle["estimators"][t].predict(matrix) for t in targets}
         for i, entry in enumerate(valid):
             entry.surrogate = {
@@ -17201,6 +18002,27 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
     ))
+
+def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
+    """Vectorised domain_violations: True where every bounded feature is inside its range."""
+    mask = np.ones(len(frame), dtype=bool)
+    for name, (low, high) in ranges.items():
+        if name not in frame.columns:
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
+        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
+    return mask
+
+
+def feature_matrix(entries: list["_Entry"], bundle: dict, spec: SurrogateDatasetCreate) -> np.ndarray:
+    table = pd.DataFrame([e.features for e in entries])
+    if bundle.get("feature_set", "base") == "physics_informed":
+        quantities = pd.DataFrame([material_quantities(e.material) for e in entries])
+        derived = derived_features(pd.concat([table, quantities], axis=1),
+                                   person=spec.person, assumptions=spec.environment_assumptions)
+        table = pd.concat([table, derived], axis=1)
+    return table[bundle["feature_columns"]].to_numpy(dtype=float)
 ```
 
 ### File: `backend/app/services/surrogate/jobs.py`
@@ -17219,6 +18041,7 @@ from app.schemas.surrogate import (
     SurrogateModelResponse,
     SurrogateTrainingCreate,
     ValidationReport,
+    CURRENT_BUNDLE_FORMAT,
 )
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
@@ -17272,6 +18095,8 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         parameter_fingerprint=m.parameter_fingerprint, stale=model_is_stale(m),
         headline_mae=headline_mae(m.report_json), error_message=m.error_message,
         created_at=m.created_at, updated_at=m.updated_at, completed_at=m.completed_at,
+        bundle_format=m.bundle_format,
+        outdated=m.status == "completed" and m.bundle_format != CURRENT_BUNDLE_FORMAT,
     )
 
 
@@ -17303,11 +18128,16 @@ from uuid import uuid4
 
 import joblib
 
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT
 from app.services.surrogate.dataset_io import file_sha256
 
 
 class SurrogateArtifactError(RuntimeError):
     pass
+
+
+class SurrogateArtifactOutdatedError(SurrogateArtifactError):
+    """The artifact was written by an older bundle format; the model must be retrained."""
 
 
 def save_bundle(bundle: dict, path: Path) -> str:
@@ -17326,8 +18156,12 @@ def load_bundle(path: str, sha256: str) -> dict:
     if file_sha256(artifact) != sha256:
         raise SurrogateArtifactError(f"artifact checksum mismatch: {path}")
     bundle = joblib.load(artifact)
-    if bundle.get("format") != 1:
-        raise SurrogateArtifactError("unsupported artifact format")
+    version = bundle.get("format")
+    if version != CURRENT_BUNDLE_FORMAT:
+        raise SurrogateArtifactOutdatedError(
+            f"artifact format {version} is not supported (current {CURRENT_BUNDLE_FORMAT}); "
+            "retrain the model"
+        )
     return bundle
 ```
 
@@ -17444,7 +18278,7 @@ def sample_materials(spec: SurrogateDatasetCreate) -> tuple[list[SampledMaterial
 
 ### File: `backend/app/services/surrogate/training.py`
 ```python
-"""Training and validation of surrogate models (Stage 13, ADR 0011)."""
+"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes)."""
 
 from __future__ import annotations
 
@@ -17460,6 +18294,7 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroup
 
 from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
+    CURRENT_BUNDLE_FORMAT,
     DEFAULT_MAE_THRESHOLDS,
     AcceptanceCheck,
     SplitReport,
@@ -17469,20 +18304,26 @@ from app.schemas.surrogate import (
     ValidationReport,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
-from app.services.surrogate.features import WEATHER_FEATURES
+from app.services.surrogate.features import (
+    DERIVED_FEATURES,
+    MATERIAL_QUANTITIES,
+    WEATHER_FEATURES,
+    derived_features,
+    material_quantities,
+)
+from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
 
-BUNDLE_FORMAT = 1
 GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
+CALIBRATION_FRACTION = 0.25
+MIN_CALIBRATION_GROUPS = 3
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
     6: "JJA", 7: "JJA", 8: "JJA", 9: "SON", 10: "SON", 11: "SON",
 }
 
-CALIBRATION_FRACTION = 0.25
-MIN_CALIBRATION_GROUPS = 3
 
 def season_label(month: int, latitude: float) -> str:
     """Northern-hemisphere-equivalent meteorological season."""
@@ -17490,8 +18331,33 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def feature_columns_for(spec: SurrogateDatasetCreate) -> list[str]:
-    return [*WEATHER_FEATURES, *spec.variable_names]
+def feature_columns_for(spec: SurrogateDatasetCreate, feature_set: str = "base") -> list[str]:
+    columns = [*WEATHER_FEATURES, *spec.variable_names]
+    if feature_set == "physics_informed":
+        columns += list(DERIVED_FEATURES)
+    return columns
+
+
+def material_quantity_frame(spec: SurrogateDatasetCreate) -> pd.DataFrame:
+    materials, _ = sample_materials(spec)
+    return pd.DataFrame([{"material_index": m.index, **material_quantities(m.material)} for m in materials])
+
+
+def add_feature_set(frame: pd.DataFrame, spec: SurrogateDatasetCreate, feature_set: str) -> pd.DataFrame:
+    """Append derived features. `spec` must be the spec that generated `frame` (its Sobol materials)."""
+    if feature_set == "base":
+        return frame
+    quantities = frame[["material_index"]].merge(
+        material_quantity_frame(spec), on="material_index", how="left", validate="many_to_one"
+    )
+    if quantities[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
+        raise ValueError("dataset rows reference materials that the dataset spec does not produce")
+    quantities.index = frame.index
+    derived = derived_features(
+        pd.concat([frame, quantities[list(MATERIAL_QUANTITIES)]], axis=1),
+        person=spec.person, assumptions=spec.environment_assumptions,
+    )
+    return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
 
 
 @dataclass
@@ -17528,6 +18394,17 @@ def conformal_margin(y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha:
     return float(np.quantile(scores, level, method="higher"))
 
 
+def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
+    if split == "grouped_kfold":
+        return (frame["city_id"].astype(str) + "|" + frame["sample_date"].astype(str)).to_numpy()
+    if split == "leave_one_city":
+        return frame["city_id"].astype(str).to_numpy()
+    if split == "leave_one_season":
+        return np.asarray([season_label(int(m), float(lat))
+                           for m, lat in zip(frame["month"], frame["latitude"])])
+    raise ValueError(f"unknown split {split}")
+
+
 def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
     """Calibrate against unseen cities when possible, otherwise unseen days."""
     cities = frame["city_id"].astype(str).to_numpy()
@@ -17559,25 +18436,11 @@ def fit_target(features: np.ndarray, target: np.ndarray, training: SurrogateTrai
     )
 
 
-def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
-    if split == "grouped_kfold":
-        return (frame["city_id"].astype(str) + "|" + frame["sample_date"].astype(str)).to_numpy()
-    if split == "leave_one_city":
-        return frame["city_id"].astype(str).to_numpy()
-    if split == "leave_one_season":
-        return np.asarray([season_label(int(m), float(lat))
-                           for m, lat in zip(frame["month"], frame["latitude"])])
-    raise ValueError(f"unknown split {split}")
-
-
 def _folds(groups: np.ndarray, split: str) -> list[tuple[np.ndarray, np.ndarray]]:
     distinct = len(np.unique(groups))
     if distinct < 2:
         return []
-    if split == "grouped_kfold":
-        splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct))
-    else:
-        splitter = LeaveOneGroupOut()
+    splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct)) if split == "grouped_kfold" else LeaveOneGroupOut()
     return list(splitter.split(groups, groups=groups))
 
 
@@ -17609,17 +18472,15 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
             estimator = fit_target(features[train_index], observed[t][train_index], training, fold_groups)
             out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index]))
 
-    group_mae: dict[str, dict[str, float]] = {}
-    for group in np.unique(groups):
-        mask = groups == group
-        group_mae[str(group)] = {
-            t: round(float(np.mean(np.abs(observed[t][mask] - out_of_fold[t][0][mask]))), 6)
+    group_mae = {
+        str(group): {
+            t: round(float(np.mean(np.abs(observed[t][groups == group] - out_of_fold[t][0][groups == group]))), 6)
             for t in targets
         }
-
+        for group in np.unique(groups)
+    }
     return SplitReport(
-        split=split,
-        fold_count=len(folds),
+        split=split, fold_count=len(folds),
         metrics=[target_metrics(t, observed[t], *out_of_fold[t]) for t in targets],
         group_mae=group_mae,
     )
@@ -17643,6 +18504,7 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
 
 
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate) -> dict[str, tuple[float, float]]:
+    """Domain box: weather features and variable bounds only (derived features are functions of these)."""
     ranges: dict[str, tuple[float, float]] = {}
     for column in WEATHER_FEATURES:
         values = frame[column].dropna()
@@ -17678,18 +18540,20 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        training: SurrogateTrainingCreate, *,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
-    frame = prepare_frame(frame, spec, training)
-    columns = feature_columns_for(spec)
+    frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
+    columns = feature_columns_for(spec, training.feature_set)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
-    final_groups = calibration_groups(frame)
-    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training, final_groups)
-                  for t in targets}
+
     splits = [
         report for split in training.validation_splits
         if (report := cross_validate(frame, features, targets, training, split)) is not None
     ]
-    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training) for t in targets}
+
+    # Stage 14 fix: the deployed estimators are calibrated exactly like the CV folds.
+    # Stage 13 refitted them without groups afterwards, so every bundle had margin = 0.
+    groups = calibration_groups(frame)
+    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training, groups) for t in targets}
 
     timing = features[:TIMING_ROWS]
     timer = perf_counter()
@@ -17711,13 +18575,15 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         prediction_microseconds_per_row=round(per_row, 3),
         physics_seconds_per_simulation=physics_seconds_per_simulation,
         sklearn_version=sklearn.__version__,
+        feature_set=training.feature_set,
+        conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
     )
     return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec))
 
 
 def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
                         frame: pd.DataFrame) -> list[TargetMetrics]:
-    """Metrics of a trained bundle on an independent dataset (temporal hold-out)."""
+    """Metrics of a trained bundle on an independent, already feature-augmented dataset."""
     features = frame[columns].to_numpy(dtype=float)
     results = []
     for target, estimator in estimators.items():
@@ -17730,11 +18596,12 @@ def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[st
 def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
                  training: SurrogateTrainingCreate, model_id: str, dataset_id: str | None) -> dict:
     return {
-        "format": BUNDLE_FORMAT,
+        "format": CURRENT_BUNDLE_FORMAT,
         "model_id": model_id,
         "dataset_id": dataset_id,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
+        "feature_set": training.feature_set,
         "targets": list(outcome.estimators),
         "estimators": outcome.estimators,
         "feature_columns": outcome.feature_columns,
@@ -19869,6 +20736,11 @@ celery_app.conf.beat_schedule = {
         "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
+        "reap-stuck-surrogate-work": {
+        "task": "surrogate.reap_stuck",
+        "schedule": settings.SURROGATE_REAPER_INTERVAL_SECONDS,
+        "options": {"queue": "default"},
+    },
 }
 ```
 
@@ -20113,7 +20985,7 @@ from sqlalchemy import func, select, update
 from app.core.time import utc_now
 from app.db.session import SessionLocal
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
-from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateTrainingCreate
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT, SurrogateDatasetCreate, SurrogateTrainingCreate
 from app.services.surrogate.context import current_fingerprint
 from app.services.surrogate.dataset_io import (
     chunk_path, dataset_directory, load_frame, model_artifact_path, write_frame, write_json,
@@ -20123,6 +20995,8 @@ from app.services.surrogate.registry import save_bundle
 from app.services.surrogate.training import build_bundle, train_and_validate
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
+from datetime import timedelta
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -20328,13 +21202,59 @@ def train_surrogate_task(self, model_id: str) -> dict:
 
     with SessionLocal() as session:
         session.execute(update(SurrogateModel).where(SurrogateModel.id == model_id).values(
-            status="completed", accepted=outcome.report.passed,
+            status="completed", accepted=outcome.report.passed, bundle_format=CURRENT_BUNDLE_FORMAT,
             report_json=outcome.report.model_dump(mode="json"),
             artifact_path=str(path), artifact_sha256=sha, completed_at=func.now(), error_message=None,
         ))
         session.commit()
     return {"model_id": model_id, "status": "completed", "accepted": outcome.report.passed}
 
+@celery_app.task(name="surrogate.reap_stuck")
+def reap_stuck_surrogate_work() -> dict:
+    """Recover chunks and training runs whose worker died (Stage 14).
+
+    Chunks are idempotent (deterministic content, atomic write), so re-queuing a chunk
+    that is in fact still running only costs compute.
+    """
+    now = utc_now()
+    chunk_cutoff = now - timedelta(seconds=settings.SURROGATE_CHUNK_TIMEOUT_SECONDS)
+    training_cutoff = now - timedelta(seconds=settings.SURROGATE_TRAINING_TIMEOUT_SECONDS)
+    requeued: list[str] = []
+    exhausted: set[str] = set()
+
+    with SessionLocal() as session:
+        stuck = session.scalars(
+            select(SurrogateDatasetChunk)
+            .where(SurrogateDatasetChunk.status == "running",
+                   SurrogateDatasetChunk.started_at < chunk_cutoff)
+            .with_for_update(skip_locked=True)
+        ).all()
+        for chunk in stuck:
+            if chunk.attempt < settings.SURROGATE_CHUNK_MAX_ATTEMPTS:
+                chunk.status = "queued"
+                chunk.error_message = f"re-queued by reaper after attempt {chunk.attempt}"
+                requeued.append(chunk.id)
+            else:
+                chunk.status, chunk.completed_at = "failed", now
+                chunk.error_message = f"gave up after {chunk.attempt} attempt(s) without completion"
+                exhausted.add(chunk.dataset_id)
+
+        failed_models = session.scalars(
+            update(SurrogateModel)
+            .where(SurrogateModel.status == "training", SurrogateModel.started_at < training_cutoff)
+            .values(status="failed", completed_at=func.now(),
+                    error_message="training exceeded SURROGATE_TRAINING_TIMEOUT_SECONDS "
+                                  "or its worker died; resubmit")
+            .returning(SurrogateModel.id)
+        ).all()
+        session.commit()
+
+    for chunk_id in requeued:
+        generate_dataset_chunk_task.apply_async(args=[chunk_id], queue=SURROGATE_QUEUE)
+    for dataset_id in exhausted:
+        finalize_dataset(dataset_id)
+    return {"requeued_chunks": requeued, "failed_models": list(failed_models),
+            "finalized_datasets": sorted(exhausted)}
 ```
 
 ### File: `backend/app/worker/tasks.py`
@@ -20845,6 +21765,7 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
                     "heatwave_events": analysis.get("heatwave_events", []),
                     "data_quality": data_quality,
                     "metric_definitions": analysis.get("metric_definitions", {}),
+                    "heat_stress": analysis.get("heat_stress"),
                 },
                 monthly_json=monthly_json,
                 completed_month_count=analysis["completed_month_count"],
@@ -21073,15 +21994,22 @@ if __name__ == "__main__":
 
 ### File: `backend/scripts/evaluate_surrogate.py`
 ```python
-"""Evaluate a trained surrogate on an independent dataset (temporal hold-out, N4).
+"""Evaluate a trained surrogate on an independent dataset (temporal hold-out).
 
-Usage (from backend/): python scripts/evaluate_surrogate.py <model_id> <dataset_id>
+Reports all rows and in-domain rows. In production, rows outside the training
+box are routed to physics, so the in-domain numbers are the acceptance basis.
+
+Usage (from backend/):
+    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-14]
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -21089,46 +22017,79 @@ from sqlalchemy import select  # noqa: E402
 
 from app.db.session import SessionLocal  # noqa: E402
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel  # noqa: E402
+from app.schemas.surrogate import SurrogateDatasetCreate  # noqa: E402
 from app.services.surrogate.dataset_io import load_frame  # noqa: E402
+from app.services.surrogate.inference import in_domain_mask  # noqa: E402
 from app.services.surrogate.registry import load_bundle  # noqa: E402
-from app.services.surrogate.training import evaluate_estimators  # noqa: E402
+from app.services.surrogate.training import add_feature_set, evaluate_estimators  # noqa: E402
 
-OUT = Path("docs/acceptance/stage-13-surrogate/temporal-holdout.md")
+MAE_FACTOR = 1.5
+MINIMUM_COVERAGE = 0.70
 
 
-def main(model_id: str, dataset_id: str) -> None:
+def table(metrics, thresholds) -> list[str]:
+    lines = ["| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |",
+             "|---|---|---|---|---|---|---|---|"]
+    for m in metrics:
+        limit = thresholds.get(m.target)
+        ok = limit is not None and m.mae <= MAE_FACTOR * limit and m.interval_coverage >= MINIMUM_COVERAGE
+        r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
+        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {MAE_FACTOR * limit if limit else '—'} | "
+                     f"{m.rmse:.4f} | {r2} | {m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |")
+    return lines
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("model_id")
+    parser.add_argument("dataset_id")
+    parser.add_argument("--out", default="docs/acceptance/stage-14")
+    args = parser.parse_args()
+
     with SessionLocal() as session:
-        model = session.get(SurrogateModel, model_id)
-        dataset = session.get(SurrogateDataset, dataset_id)
+        model = session.get(SurrogateModel, args.model_id)
+        dataset = session.get(SurrogateDataset, args.dataset_id)
         if model is None or dataset is None:
             raise SystemExit("model or dataset not found")
         if model.context_sha256 != dataset.context_sha256:
             raise SystemExit("context differs: the hold-out set must use the model's context")
         files = session.scalars(select(SurrogateDatasetChunk.file_path).where(
-            SurrogateDatasetChunk.dataset_id == dataset_id,
+            SurrogateDatasetChunk.dataset_id == args.dataset_id,
             SurrogateDatasetChunk.status == "completed",
             SurrogateDatasetChunk.file_path.is_not(None))).all()
-        bundle = load_bundle(model.artifact_path, model.artifact_sha256)
-        name, year = model.name, dataset.spec_json["year"]
+        holdout_spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
+        artifact, sha, name = model.artifact_path, model.artifact_sha256, model.name
 
-    frame = load_frame(files)
-    metrics = evaluate_estimators(bundle["estimators"], bundle["feature_columns"], frame)
+    bundle = load_bundle(artifact, sha)
+    frame = add_feature_set(load_frame(files), holdout_spec, bundle.get("feature_set", "base"))
+    ranges = bundle["feature_ranges"]
+    mask = in_domain_mask(frame, ranges)
     thresholds = bundle["training"]["mae_thresholds"]
+    estimators, columns = bundle["estimators"], bundle["feature_columns"]
 
-    lines = [f"# Temporal hold-out – {name} on {year}", "",
-             f"Model `{model_id}`, dataset `{dataset_id}`, {len(frame)} rows.", "",
-             "| target | n | MAE | threshold | RMSE | R² | coverage |", "|---|---|---|---|---|---|---|"]
-    for m in metrics:
-        r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
-        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {thresholds.get(m.target, '—')} | "
-                     f"{m.rmse:.4f} | {r2} | {m.interval_coverage:.3f} |")
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    lines = [f"# Temporal hold-out – {name} on {holdout_spec.year}", "",
+             f"Model `{args.model_id}` (feature set `{bundle.get('feature_set', 'base')}`), "
+             f"dataset `{args.dataset_id}`, {len(frame)} rows, "
+             f"{int(mask.sum())} in-domain ({mask.mean():.1%}).", "",
+             f"Acceptance (P2): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.", "",
+             "## All rows", "", *table(evaluate_estimators(estimators, columns, frame), thresholds)]
+    if mask.any():
+        lines += ["", "## In-domain rows (served by the surrogate)", "",
+                  *table(evaluate_estimators(estimators, columns, frame[mask]), thresholds)]
+    lines += ["", "## Out-of-domain share per feature", "", "| feature | share outside |", "|---|---|"]
+    for feature, bounds in sorted(ranges.items()):
+        share = float(np.mean(~in_domain_mask(frame, {feature: bounds})))
+        if share > 0:
+            lines.append(f"| {feature} | {share:.2%} |")
+
+    out = Path(args.out) / f"temporal-holdout-{name.replace(' ', '_')}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main()
 ```
 
 ### File: `backend/scripts/inspect_radiant_environment.py`
@@ -21642,6 +22603,77 @@ def main() -> None:
             e = estimate.json()
             print(f"{key} dataset {r.json()['id']}  chunks={e['chunk_count']}  "
                   f"materials={e['valid_material_count']}  simulations={e['thermal_simulation_count']:,}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### File: `backend/scripts/run_stage14_experiments.py`
+```python
+"""Stage 14 experiments.
+
+Usage (from backend/):
+    python scripts/run_stage14_experiments.py --surrogate <D1_dataset_id> [--max-rows 400000]
+    python scripts/run_stage14_experiments.py --robustness
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import httpx
+
+from run_stage13_experiments import ALL_CITIES, BASE, CONTROL, PERSON
+
+
+def batch(name, *, person=PERSON, environment=None, months=(6, 8)):
+    body = {"name": name, "city_ids": ALL_CITIES, "year": 2023, "start_month": months[0],
+            "end_month": months[1], "analysis_resolution": "representative", "sample_days_per_month": 3,
+            "local_start_hour": 12, "duration_minutes": 120, "output_interval_minutes": 10,
+            "skin_threshold_c": 35, "core_threshold_c": 38, "person": person,
+            "control_material": CONTROL, "rc_material": BASE}
+    if environment is not None:
+        body["environment_assumptions"] = environment
+    return body
+
+
+ROBUSTNESS = {
+    "R0": batch("S14-R0 physical default, moderate walk"),
+    "R1": batch("S14-R1 legacy_stage1", environment={
+        "mean_radiant_temperature_method": "air_plus_solar_linear", "sky_temperature_method": "humidity_offset"}),
+    "R2": batch("S14-R2 shaded surroundings (T_surround = T_air)",
+                environment={"mean_radiant_temperature_method": "equal_to_air"}),
+    "R3": batch("S14-R3 street-canyon proxy (sky view 0.3)", environment={"sky_view_factor": 0.3}),
+    "R4": batch("S14-R4 standing still", person={**PERSON, "met": 1.4, "walking_speed_m_s": 0.0}),
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://localhost:8000")
+    parser.add_argument("--frontend-url", default="http://localhost:3000")
+    parser.add_argument("--surrogate", default="")
+    parser.add_argument("--max-rows", type=int, default=400_000)
+    parser.add_argument("--robustness", action="store_true")
+    args = parser.parse_args()
+
+    with httpx.Client(base_url=args.base_url, timeout=120) as client:
+        if args.surrogate:
+            for feature_set in ("base", "physics_informed"):
+                r = client.post("/api/v1/surrogate/models", json={
+                    "name": f"S14-M2-{feature_set}", "dataset_id": args.surrogate,
+                    "feature_set": feature_set, "max_rows": args.max_rows})
+                r.raise_for_status()
+                print(f"model {feature_set:17s} {r.json()['id']}")
+        if args.robustness:
+            ids = []
+            for key, body in ROBUSTNESS.items():
+                r = client.post("/api/v1/global-batches", json=body)
+                r.raise_for_status()
+                ids.append(r.json()["id"])
+                print(f"{key} batch {ids[-1]}  {body['name']}")
+            print(f"compare: {args.frontend_url}/global-analysis/compare?ids={','.join(ids)}")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes)."""
+"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes; Stage 15 anchors, ADR 0014)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
+from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_column
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
@@ -34,6 +35,7 @@ from app.services.surrogate.features import (
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
 
+ANCHORED = "anchored_residual"
 GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
@@ -51,10 +53,14 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def feature_columns_for(spec: SurrogateDatasetCreate, feature_set: str = "base") -> list[str]:
+def feature_columns_for(
+    spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
+) -> list[str]:
     columns = [*WEATHER_FEATURES, *spec.variable_names]
     if feature_set == "physics_informed":
         columns += list(DERIVED_FEATURES)
+    if target_mode == ANCHORED:
+        columns += list(ANCHOR_COLUMNS)
     return columns
 
 
@@ -63,21 +69,51 @@ def material_quantity_frame(spec: SurrogateDatasetCreate) -> pd.DataFrame:
     return pd.DataFrame([{"material_index": m.index, **material_quantities(m.material)} for m in materials])
 
 
-def add_feature_set(frame: pd.DataFrame, spec: SurrogateDatasetCreate, feature_set: str) -> pd.DataFrame:
-    """Append derived features. `spec` must be the spec that generated `frame` (its Sobol materials)."""
+def add_feature_set(
+    frame: pd.DataFrame,
+    spec: SurrogateDatasetCreate,
+    feature_set: str,
+    quantities: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Append derived features.
+
+    ``quantities`` maps material_index -> MATERIAL_QUANTITIES. When omitted the
+    Sobol materials of ``spec`` are used (training on a generated dataset).
+    """
     if feature_set == "base":
         return frame
-    quantities = frame[["material_index"]].merge(
-        material_quantity_frame(spec), on="material_index", how="left", validate="many_to_one"
-    )
-    if quantities[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
+    quantities = material_quantity_frame(spec) if quantities is None else quantities
+    merged = frame[["material_index"]].merge(quantities, on="material_index", how="left", validate="many_to_one")
+    if merged[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
         raise ValueError("dataset rows reference materials that the dataset spec does not produce")
-    quantities.index = frame.index
+    merged.index = frame.index
     derived = derived_features(
-        pd.concat([frame, quantities[list(MATERIAL_QUANTITIES)]], axis=1),
+        pd.concat([frame, merged[list(MATERIAL_QUANTITIES)]], axis=1),
         person=spec.person, assumptions=spec.environment_assumptions,
     )
     return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
+
+
+def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None) -> pd.DataFrame:
+    """Join the anchor metrics of each (city, sample day) onto the material rows."""
+    if anchors is None or anchors.empty:
+        raise ValueError(
+            "dataset has no anchor rows; run POST /api/v1/surrogate/datasets/{id}/backfill-anchors first"
+        )
+    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS if c in frame.columns])
+    keys = list(ANCHOR_KEYS)
+    merged = frame.merge(anchors[keys + list(ANCHOR_COLUMNS)], on=keys, how="left", validate="many_to_one")
+    missing = int(merged[list(ANCHOR_COLUMNS)].isna().any(axis=1).sum())
+    if missing:
+        raise ValueError(f"{missing} row(s) have no anchor for their (city, sample day); backfill anchors")
+    merged.index = frame.index
+    return merged
+
+
+def target_offsets(frame: pd.DataFrame, targets: list[str], target_mode: str) -> dict[str, np.ndarray]:
+    if target_mode != ANCHORED:
+        return {t: np.zeros(len(frame)) for t in targets}
+    return {t: frame[anchor_column(t)].to_numpy(dtype=float) for t in targets}
 
 
 @dataclass
@@ -126,7 +162,6 @@ def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
 
 
 def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
-    """Calibrate against unseen cities when possible, otherwise unseen days."""
     cities = frame["city_id"].astype(str).to_numpy()
     if len(np.unique(cities)) >= MIN_CALIBRATION_GROUPS:
         return cities
@@ -178,19 +213,23 @@ def target_metrics(target: str, y: np.ndarray, point: np.ndarray,
 
 
 def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
-                   training: SurrogateTrainingCreate, split: str) -> SplitReport | None:
+                   training: SurrogateTrainingCreate, split: str,
+                   offsets: dict[str, np.ndarray] | None = None) -> SplitReport | None:
+    """Metrics are always reported on the absolute metric (offset added back)."""
     groups = _groups(frame, split)
     folds = _folds(groups, split)
     if not folds:
         return None
 
+    offsets = offsets or {t: np.zeros(len(frame)) for t in targets}
     observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
     out_of_fold = {t: np.full((3, len(frame)), np.nan) for t in targets}
     for train_index, test_index in folds:
         fold_groups = calibration_groups(frame.iloc[train_index])
         for t in targets:
-            estimator = fit_target(features[train_index], observed[t][train_index], training, fold_groups)
-            out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index]))
+            residual = observed[t] - offsets[t]
+            estimator = fit_target(features[train_index], residual[train_index], training, fold_groups)
+            out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index])) + offsets[t][test_index]
 
     group_mae = {
         str(group): {
@@ -223,10 +262,12 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
     return checks
 
 
-def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate) -> dict[str, tuple[float, float]]:
-    """Domain box: weather features and variable bounds only (derived features are functions of these)."""
+def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
+                   target_mode: str = "absolute") -> dict[str, tuple[float, float]]:
+    """Domain box: weather features, anchors (anchored mode) and variable bounds."""
     ranges: dict[str, tuple[float, float]] = {}
-    for column in WEATHER_FEATURES:
+    columns = list(WEATHER_FEATURES) + (list(ANCHOR_COLUMNS) if target_mode == ANCHORED else [])
+    for column in columns:
         values = frame[column].dropna()
         if len(values):
             ranges[column] = (float(values.min()), float(values.max()))
@@ -241,6 +282,7 @@ class TrainingOutcome:
     estimators: dict[str, TargetEstimator]
     feature_columns: list[str]
     feature_ranges: dict[str, tuple[float, float]]
+    target_mode: str = "absolute"
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -258,22 +300,26 @@ def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
 
 def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        training: SurrogateTrainingCreate, *,
+                       anchors: pd.DataFrame | None = None,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
+    if training.target_mode == ANCHORED:
+        frame = attach_anchors(frame, anchors)
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
-    columns = feature_columns_for(spec, training.feature_set)
+    columns = feature_columns_for(spec, training.feature_set, training.target_mode)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
+    offsets = target_offsets(frame, targets, training.target_mode)
 
     splits = [
         report for split in training.validation_splits
-        if (report := cross_validate(frame, features, targets, training, split)) is not None
+        if (report := cross_validate(frame, features, targets, training, split, offsets)) is not None
     ]
 
-    # Stage 14 fix: the deployed estimators are calibrated exactly like the CV folds.
-    # Stage 13 refitted them without groups afterwards, so every bundle had margin = 0.
     groups = calibration_groups(frame)
-    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training, groups) for t in targets}
+    estimators = {
+        t: fit_target(features, frame[t].to_numpy(dtype=float) - offsets[t], training, groups) for t in targets
+    }
 
     timing = features[:TIMING_ROWS]
     timer = perf_counter()
@@ -297,19 +343,23 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         sklearn_version=sklearn.__version__,
         feature_set=training.feature_set,
         conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
+        target_mode=training.target_mode,
     )
-    return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec))
+    return TrainingOutcome(report, estimators, columns,
+                           feature_ranges(frame, spec, training.target_mode), training.target_mode)
 
 
 def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
-                        frame: pd.DataFrame) -> list[TargetMetrics]:
-    """Metrics of a trained bundle on an independent, already feature-augmented dataset."""
+                        frame: pd.DataFrame, target_mode: str = "absolute") -> list[TargetMetrics]:
+    """Metrics on an independent, already feature-augmented (and anchored) dataset."""
     features = frame[columns].to_numpy(dtype=float)
     results = []
     for target, estimator in estimators.items():
         mask = frame[target].notna().to_numpy()
+        offset = target_offsets(frame, [target], target_mode)[target][mask]
         point, lower, upper = estimator.predict(features[mask])
-        results.append(target_metrics(target, frame[target].to_numpy(dtype=float)[mask], point, lower, upper))
+        results.append(target_metrics(target, frame[target].to_numpy(dtype=float)[mask],
+                                      point + offset, lower + offset, upper + offset))
     return results
 
 
@@ -322,6 +372,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
         "feature_set": training.feature_set,
+        "target_mode": outcome.target_mode,
         "targets": list(outcome.estimators),
         "estimators": outcome.estimators,
         "feature_columns": outcome.feature_columns,

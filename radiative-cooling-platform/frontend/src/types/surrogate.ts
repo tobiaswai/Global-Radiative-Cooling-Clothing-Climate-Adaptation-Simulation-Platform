@@ -1,13 +1,25 @@
-import type { DecisionVariable, MetricName } from "@/types/optimization";
+import type {
+  DecisionVariable,
+  MetricConstraint,
+  MetricName,
+  ObjectiveName,
+  Sense,
+} from "@/types/optimization";
+import type { EnvironmentAssumptions, MaterialInput, PersonInput } from "@/types/simulation";
 
 export type SurrogateDatasetStatus =
   | "running" | "finalizing" | "completed" | "partial_completed" | "failed" | "cancelled";
 export type SurrogateModelStatus = "queued" | "training" | "completed" | "failed";
 export type PredictionSource = "surrogate" | "physics" | "none";
+export type FeatureSet = "base" | "physics_informed";
+export type TargetMode = "absolute" | "anchored_residual";
+export type ScreeningStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type RankingRule = "point" | "pessimistic";
+export type CandidateRole = "top" | "audit" | "base";
 
 export type SurrogateDataset = {
   id: string; name: string; status: SurrogateDatasetStatus;
-  total_chunks: number; completed_chunks: number; failed_chunks: number;
+  total_chunks: number; completed_chunks: number; failed_chunks: number; anchored_chunks: number;
   row_count: number; valid_material_count: number;
   model_version: string; parameter_fingerprint: string; context_sha256: string;
   error_message: string | null; created_at: string; updated_at: string; completed_at: string | null;
@@ -18,7 +30,7 @@ export type SurrogateModel = {
   accepted: boolean; targets: MetricName[]; model_version: string; parameter_fingerprint: string;
   stale: boolean; headline_mae: Partial<Record<MetricName, number>>;
   error_message: string | null; created_at: string; updated_at: string; completed_at: string | null;
-  bundle_format: number | null; outdated: boolean;
+  bundle_format: number | null; outdated: boolean; target_mode: TargetMode;
 };
 
 export type TargetMetrics = {
@@ -33,17 +45,38 @@ export type ValidationReport = {
                 interval_coverage: number; minimum_coverage: number; passed: boolean }[];
   passed: boolean; nominal_interval_coverage: number; training_seconds: number;
   prediction_microseconds_per_row: number; physics_seconds_per_simulation: number | null;
-  sklearn_version: string;
-  feature_set: string; conformal_margins: Record<string, number>;
+  sklearn_version: string; feature_set: string; conformal_margins: Record<string, number>;
+  target_mode: TargetMode;
+};
+
+export type SurrogateTrainingCreate = {
+  name: string;
+  dataset_id: string;
+  feature_set?: FeatureSet;
+  target_mode?: TargetMode;
+  max_rows?: number | null;
 };
 
 export type SurrogateModelDetail = SurrogateModel & {
-  training: { lower_quantile: number; upper_quantile: number; targets: MetricName[] };
+  training: {
+    lower_quantile: number; upper_quantile: number; targets: MetricName[];
+    feature_set?: FeatureSet; target_mode?: TargetMode;
+  };
   report: ValidationReport | null;
   variables: DecisionVariable[];
   base_parameters: Record<string, number>;
   training_cities: string[];
   year: number; months: number[]; local_start_hour: number; duration_minutes: number;
+};
+
+/** GET /surrogate/models/{id}/context: the fixed context the model is valid in. */
+export type SurrogateModelContext = {
+  name: string; city_ids: string[]; year: number; months: number[];
+  sample_days_per_month: number; local_start_hour: number; duration_minutes: number;
+  output_interval_minutes: number; skin_threshold_c: number; core_threshold_c: number;
+  person: PersonInput; control_material: MaterialInput; base_material: MaterialInput;
+  environment_assumptions: EnvironmentAssumptions; variables: DecisionVariable[];
+  material_count: number; seed: number;
 };
 
 export type SurrogatePredictRequest = {
@@ -69,6 +102,75 @@ export type SurrogatePredictResponse = {
   weather_features: Record<string, number | null>; weather_payload_sha256: string | null;
   predictions: MaterialPrediction[]; physics_evaluations: number; physics_limit: number;
   elapsed_ms: number; warnings: string[];
+  target_mode: TargetMode; context_simulations: number;
 };
+
+// --- Stage 15 screening (ADR 0015) -----------------------------------------
+
+export type ScreeningCreate = {
+  name: string;
+  model_id: string;
+  city_ids: string[];
+  year: number;
+  months: number[];
+  sample_days_per_month: number;
+  variables: DecisionVariable[] | null;
+  material_count: number;
+  seed: number;
+  objective: { metric: ObjectiveName; sense: Sense };
+  constraints: MetricConstraint[];
+  ranking: RankingRule;
+  top_k: number;
+  audit_count: number;
+  physics_verify: boolean;
+};
+
+export type ScreeningEstimate = {
+  sample_count: number; valid_material_count: number; rejected_material_count: number;
+  prediction_rows: number; context_simulations: number; verification_simulations: number;
+  full_physics_equivalent_simulations: number;
+};
+
+export type ScreeningCandidate = {
+  material_index: number;
+  role: CandidateRole;
+  parameters: Record<string, number>;
+  surrogate_rank: number | null;
+  surrogate: Record<string, TargetPrediction>;
+  surrogate_feasible: boolean;
+  surrogate_objective: number;
+  physics: Record<string, number> | null;
+  physics_feasible: boolean | null;
+  physics_rank: number | null;
+  inside_interval: Record<string, boolean> | null;
+};
+
+export type ScreeningTargetError = {
+  target: MetricName; count: number; mae: number; max_abs_error: number; interval_coverage: number;
+};
+
+export type ScreeningResult = {
+  model_id: string; model_version: string; parameter_fingerprint: string; target_mode: TargetMode;
+  ranking: RankingRule; objective: { metric: ObjectiveName; sense: Sense }; constraints: MetricConstraint[];
+  sample_count: number; in_domain_sample_count: number;
+  skipped_samples: { city_id: string; sample_date_local: string; reason_code: string; message: string }[];
+  material_count: number; valid_material_count: number; rejected_material_count: number;
+  surrogate_feasible_count: number; prediction_seconds: number; physics_seconds: number;
+  context_simulations: number; verification_simulations: number; full_physics_equivalent_simulations: number;
+  candidates: ScreeningCandidate[];
+  top_k_spearman: number | null; top1_confirmed: boolean | null;
+  recommended: ScreeningCandidate | null;
+  top_errors: ScreeningTargetError[]; audit_errors: ScreeningTargetError[];
+  weather_payload_sha256: Record<string, string | null>;
+  warnings: string[]; elapsed_seconds: number;
+};
+
+export type Screening = {
+  id: string; name: string; model_id: string | null; status: ScreeningStatus; stage: string;
+  progress: number; error_message: string | null; created_at: string; updated_at: string;
+  started_at: string | null; completed_at: string | null; cancel_requested_at: string | null;
+};
+
+export type ScreeningDetail = Screening & { request: ScreeningCreate; result: ScreeningResult | null };
 
 export type Paged<T> = { items: T[]; total: number; limit: number; offset: number };

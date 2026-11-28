@@ -1,15 +1,18 @@
 """Evaluate a trained surrogate on an independent dataset (temporal hold-out).
 
-Reports all rows and in-domain rows. In production, rows outside the training
-box are routed to physics, so the in-domain numbers are the acceptance basis.
+Absolute and anchored-residual models are supported. Anchored models need the
+hold-out dataset's anchors (POST /surrogate/datasets/{id}/backfill-anchors).
+In production, rows outside the training box are routed to physics, so the
+in-domain numbers are the acceptance basis (P2 / Q3).
 
 Usage (from backend/):
-    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-14]
+    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-15]
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -22,32 +25,39 @@ from sqlalchemy import select  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel  # noqa: E402
 from app.schemas.surrogate import SurrogateDatasetCreate  # noqa: E402
-from app.services.surrogate.dataset_io import load_frame  # noqa: E402
+from app.services.surrogate.dataset_io import load_frame, load_optional_frame  # noqa: E402
+from app.services.surrogate.generation import ANCHOR_FRAME_COLUMNS  # noqa: E402
 from app.services.surrogate.inference import in_domain_mask  # noqa: E402
+from app.services.surrogate.predictor import (  # noqa: E402
+    bundle_feature_set, bundle_target_mode, evaluate_bundle, is_anchored,
+)
 from app.services.surrogate.registry import load_bundle  # noqa: E402
-from app.services.surrogate.training import add_feature_set, evaluate_estimators  # noqa: E402
+from app.services.surrogate.training import add_feature_set, attach_anchors  # noqa: E402
 
 MAE_FACTOR = 1.5
 MINIMUM_COVERAGE = 0.70
 
 
-def table(metrics, thresholds) -> list[str]:
+def table(metrics, thresholds) -> tuple[list[str], bool]:
     lines = ["| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |",
              "|---|---|---|---|---|---|---|---|"]
+    all_pass = True
     for m in metrics:
         limit = thresholds.get(m.target)
         ok = limit is not None and m.mae <= MAE_FACTOR * limit and m.interval_coverage >= MINIMUM_COVERAGE
+        all_pass &= ok
         r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
-        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {MAE_FACTOR * limit if limit else '—'} | "
-                     f"{m.rmse:.4f} | {r2} | {m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |")
-    return lines
+        bound = f"{MAE_FACTOR * limit:.4f}" if limit else "—"
+        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {bound} | {m.rmse:.4f} | {r2} | "
+                     f"{m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |")
+    return lines, all_pass
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model_id")
     parser.add_argument("dataset_id")
-    parser.add_argument("--out", default="docs/acceptance/stage-14")
+    parser.add_argument("--out", default="docs/acceptance/stage-15")
     args = parser.parse_args()
 
     with SessionLocal() as session:
@@ -57,38 +67,55 @@ def main() -> None:
             raise SystemExit("model or dataset not found")
         if model.context_sha256 != dataset.context_sha256:
             raise SystemExit("context differs: the hold-out set must use the model's context")
-        files = session.scalars(select(SurrogateDatasetChunk.file_path).where(
+        chunks = session.scalars(select(SurrogateDatasetChunk).where(
             SurrogateDatasetChunk.dataset_id == args.dataset_id,
             SurrogateDatasetChunk.status == "completed",
             SurrogateDatasetChunk.file_path.is_not(None))).all()
+        files = [c.file_path for c in chunks]
+        anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
         holdout_spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
         artifact, sha, name = model.artifact_path, model.artifact_sha256, model.name
 
     bundle = load_bundle(artifact, sha)
-    frame = add_feature_set(load_frame(files), holdout_spec, bundle.get("feature_set", "base"))
+    frame = load_frame(files)
+    if is_anchored(bundle):
+        if len(anchor_files) < len(files):
+            raise SystemExit(f"{len(files) - len(anchor_files)} hold-out chunk(s) lack anchors; "
+                             f"POST /api/v1/surrogate/datasets/{args.dataset_id}/backfill-anchors first")
+        frame = attach_anchors(frame, load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS))
+    frame = add_feature_set(frame, holdout_spec, bundle_feature_set(bundle))
+
     ranges = bundle["feature_ranges"]
     mask = in_domain_mask(frame, ranges)
     thresholds = bundle["training"]["mae_thresholds"]
-    estimators, columns = bundle["estimators"], bundle["feature_columns"]
 
+    all_lines, _ = table(evaluate_bundle(bundle, frame), thresholds)
     lines = [f"# Temporal hold-out – {name} on {holdout_spec.year}", "",
-             f"Model `{args.model_id}` (feature set `{bundle.get('feature_set', 'base')}`), "
-             f"dataset `{args.dataset_id}`, {len(frame)} rows, "
+             f"Model `{args.model_id}` (feature set `{bundle_feature_set(bundle)}`, target mode "
+             f"`{bundle_target_mode(bundle)}`), dataset `{args.dataset_id}`, {len(frame)} rows, "
              f"{int(mask.sum())} in-domain ({mask.mean():.1%}).", "",
-             f"Acceptance (P2): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.", "",
-             "## All rows", "", *table(evaluate_estimators(estimators, columns, frame), thresholds)]
+             f"Acceptance (P2/Q3): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.", "",
+             "## All rows", "", *all_lines]
+    verdict = False
     if mask.any():
-        lines += ["", "## In-domain rows (served by the surrogate)", "",
-                  *table(evaluate_estimators(estimators, columns, frame[mask]), thresholds)]
-    lines += ["", "## Out-of-domain share per feature", "", "| feature | share outside |", "|---|---|"]
+        in_lines, verdict = table(evaluate_bundle(bundle, frame[mask]), thresholds)
+        lines += ["", "## In-domain rows (served by the surrogate)", "", *in_lines]
+    lines += ["", f"**Verdict: {'PASSED' if verdict else 'FAILED'}**", "",
+              "## Out-of-domain share per feature", "", "| feature | share outside |", "|---|---|"]
+    shares = {}
     for feature, bounds in sorted(ranges.items()):
         share = float(np.mean(~in_domain_mask(frame, {feature: bounds})))
         if share > 0:
+            shares[feature] = share
             lines.append(f"| {feature} | {share:.2%} |")
 
     out = Path(args.out) / f"temporal-holdout-{name.replace(' ', '_')}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out.with_suffix(".json").write_text(json.dumps({
+        "model_id": args.model_id, "dataset_id": args.dataset_id, "passed": verdict,
+        "in_domain_share": float(mask.mean()), "out_of_domain_share": shares,
+    }, indent=2), encoding="utf-8")
     print("\n".join(lines))
 
 

@@ -215,3 +215,10 @@ def hourly_weather() -> WeatherTimeSeries:
             from_cache=True, attribution="test",
         ),
     )
+    
+@pytest.fixture(autouse=True)
+def _clear_surrogate_context_cache():
+    from app.services.surrogate.inference import clear_context_cache
+    clear_context_cache()
+    yield
+    clear_context_cache()

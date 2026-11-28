@@ -8,7 +8,13 @@ import { SelectField } from "@/components/forms/select-field";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
-import { createOptimization, estimateOptimization, getCities } from "@/lib/api-client";
+import {
+  createOptimization,
+  estimateOptimization,
+  getCities,
+  getSurrogateModelContext,
+  listSurrogateModels,
+} from "@/lib/api-client";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import {
   DEFAULT_DEMAND_DIRECTION,
@@ -18,10 +24,12 @@ import {
   OBJECTIVE_OPTIONS,
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
+import { isUsableModel } from "@/lib/screening";
 import type {
   DecisionVariable,
   DecisionVariableName,
   DemandDirection,
+  InitializationStrategy,
   MetricConstraint,
   MetricName,
   ObjectiveName,
@@ -30,8 +38,12 @@ import type {
   Sense,
 } from "@/types/optimization";
 import type { City } from "@/types/simulation";
+import type { SurrogateModel } from "@/types/surrogate";
 
-const VARIABLE_DEFAULTS: Record<DecisionVariableName, { lower: number; upper: number; step: number }> = {
+const VARIABLE_DEFAULTS: Record<
+  DecisionVariableName,
+  { lower: number; upper: number; step: number }
+> = {
   solar_reflectance: { lower: 0.3, upper: 0.98, step: 0.01 },
   solar_transmittance: { lower: 0, upper: 0.3, step: 0.01 },
   infrared_emissivity: { lower: 0.5, upper: 0.99, step: 0.01 },
@@ -43,12 +55,31 @@ const VARIABLE_DEFAULTS: Record<DecisionVariableName, { lower: number; upper: nu
   infrared_emissivity_ground_facing: { lower: 0.05, upper: 0.99, step: 0.01 },
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 const MAX_VARIABLES = 6;
 
 function newVariable(name: DecisionVariableName): DecisionVariable {
   const { lower, upper } = VARIABLE_DEFAULTS[name];
-  return { name, lower, upper, demand_direction: DEFAULT_DEMAND_DIRECTION[name], demand_weight: 1 };
+  return {
+    name,
+    lower,
+    upper,
+    demand_direction: DEFAULT_DEMAND_DIRECTION[name],
+    demand_weight: 1,
+  };
 }
 
 const initialRequest: OptimizationCreate = {
@@ -63,25 +94,50 @@ const initialRequest: OptimizationCreate = {
   skin_threshold_c: 35,
   core_threshold_c: 38,
   person: {
-    met: 2.6, body_mass_kg: 70, body_surface_area_m2: 1.8,
-    initial_core_temperature_c: 36.8, initial_skin_temperature_c: 33.7, position: "standing",
+    met: 2.6,
+    body_mass_kg: 70,
+    body_surface_area_m2: 1.8,
+    initial_core_temperature_c: 36.8,
+    initial_skin_temperature_c: 33.7,
+    position: "standing",
   },
   control_material: {
-    name: "Conventional clothing", clothing_insulation_clo: 0.5, clothing_area_factor: null,
-    solar_reflectance: 0.3, solar_transmittance: 0, infrared_emissivity: 0.9,
+    name: "Conventional clothing",
+    clothing_insulation_clo: 0.5,
+    clothing_area_factor: null,
+    solar_reflectance: 0.3,
+    solar_transmittance: 0,
+    infrared_emissivity: 0.9,
     projected_solar_area_factor: 0.25,
   },
   base_material: {
-    name: "RC candidate", clothing_insulation_clo: 0.4, clothing_area_factor: null,
-    solar_reflectance: 0.9, solar_transmittance: 0, infrared_emissivity: 0.95,
+    name: "RC candidate",
+    clothing_insulation_clo: 0.4,
+    clothing_area_factor: null,
+    solar_reflectance: 0.9,
+    solar_transmittance: 0,
+    infrared_emissivity: 0.95,
     projected_solar_area_factor: 0.25,
   },
   environment_assumptions: DEFAULT_ENVIRONMENT_ASSUMPTIONS,
-  variables: [newVariable("solar_reflectance"), newVariable("infrared_emissivity")],
+  variables: [
+    newVariable("solar_reflectance"),
+    newVariable("infrared_emissivity"),
+  ],
   objective: { metric: "skin_excess_degree_hours", sense: "minimize" },
   constraints: [
-    { metric: "skin_excess_degree_hours", operator: "<=", threshold: 0.5, scale: null },
-    { metric: "peak_core_temperature_c", operator: "<=", threshold: 38, scale: null },
+    {
+      metric: "skin_excess_degree_hours",
+      operator: "<=",
+      threshold: 0.5,
+      scale: null,
+    },
+    {
+      metric: "peak_core_temperature_c",
+      operator: "<=",
+      threshold: 38,
+      scale: null,
+    },
   ],
   algorithm: "differential_evolution",
   population_multiplier: 10,
@@ -89,18 +145,40 @@ const initialRequest: OptimizationCreate = {
   seed: 42,
   secondary_demand_weight: 0.001,
   convergence_tolerance: 0.0001,
-  requirement_map: { x_variable: "solar_reflectance", y_variable: "infrared_emissivity", resolution: 11 },
+  requirement_map: {
+    x_variable: "solar_reflectance",
+    y_variable: "infrared_emissivity",
+    resolution: 11,
+  },
+  initialization: "latinhypercube",
+  surrogate_model_id: null,
+  surrogate_candidate_count: 1024,
+  surrogate_init_fraction: 0.5,
 };
 
-function blockedReason(name: DecisionVariableName, request: OptimizationCreate): string | null {
+function blockedReason(
+  name: DecisionVariableName,
+  request: OptimizationCreate,
+): string | null {
   const names = new Set(request.variables.map((v) => v.name));
   if (names.has(name)) return null;
   if (name === "infrared_emissivity") {
-    if ([...EMISSIVITY_BAND_VARIABLES].some((n) => names.has(n))) return "Not combinable with ε_W / ε_N.";
-    if (request.base_material.infrared_emissivity_window != null) return "Candidate is selective; use ε_W / ε_N.";
+    if ([...EMISSIVITY_BAND_VARIABLES].some((n) => names.has(n))) {
+      return "Not combinable with ε_W / ε_N.";
+    }
+    if (request.base_material.infrared_emissivity_window != null) {
+      return "Candidate is selective; use ε_W / ε_N.";
+    }
   }
-  if (EMISSIVITY_BAND_VARIABLES.has(name) && names.has("infrared_emissivity")) return "Not combinable with gray ε.";
-  if (request.variables.length >= MAX_VARIABLES) return `At most ${MAX_VARIABLES} variables.`;
+  if (
+    EMISSIVITY_BAND_VARIABLES.has(name) &&
+    names.has("infrared_emissivity")
+  ) {
+    return "Not combinable with gray ε.";
+  }
+  if (request.variables.length >= MAX_VARIABLES) {
+    return `At most ${MAX_VARIABLES} variables.`;
+  }
   return null;
 }
 
@@ -108,16 +186,45 @@ export default function NewOptimizationPage() {
   const router = useRouter();
   const [request, setRequest] = useState<OptimizationCreate>(initialRequest);
   const [cities, setCities] = useState<City[]>([]);
-  const [estimate, setEstimate] = useState<{ key: string; data: OptimizationEstimate | null; error: string } | null>(null);
+  const [estimate, setEstimate] = useState<{
+    key: string;
+    data: OptimizationEstimate | null;
+    error: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [surrogates, setSurrogates] = useState<SurrogateModel[]>([]);
 
   useEffect(() => {
     let disposed = false;
     getCities()
-      .then((list) => { if (!disposed) setCities(list); })
-      .catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load cities"); });
-    return () => { disposed = true; };
+      .then((list) => {
+        if (!disposed) setCities(list);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to load cities",
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    listSurrogateModels()
+      .then((list) => {
+        if (!disposed) setSurrogates(list.items.filter(isUsableModel));
+      })
+      .catch(() => {
+        if (!disposed) setSurrogates([]);
+      });
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   const requestKey = JSON.stringify(request);
@@ -126,18 +233,91 @@ export default function NewOptimizationPage() {
     let disposed = false;
     const timer = window.setTimeout(() => {
       estimateOptimization(request)
-        .then((data) => { if (!disposed) setEstimate({ key: requestKey, data, error: "" }); })
+        .then((data) => {
+          if (!disposed) setEstimate({ key: requestKey, data, error: "" });
+        })
         .catch((caught: unknown) => {
-          if (!disposed) setEstimate({ key: requestKey, data: null, error: caught instanceof Error ? caught.message : "Estimate failed" });
+          if (!disposed) {
+            setEstimate({
+              key: requestKey,
+              data: null,
+              error:
+                caught instanceof Error ? caught.message : "Estimate failed",
+            });
+          }
         });
     }, 400);
-    return () => { disposed = true; window.clearTimeout(timer); };
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   }, [request, requestKey]);
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
 
-  function update<K extends keyof OptimizationCreate>(key: K, value: OptimizationCreate[K]) {
+  function update<K extends keyof OptimizationCreate>(
+    key: K,
+    value: OptimizationCreate[K],
+  ) {
     setRequest((current) => ({ ...current, [key]: value }));
+  }
+
+  function setInitialization(initialization: InitializationStrategy) {
+    setRequest((current) => ({
+      ...current,
+      initialization,
+      surrogate_model_id:
+        initialization === "surrogate"
+          ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
+          : current.surrogate_model_id,
+    }));
+  }
+
+  /** Copy the surrogate's fixed context so the warm start is valid (ADR 0015). */
+  async function adoptModelContext() {
+    if (!request.surrogate_model_id) return;
+    try {
+      const context = await getSurrogateModelContext(request.surrogate_model_id);
+      setRequest((current) => {
+        const ranges = new Map(context.variables.map((v) => [v.name, v]));
+        const variables = current.variables
+          .filter((v) => ranges.has(v.name))
+          .map((v) => {
+            const range = ranges.get(v.name)!;
+            return {
+              ...v,
+              lower: Math.max(v.lower, range.lower),
+              upper: Math.min(v.upper, range.upper),
+            };
+          });
+        const kept = variables.length > 0 ? variables : current.variables;
+        const map = current.requirement_map;
+        const valid =
+          map &&
+          kept.some((v) => v.name === map.x_variable) &&
+          kept.some((v) => v.name === map.y_variable);
+        return {
+          ...current,
+          person: context.person,
+          control_material: context.control_material,
+          base_material: context.base_material,
+          environment_assumptions: context.environment_assumptions,
+          local_start_hour: context.local_start_hour,
+          duration_minutes: context.duration_minutes,
+          output_interval_minutes: context.output_interval_minutes,
+          skin_threshold_c: context.skin_threshold_c,
+          core_threshold_c: context.core_threshold_c,
+          variables: kept,
+          requirement_map: valid ? map : null,
+        };
+      });
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to load model context",
+      );
+    }
   }
 
   function toggleVariable(name: DecisionVariableName) {
@@ -147,17 +327,29 @@ export default function NewOptimizationPage() {
         ? current.variables.filter((v) => v.name !== name)
         : [...current.variables, newVariable(name)];
       const map = current.requirement_map;
-      const valid = map && variables.some((v) => v.name === map.x_variable) && variables.some((v) => v.name === map.y_variable);
+      const valid =
+        map &&
+        variables.some((v) => v.name === map.x_variable) &&
+        variables.some((v) => v.name === map.y_variable);
       return { ...current, variables, requirement_map: valid ? map : null };
     });
   }
 
-  function updateVariable(name: DecisionVariableName, patch: Partial<DecisionVariable>) {
-    update("variables", request.variables.map((v) => (v.name === name ? { ...v, ...patch } : v)));
+  function updateVariable(
+    name: DecisionVariableName,
+    patch: Partial<DecisionVariable>,
+  ) {
+    update(
+      "variables",
+      request.variables.map((v) => (v.name === name ? { ...v, ...patch } : v)),
+    );
   }
 
   function updateConstraint(index: number, patch: Partial<MetricConstraint>) {
-    update("constraints", request.constraints.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+    update(
+      "constraints",
+      request.constraints.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+    );
   }
 
   function toggleMonth(month: number) {
@@ -168,7 +360,11 @@ export default function NewOptimizationPage() {
   }
 
   function setObjectiveMetric(metric: ObjectiveName) {
-    update("objective", { metric, sense: metric === "material_demand" ? "minimize" : request.objective.sense });
+    update("objective", {
+      metric,
+      sense:
+        metric === "material_demand" ? "minimize" : request.objective.sense,
+    });
   }
 
   async function submit() {
@@ -178,12 +374,19 @@ export default function NewOptimizationPage() {
       const job = await createOptimization(request);
       router.push(`/optimizations/${job.id}`);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to create optimization");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to create optimization",
+      );
       setSubmitting(false);
     }
   }
 
-  const variableOptions = request.variables.map((v) => ({ value: v.name, label: VARIABLE_LABELS[v.name] }));
+  const variableOptions = request.variables.map((v) => ({
+    value: v.name,
+    label: VARIABLE_LABELS[v.name],
+  }));
   const variableNames = request.variables.map((v) => v.name);
 
   return (
@@ -191,41 +394,122 @@ export default function NewOptimizationPage() {
       <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
         <header>
           <p className="text-sm text-cyan-400">Inverse Design</p>
-          <h1 className="mt-2 text-3xl font-bold">Derive Material Requirements from a Comfort Target</h1>
+          <h1 className="mt-2 text-3xl font-bold">
+            Derive Material Requirements from a Comfort Target
+          </h1>
           <p className="mt-3 max-w-4xl text-slate-400">
-            Constraints are satisfied first; among feasible garments the objective is optimised and
-            ties go to the least demanding design. Choose <em>Material demand</em> as the objective to
-            ask directly for the minimum properties that meet the constraints.
+            Constraints are satisfied first; among feasible garments the
+            objective is optimised and ties go to the least demanding design.
+            Choose <em>Material demand</em> as the objective to ask directly for
+            the minimum properties that meet the constraints.
           </p>
         </header>
 
-        {error && <div role="alert" className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300"
+          >
+            {error}
+          </div>
+        )}
 
         <Section title="Scenario">
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <label className="block md:col-span-2">
               <span className="mb-2 block text-sm text-slate-300">Name</span>
-              <input value={request.name} onChange={(e) => update("name", e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+              <input
+                value={request.name}
+                onChange={(e) => update("name", e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+              />
             </label>
-            <SelectField label="City" value={request.city_id}
-              options={cities.length ? cities.map((c) => ({ value: c.id, label: `${c.name} – ${c.climate_type}` })) : [{ value: request.city_id, label: request.city_id }]}
-              onChange={(v) => update("city_id", v)} />
-            <NumberField label="Weather year" value={request.year} min={1940} max={2100} onChange={(v) => update("year", v)} />
-            <NumberField label="Sample days / month" value={request.sample_days_per_month} min={1} max={31} onChange={(v) => update("sample_days_per_month", v)} />
-            <NumberField label="Local start hour" value={request.local_start_hour} min={0} max={23} onChange={(v) => update("local_start_hour", v)} />
-            <NumberField label="Exposure duration" suffix="min" value={request.duration_minutes} min={30} max={480} step={10} onChange={(v) => update("duration_minutes", v)} />
-            <NumberField label="Output interval" suffix="min" value={request.output_interval_minutes} min={1} max={30} onChange={(v) => update("output_interval_minutes", v)} />
-            <NumberField label="Skin threshold" suffix="°C" value={request.skin_threshold_c} min={30} max={42} step={0.1} onChange={(v) => update("skin_threshold_c", v)} />
-            <NumberField label="Core threshold" suffix="°C" value={request.core_threshold_c} min={36.5} max={41} step={0.1} onChange={(v) => update("core_threshold_c", v)} />
+            <SelectField
+              label="City"
+              value={request.city_id}
+              options={
+                cities.length
+                  ? cities.map((c) => ({
+                      value: c.id,
+                      label: `${c.name} – ${c.climate_type}`,
+                    }))
+                  : [{ value: request.city_id, label: request.city_id }]
+              }
+              onChange={(v) => update("city_id", v)}
+            />
+            <NumberField
+              label="Weather year"
+              value={request.year}
+              min={1940}
+              max={2100}
+              onChange={(v) => update("year", v)}
+            />
+            <NumberField
+              label="Sample days / month"
+              value={request.sample_days_per_month}
+              min={1}
+              max={31}
+              onChange={(v) => update("sample_days_per_month", v)}
+            />
+            <NumberField
+              label="Local start hour"
+              value={request.local_start_hour}
+              min={0}
+              max={23}
+              onChange={(v) => update("local_start_hour", v)}
+            />
+            <NumberField
+              label="Exposure duration"
+              suffix="min"
+              value={request.duration_minutes}
+              min={30}
+              max={480}
+              step={10}
+              onChange={(v) => update("duration_minutes", v)}
+            />
+            <NumberField
+              label="Output interval"
+              suffix="min"
+              value={request.output_interval_minutes}
+              min={1}
+              max={30}
+              onChange={(v) => update("output_interval_minutes", v)}
+            />
+            <NumberField
+              label="Skin threshold"
+              suffix="°C"
+              value={request.skin_threshold_c}
+              min={30}
+              max={42}
+              step={0.1}
+              onChange={(v) => update("skin_threshold_c", v)}
+            />
+            <NumberField
+              label="Core threshold"
+              suffix="°C"
+              value={request.core_threshold_c}
+              min={36.5}
+              max={41}
+              step={0.1}
+              onChange={(v) => update("core_threshold_c", v)}
+            />
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             {MONTHS.map((label, index) => {
               const month = index + 1;
               const active = request.months.includes(month);
               return (
-                <button key={label} type="button" aria-pressed={active} onClick={() => toggleMonth(month)}
-                  className={`rounded-lg border px-3 py-1.5 text-sm ${active ? "border-cyan-400 bg-cyan-950 text-cyan-200" : "border-slate-700 text-slate-400"}`}>
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleMonth(month)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm ${
+                    active
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-400"
+                  }`}
+                >
                   {label}
                 </button>
               );
@@ -235,152 +519,448 @@ export default function NewOptimizationPage() {
 
         <Section title="Decision variables">
           <p className="mb-4 text-sm text-slate-400">
-            Demand direction says which end of a range is harder to manufacture; it drives requirement
-            readings and tie-breaking only, never the physics.
+            Demand direction says which end of a range is harder to
+            manufacture; it drives requirement readings and tie-breaking only,
+            never the physics.
           </p>
           <div className="space-y-3">
-            {(Object.keys(VARIABLE_DEFAULTS) as DecisionVariableName[]).map((name) => {
-              const variable = request.variables.find((v) => v.name === name);
-              const blocked = blockedReason(name, request);
-              const { step } = VARIABLE_DEFAULTS[name];
-              return (
-                <div key={name} className="grid items-end gap-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4 md:grid-cols-[16rem_1fr_1fr_10rem_7rem]">
-                  <label className={`flex items-center gap-3 ${blocked ? "opacity-50" : ""}`}>
-                    <input type="checkbox" checked={Boolean(variable)} disabled={Boolean(blocked)}
-                      onChange={() => toggleVariable(name)} className="h-4 w-4 accent-cyan-400" />
-                    <span>{VARIABLE_LABELS[name]}</span>
-                  </label>
-                  {variable ? (
-                    <>
-                      <NumberField label="Lower" value={variable.lower} step={step} onChange={(v) => updateVariable(name, { lower: v })} />
-                      <NumberField label="Upper" value={variable.upper} step={step} onChange={(v) => updateVariable(name, { upper: v })} />
-                      <SelectField<DemandDirection> label="Harder when"
-                        value={variable.demand_direction ?? DEFAULT_DEMAND_DIRECTION[name]}
-                        options={[{ value: "increasing", label: "Higher" }, { value: "decreasing", label: "Lower" }]}
-                        onChange={(v) => updateVariable(name, { demand_direction: v })} />
-                      <NumberField label="Weight" value={variable.demand_weight ?? 1} min={0.1} max={10} step={0.1}
-                        onChange={(v) => updateVariable(name, { demand_weight: v })} />
-                    </>
-                  ) : (
-                    <p className="text-sm text-slate-500 md:col-span-4">{blocked ?? "Fixed at the candidate garment value."}</p>
-                  )}
-                </div>
-              );
-            })}
+            {(Object.keys(VARIABLE_DEFAULTS) as DecisionVariableName[]).map(
+              (name) => {
+                const variable = request.variables.find((v) => v.name === name);
+                const blocked = blockedReason(name, request);
+                const { step } = VARIABLE_DEFAULTS[name];
+                return (
+                  <div
+                    key={name}
+                    className="grid items-end gap-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4 md:grid-cols-[16rem_1fr_1fr_10rem_7rem]"
+                  >
+                    <label
+                      className={`flex items-center gap-3 ${
+                        blocked ? "opacity-50" : ""
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(variable)}
+                        disabled={Boolean(blocked)}
+                        onChange={() => toggleVariable(name)}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>{VARIABLE_LABELS[name]}</span>
+                    </label>
+                    {variable ? (
+                      <>
+                        <NumberField
+                          label="Lower"
+                          value={variable.lower}
+                          step={step}
+                          onChange={(v) =>
+                            updateVariable(name, { lower: v })
+                          }
+                        />
+                        <NumberField
+                          label="Upper"
+                          value={variable.upper}
+                          step={step}
+                          onChange={(v) =>
+                            updateVariable(name, { upper: v })
+                          }
+                        />
+                        <SelectField<DemandDirection>
+                          label="Harder when"
+                          value={
+                            variable.demand_direction ??
+                            DEFAULT_DEMAND_DIRECTION[name]
+                          }
+                          options={[
+                            { value: "increasing", label: "Higher" },
+                            { value: "decreasing", label: "Lower" },
+                          ]}
+                          onChange={(v) =>
+                            updateVariable(name, { demand_direction: v })
+                          }
+                        />
+                        <NumberField
+                          label="Weight"
+                          value={variable.demand_weight ?? 1}
+                          min={0.1}
+                          max={10}
+                          step={0.1}
+                          onChange={(v) =>
+                            updateVariable(name, { demand_weight: v })
+                          }
+                        />
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-500 md:col-span-4">
+                        {blocked ?? "Fixed at the candidate garment value."}
+                      </p>
+                    )}
+                  </div>
+                );
+              },
+            )}
           </div>
         </Section>
 
         <Section title="Objective and constraints">
           <div className="grid gap-5 md:grid-cols-2">
-            <SelectField<ObjectiveName> label="Objective" value={request.objective.metric} options={OBJECTIVE_OPTIONS}
-              onChange={setObjectiveMetric} />
-            <SelectField<Sense> label="Sense" value={request.objective.sense}
+            <SelectField<ObjectiveName>
+              label="Objective"
+              value={request.objective.metric}
+              options={OBJECTIVE_OPTIONS}
+              onChange={setObjectiveMetric}
+            />
+            <SelectField<Sense>
+              label="Sense"
+              value={request.objective.sense}
               disabled={request.objective.metric === "material_demand"}
-              options={[{ value: "minimize", label: "Minimize" }, { value: "maximize", label: "Maximize" }]}
-              onChange={(sense) => update("objective", { ...request.objective, sense })} />
+              options={[
+                { value: "minimize", label: "Minimize" },
+                { value: "maximize", label: "Maximize" },
+              ]}
+              onChange={(sense) =>
+                update("objective", { ...request.objective, sense })
+              }
+            />
           </div>
           {request.objective.metric.endsWith("exceedance_fraction") && (
             <p className="mt-3 text-sm text-amber-300">
-              Exceedance fractions saturate when the threshold is crossed almost everywhere. The
-              degree-hour metrics measure the same thing and keep a gradient.
+              Exceedance fractions saturate when the threshold is crossed almost
+              everywhere. The degree-hour metrics measure the same thing and
+              keep a gradient.
             </p>
           )}
           <div className="mt-5 space-y-3">
             {request.constraints.map((constraint, index) => (
-              <div key={index} className="grid items-end gap-4 md:grid-cols-[1fr_7rem_9rem_9rem_auto]">
-                <SelectField<MetricName> label="Metric" value={constraint.metric} options={METRIC_OPTIONS}
-                  onChange={(metric) => updateConstraint(index, { metric })} />
-                <SelectField<"<=" | ">="> label="Operator" value={constraint.operator}
-                  options={[{ value: "<=", label: "≤" }, { value: ">=", label: "≥" }]}
-                  onChange={(operator) => updateConstraint(index, { operator })} />
-                <NumberField label="Threshold" value={constraint.threshold} step={0.01}
-                  onChange={(threshold) => updateConstraint(index, { threshold })} />
-                <OptionalNumberField label="Scale" value={constraint.scale ?? null}
-                  placeholder={`default ${METRIC_SCALES[constraint.metric]}`} step={0.01} min={0}
+              <div
+                key={index}
+                className="grid items-end gap-4 md:grid-cols-[1fr_7rem_9rem_9rem_auto]"
+              >
+                <SelectField<MetricName>
+                  label="Metric"
+                  value={constraint.metric}
+                  options={METRIC_OPTIONS}
+                  onChange={(metric) => updateConstraint(index, { metric })}
+                />
+                <SelectField<"<=" | ">=">
+                  label="Operator"
+                  value={constraint.operator}
+                  options={[
+                    { value: "<=", label: "≤" },
+                    { value: ">=", label: "≥" },
+                  ]}
+                  onChange={(operator) =>
+                    updateConstraint(index, { operator })
+                  }
+                />
+                <NumberField
+                  label="Threshold"
+                  value={constraint.threshold}
+                  step={0.01}
+                  onChange={(threshold) =>
+                    updateConstraint(index, { threshold })
+                  }
+                />
+                <OptionalNumberField
+                  label="Scale"
+                  value={constraint.scale ?? null}
+                  placeholder={`default ${METRIC_SCALES[constraint.metric]}`}
+                  step={0.01}
+                  min={0}
                   hint="Violation is divided by this before summing."
-                  onChange={(scale) => updateConstraint(index, { scale })} />
-                <button type="button" onClick={() => update("constraints", request.constraints.filter((_, i) => i !== index))}
-                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Remove</button>
+                  onChange={(scale) => updateConstraint(index, { scale })}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    update(
+                      "constraints",
+                      request.constraints.filter((_, i) => i !== index),
+                    )
+                  }
+                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300"
+                >
+                  Remove
+                </button>
               </div>
             ))}
             {request.constraints.length < 6 && (
-              <button type="button"
-                onClick={() => update("constraints", [...request.constraints, { metric: "mean_skin_cooling_c", operator: ">=", threshold: 1, scale: null }])}
-                className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300">Add constraint</button>
+              <button
+                type="button"
+                onClick={() =>
+                  update("constraints", [
+                    ...request.constraints,
+                    {
+                      metric: "mean_skin_cooling_c",
+                      operator: ">=",
+                      threshold: 1,
+                      scale: null,
+                    },
+                  ])
+                }
+                className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
+              >
+                Add constraint
+              </button>
             )}
           </div>
         </Section>
 
         <Section title="Search settings">
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            <NumberField label="Population multiplier" value={request.population_multiplier} min={4} max={30}
-              hint="Population = multiplier × variable count" onChange={(v) => update("population_multiplier", v)} />
-            <NumberField label="Max generations" value={request.max_generations} min={1} max={200} onChange={(v) => update("max_generations", v)} />
-            <NumberField label="Seed" value={request.seed ?? 0} min={0} onChange={(v) => update("seed", v)} />
-            <NumberField label="Convergence tolerance" value={request.convergence_tolerance} min={0.000001} max={1} step={0.00001}
-              hint="Absolute, on the normalised objective." onChange={(v) => update("convergence_tolerance", v)} />
-            <NumberField label="Secondary demand weight" value={request.secondary_demand_weight} min={0} max={1} step={0.001}
-              hint="Tie-breaker towards less demanding garments." onChange={(v) => update("secondary_demand_weight", v)} />
+            <NumberField
+              label="Population multiplier"
+              value={request.population_multiplier}
+              min={4}
+              max={30}
+              hint="Population = multiplier × variable count"
+              onChange={(v) => update("population_multiplier", v)}
+            />
+            <NumberField
+              label="Max generations"
+              value={request.max_generations}
+              min={1}
+              max={200}
+              onChange={(v) => update("max_generations", v)}
+            />
+            <NumberField
+              label="Seed"
+              value={request.seed ?? 0}
+              min={0}
+              onChange={(v) => update("seed", v)}
+            />
+            <NumberField
+              label="Convergence tolerance"
+              value={request.convergence_tolerance}
+              min={0.000001}
+              max={1}
+              step={0.00001}
+              hint="Absolute, on the normalised objective."
+              onChange={(v) => update("convergence_tolerance", v)}
+            />
+            <NumberField
+              label="Secondary demand weight"
+              value={request.secondary_demand_weight}
+              min={0}
+              max={1}
+              step={0.001}
+              hint="Tie-breaker towards less demanding garments."
+              onChange={(v) => update("secondary_demand_weight", v)}
+            />
             {request.requirement_map && variableOptions.length >= 2 && (
-              <NumberField label="Map resolution" value={request.requirement_map.resolution} min={3} max={21}
-                onChange={(resolution) => update("requirement_map", { ...request.requirement_map!, resolution })} />
+              <NumberField
+                label="Map resolution"
+                value={request.requirement_map.resolution}
+                min={3}
+                max={21}
+                onChange={(resolution) =>
+                  update("requirement_map", {
+                    ...request.requirement_map!,
+                    resolution,
+                  })
+                }
+              />
             )}
           </div>
           {variableOptions.length >= 2 && (
             <div className="mt-5 grid gap-5 md:grid-cols-3">
               <label className="flex items-center gap-3 text-sm">
-                <input type="checkbox" checked={Boolean(request.requirement_map)} className="h-4 w-4 accent-cyan-400"
-                  onChange={(e) => update("requirement_map", e.target.checked
-                    ? { x_variable: request.variables[0].name, y_variable: request.variables[1].name, resolution: 11 }
-                    : null)} />
+                <input
+                  type="checkbox"
+                  checked={Boolean(request.requirement_map)}
+                  className="h-4 w-4 accent-cyan-400"
+                  onChange={(e) =>
+                    update(
+                      "requirement_map",
+                      e.target.checked
+                        ? {
+                            x_variable: request.variables[0].name,
+                            y_variable: request.variables[1].name,
+                            resolution: 11,
+                          }
+                        : null,
+                    )
+                  }
+                />
                 Build requirement map
               </label>
               {request.requirement_map && (
                 <>
-                  <SelectField<DecisionVariableName> label="Map x axis" value={request.requirement_map.x_variable} options={variableOptions}
-                    onChange={(x) => update("requirement_map", { ...request.requirement_map!, x_variable: x })} />
-                  <SelectField<DecisionVariableName> label="Map y axis" value={request.requirement_map.y_variable} options={variableOptions}
-                    onChange={(y) => update("requirement_map", { ...request.requirement_map!, y_variable: y })} />
+                  <SelectField<DecisionVariableName>
+                    label="Map x axis"
+                    value={request.requirement_map.x_variable}
+                    options={variableOptions}
+                    onChange={(x) =>
+                      update("requirement_map", {
+                        ...request.requirement_map!,
+                        x_variable: x,
+                      })
+                    }
+                  />
+                  <SelectField<DecisionVariableName>
+                    label="Map y axis"
+                    value={request.requirement_map.y_variable}
+                    options={variableOptions}
+                    onChange={(y) =>
+                      update("requirement_map", {
+                        ...request.requirement_map!,
+                        y_variable: y,
+                      })
+                    }
+                  />
                 </>
               )}
             </div>
           )}
         </Section>
 
+        <Section title="Initialization">
+          <p className="mb-4 max-w-4xl text-sm text-slate-400">
+            Differential evolution starts from a Latin hypercube by default.
+            With a surrogate start, part of the first population is chosen by an
+            accepted surrogate model. Every member is still evaluated by
+            physics, so the reported result is a physics result (ADR 0015). The
+            model&apos;s context must equal this request.
+          </p>
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <SelectField<InitializationStrategy>
+              label="Initial population"
+              value={request.initialization}
+              options={[
+                { value: "latinhypercube", label: "Latin hypercube" },
+                {
+                  value: "surrogate",
+                  label: "Surrogate-proposed + Latin hypercube",
+                },
+              ]}
+              onChange={setInitialization}
+            />
+            {request.initialization === "surrogate" && (
+              <>
+                <SelectField
+                  label="Surrogate model"
+                  value={request.surrogate_model_id ?? ""}
+                  options={
+                    surrogates.length
+                      ? surrogates.map((m) => ({
+                          value: m.id,
+                          label: `${m.name} · ${m.target_mode}`,
+                        }))
+                      : [{ value: "", label: "No accepted model" }]
+                  }
+                  onChange={(id) =>
+                    update("surrogate_model_id", id || null)
+                  }
+                />
+                <SelectField
+                  label="Candidates scored"
+                  value={String(request.surrogate_candidate_count)}
+                  options={[256, 512, 1024, 2048, 4096].map((n) => ({
+                    value: String(n),
+                    label: n.toLocaleString(),
+                  }))}
+                  onChange={(v) =>
+                    update("surrogate_candidate_count", Number(v))
+                  }
+                />
+                <NumberField
+                  label="Surrogate share of population"
+                  value={request.surrogate_init_fraction}
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  hint="The rest is Latin hypercube for diversity."
+                  onChange={(v) => update("surrogate_init_fraction", v)}
+                />
+              </>
+            )}
+          </div>
+          {request.initialization === "surrogate" &&
+            request.surrogate_model_id && (
+              <button
+                type="button"
+                onClick={() => void adoptModelContext()}
+                className="mt-4 rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
+              >
+                Adopt model context (person, garments, window, environment,
+                ranges)
+              </button>
+            )}
+        </Section>
+
         <Section title="Person">
-          <PersonInputFields person={request.person} onChange={(person) => update("person", person)} />
+          <PersonInputFields
+            person={request.person}
+            onChange={(person) => update("person", person)}
+          />
         </Section>
 
         <EnvironmentAssumptionsFields
-          value={request.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS}
+          value={
+            request.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS
+          }
           onChange={(value) => update("environment_assumptions", value)}
         />
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Section title="Control clothing">
-            <MaterialInputFields material={request.control_material} showName enableLibrary
-              onChange={(m) => update("control_material", m)} />
+            <MaterialInputFields
+              material={request.control_material}
+              showName
+              enableLibrary
+              onChange={(m) => update("control_material", m)}
+            />
           </Section>
           <Section title="Candidate garment (fixed fields)">
             <p className="mb-4 text-sm text-slate-400">
-              Overwritten by the search: {variableNames.map((n) => VARIABLE_LABELS[n]).join(", ")}.
+              Overwritten by the search:{" "}
+              {variableNames.map((n) => VARIABLE_LABELS[n]).join(", ")}.
             </p>
-            <MaterialInputFields material={request.base_material} showName enableLibrary
-              onChange={(m) => update("base_material", m)} />
+            <MaterialInputFields
+              material={request.base_material}
+              showName
+              enableLibrary
+              onChange={(m) => update("base_material", m)}
+            />
           </Section>
         </div>
 
         <Section title="Workload estimate">
           {currentEstimate?.data ? (
             <dl className="grid gap-4 text-sm sm:grid-cols-3 lg:grid-cols-4">
-              <Stat label="Population" value={currentEstimate.data.population_size} />
-              <Stat label="Optimizer evaluations" value={currentEstimate.data.optimizer_evaluation_budget} />
-              <Stat label="Map evaluations" value={currentEstimate.data.requirement_map_evaluations} />
-              <Stat label="Corners" value={currentEstimate.data.corner_evaluations} />
-              <Stat label="Sensitivity probes" value={currentEstimate.data.sensitivity_evaluations} />
-              <Stat label="Sample days" value={currentEstimate.data.sample_count} />
-              <Stat label="Thermal simulations (max)" value={currentEstimate.data.thermal_simulation_budget} />
-              <Stat label="Weather requests" value={currentEstimate.data.weather_requests} />
+              <Stat
+                label="Population"
+                value={currentEstimate.data.population_size}
+              />
+              <Stat
+                label="Optimizer evaluations"
+                value={currentEstimate.data.optimizer_evaluation_budget}
+              />
+              <Stat
+                label="Map evaluations"
+                value={currentEstimate.data.requirement_map_evaluations}
+              />
+              <Stat
+                label="Corners"
+                value={currentEstimate.data.corner_evaluations}
+              />
+              <Stat
+                label="Sensitivity probes"
+                value={currentEstimate.data.sensitivity_evaluations}
+              />
+              <Stat
+                label="Sample days"
+                value={currentEstimate.data.sample_count}
+              />
+              <Stat
+                label="Thermal simulations (max)"
+                value={currentEstimate.data.thermal_simulation_budget}
+              />
+              <Stat
+                label="Weather requests"
+                value={currentEstimate.data.weather_requests}
+              />
             </dl>
           ) : currentEstimate?.error ? (
             <p className="text-sm text-amber-300">{currentEstimate.error}</p>
@@ -389,8 +969,12 @@ export default function NewOptimizationPage() {
           )}
         </Section>
 
-        <button type="button" onClick={submit} disabled={submitting || Boolean(currentEstimate?.error)}
-          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={submitting || Boolean(currentEstimate?.error)}
+          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+        >
           {submitting ? "Submitting…" : "Start Search"}
         </button>
       </div>
@@ -398,7 +982,13 @@ export default function NewOptimizationPage() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
       <h2 className="mb-5 text-xl font-semibold">{title}</h2>
@@ -410,8 +1000,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
-      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className="mt-2 text-lg font-semibold text-cyan-300">{value.toLocaleString()}</dd>
+      <dt className="text-xs uppercase tracking-wide text-slate-500">
+        {label}
+      </dt>
+      <dd className="mt-2 text-lg font-semibold text-cyan-300">
+        {value.toLocaleString()}
+      </dd>
     </div>
   );
 }

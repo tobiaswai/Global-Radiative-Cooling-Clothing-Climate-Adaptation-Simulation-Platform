@@ -12,6 +12,9 @@ backend/docs/acceptance/stage-11-radiant/optimization-summary.md
 backend/docs/acceptance/stage-13-surrogate/README.md
 backend/docs/acceptance/stage-13-surrogate/golden-refresh.md
 backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md
+backend/docs/acceptance/stage-14/README.md
+backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md
+backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-physics_informed.md
 backend/docs/acceptance/stage-2/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
@@ -35,6 +38,7 @@ backend/docs/decisions/0009-physical-environment-default.md
 backend/docs/decisions/0010-two-zone-garment-longwave.md
 backend/docs/decisions/0011-physics-trained-surrogate.md
 backend/docs/decisions/0012-walking-relative-air-speed.md
+backend/docs/decisions/0013-heat-stress-outcomes-and-comparison.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 backend/tests/__init__.py
@@ -50,6 +54,7 @@ backend/tests/helpers/__init__.py
 backend/tests/helpers/environment.py
 backend/tests/test_activity.py
 backend/tests/test_api.py
+backend/tests/test_batch_comparison.py
 backend/tests/test_batch_single_consistency.py
 backend/tests/test_body.py
 backend/tests/test_cities.py
@@ -66,6 +71,7 @@ backend/tests/test_gagge_reference.py
 backend/tests/test_global_batch_geojson.py
 backend/tests/test_global_batches_api.py
 backend/tests/test_golden_dubai_2h.py
+backend/tests/test_heat_stress.py
 backend/tests/test_job_service.py
 backend/tests/test_longwave.py
 backend/tests/test_material_fields.py
@@ -74,6 +80,7 @@ backend/tests/test_materials_api.py
 backend/tests/test_materials_update_delete.py
 backend/tests/test_model_parameters.py
 backend/tests/test_optimization.py
+backend/tests/test_optimization_export.py
 backend/tests/test_optimization_stage10.py
 backend/tests/test_parameter_participation.py
 backend/tests/test_physics.py
@@ -101,6 +108,7 @@ backend/tests/test_stage_8_observability.py
 backend/tests/test_stage_8_resume_benchmark.py
 backend/tests/test_stage_9_leases_and_provenance.py
 backend/tests/test_surrogate_core.py
+backend/tests/test_surrogate_stage14.py
 backend/tests/test_two_node.py
 backend/tests/test_weather_api.py
 backend/tests/test_weather_extras.py
@@ -17919,6 +17927,108 @@ Model `e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca`, dataset `b67ab4d9-0b37-4c17-8603-d
 
 ```
 
+### File: `backend/docs/acceptance/stage-14/README.md`
+```markdown
+# Stage 14 acceptance
+
+Record raw commands and observed values; an entry without a value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| P0a | `alembic upgrade head`; /surrogate lists S13-M1 | M1 "outdated – retrain", not accepted; /predict with its id -> 409 | |
+| P0b | Set SURROGATE_CHUNK_TIMEOUT_SECONDS=60, start D3, kill -9 the surrogate worker mid-chunk, restart | within 60 s + reaper interval the chunk is queued again, attempt 2, dataset completes | |
+| P1 | `run_stage14_experiments.py --surrogate <D1>`; save both /report.md | conformal_margins non-zero; table of LOCO/LOSO MAE base vs physics_informed | |
+| P2 | `evaluate_surrogate.py <M2> <D2>` for both models | physics_informed: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets; record out-of-domain share | |
+| P3 | R0 detail page and export ZIP | per city avoided = control - RC; annual = sum of monthly; CSV columns present | |
+| P4 | `--robustness`, compare R0..R4 | record mean delta and Spearman per metric for R1..R4 vs R0; "robust ranking" only where rho >= 0.8 | |
+| P5 | Export one Stage 12 optimization | ZIP opens; README best design and warnings equal the detail page | |
+| P6 | "Duplicate & edit" on R0, change only sky view factor, submit, compare with R3 | request differences list is empty (only name differs) | |
+
+If P2 fails with physics_informed: try material_count 2048 or sample_days_per_month 7
+for D1, or exclude the extreme city named by the largest per-city MAE. Do not lower
+thresholds without recording the reason in ADR 0011. M7 (Stage 15) requires P2.
+```
+
+### File: `backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md`
+```markdown
+# Temporal hold-out – S14-M2-base on 2022
+
+Model `074c8bff-42a4-499a-9d40-87335c7e80b0` (feature set `base`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1110 | 0.07500000000000001 | 0.2069 | 0.9791 | 0.843 | NO |
+| mean_core_cooling_c | 3072 | 0.0316 | 0.045 | 0.0440 | 0.9850 | 0.890 | yes |
+| skin_excess_degree_hours | 3072 | 0.1435 | 0.15000000000000002 | 0.2027 | 0.9902 | 0.820 | yes |
+| peak_core_temperature_c | 3072 | 0.0738 | 0.07500000000000001 | 0.1087 | 0.9913 | 0.908 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0865 | 0.07500000000000001 | 0.1443 | 0.9817 | 0.879 | NO |
+| mean_core_cooling_c | 2752 | 0.0305 | 0.045 | 0.0420 | 0.9844 | 0.908 | yes |
+| skin_excess_degree_hours | 2752 | 0.1337 | 0.15000000000000002 | 0.1795 | 0.9904 | 0.837 | yes |
+| peak_core_temperature_c | 2752 | 0.0728 | 0.07500000000000001 | 0.1057 | 0.9894 | 0.907 | yes |
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-physics_informed.md`
+```markdown
+# Temporal hold-out – S14-M2-physics_informed on 2022
+
+Model `fa261ec6-7484-4fc0-9307-0c6d8dc30f4d` (feature set `physics_informed`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1121 | 0.07500000000000001 | 0.2155 | 0.9773 | 0.856 | NO |
+| mean_core_cooling_c | 3072 | 0.0329 | 0.045 | 0.0445 | 0.9846 | 0.900 | yes |
+| skin_excess_degree_hours | 3072 | 0.1443 | 0.15000000000000002 | 0.2102 | 0.9895 | 0.655 | NO |
+| peak_core_temperature_c | 3072 | 0.0803 | 0.07500000000000001 | 0.1199 | 0.9894 | 0.911 | NO |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0872 | 0.07500000000000001 | 0.1531 | 0.9793 | 0.893 | NO |
+| mean_core_cooling_c | 2752 | 0.0320 | 0.045 | 0.0427 | 0.9838 | 0.917 | yes |
+| skin_excess_degree_hours | 2752 | 0.1312 | 0.15000000000000002 | 0.1812 | 0.9902 | 0.682 | NO |
+| peak_core_temperature_c | 2752 | 0.0794 | 0.07500000000000001 | 0.1182 | 0.9868 | 0.912 | NO |
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
 ### File: `backend/docs/acceptance/stage-2/golden-refresh.md`
 ```markdown
 # Stage 2 golden refresh (Dubai 2023-07-15 12:00, 2 h)
@@ -19249,6 +19359,19 @@ Inference
 - Chunk tasks rely on Celery redelivery (acks_late), not leases; a chunk running longer
   than the broker visibility timeout can be computed twice (results are identical).
 - joblib artifacts are pickles: only load artifacts produced by this server.
+
+## Amendment (Stage 14)
+- Bug fix: Stage 13 refitted the deployed estimators without calibration groups, so
+  every bundle had a conformal margin of 0 while CV reports were calibrated. Fixed;
+  bundle format 2; format-1 models are marked not accepted by migration c3f5a8d1e924.
+- Feature sets: `base` (Stage 13) and `physics_informed` (default), which adds incident
+  and absorbed solar proxies and sky / ground longwave exchange proxies computed from
+  window means and per-material quantities. The domain box still covers weather
+  features and variable bounds only.
+- Temporal hold-out is judged on in-domain rows (out-of-domain rows go to physics);
+  the out-of-domain share per feature is reported.
+- Stuck chunks (running > SURROGATE_CHUNK_TIMEOUT_SECONDS) are re-queued up to
+  SURROGATE_CHUNK_MAX_ATTEMPTS; stuck training runs are failed by surrogate.reap_stuck.
 ```
 
 ### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
@@ -19279,6 +19402,42 @@ although walking at 1.1 m/s in still air roughly triples h_c relative to 3.1 W/(
   body-segment swing and solar-geometry changes with heading are not modelled.
 - A fixed heading against the wind would give |v_wind - v_walk|; the RMS form is a
   direction-averaged approximation.
+```
+
+### File: `backend/docs/decisions/0013-heat-stress-outcomes-and-comparison.md`
+```markdown
+# ADR 0013: heat-stress outcomes in global batches; batch comparison
+
+## Context
+The adaptation rate is the share of exposure-eligible days on which mean skin cooling
+exceeds a threshold. It says nothing about how much heat stress remains with or without
+the garment, and Stage 12 showed that conclusions depend on environment assumptions
+that are not measured. Readers need (a) a dose-like outcome and (b) a way to see how
+city-level results move when one assumption changes.
+
+## Decision
+- Per sample, for control and RC garments: skin and core excess degree-hours above
+  `skin_threshold_c` / `core_threshold_c` (exact piecewise-linear integral, same as the
+  optimization metrics) and peak core temperature.
+- Month: weight-day sums; city: totals, avoided = control - RC, reduction percent and
+  weighted days with peak core above the threshold.
+- All sampled days count, not only exposure-eligible ones: heat stress is an outcome.
+- Thresholds are request fields (defaults 35 C / 38 C) and part of the checkpoint request hash.
+- Comparison of 2-6 batches: common completed cities, deltas against a baseline,
+  Spearman rank agreement of cities per metric, and the list of request fields that differ.
+- "Duplicate & edit" clones a stored request so a single assumption can be varied.
+
+## Consequences
+- Physics unchanged; MODEL_VERSION unchanged; golden fixture unchanged.
+- Checkpoints written before Stage 14 are not resumable (request hash differs) and
+  results stored before Stage 14 have no heat_stress block.
+
+## Limitations
+- Thresholds are not clinical or occupational limits.
+- Degree-hours refer to one configured daily exposure, not to a real person's year.
+- Representative-day weights spread one sample over up to ~10 days; daily resolution
+  is needed for event-level statements.
+- Spearman with fewer than ~8 common cities is noisy; it is shown, not used for decisions.
 ```
 
 ### File: `backend/docs/environment-assumptions.md`
@@ -20322,6 +20481,76 @@ def test_identical_material_api_improvement_is_zero(
             "final_core_temperature_improvement_c"
         ]
     ) < 1e-6
+```
+
+### File: `backend/tests/test_batch_comparison.py`
+```python
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.time import utc_now
+from app.services.batch_comparison import ComparisonError, compare_batches, comparison_csv
+from tests.test_stage_8_observability import make_request_json
+
+
+def city(city_id, skin, status="completed"):
+    return SimpleNamespace(
+        city_id=city_id, city_name=city_id.title(), country="X", status=status,
+        climate_adaptation_rate_percent=50.0, exposure_coverage_percent=80.0,
+        annual_average_skin_improvement_c=skin, annual_average_core_improvement_c=0.3,
+        skin_improvement_p90_c=skin + 0.5,
+        analytics_json={"heat_stress": {"skin_excess_degree_hours_avoided": skin * 10,
+                                        "core_excess_degree_hours_avoided": 0.1, "rc_core_exceedance_days": 3},
+                        "data_quality": {"checkpoint_provenance": {"model_version": "0.11.0"}}},
+    )
+
+
+def batch(batch_id, cities, environment=None):
+    request = make_request_json("dubai")
+    if environment:
+        request["environment_assumptions"] = {**request["environment_assumptions"], **environment}
+    return SimpleNamespace(id=batch_id, status="completed", created_at=utc_now(),
+                           request_json=request, city_results=cities)
+
+
+NAMES = ("a", "b", "c", "d")
+
+
+@pytest.mark.unit
+def test_deltas_rank_agreement_and_request_differences():
+    a = batch("A", [city(n, 1.0 + i) for i, n in enumerate(NAMES)])
+    b = batch("B", [city(n, 1.1 * (1.0 + i)) for i, n in enumerate(NAMES)],
+              environment={"mean_radiant_temperature_method": "air_plus_solar_linear"})
+    result = compare_batches([a, b])
+
+    row = next(r for r in result.rows if r.city_id == "d" and r.metric == "annual_average_skin_improvement_c")
+    assert row.values == [4.0, pytest.approx(4.4)]
+    assert row.deltas[1] == pytest.approx(0.4)
+    rank = next(r for r in result.rank_agreement if r.metric == "annual_average_skin_improvement_c")
+    assert rank.spearman == pytest.approx(1.0)
+    assert any(d.field == "environment_assumptions.mean_radiant_temperature_method"
+               for d in result.request_differences)
+    assert "a,A,X,climate_adaptation_rate_percent" in comparison_csv(result).replace("\r", "")
+
+
+@pytest.mark.unit
+def test_failed_city_is_excluded_and_reported():
+    a = batch("A", [city(n, 1.0) for n in NAMES])
+    b = batch("B", [city(n, 1.0, status="failed" if n == "d" else "completed") for n in NAMES])
+    result = compare_batches([a, b], baseline_id="B")
+    assert result.common_city_ids == ["a", "b", "c"]
+    assert result.missing_city_ids == {"A": [], "B": ["d"]}
+    assert result.baseline_batch_id == "B"
+
+
+@pytest.mark.unit
+def test_invalid_comparisons_are_rejected():
+    a = batch("A", [city("a", 1.0)])
+    with pytest.raises(ComparisonError):
+        compare_batches([a])
+    with pytest.raises(ComparisonError):
+        compare_batches([a, batch("B", [])], baseline_id="Z")
 ```
 
 ### File: `backend/tests/test_batch_single_consistency.py`
@@ -21709,6 +21938,88 @@ async def test_dubai_two_hour_golden_case(monkeypatch):
     assert quality["duplicates_removed"] == 0
 ```
 
+### File: `backend/tests/test_heat_stress.py`
+```python
+from types import SimpleNamespace
+
+import pytest
+
+from app.services import climate_adaptation
+from app.services.checkpoints import CheckpointProvenance
+from app.services.climate_adaptation import analyze_city_climate_adaptation
+from app.services.heat_stress import sample_heat_stress, summarize_heat_stress, summarize_month_heat_stress
+from tests.test_stage_8_resume_benchmark import SyntheticWeatherProvider, make_request
+
+
+def scenario(skins, cores, peak_core):
+    return SimpleNamespace(
+        time_series=[SimpleNamespace(minute=m, skin_temperature_c=s, core_temperature_c=c)
+                     for m, s, c in zip((0, 60, 120), skins, cores)],
+        peak_core_temperature_c=peak_core,
+    )
+
+
+@pytest.mark.unit
+def test_sample_heat_stress_is_an_exact_integral():
+    control = scenario((34, 36, 36), (37, 38, 39), 39.0)
+    rc = scenario((34, 35, 35), (37, 37.5, 38), 38.0)
+    out = sample_heat_stress(control, rc, skin_threshold_c=35, core_threshold_c=38)
+    assert out["control_skin_excess_degree_hours"] == pytest.approx(1.25)  # (15 + 60) K·min
+    assert out["rc_skin_excess_degree_hours"] == pytest.approx(0.0)
+    assert out["control_core_excess_degree_hours"] == pytest.approx(0.5)
+    assert out["rc_peak_core_temperature_c"] == 38.0
+
+
+def sample(weight, skin_c, skin_rc, peak_c, peak_rc):
+    return SimpleNamespace(weight_days=weight, control_skin_excess_degree_hours=skin_c,
+                           rc_skin_excess_degree_hours=skin_rc, control_core_excess_degree_hours=0.2,
+                           rc_core_excess_degree_hours=0.0, control_peak_core_temperature_c=peak_c,
+                           rc_peak_core_temperature_c=peak_rc)
+
+
+@pytest.mark.unit
+def test_month_and_annual_sums():
+    month = summarize_month_heat_stress([sample(10, 1.0, 0.5, 38.5, 37.9), sample(21, 2.0, 1.0, 38.1, 38.2)],
+                                        core_threshold_c=38.0)
+    assert month["control_skin_excess_degree_hours"] == pytest.approx(52.0)
+    assert month["control_core_exceedance_days"] == 31
+    assert month["rc_core_exceedance_days"] == 21
+    assert summarize_month_heat_stress([], 38.0)["control_skin_excess_degree_hours"] == 0
+
+    months = [SimpleNamespace(total_weighted_days=31, **month), SimpleNamespace(total_weighted_days=31, **month)]
+    annual = summarize_heat_stress(months, skin_threshold_c=35, core_threshold_c=38)
+    assert annual["skin_excess_degree_hours_avoided"] == pytest.approx(2 * (52.0 - 26.0))
+    assert annual["skin_excess_reduction_percent"] == pytest.approx(50.0)
+
+
+@pytest.mark.unit
+def test_legacy_months_give_no_summary():
+    legacy = SimpleNamespace(control_skin_excess_degree_hours=None)
+    assert summarize_heat_stress([legacy], skin_threshold_c=35, core_threshold_c=38) is None
+
+
+@pytest.mark.unit
+def test_thresholds_change_the_checkpoint_request_hash(person, control_material, rc_material):
+    base = make_request(person, control_material, rc_material)
+    assert CheckpointProvenance.for_request(base) != CheckpointProvenance.for_request(
+        base.model_copy(update={"skin_threshold_c": 36.0}))
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_city_analysis_reports_heat_stress(monkeypatch, person, control_material, rc_material):
+    monkeypatch.setattr(climate_adaptation, "get_historical_weather_range", SyntheticWeatherProvider())
+    request = make_request(person, control_material, rc_material).model_copy(update={"start_month": 7, "end_month": 8})
+    result = await analyze_city_climate_adaptation(city_id="dubai", request=request)
+
+    stress = result["heat_stress"]
+    assert stress["skin_excess_degree_hours_avoided"] == pytest.approx(
+        stress["control_skin_excess_degree_hours"] - stress["rc_skin_excess_degree_hours"], abs=1e-3)
+    assert stress["control_skin_excess_degree_hours"] == pytest.approx(
+        sum(m["control_skin_excess_degree_hours"] for m in result["monthly_results"]), abs=1e-3)
+    assert result["monthly_results"][0]["samples"][0]["rc_peak_core_temperature_c"] is not None
+```
+
 ### File: `backend/tests/test_job_service.py`
 ```python
 from datetime import datetime, timezone
@@ -22701,6 +23012,69 @@ def test_optimization_api_round_trip(client, monkeypatch, person, control_materi
 
     bad = {**body, "city_id": "atlantis"}
     assert client.post("/api/v1/optimizations", json=bad).status_code == 422
+```
+
+### File: `backend/tests/test_optimization_export.py`
+```python
+import csv
+import io
+import zipfile
+
+import pytest
+
+from app.core.time import utc_now
+from app.schemas.optimization import (
+    CandidateEvaluation, OptimizationJobDetail, OptimizationResult, ParameterSensitivity,
+)
+from app.services.optimization.export import build_optimization_export_zip, candidates_csv
+from app.services.two_node import MODEL_VERSION
+from tests.test_optimization import make_request
+from tests.test_optimization_stage10 import metrics
+
+
+def candidate(rho, eps):
+    return CandidateEvaluation(parameters={"solar_reflectance": rho, "infrared_emissivity": eps},
+                               metrics=metrics(), objective_value=0.1, constraint_violation=0.0, feasible=True,
+                               constraint_excess={"skin_excess_degree_hours <= 0.5": -0.5}, material_demand=0.5)
+
+
+@pytest.fixture
+def detail(person, control_material, rc_material):
+    request = make_request(person, control_material, rc_material)
+    now = utc_now()
+    result = OptimizationResult(
+        verdict="feasible", message="ok", objective=request.objective, constraints=request.constraints,
+        best=candidate(0.9, 0.95), baseline=candidate(0.9, 0.95), optical_upper_bound=candidate(0.98, 0.99),
+        requirement_map=None, sample_count=3, skipped_samples=[], weather_payload_sha256={"07": "abc"},
+        evaluation_count=10, simulation_count=33, generations=2, algorithm="differential_evolution",
+        algorithm_message="done", elapsed_seconds=1.0, model_version=MODEL_VERSION,
+        parameter_fingerprint="f" * 64,
+        sensitivities=[ParameterSensitivity(name="solar_reflectance", probe_low=0.8, probe_high=0.9,
+                                            full_range_effects={"mean_skin_temperature_c": -1.0})],
+    )
+    return OptimizationJobDetail(
+        id="job", celery_task_id=None, name="export test", city_id="dubai", status="completed",
+        stage="completed", progress=100, evaluation_count=10, error_message=None, created_at=now,
+        updated_at=now, started_at=now, completed_at=now, request=request, history=[], result=result,
+    )
+
+
+@pytest.mark.unit
+def test_export_zip_contains_all_tables(detail):
+    with zipfile.ZipFile(io.BytesIO(build_optimization_export_zip(detail))) as archive:
+        names = set(archive.namelist())
+        readme = archive.read("README.md").decode()
+    assert {"README.md", "candidates.csv", "history.csv", "sensitivities.csv", "result.json"} <= names
+    assert "requirement-map.csv" not in names
+    assert "**feasible**" in readme and "f" * 64 in readme
+
+
+@pytest.mark.unit
+def test_candidates_csv_has_one_row_per_role(detail):
+    rows = list(csv.DictReader(io.StringIO(candidates_csv(detail))))
+    assert [r["role"] for r in rows] == ["baseline", "best", "most_demanding"]
+    assert float(rows[2]["solar_reflectance"]) == pytest.approx(0.98)
+    assert "excess: skin_excess_degree_hours <= 0.5" in rows[0]
 ```
 
 ### File: `backend/tests/test_optimization_stage10.py`
@@ -25564,6 +25938,7 @@ ANNUAL_METRIC_KEYS = (
     "heatwave_event_count",
     "longest_heatwave_days",
     "heatwave_events",
+    "heat_stress",
 )
 
 
@@ -26161,6 +26536,121 @@ def test_conformal_margin_widens_undercovering_interval():
     margin = conformal_margin(y, lower, upper, alpha=0.2)
     covered = np.mean((y >= lower - margin) & (y <= upper + margin))
     assert margin > 0 and covered >= 0.8
+```
+
+### File: `backend/tests/test_surrogate_stage14.py`
+```python
+from contextlib import nullcontext
+from datetime import timedelta
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.core.time import utc_now
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.services.surrogate.features import DERIVED_FEATURES, derived_features, material_quantities, weather_features
+from app.services.surrogate.inference import in_domain_mask
+from app.services.surrogate.registry import SurrogateArtifactOutdatedError, load_bundle, save_bundle
+from app.services.surrogate.sampling import sample_materials
+from app.services.surrogate.training import add_feature_set, feature_columns_for, train_and_validate
+from app.services.two_node import MODEL_VERSION
+from app.services.weather_interpolation import WeatherInterpolator
+from app.worker import surrogate_tasks
+from tests.helpers.environment import LEGACY
+from tests.test_surrogate_core import fast_training, make_spec, synthetic_frame
+
+
+@pytest.mark.unit
+def test_deployed_estimators_are_conformally_calibrated(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    outcome = train_and_validate(synthetic_frame(), spec,
+                                 fast_training(feature_set="base", validation_splits=["leave_one_city"]))
+    margin = outcome.estimators["mean_skin_cooling_c"].margin
+    assert margin != 0.0  # Stage 13 bug: always 0 in the bundle
+    assert outcome.report.conformal_margins["mean_skin_cooling_c"] == pytest.approx(margin, abs=1e-6)
+
+
+@pytest.mark.unit
+def test_physics_informed_feature_set_adds_derived_columns(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    outcome = train_and_validate(synthetic_frame(), spec, fast_training(validation_splits=[]))
+    assert outcome.feature_columns == feature_columns_for(spec, "physics_informed")
+    assert set(DERIVED_FEATURES) <= set(outcome.feature_columns)
+    assert not set(DERIVED_FEATURES) & set(outcome.feature_ranges)  # domain box excludes derived features
+
+
+@pytest.mark.unit
+def test_training_and_inference_derive_identical_features(person, control_material, rc_material, hourly_weather):
+    spec = make_spec(person, control_material, rc_material)
+    materials, _ = sample_materials(spec)
+    weather = weather_features(WeatherInterpolator.from_series(hourly_weather, assumptions=LEGACY), 120)
+
+    frame = pd.DataFrame([{"material_index": m.index, **weather, **m.parameters} for m in materials])
+    trained = add_feature_set(frame, spec, "physics_informed")
+
+    table = pd.DataFrame([{**weather, **m.parameters} for m in materials])
+    quantities = pd.DataFrame([material_quantities(m.material) for m in materials])
+    served = derived_features(pd.concat([table, quantities], axis=1),
+                              person=spec.person, assumptions=spec.environment_assumptions)
+
+    np.testing.assert_allclose(trained[list(DERIVED_FEATURES)].to_numpy(), served.to_numpy(), rtol=1e-12)
+    assert (trained["absorbed_solar_proxy_w_m2"] >= 0).all()
+    assert trained["sky_exchange_proxy_w_m2"].gt(0).all()  # sky colder than air
+
+
+@pytest.mark.unit
+def test_frame_rows_from_another_spec_are_rejected(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    frame = synthetic_frame().assign(material_index=999)
+    with pytest.raises(ValueError, match="does not produce"):
+        add_feature_set(frame, spec, "physics_informed")
+
+
+@pytest.mark.unit
+def test_in_domain_mask_matches_scalar_check():
+    frame = pd.DataFrame({"a": [0.5, 1.5, np.nan], "b": [0.0, 0.0, 2.0]})
+    mask = in_domain_mask(frame, {"a": (0.0, 1.0), "b": (0.0, 1.0), "c": (0.0, 1.0)})
+    assert mask.tolist() == [True, False, False]
+
+
+@pytest.mark.unit
+def test_format_one_bundle_is_reported_as_outdated(tmp_path):
+    path = tmp_path / "old.joblib"
+    sha = save_bundle({"format": 1}, path)
+    with pytest.raises(SurrogateArtifactOutdatedError, match="retrain"):
+        load_bundle(str(path), sha)
+
+
+@pytest.mark.integration
+def test_reaper_requeues_stuck_chunk_and_fails_stuck_training(db_session, monkeypatch, person,
+                                                             control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    dataset = SurrogateDataset(name="d", status="running", spec_json=spec.model_dump(mode="json"),
+                               context_sha256="x" * 64, model_version=MODEL_VERSION,
+                               parameter_fingerprint="y" * 64, total_chunks=1, valid_material_count=16)
+    db_session.add(dataset)
+    db_session.flush()
+    old = utc_now() - timedelta(days=1)
+    chunk = SurrogateDatasetChunk(dataset_id=dataset.id, city_id="dubai", month=7,
+                                  status="running", attempt=1, started_at=old)
+    model = SurrogateModel(name="m", dataset_id=dataset.id, status="training", training_spec_json={},
+                           spec_json={}, targets_json=[], context_sha256="x" * 64,
+                           model_version=MODEL_VERSION, parameter_fingerprint="y" * 64, started_at=old)
+    db_session.add_all([chunk, model])
+    db_session.commit()
+
+    calls: list[dict] = []
+    monkeypatch.setattr(surrogate_tasks, "SessionLocal", lambda: nullcontext(db_session))
+    monkeypatch.setattr(surrogate_tasks.generate_dataset_chunk_task, "apply_async", lambda **kw: calls.append(kw))
+
+    surrogate_tasks.reap_stuck_surrogate_work()
+
+    db_session.refresh(chunk)
+    db_session.refresh(model)
+    assert chunk.status == "queued"
+    assert calls == [{"args": [chunk.id], "queue": "surrogate"}]
+    assert model.status == "failed" and "resubmit" in model.error_message
 ```
 
 ### File: `backend/tests/test_two_node.py`

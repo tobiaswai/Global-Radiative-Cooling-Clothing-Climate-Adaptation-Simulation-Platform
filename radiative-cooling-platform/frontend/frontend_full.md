@@ -13,6 +13,7 @@ frontend/.env.example
 frontend/src/app/benchmarks/gagge/page.tsx
 frontend/src/app/global-analysis/[batchId]/page.tsx
 frontend/src/app/global-analysis/batches/page.tsx
+frontend/src/app/global-analysis/compare/page.tsx
 frontend/src/app/global-analysis/page.tsx
 frontend/src/app/globals.css
 frontend/src/app/layout.tsx
@@ -44,6 +45,7 @@ frontend/src/components/global/batch-reliability-panel.tsx
 frontend/src/components/global/checkpoint-timeline.tsx
 frontend/src/components/global/city-checkpoint-list.tsx
 frontend/src/components/global/data-quality-panel.tsx
+frontend/src/components/global/heat-stress-panel.tsx
 frontend/src/components/global/lease-badge.tsx
 frontend/src/components/layout/NavBar.tsx
 frontend/src/components/materials/material-header.tsx
@@ -64,6 +66,7 @@ frontend/src/config/navigation.ts
 frontend/src/lib/activity-presets.ts
 frontend/src/lib/api-client.ts
 frontend/src/lib/checkpoint-cells.ts
+frontend/src/lib/comparison-labels.ts
 frontend/src/lib/date-defaults.ts
 frontend/src/lib/environment-assumptions.ts
 frontend/src/lib/format.ts
@@ -76,6 +79,7 @@ frontend/src/lib/use-global-batch.ts
 frontend/src/lib/use-simulation-job.ts
 frontend/src/locales/en.ts
 frontend/src/types/benchmark.ts
+frontend/src/types/comparison.ts
 frontend/src/types/global-batch.ts
 frontend/src/types/material.ts
 frontend/src/types/ops.ts
@@ -839,6 +843,7 @@ import { BatchReliabilityPanel } from "@/components/global/batch-reliability-pan
 import { CheckpointTimeline } from "@/components/global/checkpoint-timeline";
 import { CityCheckpointList } from "@/components/global/city-checkpoint-list";
 import { DataQualityPanel } from "@/components/global/data-quality-panel";
+import { HeatStressPanel } from "@/components/global/heat-stress-panel";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import {
   cancelGlobalBatch,
@@ -1015,6 +1020,13 @@ export default function GlobalBatchPage() {
           </div>
 
           <div className="flex flex-wrap gap-3">
+            <Link
+              href={`/global-analysis?from=${batch.id}`}
+              className="rounded-lg border border-slate-700 px-5 py-2 text-slate-200 hover:bg-slate-800"
+            >
+              Duplicate &amp; edit
+            </Link>
+
             {canRetry && (
               <button
                 type="button"
@@ -1129,6 +1141,7 @@ export default function GlobalBatchPage() {
                   <th className="px-4 py-4">Mean Skin</th>
                   <th className="px-4 py-4">P90 Skin</th>
                   <th className="px-4 py-4">P95 Skin</th>
+                  <th className="px-4 py-4">Skin °C·h avoided</th>
                   <th className="px-4 py-4">Heatwaves</th>
                   <th className="px-4 py-4">Samples</th>
                 </tr>
@@ -1257,6 +1270,10 @@ function CityResultRow({
       <td className="px-4 py-4">{formatNumber(result.skin_improvement_p95_c, " °C")}</td>
 
       <td className="px-4 py-4">
+        {formatNumber(result.heat_stress?.skin_excess_degree_hours_avoided ?? null, " °C·h")}
+      </td>
+
+      <td className="px-4 py-4">
         {result.heatwave_event_count ?? "—"}
         {result.longest_heatwave_days !== null && (
           <p className="mt-1 text-xs text-slate-500">Longest: {result.longest_heatwave_days} days</p>
@@ -1339,6 +1356,8 @@ function CityDetailPanel({
       </div>
 
       <MonthlyResultsTable result={result} />
+
+      <HeatStressPanel stress={result.heat_stress} />
 
       <CityCheckpointList
         batchId={batchId}
@@ -1927,6 +1946,17 @@ export default function GlobalBatchListPage() {
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+
+  function toggle(id: string) {
+    setSelected((current) =>
+      current.includes(id)
+        ? current.filter((x) => x !== id)
+        : current.length >= 6
+          ? current
+          : [...current, id],
+    );
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -1966,12 +1996,26 @@ export default function GlobalBatchListPage() {
             <p className="text-sm text-cyan-400">Global Analysis</p>
             <h1 className="mt-2 text-3xl font-bold">Analysis Batches</h1>
           </div>
-          <Link
-            href="/global-analysis"
-            className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
-          >
-            New Batch
-          </Link>
+          <div className="flex gap-3">
+            {selected.length >= 2 ? (
+              <Link
+                href={`/global-analysis/compare?ids=${selected.join(",")}`}
+                className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
+              >
+                Compare selected ({selected.length})
+              </Link>
+            ) : (
+              <span className="rounded-lg border border-slate-800 px-5 py-2.5 text-slate-500">
+                Select 2–6 batches to compare
+              </span>
+            )}
+            <Link
+              href="/global-analysis"
+              className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
+            >
+              New Batch
+            </Link>
+          </div>
         </header>
 
         {error && (
@@ -1982,6 +2026,7 @@ export default function GlobalBatchListPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
               <tr>
+                <th className="px-5 py-4" />
                 <th className="px-5 py-4">Batch</th>
                 <th className="px-5 py-4">Status</th>
                 <th className="px-5 py-4">Progress</th>
@@ -1994,6 +2039,15 @@ export default function GlobalBatchListPage() {
             <tbody>
               {items.map((batch) => (
                 <tr key={batch.id} className="border-t border-slate-800 bg-slate-950">
+                  <td className="px-5 py-4">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(batch.id)}
+                      onChange={() => toggle(batch.id)}
+                      className="h-4 w-4 accent-cyan-400"
+                      aria-label={`Select ${batch.id}`}
+                    />
+                  </td>
                   <td className="px-5 py-4">
                     <Link
                       href={`/global-analysis/${batch.id}`}
@@ -2084,21 +2138,235 @@ function statusClass(status: string): string {
 }
 ```
 
+### File: `frontend/src/app/global-analysis/compare/page.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import type { Data } from "plotly.js";
+
+import { SelectField } from "@/components/forms/select-field";
+import { compareGlobalBatches, getComparisonExportUrl } from "@/lib/api-client";
+import { COMPARISON_METRIC_LABELS, memberLetter } from "@/lib/comparison-labels";
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+import type { BatchComparison } from "@/types/comparison";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+export default function ComparePage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-slate-950 p-10 text-slate-400">Loading…</main>}>
+      <CompareContent />
+    </Suspense>
+  );
+}
+
+function CompareContent() {
+  const params = useSearchParams();
+  const idsText = params.get("ids") ?? "";
+  const ids = useMemo(() => idsText.split(",").filter(Boolean), [idsText]);
+  const [baseline, setBaseline] = useState<string | null>(params.get("baseline"));
+  const [metric, setMetric] = useState("annual_average_skin_improvement_c");
+  const [result, setResult] = useState<{ key: string; data: BatchComparison } | null>(null);
+  const [error, setError] = useState("");
+  const key = `${idsText}|${baseline ?? ""}`;
+
+  useEffect(() => {
+    if (ids.length < 2) return;
+    let disposed = false;
+    compareGlobalBatches(ids, baseline)
+      .then((data) => { if (!disposed) { setResult({ key, data }); setError(""); } })
+      .catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : "Comparison failed"); });
+    return () => { disposed = true; };
+  }, [ids, baseline, key]);
+
+  const data = result?.key === key ? result.data : null;
+  const baseIndex = data ? data.members.findIndex((m) => m.id === data.baseline_batch_id) : 0;
+  const rows = data ? data.rows.filter((r) => r.metric === metric) : [];
+
+  const chart: Data[] = data
+    ? data.members.map((member, j) => ({
+        type: "bar" as const, name: `${memberLetter(j)} ${member.name}`,
+        x: rows.map((r) => r.city_name), y: rows.map((r) => r.values[j]),
+      }))
+    : [];
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-[95rem] space-y-6 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/global-analysis/batches" className="hover:text-white">Batches</Link> /{" "}
+          <span className="text-slate-200">Compare</span>
+        </nav>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-3xl font-bold">Batch Comparison</h1>
+          {ids.length >= 2 && (
+            <a href={getComparisonExportUrl(ids, baseline)} className="rounded-lg border border-cyan-700 px-5 py-2 text-cyan-300">
+              Download CSV
+            </a>
+          )}
+        </header>
+
+        {ids.length < 2 && <p className="text-amber-300">Select at least two batches on the batch list.</p>}
+        {error && <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+        {data?.warnings.map((w) => (
+          <div key={w} className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">{w}</div>
+        ))}
+
+        {data && (
+          <>
+            <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <h2 className="mb-3 text-xl font-semibold">Batches</h2>
+              <table className="w-full min-w-[60rem] text-left text-sm">
+                <thead className="text-xs uppercase text-slate-500">
+                  <tr><th className="px-3 py-2">Baseline</th><th className="px-3 py-2">Batch</th>
+                    <th className="px-3 py-2">Environment</th><th className="px-3 py-2">Activity</th>
+                    <th className="px-3 py-2">RC garment</th><th className="px-3 py-2">Model</th>
+                    <th className="px-3 py-2">Completed cities</th></tr>
+                </thead>
+                <tbody>
+                  {data.members.map((m, j) => (
+                    <tr key={m.id} className="border-t border-slate-800">
+                      <td className="px-3 py-2">
+                        <input type="radio" name="baseline" checked={m.id === data.baseline_batch_id}
+                          onChange={() => setBaseline(m.id)} className="accent-cyan-400" />
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="mr-2 font-mono text-cyan-300">{memberLetter(j)}</span>
+                        <Link href={`/global-analysis/${m.id}`} className="hover:underline">{m.name}</Link>
+                        <p className="text-xs text-slate-500">{m.status}</p>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs">{m.environment_label}</td>
+                      <td className="px-3 py-2">{m.met} met · {m.walking_speed_m_s} m/s</td>
+                      <td className="px-3 py-2">{m.rc_material_name}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{m.model_version ?? "—"}</td>
+                      <td className="px-3 py-2">{m.completed_city_count}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+
+            <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <h2 className="mb-3 text-xl font-semibold">What differs between the requests</h2>
+              {data.request_differences.length === 0 ? (
+                <p className="text-sm text-slate-500">Identical apart from name, cities and execution profile.</p>
+              ) : (
+                <table className="w-full text-left text-sm">
+                  <tbody>
+                    {data.request_differences.map((d) => (
+                      <tr key={d.field} className="border-t border-slate-800">
+                        <td className="px-3 py-2 font-mono text-xs text-slate-300">{d.field}</td>
+                        {d.values.map((v, j) => (
+                          <td key={j} className="px-3 py-2 font-mono text-xs">
+                            <span className="text-cyan-300">{memberLetter(j)}</span> {String(v)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <div className="grid gap-5 md:grid-cols-3">
+                <SelectField label="Metric" value={metric}
+                  options={data.metrics.map((m) => ({ value: m, label: COMPARISON_METRIC_LABELS[m] ?? m }))}
+                  onChange={setMetric} />
+              </div>
+              <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-6">
+                {data.members.map((m, j) => {
+                  const s = data.summary.find((x) => x.metric === metric && x.batch_id === m.id);
+                  const r = data.rank_agreement.find((x) => x.metric === metric && x.batch_id === m.id);
+                  return (
+                    <div key={m.id} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+                      <dt className="text-xs text-slate-500">{memberLetter(j)} mean ({s?.city_count ?? 0} cities)</dt>
+                      <dd className="mt-1 text-lg font-semibold text-cyan-300">{formatNumber(s?.mean, 3)}</dd>
+                      {j !== baseIndex && (
+                        <dd className="mt-1 text-xs text-slate-400">
+                          Δ {formatSignedNumber(s?.mean_delta, 3)} · Spearman {formatNumber(r?.spearman, 2)}
+                        </dd>
+                      )}
+                    </div>
+                  );
+                })}
+              </dl>
+            </section>
+
+            <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
+              <Plot data={chart}
+                layout={{ autosize: true, height: 420, barmode: "group", paper_bgcolor: "#0f172a", plot_bgcolor: "#0f172a",
+                  font: { color: "#cbd5e1" }, margin: { l: 65, r: 30, t: 20, b: 90 },
+                  yaxis: { title: { text: COMPARISON_METRIC_LABELS[metric] ?? metric }, gridcolor: "#334155" },
+                  legend: { orientation: "h", y: -0.35 } }}
+                config={{ responsive: true, displaylogo: false }} useResizeHandler style={{ width: "100%", height: "100%" }} />
+            </section>
+
+            <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
+              <table className="w-full min-w-[60rem] text-left text-sm">
+                <thead className="bg-slate-950 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">City</th>
+                    {data.members.map((m, j) => <th key={m.id} className="px-4 py-3">{memberLetter(j)}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.city_id} className="border-t border-slate-800">
+                      <td className="px-4 py-3">{row.city_name}<p className="text-xs text-slate-500">{row.country}</p></td>
+                      {row.values.map((v, j) => {
+                        const delta = row.deltas[j];
+                        return (
+                          <td key={j} className="px-4 py-3 font-mono">
+                            {formatNumber(v, 3)}
+                            {j !== baseIndex && delta !== null && (
+                              <span className={`ml-2 text-xs ${delta >= 0 ? "text-emerald-300" : "text-red-300"}`}>
+                                {formatSignedNumber(delta, 3)}
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {Object.entries(data.missing_city_ids).some(([, cities]) => cities.length > 0) && (
+                <p className="p-4 text-xs text-slate-500">
+                  Not completed:{" "}
+                  {data.members.map((m, j) => `${memberLetter(j)}: ${data.missing_city_ids[m.id]?.join(", ") || "none"}`).join(" · ")}
+                </p>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+```
+
 ### File: `frontend/src/app/global-analysis/page.tsx`
 ```tsx
 "use client";
 
 import {
+  Suspense,
   useEffect,
   useMemo,
   useState,
 } from "react";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createGlobalBatch,
   estimateGlobalBatch,
+  getGlobalBatch,
   getGlobalCities,
 } from "@/lib/api-client";
 
@@ -2154,6 +2422,10 @@ const initialRequest: GlobalBatchCreate = {
   minimum_solar_radiation_w_m2: 300,
 
   exposure_match_mode: "all",
+
+  skin_threshold_c: 35,
+  core_threshold_c: 38,
+
   environment_assumptions: DEFAULT_ENVIRONMENT_ASSUMPTIONS,
 
   person: {
@@ -2188,7 +2460,23 @@ const initialRequest: GlobalBatchCreate = {
 
 
 export default function GlobalAnalysisPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-slate-950 p-10 text-slate-400">
+          Loading…
+        </main>
+      }
+    >
+      <GlobalAnalysisForm />
+    </Suspense>
+  );
+}
+
+
+function GlobalAnalysisForm() {
   const router = useRouter();
+  const sourceBatchId = useSearchParams().get("from");
 
   const [
     cities,
@@ -2241,12 +2529,22 @@ export default function GlobalAnalysisPage() {
 
         setCities(response);
 
-        setRequest((current) => ({
-          ...current,
-          city_ids: response.map(
-            (city) => city.id,
-          ),
-        }));
+        if (sourceBatchId) {
+          const source = await getGlobalBatch(sourceBatchId);
+          if (disposed) return;
+          setRequest({
+            ...initialRequest,
+            ...source.request,
+            name: `${source.request.name} (copy)`,
+          });
+        } else {
+          setRequest((current) => ({
+            ...current,
+            city_ids: response.map(
+              (city) => city.id,
+            ),
+          }));
+        }
       } catch (caughtError) {
         if (!disposed) {
           setError(
@@ -2268,7 +2566,7 @@ export default function GlobalAnalysisPage() {
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [sourceBatchId]);
 
   const canEstimate =
     request.city_ids.length > 0 &&
@@ -2812,6 +3110,36 @@ export default function GlobalAnalysisPage() {
                   ...current,
                   exposure_match_mode:
                     value as ExposureMatchMode,
+                }))
+              }
+            />
+
+            <NumberField
+              label="Skin Threshold (heat stress)"
+              value={request.skin_threshold_c}
+              min={30}
+              max={42}
+              step={0.1}
+              suffix="°C"
+              onChange={(skin_threshold_c) =>
+                setRequest((current) => ({
+                  ...current,
+                  skin_threshold_c,
+                }))
+              }
+            />
+
+            <NumberField
+              label="Core Threshold (heat stress)"
+              value={request.core_threshold_c}
+              min={36.5}
+              max={41}
+              step={0.1}
+              suffix="°C"
+              onChange={(core_threshold_c) =>
+                setRequest((current) => ({
+                  ...current,
+                  core_threshold_c,
                 }))
               }
             />
@@ -4971,7 +5299,7 @@ import { useEffect, useState } from "react";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ConvergenceChart } from "@/components/optimization/convergence-chart";
 import { RequirementMapChart } from "@/components/optimization/requirement-map-chart";
-import { cancelOptimization, getOptimization } from "@/lib/api-client";
+import { cancelOptimization, getOptimization, getOptimizationExportUrl } from "@/lib/api-client";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import {
   METRIC_LABELS,
@@ -5066,11 +5394,27 @@ export default function OptimizationDetailPage() {
               </p>
             </div>
             <div className="flex items-center gap-4">
-              <LeaseBadge leaseState={job.lease_state} leaseOwner={job.lease_owner}
-                lastHeartbeatAt={job.last_heartbeat_at} leaseExpiresAt={job.lease_expires_at} />
+              <LeaseBadge
+                leaseState={job.lease_state}
+                leaseOwner={job.lease_owner}
+                lastHeartbeatAt={job.last_heartbeat_at}
+                leaseExpiresAt={job.lease_expires_at}
+              />
+              {result && (
+                <a
+                  href={getOptimizationExportUrl(job.id)}
+                  className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300"
+                >
+                  Download export
+                </a>
+              )}
               {!terminal && (
-                <button type="button" onClick={handleCancel} disabled={cancelling || job.status === "cancelling"}
-                  className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50">
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={cancelling || job.status === "cancelling"}
+                  className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50"
+                >
                   {job.status === "cancelling" ? "Cancel requested…" : "Cancel"}
                 </button>
               )}
@@ -5182,17 +5526,32 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
           {parameterNames.map((name) => (
             <tr key={name} className="border-b border-slate-800">
               <td className="px-3 py-2 text-slate-300">{VARIABLE_LABELS[name]}</td>
-              {columns.map(([label, c]) => <td key={label} className="px-3 py-2 font-mono">{formatNumber(c?.parameters[name], 3)}</td>)}
+              {columns.map(([label, c]) => (
+                <td key={label} className="px-3 py-2 font-mono">
+                  {formatNumber(c?.parameters[name], 3)}
+                </td>
+              ))}
             </tr>
           ))}
           <tr className="border-b border-slate-800">
             <td className="px-3 py-2 text-slate-300">Material demand</td>
-            {columns.map(([label, c]) => <td key={label} className="px-3 py-2">{formatNumber(c?.material_demand, 3)}</td>)}
+            {columns.map(([label, c]) => (
+              <td key={label} className="px-3 py-2">
+                {formatNumber(c?.material_demand, 3)}
+              </td>
+            ))}
           </tr>
           {metricNames.map((name) => (
-            <tr key={name} className={`border-b border-slate-800 ${highlighted.has(name) ? "bg-cyan-950/30" : ""}`}>
+            <tr
+              key={name}
+              className={`border-b border-slate-800 ${highlighted.has(name) ? "bg-cyan-950/30" : ""}`}
+            >
               <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
-              {columns.map(([label, c]) => <td key={label} className="px-3 py-2">{formatNumber(c?.metrics?.[name], 3)}</td>)}
+              {columns.map(([label, c]) => (
+                <td key={label} className="px-3 py-2">
+                  {formatNumber(c?.metrics?.[name], 3)}
+                </td>
+              ))}
             </tr>
           ))}
           {constraintLabels.map((label) => (
@@ -5201,7 +5560,10 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
               {columns.map(([column, c]) => {
                 const value = c?.constraint_excess?.[label];
                 return (
-                  <td key={column} className={`px-3 py-2 ${value !== undefined && value > 0 ? "text-red-300" : "text-emerald-300"}`}>
+                  <td
+                    key={column}
+                    className={`px-3 py-2 ${value !== undefined && value > 0 ? "text-red-300" : "text-emerald-300"}`}
+                  >
                     {formatSignedNumber(value, 4)}
                   </td>
                 );
@@ -5211,8 +5573,17 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
           <tr>
             <td className="px-3 py-2 text-slate-300">Constraints satisfied</td>
             {columns.map(([label, c]) => (
-              <td key={label} className={`px-3 py-2 ${c?.feasible ? "text-emerald-300" : "text-red-300"}`}>
-                {c ? (c.metrics ? (c.feasible ? "yes" : `no (normalised ${formatNumber(c.constraint_violation, 3)})`) : "impossible") : "—"}
+              <td
+                key={label}
+                className={`px-3 py-2 ${c?.feasible ? "text-emerald-300" : "text-red-300"}`}
+              >
+                {c
+                  ? c.metrics
+                    ? c.feasible
+                      ? "yes"
+                      : `no (normalised ${formatNumber(c.constraint_violation, 3)})`
+                    : "impossible"
+                  : "—"}
               </td>
             ))}
           </tr>
@@ -5223,11 +5594,13 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
 }
 
 function SensitivityTable({ result, request }: { result: OptimizationResult; request: OptimizationCreate }) {
-  const metrics = Array.from(new Set<MetricName>([
-    ...(request.objective.metric === "material_demand" ? [] : [request.objective.metric as MetricName]),
-    ...request.constraints.map((c) => c.metric),
-    "mean_skin_temperature_c",
-  ]));
+  const metrics = Array.from(
+    new Set<MetricName>([
+      ...(request.objective.metric === "material_demand" ? [] : [request.objective.metric as MetricName]),
+      ...request.constraints.map((c) => c.metric),
+      "mean_skin_temperature_c",
+    ]),
+  );
 
   return (
     <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -5240,14 +5613,22 @@ function SensitivityTable({ result, request }: { result: OptimizationResult; req
         <thead className="border-b border-slate-700 text-slate-400">
           <tr>
             <th className="px-3 py-2">Variable</th>
-            {metrics.map((m) => <th key={m} className="px-3 py-2">{METRIC_LABELS[m]}</th>)}
+            {metrics.map((m) => (
+              <th key={m} className="px-3 py-2">
+                {METRIC_LABELS[m]}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {result.sensitivities!.map((s) => (
             <tr key={s.name} className="border-b border-slate-800">
               <td className="px-3 py-2 text-slate-300">{VARIABLE_LABELS[s.name]}</td>
-              {metrics.map((m) => <td key={m} className="px-3 py-2 font-mono">{formatSignedNumber(s.full_range_effects[m], 4)}</td>)}
+              {metrics.map((m) => (
+                <td key={m} className="px-3 py-2 font-mono">
+                  {formatSignedNumber(s.full_range_effects[m], 4)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -5266,10 +5647,12 @@ function RunRecord({ result }: { result: OptimizationResult }) {
         {result.generations} generations · {result.elapsed_seconds.toFixed(1)} s
       </p>
       <p className="mt-1">
-        Objective normalised as (value − {formatNumber(result.objective_reference, 4)}) / {formatNumber(result.objective_scale, 3)}.
+        Objective normalised as (value − {formatNumber(result.objective_reference, 4)}) /{" "}
+        {formatNumber(result.objective_scale, 3)}.
       </p>
       <p className="mt-1 font-mono text-xs">
-        model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 16)}… · {result.algorithm_message}
+        model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 16)}… ·{" "}
+        {result.algorithm_message}
       </p>
     </section>
   );
@@ -7028,6 +7411,7 @@ export default function SurrogatePage() {
                       </span>
                     )}
                     {m.stale && <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">stale</span>}
+                    {m.outdated && <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">outdated – retrain</span>}
                     {m.error_message && <p className="text-xs text-red-300">{m.error_message}</p>}
                   </td>
                   <td className="px-5 py-3 text-xs text-slate-300">
@@ -7110,7 +7494,7 @@ function SweepContent() {
     Promise.all([listSurrogateModels(), getCities()])
       .then(([modelList, cityList]) => {
         if (disposed) return;
-        const usable = modelList.items.filter((m) => m.status === "completed");
+        const usable = modelList.items.filter((m) => m.status === "completed" && !m.outdated);
         setModels(usable);
         setCities(cityList);
         setSelectedId((current) => current ?? usable.find((m) => m.accepted)?.id ?? usable[0]?.id ?? null);
@@ -9213,6 +9597,49 @@ export function DataQualityPanel({ result }: { result: GlobalCityResult }) {
           </dl>
         </section>
       )}
+    </div>
+  );
+}
+```
+
+### File: `frontend/src/components/global/heat-stress-panel.tsx`
+```tsx
+import { formatNumber } from "@/lib/format";
+import type { HeatStressSummary } from "@/types/global-batch";
+
+export function HeatStressPanel({ stress }: { stress: HeatStressSummary | null | undefined }) {
+  if (!stress) {
+    return (
+      <p className="mt-8 text-sm text-slate-500">
+        Heat-stress metrics are not available for this result (computed before Stage 14).
+      </p>
+    );
+  }
+  const cards = [
+    ["Skin °C·h, control", formatNumber(stress.control_skin_excess_degree_hours, 1)],
+    ["Skin °C·h, RC", formatNumber(stress.rc_skin_excess_degree_hours, 1)],
+    ["Skin °C·h avoided", formatNumber(stress.skin_excess_degree_hours_avoided, 1)],
+    ["Reduction", formatNumber(stress.skin_excess_reduction_percent, 1, " %")],
+    ["Core °C·h avoided", formatNumber(stress.core_excess_degree_hours_avoided, 2)],
+    ["Core > threshold, control", `${stress.control_core_exceedance_days} d`],
+    ["Core > threshold, RC", `${stress.rc_core_exceedance_days} d`],
+    ["Represented days", String(stress.total_weighted_days)],
+  ];
+  return (
+    <div className="mt-8">
+      <h3 className="text-lg font-semibold">Heat Stress (ADR 0013)</h3>
+      <p className="mt-1 text-sm text-slate-400">
+        Degree-hours above {stress.skin_threshold_c} °C skin / {stress.core_threshold_c} °C core during the
+        configured daily exposure, summed over all represented days. Thresholds are not clinical limits.
+      </p>
+      <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {cards.map(([label, value]) => (
+          <div key={label} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+            <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
+            <p className="mt-2 text-lg font-semibold text-cyan-300">{value}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -12390,6 +12817,25 @@ export const predictSurrogate = (body: SurrogatePredictRequest) =>
 export function getSurrogateReportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
 }
+
+import type { BatchComparison } from "@/types/comparison";
+
+function comparisonQuery(ids: string[], baseline?: string | null): string {
+  const parameters = new URLSearchParams({ ids: ids.join(",") });
+  if (baseline) parameters.set("baseline", baseline);
+  return parameters.toString();
+}
+
+export const compareGlobalBatches = (ids: string[], baseline?: string | null) =>
+  getJson<BatchComparison>(`/api/v1/comparisons/global-batches?${comparisonQuery(ids, baseline)}`, "Comparison failed");
+
+export function getComparisonExportUrl(ids: string[], baseline?: string | null): string {
+  return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
+}
+
+export function getOptimizationExportUrl(id: string): string {
+  return `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`;
+}
 ```
 
 ### File: `frontend/src/lib/checkpoint-cells.ts`
@@ -12443,6 +12889,22 @@ export function monthsFromCheckpoint(
   const restored = Math.min(checkpointMonths.length, completedMonthCount);
   return { restored, computed: Math.max(0, completedMonthCount - restored) };
 }
+```
+
+### File: `frontend/src/lib/comparison-labels.ts`
+```typescript
+export const COMPARISON_METRIC_LABELS: Record<string, string> = {
+  climate_adaptation_rate_percent: "Adaptation rate (%)",
+  exposure_coverage_percent: "Exposure coverage (%)",
+  annual_average_skin_improvement_c: "Mean skin cooling (°C)",
+  annual_average_core_improvement_c: "Mean core cooling (°C)",
+  skin_improvement_p90_c: "P90 skin cooling (°C)",
+  skin_excess_degree_hours_avoided: "Skin °C·h above threshold avoided",
+  core_excess_degree_hours_avoided: "Core °C·h above threshold avoided",
+  rc_core_exceedance_days: "Days with RC peak core above threshold",
+};
+
+export const memberLetter = (index: number) => String.fromCharCode(65 + index);
 ```
 
 ### File: `frontend/src/lib/date-defaults.ts`
@@ -13328,6 +13790,33 @@ export type GaggeBenchmarkResponse = {
 };
 ```
 
+### File: `frontend/src/types/comparison.ts`
+```typescript
+export type BatchComparisonMember = {
+  id: string; name: string; status: string; created_at: string; completed_city_count: number;
+  environment_label: string; model_version: string | null; rc_material_name: string;
+  met: number; walking_speed_m_s: number;
+};
+
+export type ComparisonRow = {
+  city_id: string; city_name: string; country: string; metric: string;
+  values: (number | null)[]; deltas: (number | null)[];
+};
+
+export type BatchComparison = {
+  baseline_batch_id: string;
+  members: BatchComparisonMember[];
+  metrics: string[];
+  common_city_ids: string[];
+  missing_city_ids: Record<string, string[]>;
+  rows: ComparisonRow[];
+  summary: { metric: string; batch_id: string; city_count: number; mean: number | null; mean_delta: number | null }[];
+  rank_agreement: { metric: string; batch_id: string; city_count: number; spearman: number | null }[];
+  request_differences: { field: string; values: unknown[] }[];
+  warnings: string[];
+};
+```
+
 ### File: `frontend/src/types/global-batch.ts`
 ```typescript
 import type {
@@ -13383,6 +13872,22 @@ export type GlobalCity = {
 };
 
 
+export type HeatStressSummary = {
+  skin_threshold_c: number;
+  core_threshold_c: number;
+  total_weighted_days: number;
+  control_skin_excess_degree_hours: number;
+  rc_skin_excess_degree_hours: number;
+  skin_excess_degree_hours_avoided: number;
+  skin_excess_reduction_percent: number | null;
+  control_core_excess_degree_hours: number;
+  rc_core_excess_degree_hours: number;
+  core_excess_degree_hours_avoided: number;
+  control_core_exceedance_days: number;
+  rc_core_exceedance_days: number;
+};
+
+
 export type GlobalBatchCreate = {
   name: string;
   city_ids: string[];
@@ -13421,6 +13926,9 @@ export type GlobalBatchCreate = {
 
   exposure_match_mode: ExposureMatchMode;
 
+  skin_threshold_c: number;
+  core_threshold_c: number;
+
   person: PersonInput;
   control_material: MaterialInput;
   rc_material: MaterialInput;
@@ -13447,8 +13955,16 @@ export type DailyAdaptationResult = {
   maximum_skin_improvement_c: number;
 
   weather_from_cache: boolean;
-  mean_sky_temperature_c?: number | null; 
+  mean_sky_temperature_c?: number | null;
   mean_surround_temperature_c?: number | null;
+
+  // Heat-stress sample fields (Step 3.1 / SAMPLE_FIELDS)
+  control_skin_excess_degree_hours?: number | null;
+  rc_skin_excess_degree_hours?: number | null;
+  skin_excess_degree_hours_avoided?: number | null;
+  control_core_excess_degree_hours?: number | null;
+  rc_core_excess_degree_hours?: number | null;
+  control_core_exceeded?: number | null;
 };
 
 
@@ -13464,7 +13980,7 @@ export type MonthlyAdaptationResult = {
 
   exposure_coverage_percent: number;
   skipped_weighted_days?: number;
-  
+
   climate_adaptation_rate_percent:
     | number
     | null;
@@ -13498,6 +14014,14 @@ export type MonthlyAdaptationResult = {
   beneficial?:
     | boolean
     | null;
+
+  // Heat-stress monthly fields (Step 3.1 / MONTHLY_FIELDS)
+  control_skin_excess_degree_hours?: number | null;
+  rc_skin_excess_degree_hours?: number | null;
+  skin_excess_degree_hours_avoided?: number | null;
+  control_core_excess_degree_hours?: number | null;
+  rc_core_excess_degree_hours?: number | null;
+  control_core_exceedance_days?: number | null;
 };
 
 
@@ -13665,6 +14189,9 @@ export type GlobalCityResult = {
   heatwave_analysis_available?: boolean | null;
   heatwave_unavailable_reason?: string | null;
   heatwave_temperature_basis?: string | null;
+
+  // Heat-stress summary (Stage 6.1)
+  heat_stress?: HeatStressSummary | null;
 };
 
 
@@ -13860,6 +14387,14 @@ export type GeoJsonFeatureProperties = {
     | null;
 
   longest_heatwave_days:
+    | number
+    | null;
+
+  skin_excess_degree_hours_avoided?:
+    | number
+    | null;
+
+  skin_excess_reduction_percent?:
     | number
     | null;
 };
@@ -14670,6 +15205,7 @@ export type SurrogateModel = {
   accepted: boolean; targets: MetricName[]; model_version: string; parameter_fingerprint: string;
   stale: boolean; headline_mae: Partial<Record<MetricName, number>>;
   error_message: string | null; created_at: string; updated_at: string; completed_at: string | null;
+  bundle_format: number | null; outdated: boolean;
 };
 
 export type TargetMetrics = {
@@ -14685,6 +15221,7 @@ export type ValidationReport = {
   passed: boolean; nominal_interval_coverage: number; training_seconds: number;
   prediction_microseconds_per_row: number; physics_seconds_per_simulation: number | null;
   sklearn_version: string;
+  feature_set: string; conformal_margins: Record<string, number>;
 };
 
 export type SurrogateModelDetail = SurrogateModel & {

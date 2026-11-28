@@ -23,6 +23,11 @@ from app.services.optimization.export import build_optimization_export_zip
 from app.worker.celery_app import celery_app
 from app.worker.optimization_tasks import run_optimization_task
 
+from app.models.surrogate import SurrogateModel
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.warm_start import compatibility_issues
+from app.services.surrogate.jobs import model_is_usable
+
 
 router = APIRouter(prefix="/api/v1/optimizations", tags=["optimizations"])
 
@@ -42,6 +47,7 @@ def _validate(request: OptimizationCreate) -> None:
 def estimate(request: OptimizationCreate, session: Session = Depends(get_db)) -> OptimizationEstimate:
     request = resolve_request_materials(session, request, fields=MATERIAL_FIELDS)
     _validate(request)
+    _validate_initialization(session, request)
     return estimate_optimization(request)
 
 
@@ -49,6 +55,7 @@ def estimate(request: OptimizationCreate, session: Session = Depends(get_db)) ->
 def create_optimization(request: OptimizationCreate, session: Session = Depends(get_db)) -> OptimizationJobResponse:
     request = resolve_request_materials(session, request, fields=MATERIAL_FIELDS)
     _validate(request)
+    _validate_initialization(session, request)
 
     job = OptimizationJob(
         name=request.name, city_id=request.city_id,
@@ -130,3 +137,20 @@ def export_optimization(job_id: str, session: Session = Depends(get_db)) -> Resp
     content = build_optimization_export_zip(optimization_to_detail(job, now=db_now(session)))
     return Response(content=content, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="optimization-{job_id}.zip"'})
+    
+def _validate_initialization(session: Session, request: OptimizationCreate) -> None:
+    if request.initialization != "surrogate":
+        return
+    model = session.get(SurrogateModel, request.surrogate_model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Surrogate model not found")
+    if not model_is_usable(model):
+        raise HTTPException(status_code=409, detail="surrogate initialization requires an accepted, current model")
+    issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
+                                  list(model.targets_json), request)
+    if issues:
+        raise HTTPException(status_code=422, detail={
+            "code": "SURROGATE_CONTEXT_MISMATCH",
+            "message": "The surrogate model does not cover this optimization: " + "; ".join(issues),
+            "issues": issues,
+        })

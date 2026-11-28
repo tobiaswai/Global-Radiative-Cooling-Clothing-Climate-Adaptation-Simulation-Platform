@@ -27,6 +27,8 @@ export type DemandDirection = "increasing" | "decreasing";
 export type ObjectiveTrend = "improves" | "worsens" | "flat" | "mixed";
 export type Sense = "minimize" | "maximize";
 
+export type InitializationStrategy = "latinhypercube" | "surrogate";
+
 export type DecisionVariable = {
   name: DecisionVariableName;
   lower: number;
@@ -75,6 +77,10 @@ export type OptimizationCreate = {
   secondary_demand_weight: number;
   convergence_tolerance: number;
   requirement_map: RequirementMapSpec | null;
+  initialization: InitializationStrategy;
+  surrogate_model_id: string | null;
+  surrogate_candidate_count: number;
+  surrogate_init_fraction: number;
 };
 
 export type OptimizationEstimate = {
@@ -148,6 +154,23 @@ export type ParameterSensitivity = {
   full_range_effects: Partial<Record<MetricName, number>>;
 };
 
+export type InitializationReport = {
+  strategy: InitializationStrategy;
+  requested: InitializationStrategy;
+  model_id: string | null;
+  warnings: string[];
+  candidates_scored?: number;
+  valid_candidates?: number;
+  in_domain_samples?: number;
+  out_of_domain_samples?: number;
+  anchor_simulations?: number;
+  population_size?: number;
+  surrogate_members?: number;
+  lhs_members?: number;
+  predicted_best?: { parameters: Record<string, number>; predicted: Record<string, number> } | null;
+  predicted_best_physics?: Record<string, number | null> | null;
+};
+
 export type OptimizationResult = {
   verdict: "feasible" | "infeasible" | "unconstrained";
   message: string;
@@ -173,6 +196,7 @@ export type OptimizationResult = {
   sensitivities?: ParameterSensitivity[];
   objective_reference?: number | null;
   objective_scale?: number | null;
+  initialization?: InitializationReport | null;
 };
 
 export type OptimizationStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";

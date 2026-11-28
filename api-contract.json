@@ -4812,6 +4812,15 @@
             "environment_assumptions": {
               "$ref": "#/components/schemas/EnvironmentAssumptions"
             },
+            "initialization": {
+              "default": "latinhypercube",
+              "enum": [
+                "latinhypercube",
+                "surrogate"
+              ],
+              "title": "Initialization",
+              "type": "string"
+            },
             "local_start_hour": {
               "default": 12,
               "maximum": 23.0,
@@ -4905,6 +4914,31 @@
               "minimum": 30.0,
               "title": "Skin Threshold C",
               "type": "number"
+            },
+            "surrogate_candidate_count": {
+              "default": 1024,
+              "maximum": 8192.0,
+              "minimum": 64.0,
+              "title": "Surrogate Candidate Count",
+              "type": "integer"
+            },
+            "surrogate_init_fraction": {
+              "default": 0.5,
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "title": "Surrogate Init Fraction",
+              "type": "number"
+            },
+            "surrogate_model_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Surrogate Model Id"
             },
             "variables": {
               "items": {
@@ -5084,6 +5118,18 @@
             "id": {
               "title": "Id",
               "type": "string"
+            },
+            "initialization": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Initialization"
             },
             "last_heartbeat_at": {
               "anyOf": [
@@ -6290,6 +6336,786 @@
           "title": "ScenarioResult",
           "type": "object"
         },
+        "ScreeningCandidate": {
+          "properties": {
+            "inside_interval": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Inside Interval"
+            },
+            "material_index": {
+              "title": "Material Index",
+              "type": "integer"
+            },
+            "parameters": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "physics": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics"
+            },
+            "physics_feasible": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics Feasible"
+            },
+            "physics_rank": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics Rank"
+            },
+            "role": {
+              "enum": [
+                "top",
+                "audit",
+                "base"
+              ],
+              "title": "Role",
+              "type": "string"
+            },
+            "surrogate": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/TargetPrediction"
+              },
+              "title": "Surrogate",
+              "type": "object"
+            },
+            "surrogate_feasible": {
+              "title": "Surrogate Feasible",
+              "type": "boolean"
+            },
+            "surrogate_objective": {
+              "title": "Surrogate Objective",
+              "type": "number"
+            },
+            "surrogate_rank": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Surrogate Rank"
+            }
+          },
+          "required": [
+            "material_index",
+            "role",
+            "parameters",
+            "surrogate_rank",
+            "surrogate",
+            "surrogate_feasible",
+            "surrogate_objective"
+          ],
+          "title": "ScreeningCandidate",
+          "type": "object"
+        },
+        "ScreeningCreate": {
+          "properties": {
+            "audit_count": {
+              "default": 8,
+              "maximum": 50.0,
+              "minimum": 0.0,
+              "title": "Audit Count",
+              "type": "integer"
+            },
+            "city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "City Ids",
+              "type": "array"
+            },
+            "constraints": {
+              "items": {
+                "$ref": "#/components/schemas/MetricConstraint"
+              },
+              "maxItems": 6,
+              "title": "Constraints",
+              "type": "array"
+            },
+            "material_count": {
+              "default": 1024,
+              "title": "Material Count",
+              "type": "integer"
+            },
+            "model_id": {
+              "title": "Model Id",
+              "type": "string"
+            },
+            "months": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 12,
+              "minItems": 1,
+              "title": "Months",
+              "type": "array"
+            },
+            "name": {
+              "default": "Surrogate screening",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "objective": {
+              "$ref": "#/components/schemas/OptimizationObjective"
+            },
+            "physics_verify": {
+              "default": true,
+              "title": "Physics Verify",
+              "type": "boolean"
+            },
+            "ranking": {
+              "default": "pessimistic",
+              "enum": [
+                "point",
+                "pessimistic"
+              ],
+              "title": "Ranking",
+              "type": "string"
+            },
+            "sample_days_per_month": {
+              "default": 3,
+              "maximum": 10.0,
+              "minimum": 1.0,
+              "title": "Sample Days Per Month",
+              "type": "integer"
+            },
+            "seed": {
+              "default": 0,
+              "minimum": 0.0,
+              "title": "Seed",
+              "type": "integer"
+            },
+            "top_k": {
+              "default": 10,
+              "maximum": 50.0,
+              "minimum": 1.0,
+              "title": "Top K",
+              "type": "integer"
+            },
+            "variables": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/DecisionVariable"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variables"
+            },
+            "year": {
+              "default": 2023,
+              "maximum": 2100.0,
+              "minimum": 1940.0,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "model_id",
+            "city_ids"
+          ],
+          "title": "ScreeningCreate",
+          "type": "object"
+        },
+        "ScreeningDetail": {
+          "properties": {
+            "cancel_requested_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cancel Requested At"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Message"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "model_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "request": {
+              "$ref": "#/components/schemas/ScreeningCreate"
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ScreeningResult"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "title": "Updated At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "model_id",
+            "status",
+            "stage",
+            "progress",
+            "error_message",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "completed_at",
+            "cancel_requested_at",
+            "request",
+            "result"
+          ],
+          "title": "ScreeningDetail",
+          "type": "object"
+        },
+        "ScreeningEstimate": {
+          "properties": {
+            "context_simulations": {
+              "title": "Context Simulations",
+              "type": "integer"
+            },
+            "full_physics_equivalent_simulations": {
+              "title": "Full Physics Equivalent Simulations",
+              "type": "integer"
+            },
+            "prediction_rows": {
+              "title": "Prediction Rows",
+              "type": "integer"
+            },
+            "rejected_material_count": {
+              "title": "Rejected Material Count",
+              "type": "integer"
+            },
+            "sample_count": {
+              "title": "Sample Count",
+              "type": "integer"
+            },
+            "valid_material_count": {
+              "title": "Valid Material Count",
+              "type": "integer"
+            },
+            "verification_simulations": {
+              "title": "Verification Simulations",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "sample_count",
+            "valid_material_count",
+            "rejected_material_count",
+            "prediction_rows",
+            "context_simulations",
+            "verification_simulations",
+            "full_physics_equivalent_simulations"
+          ],
+          "title": "ScreeningEstimate",
+          "type": "object"
+        },
+        "ScreeningListResponse": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/ScreeningResponse"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "limit": {
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "title": "Offset",
+              "type": "integer"
+            },
+            "total": {
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "total",
+            "limit",
+            "offset"
+          ],
+          "title": "ScreeningListResponse",
+          "type": "object"
+        },
+        "ScreeningResponse": {
+          "properties": {
+            "cancel_requested_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cancel Requested At"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Message"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "model_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "title": "Updated At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "model_id",
+            "status",
+            "stage",
+            "progress",
+            "error_message",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "completed_at",
+            "cancel_requested_at"
+          ],
+          "title": "ScreeningResponse",
+          "type": "object"
+        },
+        "ScreeningResult": {
+          "properties": {
+            "audit_errors": {
+              "items": {
+                "$ref": "#/components/schemas/ScreeningTargetError"
+              },
+              "title": "Audit Errors",
+              "type": "array"
+            },
+            "candidates": {
+              "items": {
+                "$ref": "#/components/schemas/ScreeningCandidate"
+              },
+              "title": "Candidates",
+              "type": "array"
+            },
+            "constraints": {
+              "items": {
+                "$ref": "#/components/schemas/MetricConstraint"
+              },
+              "title": "Constraints",
+              "type": "array"
+            },
+            "context_simulations": {
+              "title": "Context Simulations",
+              "type": "integer"
+            },
+            "elapsed_seconds": {
+              "title": "Elapsed Seconds",
+              "type": "number"
+            },
+            "full_physics_equivalent_simulations": {
+              "title": "Full Physics Equivalent Simulations",
+              "type": "integer"
+            },
+            "in_domain_sample_count": {
+              "title": "In Domain Sample Count",
+              "type": "integer"
+            },
+            "material_count": {
+              "title": "Material Count",
+              "type": "integer"
+            },
+            "model_id": {
+              "title": "Model Id",
+              "type": "string"
+            },
+            "model_version": {
+              "title": "Model Version",
+              "type": "string"
+            },
+            "objective": {
+              "$ref": "#/components/schemas/OptimizationObjective"
+            },
+            "parameter_fingerprint": {
+              "title": "Parameter Fingerprint",
+              "type": "string"
+            },
+            "physics_seconds": {
+              "title": "Physics Seconds",
+              "type": "number"
+            },
+            "prediction_seconds": {
+              "title": "Prediction Seconds",
+              "type": "number"
+            },
+            "ranking": {
+              "enum": [
+                "point",
+                "pessimistic"
+              ],
+              "title": "Ranking",
+              "type": "string"
+            },
+            "recommended": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ScreeningCandidate"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rejected_material_count": {
+              "title": "Rejected Material Count",
+              "type": "integer"
+            },
+            "sample_count": {
+              "title": "Sample Count",
+              "type": "integer"
+            },
+            "skipped_samples": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Skipped Samples",
+              "type": "array"
+            },
+            "surrogate_feasible_count": {
+              "title": "Surrogate Feasible Count",
+              "type": "integer"
+            },
+            "target_mode": {
+              "title": "Target Mode",
+              "type": "string"
+            },
+            "top1_confirmed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Top1 Confirmed"
+            },
+            "top_errors": {
+              "items": {
+                "$ref": "#/components/schemas/ScreeningTargetError"
+              },
+              "title": "Top Errors",
+              "type": "array"
+            },
+            "top_k_spearman": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Top K Spearman"
+            },
+            "valid_material_count": {
+              "title": "Valid Material Count",
+              "type": "integer"
+            },
+            "verification_simulations": {
+              "title": "Verification Simulations",
+              "type": "integer"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "weather_payload_sha256": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Weather Payload Sha256",
+              "type": "object"
+            }
+          },
+          "required": [
+            "model_id",
+            "model_version",
+            "parameter_fingerprint",
+            "target_mode",
+            "ranking",
+            "objective",
+            "constraints",
+            "sample_count",
+            "in_domain_sample_count",
+            "skipped_samples",
+            "material_count",
+            "valid_material_count",
+            "rejected_material_count",
+            "surrogate_feasible_count",
+            "prediction_seconds",
+            "physics_seconds",
+            "context_simulations",
+            "verification_simulations",
+            "full_physics_equivalent_simulations",
+            "candidates",
+            "top_k_spearman",
+            "top1_confirmed",
+            "recommended",
+            "top_errors",
+            "audit_errors",
+            "weather_payload_sha256",
+            "warnings",
+            "elapsed_seconds"
+          ],
+          "title": "ScreeningResult",
+          "type": "object"
+        },
+        "ScreeningTargetError": {
+          "properties": {
+            "count": {
+              "title": "Count",
+              "type": "integer"
+            },
+            "interval_coverage": {
+              "title": "Interval Coverage",
+              "type": "number"
+            },
+            "mae": {
+              "title": "Mae",
+              "type": "number"
+            },
+            "max_abs_error": {
+              "title": "Max Abs Error",
+              "type": "number"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target",
+            "count",
+            "mae",
+            "max_abs_error",
+            "interval_coverage"
+          ],
+          "title": "ScreeningTargetError",
+          "type": "object"
+        },
         "SimulationJobDetail": {
           "properties": {
             "attempt": {
@@ -7136,6 +7962,11 @@
               ],
               "title": "Error Message"
             },
+            "has_anchors": {
+              "default": false,
+              "title": "Has Anchors",
+              "type": "boolean"
+            },
             "id": {
               "title": "Id",
               "type": "string"
@@ -7299,6 +8130,11 @@
         },
         "SurrogateDatasetDetail": {
           "properties": {
+            "anchored_chunks": {
+              "default": 0,
+              "title": "Anchored Chunks",
+              "type": "integer"
+            },
             "chunks": {
               "items": {
                 "$ref": "#/components/schemas/SurrogateDatasetChunkResponse"
@@ -7488,6 +8324,11 @@
         },
         "SurrogateDatasetResponse": {
           "properties": {
+            "anchored_chunks": {
+              "default": 0,
+              "title": "Anchored Chunks",
+              "type": "integer"
+            },
             "completed_at": {
               "anyOf": [
                 {
@@ -7724,6 +8565,11 @@
               "title": "Status",
               "type": "string"
             },
+            "target_mode": {
+              "default": "absolute",
+              "title": "Target Mode",
+              "type": "string"
+            },
             "targets": {
               "items": {
                 "type": "string"
@@ -7915,6 +8761,11 @@
               "title": "Status",
               "type": "string"
             },
+            "target_mode": {
+              "default": "absolute",
+              "title": "Target Mode",
+              "type": "string"
+            },
             "targets": {
               "items": {
                 "type": "string"
@@ -8020,6 +8871,11 @@
               "title": "City In Training",
               "type": "boolean"
             },
+            "context_simulations": {
+              "default": 0,
+              "title": "Context Simulations",
+              "type": "integer"
+            },
             "duration_minutes": {
               "title": "Duration Minutes",
               "type": "integer"
@@ -8063,6 +8919,11 @@
             "start_time_local": {
               "format": "date-time",
               "title": "Start Time Local",
+              "type": "string"
+            },
+            "target_mode": {
+              "default": "absolute",
+              "title": "Target Mode",
               "type": "string"
             },
             "warnings": {
@@ -8212,6 +9073,15 @@
               "default": 0,
               "title": "Random Seed",
               "type": "integer"
+            },
+            "target_mode": {
+              "default": "absolute",
+              "enum": [
+                "absolute",
+                "anchored_residual"
+              ],
+              "title": "Target Mode",
+              "type": "string"
             },
             "targets": {
               "items": {
@@ -8595,6 +9465,11 @@
               },
               "title": "Splits",
               "type": "array"
+            },
+            "target_mode": {
+              "default": "absolute",
+              "title": "Target Mode",
+              "type": "string"
             },
             "targets": {
               "items": {
@@ -11342,6 +12217,49 @@
           ]
         }
       },
+      "/api/v1/surrogate/datasets/{dataset_id}/backfill-anchors": {
+        "post": {
+          "description": "Physics anchors for chunks generated before Stage 15 (ADR 0014).",
+          "operationId": "backfill_anchors_api_v1_surrogate_datasets__dataset_id__backfill_anchors_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "dataset_id",
+              "required": true,
+              "schema": {
+                "title": "Dataset Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/SurrogateDatasetResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Backfill Anchors",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
       "/api/v1/surrogate/datasets/{dataset_id}/cancel": {
         "post": {
           "operationId": "cancel_dataset_api_v1_surrogate_datasets__dataset_id__cancel_post",
@@ -11521,6 +12439,49 @@
           ]
         }
       },
+      "/api/v1/surrogate/models/{model_id}/context": {
+        "get": {
+          "description": "The fixed context of a surrogate model (person, garments, window, environment, ranges).",
+          "operationId": "get_model_context_api_v1_surrogate_models__model_id__context_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "model_id",
+              "required": true,
+              "schema": {
+                "title": "Model Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/SurrogateDatasetCreate"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Model Context",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
       "/api/v1/surrogate/models/{model_id}/report.md": {
         "get": {
           "operationId": "get_model_report_api_v1_surrogate_models__model_id__report_md_get",
@@ -11599,6 +12560,226 @@
             }
           },
           "summary": "Predict",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
+      "/api/v1/surrogate/screenings": {
+        "get": {
+          "operationId": "list_screenings_api_v1_surrogate_screenings_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "default": 20,
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "required": false,
+              "schema": {
+                "default": 0,
+                "minimum": 0,
+                "title": "Offset",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ScreeningListResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Screenings",
+          "tags": [
+            "surrogate"
+          ]
+        },
+        "post": {
+          "operationId": "create_screening_api_v1_surrogate_screenings_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ScreeningResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Screening",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
+      "/api/v1/surrogate/screenings/estimate": {
+        "post": {
+          "operationId": "estimate_screening_cost_api_v1_surrogate_screenings_estimate_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ScreeningEstimate"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Estimate Screening Cost",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
+      "/api/v1/surrogate/screenings/{screening_id}": {
+        "get": {
+          "operationId": "get_screening_api_v1_surrogate_screenings__screening_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "screening_id",
+              "required": true,
+              "schema": {
+                "title": "Screening Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ScreeningDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Screening",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
+      "/api/v1/surrogate/screenings/{screening_id}/cancel": {
+        "post": {
+          "operationId": "cancel_screening_api_v1_surrogate_screenings__screening_id__cancel_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "screening_id",
+              "required": true,
+              "schema": {
+                "title": "Screening Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ScreeningResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cancel Screening",
           "tags": [
             "surrogate"
           ]

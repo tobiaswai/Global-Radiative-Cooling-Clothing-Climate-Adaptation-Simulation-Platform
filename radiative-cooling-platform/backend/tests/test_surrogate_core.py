@@ -81,7 +81,7 @@ async def test_chunk_generation_is_deterministic(monkeypatch, person, control_ma
     assert list(first.frame.columns) == frame_columns(spec)
     assert len(first.frame) == 16
     assert np.isfinite(first.frame[list(LABEL_COLUMNS)].to_numpy(dtype=float)).all()
-    assert first.simulation_count == 17
+    assert first.simulation_count == 18  # control + anchor + 16 materials (Stage 15)
     pd.testing.assert_frame_equal(first.frame, second.frame)
 
 

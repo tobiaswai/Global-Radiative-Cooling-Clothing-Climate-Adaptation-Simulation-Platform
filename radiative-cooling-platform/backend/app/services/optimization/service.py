@@ -398,6 +398,8 @@ def execute_optimization(
     preparation: PreparationReport,
     *,
     report: Reporter | None = None,
+    initial_population=None,              # Stage 15
+    initialization: dict | None = None,   # Stage 15
 ) -> OptimizationResult:
     started = perf_counter()
 
@@ -420,17 +422,14 @@ def execute_optimization(
     # 2. Differential evolution.
     generations = request.max_generations
     outcome = run_differential_evolution(
-        evaluator,
-        request,
-        space=space,
-        objective=objective,
+        evaluator, request, space=space, objective=objective,
         on_generation=lambda record: progress(
             20 + round(64 * min(record.generation, generations) / generations),
-            f"generation_{record.generation}",
-            history_record=record,
-            force=True,
+            f"generation_{record.generation}", history_record=record, force=True,
         ),
+        init=initial_population,
     )
+
 
     # 3. Corners and the most demanding design (populate the cache).
     progress(84, "evaluating_corners", force=True)
@@ -466,6 +465,15 @@ def execute_optimization(
     warnings = build_warnings(
         request, space, best, baseline, most_demanding, requirement_map, sensitivities
     )
+    if initialization is not None:
+        predicted_best = initialization.get("predicted_best")
+        if predicted_best:
+            metrics = evaluator.evaluate(evaluator.vector(predicted_best["parameters"]))
+            initialization["predicted_best_physics"] = (
+                None if metrics is None
+                else {k: getattr(metrics, k) for k in predicted_best["predicted"]}
+            )
+        warnings += list(initialization.get("warnings", []))
     verdict, message = _verdict(request, best, most_demanding)
 
     return OptimizationResult(
@@ -493,4 +501,5 @@ def execute_optimization(
         sensitivities=sensitivities,
         objective_reference=reference,
         objective_scale=objective.scale,
+        initialization=initialization,
     )

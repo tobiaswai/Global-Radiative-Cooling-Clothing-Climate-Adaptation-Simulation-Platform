@@ -1,4 +1,4 @@
-"""Surrogate datasets, generation chunks and trained models (Stage 13, ADR 0011)."""
+"""Surrogate datasets, chunks, models and screenings (Stage 13-15, ADR 0011, 0014, 0015)."""
 
 from datetime import datetime
 from uuid import uuid4
@@ -27,6 +27,8 @@ class SurrogateDataset(Base):
     total_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     completed_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     failed_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Stage 15: completed chunks that carry a physics-anchor file.
+    anchored_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     valid_material_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     manifest_path: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -47,9 +49,7 @@ class SurrogateDatasetChunk(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    dataset_id: Mapped[str] = mapped_column(
-        ForeignKey("surrogate_datasets.id", ondelete="CASCADE"), nullable=False
-    )
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("surrogate_datasets.id", ondelete="CASCADE"), nullable=False)
     city_id: Mapped[str] = mapped_column(String(100), nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued")
@@ -58,6 +58,9 @@ class SurrogateDatasetChunk(Base):
     simulation_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Stage 15 (ADR 0014): one row per sample day, base garment metrics.
+    anchor_file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    anchor_file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     weather_payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     skipped_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     elapsed_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -93,5 +96,29 @@ class SurrogateModel(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Stage 14: None for artifacts written before format 2 (no conformal calibration).
     bundle_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class SurrogateScreening(Base):
+    """Surrogate ranking of a material space followed by physics verification (Stage 15)."""
+
+    __tablename__ = "surrogate_screenings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    model_id: Mapped[str | None] = mapped_column(
+        ForeignKey("surrogate_models.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued", index=True)
+    stage: Mapped[str] = mapped_column(String(100), nullable=False, default="queued")
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    request_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    result_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -32,6 +32,12 @@ from app.worker.celery_app import celery_app
 from app.worker.tasks import LeaseLostError, _owner_id
 from app.services.stored_requests import load_stored_request
 
+from app.models.surrogate import SurrogateModel
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.warm_start import build_warm_start, compatibility_issues
+from app.services.surrogate.inference import bundle_is_stale
+from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
+
 logger = logging.getLogger(__name__)
 
 OPTIMIZATION_QUEUE = "optimization"
@@ -141,7 +147,14 @@ def run_optimization_task(self: Task, job_id: str) -> dict:
             request, preparation.samples,
             on_evaluation=lambda count: reporter(evaluations=count),
         )
-        result = execute_optimization(request, evaluator, preparation, report=reporter)
+        initial_population, initialization = None, None
+        if request.initialization == "surrogate":
+            reporter(stage="building_surrogate_initialization", force=True)
+            initial_population, initialization = _surrogate_initialization(request, evaluator, preparation)
+        result = execute_optimization(
+            request, evaluator, preparation, report=reporter,
+            initial_population=initial_population, initialization=initialization,
+        )
         reporter(force=True)  # last cancel check, flush history
 
         with SessionLocal() as session:
@@ -215,3 +228,27 @@ def reap_expired_optimization_leases() -> dict:
         run_optimization_task.apply_async(args=[job_id], queue=OPTIMIZATION_QUEUE)
 
     return {"requeued": requeued, "failed": failed}
+
+def _surrogate_initialization(request: OptimizationCreate, evaluator, preparation):
+    """(population | None, report). Any problem falls back to Latin hypercube with a warning."""
+    try:
+        with SessionLocal() as session:
+            model = session.get(SurrogateModel, request.surrogate_model_id)
+            if model is None or model.status != "completed" or not model.artifact_path:
+                raise ValueError("surrogate model unavailable")
+            path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
+        bundle = load_bundle(path, sha)
+        spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+        issues = compatibility_issues(spec, bundle["targets"], request)
+        if bundle_is_stale(bundle, spec):
+            issues.append("model is stale")
+        if issues:
+            raise ValueError("; ".join(issues))
+        warm = build_warm_start(request, evaluator, preparation.samples, bundle, model_id)
+        return warm.population, warm.report
+    except (ValueError, SurrogateArtifactError) as error:
+        return None, {
+            "strategy": "latinhypercube", "requested": "surrogate",
+            "model_id": request.surrogate_model_id,
+            "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
+        }

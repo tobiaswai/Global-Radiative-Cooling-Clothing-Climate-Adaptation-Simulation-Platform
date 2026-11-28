@@ -1,9 +1,14 @@
-"""ORM -> response conversion for surrogate datasets and models."""
+"""ORM -> response conversion for surrogate datasets, models and screenings."""
 
 from __future__ import annotations
 
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    SUPPORTED_BUNDLE_FORMATS,
+    ScreeningCreate,
+    ScreeningDetail,
+    ScreeningResponse,
+    ScreeningResult,
     SurrogateDatasetChunkResponse,
     SurrogateDatasetCreate,
     SurrogateDatasetDetail,
@@ -12,7 +17,6 @@ from app.schemas.surrogate import (
     SurrogateModelResponse,
     SurrogateTrainingCreate,
     ValidationReport,
-    CURRENT_BUNDLE_FORMAT,
 )
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
@@ -22,7 +26,8 @@ from app.services.two_node import MODEL_VERSION
 def dataset_to_response(d: SurrogateDataset) -> SurrogateDatasetResponse:
     return SurrogateDatasetResponse(
         id=d.id, name=d.name, status=d.status, total_chunks=d.total_chunks,
-        completed_chunks=d.completed_chunks, failed_chunks=d.failed_chunks, row_count=d.row_count,
+        completed_chunks=d.completed_chunks, failed_chunks=d.failed_chunks,
+        anchored_chunks=d.anchored_chunks or 0, row_count=d.row_count,
         valid_material_count=d.valid_material_count, model_version=d.model_version,
         parameter_fingerprint=d.parameter_fingerprint, context_sha256=d.context_sha256,
         error_message=d.error_message, created_at=d.created_at, updated_at=d.updated_at,
@@ -35,6 +40,7 @@ def chunk_to_response(c: SurrogateDatasetChunk) -> SurrogateDatasetChunkResponse
         id=c.id, city_id=c.city_id, month=c.month, status=c.status, attempt=c.attempt,
         row_count=c.row_count, skipped_sample_count=len(c.skipped_json or []),
         elapsed_seconds=c.elapsed_seconds, error_message=c.error_message,
+        has_anchors=c.anchor_file_path is not None,
     )
 
 
@@ -52,11 +58,21 @@ def model_is_stale(m: SurrogateModel) -> bool:
     return m.parameter_fingerprint != current_fingerprint(SurrogateDatasetCreate.model_validate(m.spec_json))
 
 
+def model_is_usable(m: SurrogateModel) -> bool:
+    """Accepted, current physics and a loadable bundle format."""
+    return (m.status == "completed" and m.accepted and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
+            and not model_is_stale(m))
+
+
 def headline_mae(report_json: dict | None) -> dict[str, float]:
     for split in (report_json or {}).get("splits", []):
         if split["split"] == "leave_one_city":
             return {m["target"]: m["mae"] for m in split["metrics"]}
     return {}
+
+
+def model_target_mode(m: SurrogateModel) -> str:
+    return (m.training_spec_json or {}).get("target_mode", "absolute")
 
 
 def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
@@ -67,7 +83,8 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         headline_mae=headline_mae(m.report_json), error_message=m.error_message,
         created_at=m.created_at, updated_at=m.updated_at, completed_at=m.completed_at,
         bundle_format=m.bundle_format,
-        outdated=m.status == "completed" and m.bundle_format != CURRENT_BUNDLE_FORMAT,
+        outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
+        target_mode=model_target_mode(m),
     )
 
 
@@ -83,4 +100,21 @@ def model_to_detail(m: SurrogateModel) -> SurrogateModelDetail:
         training_cities=report.training_cities if report else list(spec.city_ids),
         year=spec.year, months=spec.months,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
+    )
+
+
+def screening_to_response(s: SurrogateScreening) -> ScreeningResponse:
+    return ScreeningResponse(
+        id=s.id, name=s.name, model_id=s.model_id, status=s.status, stage=s.stage,
+        progress=s.progress, error_message=s.error_message, created_at=s.created_at,
+        updated_at=s.updated_at, started_at=s.started_at, completed_at=s.completed_at,
+        cancel_requested_at=s.cancel_requested_at,
+    )
+
+
+def screening_to_detail(s: SurrogateScreening) -> ScreeningDetail:
+    return ScreeningDetail(
+        **screening_to_response(s).model_dump(),
+        request=ScreeningCreate.model_validate(s.request_json),
+        result=None if s.result_json is None else ScreeningResult.model_validate(s.result_json),
     )

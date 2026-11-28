@@ -62,3 +62,10 @@ Inference
   the out-of-domain share per feature is reported.
 - Stuck chunks (running > SURROGATE_CHUNK_TIMEOUT_SECONDS) are re-queued up to
   SURROGATE_CHUNK_MAX_ATTEMPTS; stuck training runs are failed by surrogate.reap_stuck.
+
+## Amendment (Stage 15)
+- Anchored-residual targets (ADR 0014) are the recommended mode; absolute models remain
+  supported. Bundle format 3; formats 2 and 3 are loadable.
+- Automatic model selection (`/predict` without `model_id`) excludes models of another
+  MODEL_VERSION.
+- Surrogate uses beyond sweeps (screening, DE warm start) are specified in ADR 0015.

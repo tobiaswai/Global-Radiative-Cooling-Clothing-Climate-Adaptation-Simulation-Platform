@@ -62,3 +62,13 @@ def load_frame(paths: Iterable[str]) -> pd.DataFrame:
     if not frames:
         raise ValueError("dataset has no completed chunk files")
     return pd.concat(frames, ignore_index=True)
+
+def anchor_path(dataset_id: str, city_id: str, month: int) -> Path:
+    return dataset_directory(dataset_id) / f"anchors-{city_id}-{month:02d}.parquet"
+
+
+def load_optional_frame(paths: Iterable[str], columns: Iterable[str]) -> pd.DataFrame:
+    frames = [pd.read_parquet(p) for p in paths]
+    if not frames:
+        return pd.DataFrame(columns=list(columns))
+    return pd.concat(frames, ignore_index=True)

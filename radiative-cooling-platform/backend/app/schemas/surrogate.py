@@ -1,4 +1,4 @@
-"""Surrogate models trained on physics simulations (Stage 13, ADR 0011)."""
+"""Surrogate models trained on physics simulations (Stage 13-15, ADR 0011, 0014, 0015)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
-from app.schemas.optimization import EMISSIVITY_BAND_VARIABLES, DecisionVariable, MetricName
+from app.schemas.optimization import (
+    EMISSIVITY_BAND_VARIABLES,
+    DecisionVariable,
+    MetricConstraint,
+    MetricName,
+    OptimizationObjective,
+)
 from app.schemas.simulation import MaterialInput, PersonInput
 
 DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
@@ -19,9 +25,15 @@ ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
 FeatureSet = Literal["base", "physics_informed"]
+# Stage 15 (ADR 0014)
+TargetMode = Literal["absolute", "anchored_residual"]
+ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+RankingRule = Literal["point", "pessimistic"]
+CandidateRole = Literal["top", "audit", "base"]
 
-# Stage 14: format 2 = conformal margins applied to the deployed estimators + feature_set.
-CURRENT_BUNDLE_FORMAT = 2
+# Format 2 = Stage 14 (conformal margins, feature_set). Format 3 = Stage 15 (target_mode).
+CURRENT_BUNDLE_FORMAT = 3
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3})
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -30,7 +42,6 @@ DEFAULT_TARGETS: list[MetricName] = [
     "peak_core_temperature_c",
 ]
 
-# Out-of-fold MAE thresholds in native units (ADR 0011).
 DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "mean_skin_temperature_c": 0.05,
     "peak_skin_temperature_c": 0.08,
@@ -47,6 +58,12 @@ ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season")
 MIN_MATERIAL_COUNT = 16
 MAX_MATERIAL_COUNT = 4096
 MAX_PREDICTION_MATERIALS = 500
+MIN_SCREENING_MATERIALS = 64
+MAX_SCREENING_CITIES = 20
+
+
+def _is_power_of_two(n: int) -> bool:
+    return n > 0 and not n & (n - 1)
 
 
 class SurrogateDatasetCreate(BaseModel):
@@ -88,7 +105,7 @@ class SurrogateDatasetCreate(BaseModel):
             raise ValueError("base_material is selective; use band emissivity variables")
 
         n = self.material_count
-        if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or n & (n - 1):
+        if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
             raise ValueError(
                 f"material_count must be a power of two between {MIN_MATERIAL_COUNT} and "
                 f"{MAX_MATERIAL_COUNT} (balanced Sobol sequence)"
@@ -128,6 +145,7 @@ class SurrogateDatasetChunkResponse(BaseModel):
     skipped_sample_count: int
     elapsed_seconds: float | None
     error_message: str | None
+    has_anchors: bool = False
 
 
 class SurrogateDatasetResponse(BaseModel):
@@ -139,6 +157,7 @@ class SurrogateDatasetResponse(BaseModel):
     total_chunks: int
     completed_chunks: int
     failed_chunks: int
+    anchored_chunks: int = 0
     row_count: int
     valid_material_count: int
     model_version: str
@@ -181,7 +200,8 @@ class SurrogateTrainingCreate(BaseModel):
     max_rows: int | None = Field(default=None, ge=1000)
     random_seed: int = 0
     feature_set: FeatureSet = "physics_informed"
-
+    # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
+    target_mode: TargetMode = "absolute"
 
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
@@ -236,9 +256,10 @@ class ValidationReport(BaseModel):
     prediction_microseconds_per_row: float
     physics_seconds_per_simulation: float | None = None
     sklearn_version: str
-# Stage 14
     feature_set: str = "base"
     conformal_margins: dict[str, float] = Field(default_factory=dict)
+    target_mode: str = "absolute"
+
 
 class SurrogateModelResponse(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
@@ -257,9 +278,10 @@ class SurrogateModelResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
-# Stage 14
     bundle_format: int | None = None
     outdated: bool = False
+    target_mode: str = "absolute"
+
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -327,3 +349,145 @@ class SurrogatePredictResponse(BaseModel):
     physics_limit: int
     elapsed_ms: float
     warnings: list[str]
+    # Stage 15
+    target_mode: str = "absolute"
+    context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
+
+
+# --------------------------------------------------------------------------
+# Stage 15: screening (ADR 0015)
+# --------------------------------------------------------------------------
+
+class ScreeningCreate(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    name: str = Field(default="Surrogate screening", min_length=1, max_length=200)
+    model_id: str
+    city_ids: list[str] = Field(min_length=1, max_length=MAX_SCREENING_CITIES)
+    year: int = Field(default=2023, ge=1940, le=2100)
+    months: list[int] = Field(default_factory=lambda: [7, 8], min_length=1, max_length=12)
+    sample_days_per_month: int = Field(default=3, ge=1, le=10)
+    # Optional narrower ranges; missing variables use the model's ranges.
+    variables: list[DecisionVariable] | None = None
+    material_count: int = 1024
+    seed: int = Field(default=0, ge=0)
+    objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
+    constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
+    ranking: RankingRule = "pessimistic"
+    top_k: int = Field(default=10, ge=1, le=50)
+    audit_count: int = Field(default=8, ge=0, le=50)
+    physics_verify: bool = True
+
+    @model_validator(mode="after")
+    def validate_screening(self) -> "ScreeningCreate":
+        ids = [c.strip().lower() for c in self.city_ids]
+        if any(not c for c in ids) or len(set(ids)) != len(ids):
+            raise ValueError("city_ids must be unique and non-empty")
+        self.city_ids = ids
+        if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
+            raise ValueError("months must be unique values between 1 and 12")
+        self.months = sorted(self.months)
+        n = self.material_count
+        if n < MIN_SCREENING_MATERIALS or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
+            raise ValueError(
+                f"material_count must be a power of two between {MIN_SCREENING_MATERIALS} and {MAX_MATERIAL_COUNT}"
+            )
+        if self.variables is not None:
+            names = [v.name for v in self.variables]
+            if len(set(names)) != len(names):
+                raise ValueError("variables cannot contain duplicate names")
+        return self
+
+
+class ScreeningEstimate(BaseModel):
+    sample_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    prediction_rows: int
+    context_simulations: int
+    verification_simulations: int
+    full_physics_equivalent_simulations: int
+
+
+class ScreeningCandidate(BaseModel):
+    material_index: int
+    role: CandidateRole
+    parameters: dict[str, float]
+    surrogate_rank: int | None
+    surrogate: dict[str, TargetPrediction]
+    surrogate_feasible: bool
+    surrogate_objective: float
+    physics: dict[str, float] | None = None
+    physics_feasible: bool | None = None
+    physics_rank: int | None = None
+    inside_interval: dict[str, bool] | None = None
+
+
+class ScreeningTargetError(BaseModel):
+    target: str
+    count: int
+    mae: float
+    max_abs_error: float
+    interval_coverage: float
+
+
+class ScreeningResult(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    model_version: str
+    parameter_fingerprint: str
+    target_mode: str
+    ranking: RankingRule
+    objective: OptimizationObjective
+    constraints: list[MetricConstraint]
+    sample_count: int
+    in_domain_sample_count: int
+    skipped_samples: list[dict]
+    material_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    surrogate_feasible_count: int
+    prediction_seconds: float
+    physics_seconds: float
+    context_simulations: int
+    verification_simulations: int
+    full_physics_equivalent_simulations: int
+    candidates: list[ScreeningCandidate]
+    top_k_spearman: float | None
+    top1_confirmed: bool | None
+    recommended: ScreeningCandidate | None
+    top_errors: list[ScreeningTargetError]
+    audit_errors: list[ScreeningTargetError]
+    weather_payload_sha256: dict[str, str | None]
+    warnings: list[str]
+    elapsed_seconds: float
+
+
+class ScreeningResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    name: str
+    model_id: str | None
+    status: ScreeningStatus
+    stage: str
+    progress: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    cancel_requested_at: datetime | None
+
+
+class ScreeningDetail(ScreeningResponse):
+    request: ScreeningCreate
+    result: ScreeningResult | None
+
+
+class ScreeningListResponse(BaseModel):
+    items: list[ScreeningResponse]
+    total: int
+    limit: int
+    offset: int

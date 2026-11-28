@@ -9,7 +9,7 @@ import type {
   GlobalBatchDetail,
   GlobalBatchEstimate,
   GlobalCity,
-  CityCheckpointList, 
+  CityCheckpointList,
   GlobalBatchListResponse,
 } from "@/types/global-batch";
 
@@ -24,8 +24,14 @@ import type {
 } from "@/types/optimization";
 
 import type {
-  Material, MaterialCreate, MaterialListResponse, SpectrumBandSummary,
-  MaterialVersionListResponse, MaterialUpdate, MaterialVersion, MaterialVersionInput, 
+  Material,
+  MaterialCreate,
+  MaterialListResponse,
+  SpectrumBandSummary,
+  MaterialVersionListResponse,
+  MaterialUpdate,
+  MaterialVersion,
+  MaterialVersionInput,
 } from "@/types/material";
 import type {
   City,
@@ -38,20 +44,28 @@ import type {
   WeatherSimulationRequest,
   WeatherSimulationResponse,
   WeatherTimeSeries,
-  MaterialFieldManifest, 
-  ModelMetadata, 
+  MaterialFieldManifest,
+  ModelMetadata,
   ModelParameterManifest,
 } from "@/types/simulation";
 
 import type {
-  Paged, SurrogateDataset, SurrogateModel, SurrogateModelDetail,
-  SurrogatePredictRequest, SurrogatePredictResponse,
+  Paged,
+  Screening,
+  ScreeningCreate,
+  ScreeningDetail,
+  ScreeningEstimate,
+  SurrogateDataset,
+  SurrogateModel,
+  SurrogateModelContext,
+  SurrogateModelDetail,
+  SurrogatePredictRequest,
+  SurrogatePredictResponse,
+  SurrogateTrainingCreate,
 } from "@/types/surrogate";
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8000";
-
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 /**
  * 嘗試從後端回應中取得可讀的錯誤訊息。
@@ -65,9 +79,7 @@ async function getErrorMessage(
   response: Response,
   fallbackMessage: string,
 ): Promise<string> {
-  const errorBody: unknown = await response
-    .json()
-    .catch(() => null);
+  const errorBody: unknown = await response.json().catch(() => null);
 
   if (
     typeof errorBody === "object" &&
@@ -88,8 +100,12 @@ async function getErrorMessage(
     if (Array.isArray(detail)) {
       return (detail as Array<{ loc?: unknown[]; msg?: string }>)
         .map((item) => {
-          const loc = (item.loc ?? []).filter((part) => part !== "body").join(".");
-          return loc ? `${loc}: ${item.msg}` : String(item.msg ?? JSON.stringify(item));
+          const loc = (item.loc ?? [])
+            .filter((part) => part !== "body")
+            .join(".");
+          return loc
+            ? `${loc}: ${item.msg}`
+            : String(item.msg ?? JSON.stringify(item));
         })
         .join("; ");
     }
@@ -102,57 +118,41 @@ async function getErrorMessage(
       return JSON.stringify(detail);
     }
   }
-  
+
   return `${fallbackMessage}：HTTP ${response.status}`;
 }
 
 export async function runSimulation(
   request: SimulationRequest,
 ): Promise<SimulationResponse> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/simulations/run`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/run`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Simulation request failed",
-      ),
+      await getErrorMessage(response, "Simulation request failed"),
     );
   }
 
   return response.json() as Promise<SimulationResponse>;
 }
 
-
 export async function getCities(): Promise<City[]> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/weather/cities`,
-    {
-      cache: "no-store",
-    },
-  );
+  const response = await fetch(`${API_BASE_URL}/api/v1/weather/cities`, {
+    cache: "no-store",
+  });
 
   if (!response.ok) {
-    throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch city list",
-      ),
-    );
+    throw new Error(await getErrorMessage(response, "Failed to fetch city list"));
   }
 
   return response.json() as Promise<City[]>;
 }
-
 
 export async function getWeatherHistory(
   cityId: string,
@@ -174,10 +174,7 @@ export async function getWeatherHistory(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch weather history",
-      ),
+      await getErrorMessage(response, "Failed to fetch weather history"),
     );
   }
 
@@ -200,37 +197,27 @@ export async function runWeatherSimulation(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Weather simulation failed",
-      ),
+      await getErrorMessage(response, "Weather simulation failed"),
     );
   }
 
   return response.json() as Promise<WeatherSimulationResponse>;
 }
 
-
 export async function createSimulationJob(
   request: WeatherSimulationRequest,
 ): Promise<SimulationJob> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/simulations/jobs`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/jobs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to create simulation job",
-      ),
+      await getErrorMessage(response, "Failed to create simulation job"),
     );
   }
 
@@ -249,17 +236,12 @@ export async function getSimulationJob(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch simulation job",
-      ),
+      await getErrorMessage(response, "Failed to fetch simulation job"),
     );
   }
 
   return response.json() as Promise<SimulationJobDetail>;
 }
-
-
 
 export async function getSimulationJobs(
   limit = 20,
@@ -274,7 +256,7 @@ export async function getSimulationJobs(
   if (materialVersionId) {
     parameters.set("material_version_id", materialVersionId);
   }
-  
+
   const response = await fetch(
     `${API_BASE_URL}/api/v1/simulations/jobs?${parameters.toString()}`,
     {
@@ -284,16 +266,12 @@ export async function getSimulationJobs(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch simulation job list",
-      ),
+      await getErrorMessage(response, "Failed to fetch simulation job list"),
     );
   }
 
   return response.json() as Promise<SimulationJobList>;
 }
-
 
 export async function getSimulationResult(
   jobId: string,
@@ -307,16 +285,12 @@ export async function getSimulationResult(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch simulation result",
-      ),
+      await getErrorMessage(response, "Failed to fetch simulation result"),
     );
   }
 
   return response.json() as Promise<WeatherSimulationResponse>;
 }
-
 
 export async function cancelSimulationJob(
   jobId: string,
@@ -330,27 +304,19 @@ export async function cancelSimulationJob(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to cancel simulation job",
-      ),
+      await getErrorMessage(response, "Failed to cancel simulation job"),
     );
   }
 
   return response.json() as Promise<SimulationJob>;
 }
 
-
-export function getSimulationEventsUrl(
-  jobId: string,
-): string {
+export function getSimulationEventsUrl(jobId: string): string {
   return (
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
     `${encodeURIComponent(jobId)}/events`
   );
 }
-
-
 
 export async function getMaterials(
   search = "",
@@ -360,12 +326,17 @@ export async function getMaterials(
   if (search) parameters.set("search", search);
   if (includeArchived) parameters.set("include_archived", "true");
 
-  const response = await fetch(`${API_BASE_URL}/api/v1/materials?${parameters}`, {
-    cache: "no-store",
-  });
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/materials?${parameters}`,
+    {
+      cache: "no-store",
+    },
+  );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch material list"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch material list"),
+    );
   }
 
   return response.json() as Promise<MaterialListResponse>;
@@ -385,7 +356,9 @@ export async function updateMaterial(
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to update material"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to update material"),
+    );
   }
 
   return response.json() as Promise<Material>;
@@ -398,7 +371,9 @@ export async function deleteMaterial(materialId: string): Promise<void> {
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to delete material"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to delete material"),
+    );
   }
 }
 
@@ -416,16 +391,15 @@ export async function createMaterialVersion(
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to create material version"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to create material version"),
+    );
   }
 
   return response.json() as Promise<MaterialVersion>;
 }
 
-
-export async function getMaterial(
-  materialId: string,
-): Promise<Material> {
+export async function getMaterial(materialId: string): Promise<Material> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/materials/${materialId}`,
     {
@@ -440,34 +414,25 @@ export async function getMaterial(
   return response.json();
 }
 
-
 export async function createMaterial(
   request: MaterialCreate,
 ): Promise<Material> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/materials`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/materials`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail ?? "Failed to create material",
-    );
+    throw new Error(body?.detail ?? "Failed to create material");
   }
 
   return response.json();
 }
-
 
 export async function uploadMaterialSpectrum(
   versionId: string,
@@ -476,15 +441,8 @@ export async function uploadMaterialSpectrum(
 ) {
   const formData = new FormData();
 
-  formData.append(
-    "spectrum_type",
-    spectrumType,
-  );
-
-  formData.append(
-    "file",
-    file,
-  );
+  formData.append("spectrum_type", spectrumType);
+  formData.append("file", file);
 
   const response = await fetch(
     `${API_BASE_URL}/api/v1/materials/versions/${versionId}/spectra`,
@@ -495,18 +453,13 @@ export async function uploadMaterialSpectrum(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail ?? "Failed to upload spectrum",
-    );
+    throw new Error(body?.detail ?? "Failed to upload spectrum");
   }
 
   return response.json();
 }
-
 
 export async function getMaterialSimulationInput(
   versionId: string,
@@ -518,7 +471,10 @@ export async function getMaterialSimulationInput(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(response, "Failed to fetch material simulation input"),
+      await getErrorMessage(
+        response,
+        "Failed to fetch material simulation input",
+      ),
     );
   }
 
@@ -526,7 +482,9 @@ export async function getMaterialSimulationInput(
 }
 
 export async function getMaterialFieldManifest(): Promise<MaterialFieldManifest> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/model/material-fields`);
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/model/material-fields`,
+  );
 
   if (!response.ok) {
     throw new Error(
@@ -541,7 +499,9 @@ export async function getModelMetadata(): Promise<ModelMetadata> {
   const response = await fetch(`${API_BASE_URL}/api/v1/model/metadata`);
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch model metadata"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch model metadata"),
+    );
   }
 
   return response.json() as Promise<ModelMetadata>;
@@ -551,7 +511,9 @@ export async function getModelParameters(): Promise<ModelParameterManifest> {
   const response = await fetch(`${API_BASE_URL}/api/v1/model/parameters`);
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch model parameters"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch model parameters"),
+    );
   }
 
   return response.json() as Promise<ModelParameterManifest>;
@@ -567,21 +529,13 @@ export function getSimulationExportUrl(
   );
 }
 
-
-export async function getGlobalCities(): Promise<
-  GlobalCity[]
-> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/cities`,
-    {
-      cache: "no-store",
-    },
-  );
+export async function getGlobalCities(): Promise<GlobalCity[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches/cities`, {
+    cache: "no-store",
+  });
 
   if (!response.ok) {
-    throw new Error(
-      "Unable to load supported cities",
-    );
+    throw new Error("Unable to load supported cities");
   }
 
   const body = await response.json();
@@ -589,30 +543,21 @@ export async function getGlobalCities(): Promise<
   return body.items;
 }
 
-
 export async function createGlobalBatch(
   request: GlobalBatchCreate,
 ): Promise<GlobalBatch> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to create global batch",
-    );
+    throw new Error(body?.detail ?? "Unable to create global batch");
   }
 
   return response.json();
@@ -633,14 +578,9 @@ export async function estimateGlobalBatch(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to estimate global batch",
-    );
+    throw new Error(body?.detail ?? "Unable to estimate global batch");
   }
 
   return response.json();
@@ -657,14 +597,11 @@ export async function getGlobalBatch(
   );
 
   if (!response.ok) {
-    throw new Error(
-      "Unable to load global batch",
-    );
+    throw new Error("Unable to load global batch");
   }
 
   return response.json();
 }
-
 
 export async function getGlobalBatchGeoJson(
   batchId: string,
@@ -677,14 +614,11 @@ export async function getGlobalBatchGeoJson(
   );
 
   if (!response.ok) {
-    throw new Error(
-      "Unable to load global map data",
-    );
+    throw new Error("Unable to load global map data");
   }
 
   return response.json();
 }
-
 
 export async function cancelGlobalBatch(
   batchId: string,
@@ -697,14 +631,9 @@ export async function cancelGlobalBatch(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to cancel global batch",
-    );
+    throw new Error(body?.detail ?? "Unable to cancel global batch");
   }
 
   return response.json();
@@ -721,27 +650,16 @@ export async function retryFailedGlobalBatchCities(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to retry failed cities",
-    );
+    throw new Error(body?.detail ?? "Unable to retry failed cities");
   }
 
   return response.json();
 }
 
-
-export function getGlobalBatchExportUrl(
-  batchId: string,
-): string {
-  return (
-    `${API_BASE_URL}/api/v1/` +
-    `global-batches/${batchId}/export`
-  );
+export function getGlobalBatchExportUrl(batchId: string): string {
+  return `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`;
 }
 
 export async function compareWithGagge(
@@ -793,13 +711,21 @@ export async function listGlobalBatches(
   limit = 20,
   offset = 0,
 ): Promise<GlobalBatchListResponse> {
-  const parameters = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches?${parameters}`, {
-    cache: "no-store",
+  const parameters = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
   });
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/global-batches?${parameters}`,
+    {
+      cache: "no-store",
+    },
+  );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load global batches"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load global batches"),
+    );
   }
 
   return response.json() as Promise<GlobalBatchListResponse>;
@@ -816,23 +742,33 @@ export async function getGlobalBatchCityCheckpoints(
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load city checkpoints"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load city checkpoints"),
+    );
   }
 
   return response.json() as Promise<CityCheckpointList>;
 }
 
 export async function getOpsStatus(): Promise<OpsStatus> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ops/status`, { cache: "no-store" });
+  const response = await fetch(`${API_BASE_URL}/api/v1/ops/status`, {
+    cache: "no-store",
+  });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load operations status"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load operations status"),
+    );
   }
 
   return response.json() as Promise<OpsStatus>;
 }
 
-async function postJson<T>(path: string, body: unknown, fallback: string): Promise<T> {
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  fallback: string,
+): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -864,7 +800,9 @@ export async function cancelOptimization(id: string): Promise<OptimizationJob> {
     { method: "POST" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to cancel optimization"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to cancel optimization"),
+    );
   }
   return response.json() as Promise<OptimizationJob>;
 }
@@ -882,18 +820,24 @@ export async function listOptimizations(
     { cache: "no-store" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load optimizations"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load optimizations"),
+    );
   }
   return response.json() as Promise<OptimizationJobList>;
 }
 
-export async function getOptimization(id: string): Promise<OptimizationJobDetail> {
+export async function getOptimization(
+  id: string,
+): Promise<OptimizationJobDetail> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}`,
     { cache: "no-store" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load optimization"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load optimization"),
+    );
   }
   return response.json() as Promise<OptimizationJobDetail>;
 }
@@ -908,38 +852,109 @@ export async function getSpectrumBandSummary(
     { cache: "no-store" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to summarise spectrum"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to summarise spectrum"),
+    );
   }
   return response.json() as Promise<SpectrumBandSummary>;
 }
 
 async function getJson<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store" });
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    cache: "no-store",
+  });
   if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
   return response.json() as Promise<T>;
 }
 
 export const listSurrogateDatasets = () =>
-  getJson<Paged<SurrogateDataset>>("/api/v1/surrogate/datasets?limit=50", "Unable to load datasets");
+  getJson<Paged<SurrogateDataset>>(
+    "/api/v1/surrogate/datasets?limit=50",
+    "Unable to load datasets",
+  );
 
 export const listSurrogateModels = () =>
-  getJson<Paged<SurrogateModel>>("/api/v1/surrogate/models?limit=50", "Unable to load models");
+  getJson<Paged<SurrogateModel>>(
+    "/api/v1/surrogate/models?limit=50",
+    "Unable to load models",
+  );
 
 export const getSurrogateModel = (id: string) =>
-  getJson<SurrogateModelDetail>(`/api/v1/surrogate/models/${encodeURIComponent(id)}`, "Unable to load model");
+  getJson<SurrogateModelDetail>(
+    `/api/v1/surrogate/models/${encodeURIComponent(id)}`,
+    "Unable to load model",
+  );
 
-export const trainSurrogateModel = (body: { name: string; dataset_id: string }) =>
-  postJson<SurrogateModel>("/api/v1/surrogate/models", body, "Unable to start training");
+export const getSurrogateModelContext = (id: string) =>
+  getJson<SurrogateModelContext>(
+    `/api/v1/surrogate/models/${encodeURIComponent(id)}/context`,
+    "Unable to load model context",
+  );
+
+export const trainSurrogateModel = (body: SurrogateTrainingCreate) =>
+  postJson<SurrogateModel>(
+    "/api/v1/surrogate/models",
+    body,
+    "Unable to start training",
+  );
 
 export const cancelSurrogateDataset = (id: string) =>
-  postJson<SurrogateDataset>(`/api/v1/surrogate/datasets/${encodeURIComponent(id)}/cancel`, {}, "Unable to cancel");
+  postJson<SurrogateDataset>(
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/cancel`,
+    {},
+    "Unable to cancel",
+  );
+
+export const backfillSurrogateAnchors = (id: string) =>
+  postJson<SurrogateDataset>(
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/backfill-anchors`,
+    {},
+    "Unable to start anchor backfill",
+  );
 
 export const predictSurrogate = (body: SurrogatePredictRequest) =>
-  postJson<SurrogatePredictResponse>("/api/v1/surrogate/predict", body, "Surrogate prediction failed");
+  postJson<SurrogatePredictResponse>(
+    "/api/v1/surrogate/predict",
+    body,
+    "Surrogate prediction failed",
+  );
 
 export function getSurrogateReportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
 }
+
+export const estimateScreening = (body: ScreeningCreate) =>
+  postJson<ScreeningEstimate>(
+    "/api/v1/surrogate/screenings/estimate",
+    body,
+    "Unable to estimate screening",
+  );
+
+export const createScreening = (body: ScreeningCreate) =>
+  postJson<Screening>(
+    "/api/v1/surrogate/screenings",
+    body,
+    "Unable to create screening",
+  );
+
+export const listScreenings = () =>
+  getJson<Paged<Screening>>(
+    "/api/v1/surrogate/screenings?limit=50",
+    "Unable to load screenings",
+  );
+
+export const getScreening = (id: string) =>
+  getJson<ScreeningDetail>(
+    `/api/v1/surrogate/screenings/${encodeURIComponent(id)}`,
+    "Unable to load screening",
+  );
+
+export const cancelScreening = (id: string) =>
+  postJson<Screening>(
+    `/api/v1/surrogate/screenings/${encodeURIComponent(id)}/cancel`,
+    {},
+    "Unable to cancel screening",
+  );
 
 import type { BatchComparison } from "@/types/comparison";
 
@@ -949,10 +964,19 @@ function comparisonQuery(ids: string[], baseline?: string | null): string {
   return parameters.toString();
 }
 
-export const compareGlobalBatches = (ids: string[], baseline?: string | null) =>
-  getJson<BatchComparison>(`/api/v1/comparisons/global-batches?${comparisonQuery(ids, baseline)}`, "Comparison failed");
+export const compareGlobalBatches = (
+  ids: string[],
+  baseline?: string | null,
+) =>
+  getJson<BatchComparison>(
+    `/api/v1/comparisons/global-batches?${comparisonQuery(ids, baseline)}`,
+    "Comparison failed",
+  );
 
-export function getComparisonExportUrl(ids: string[], baseline?: string | null): string {
+export function getComparisonExportUrl(
+  ids: string[],
+  baseline?: string | null,
+): string {
   return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
 }
 

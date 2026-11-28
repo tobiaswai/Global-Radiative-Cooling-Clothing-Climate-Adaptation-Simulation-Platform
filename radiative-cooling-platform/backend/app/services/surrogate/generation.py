@@ -1,4 +1,4 @@
-"""Physics-labelled rows for surrogate training (Stage 13, ADR 0011)."""
+"""Physics-labelled rows for surrogate training (Stage 13, ADR 0011; anchors Stage 15, ADR 0014)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateDatasetEstimate
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.metrics import compute_metrics
+from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_material, anchor_values
 from app.services.surrogate.features import WEATHER_FEATURES, weather_features
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import simulate_material_with_interpolator
@@ -22,6 +23,7 @@ LABEL_COLUMNS: tuple[str, ...] = get_args(MetricName)
 CONTEXT_COLUMNS: tuple[str, ...] = (
     "city_id", "latitude", "month", "sample_date", "weight_days", "material_index",
 )
+ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS)
 CANCEL_CHECK_EVERY = 16
 
 
@@ -29,13 +31,25 @@ class SurrogateCancelled(Exception):
     pass
 
 
+def empty_anchor_frame() -> pd.DataFrame:
+    return pd.DataFrame(columns=list(ANCHOR_FRAME_COLUMNS))
+
+
 @dataclass
 class ChunkOutput:
     frame: pd.DataFrame
+    anchors: pd.DataFrame = field(default_factory=empty_anchor_frame)
     skipped: list[dict] = field(default_factory=list)
     weather_payload_sha256: str | None = None
     simulation_count: int = 0
     rejected_material_count: int = 0
+
+
+@dataclass
+class AnchorOutput:
+    anchors: pd.DataFrame
+    simulation_count: int
+    weather_payload_sha256: str | None
 
 
 def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
@@ -56,7 +70,7 @@ def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int) -> Sampl
 def evaluate_material(
     sample: PreparedSample, material: MaterialInput, spec: SurrogateDatasetCreate
 ) -> EvaluationMetrics:
-    """The single physics evaluation shared by dataset generation and inference fallback."""
+    """The single physics evaluation shared by generation, anchors, screening and fallback."""
     candidate = simulate_material_with_interpolator(
         spec.duration_minutes, spec.output_interval_minutes,
         sample.interpolator, spec.person, material,
@@ -66,6 +80,16 @@ def evaluate_material(
         skin_threshold_c=spec.skin_threshold_c,
         core_threshold_c=spec.core_threshold_c,
     )
+
+
+def anchor_record(
+    sample: PreparedSample, city_id: str, material: MaterialInput, spec: SurrogateDatasetCreate
+) -> dict:
+    return {
+        "city_id": city_id,
+        "sample_date": sample.start_time_local.date().isoformat(),
+        **anchor_values(evaluate_material(sample, material, spec)),
+    }
 
 
 async def generate_chunk(
@@ -78,10 +102,14 @@ async def generate_chunk(
     preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
     materials, rejected = sample_materials(spec)
     city = get_city(city_id)
+    anchor = anchor_material(spec)
 
     rows: list[dict] = []
+    anchors: list[dict] = []
     simulations = len(preparation.samples)  # one control run per sample day
     for sample in preparation.samples:
+        anchors.append(anchor_record(sample, city.id, anchor, spec))
+        simulations += 1
         weather = weather_features(sample.interpolator, spec.duration_minutes)
         for position, sampled in enumerate(materials):
             if position % CANCEL_CHECK_EVERY == 0 and should_cancel():
@@ -102,10 +130,24 @@ async def generate_chunk(
 
     return ChunkOutput(
         frame=pd.DataFrame(rows, columns=frame_columns(spec)),
+        anchors=pd.DataFrame(anchors, columns=list(ANCHOR_FRAME_COLUMNS)),
         skipped=list(preparation.skipped),
         weather_payload_sha256=preparation.weather_payload_sha256.get(f"{month:02d}"),
         simulation_count=simulations,
         rejected_material_count=rejected,
+    )
+
+
+async def generate_anchor_chunk(spec: SurrogateDatasetCreate, city_id: str, month: int) -> AnchorOutput:
+    """Anchors only (backfill of Stage 13/14 datasets). Same samples as generate_chunk."""
+    preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
+    city = get_city(city_id)
+    anchor = anchor_material(spec)
+    records = [anchor_record(sample, city.id, anchor, spec) for sample in preparation.samples]
+    return AnchorOutput(
+        anchors=pd.DataFrame(records, columns=list(ANCHOR_FRAME_COLUMNS)),
+        simulation_count=2 * len(preparation.samples),
+        weather_payload_sha256=preparation.weather_payload_sha256.get(f"{month:02d}"),
     )
 
 
@@ -118,7 +160,7 @@ def estimate_dataset_cost(spec: SurrogateDatasetCreate) -> SurrogateDatasetEstim
         material_count=spec.material_count,
         valid_material_count=len(materials),
         rejected_material_count=rejected,
-        thermal_simulation_count=samples * (len(materials) + 1),
+        thermal_simulation_count=samples * (len(materials) + 2),  # + control + anchor
     )
 
 

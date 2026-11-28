@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 from app.core.cities import get_city
 from app.core.time import utc_now
 from app.db.session import get_db
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    ScreeningCreate, ScreeningDetail, ScreeningEstimate, ScreeningListResponse, ScreeningResponse,
     SurrogateDatasetCreate, SurrogateDatasetDetail, SurrogateDatasetEstimate,
     SurrogateDatasetListResponse, SurrogateDatasetResponse, SurrogateModelDetail,
     SurrogateModelListResponse, SurrogateModelResponse, SurrogatePredictRequest,
@@ -18,16 +19,25 @@ from app.services.material_resolution import resolve_request_materials
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
-from app.services.surrogate.jobs import dataset_to_detail, dataset_to_response, model_to_detail, model_to_response
+from app.services.surrogate.jobs import (
+    dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
+    model_to_response, screening_to_detail, screening_to_response,
+)
 from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArtifactOutdatedError
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
+from app.services.surrogate.screening import estimate_screening, screening_variables, validate_metrics
+from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.services.weather_quality import WeatherDataError
-from app.worker.surrogate_tasks import SURROGATE_QUEUE, generate_dataset_chunk_task, train_surrogate_task
+from app.worker.surrogate_tasks import (
+    SURROGATE_QUEUE, backfill_chunk_anchors_task, generate_dataset_chunk_task,
+    run_screening_task, train_surrogate_task,
+)
 
 router = APIRouter(prefix="/api/v1/surrogate", tags=["surrogate"])
 MATERIAL_FIELDS = ("control_material", "base_material")
+TERMINAL_SCREENING = {"completed", "failed", "cancelled"}
 
 
 def _resolved(session: Session, spec: SurrogateDatasetCreate) -> SurrogateDatasetCreate:
@@ -39,6 +49,17 @@ def _resolved(session: Session, spec: SurrogateDatasetCreate) -> SurrogateDatase
         raise HTTPException(status_code=422, detail=str(error)) from error
     return spec
 
+
+def _chunks_missing_anchors(session: Session, dataset_id: str) -> list[SurrogateDatasetChunk]:
+    return list(session.scalars(select(SurrogateDatasetChunk).where(
+        SurrogateDatasetChunk.dataset_id == dataset_id,
+        SurrogateDatasetChunk.status == "completed",
+        SurrogateDatasetChunk.file_path.is_not(None),
+        SurrogateDatasetChunk.anchor_file_path.is_(None),
+    )).all())
+
+
+# --- datasets ---------------------------------------------------------------
 
 @router.post("/datasets/estimate", response_model=SurrogateDatasetEstimate)
 def estimate_dataset(spec: SurrogateDatasetCreate, session: Session = Depends(get_db)):
@@ -114,6 +135,28 @@ def cancel_dataset(dataset_id: str, session: Session = Depends(get_db)):
     return dataset_to_response(dataset)
 
 
+@router.post("/datasets/{dataset_id}/backfill-anchors", response_model=SurrogateDatasetResponse,
+             status_code=status.HTTP_202_ACCEPTED)
+def backfill_anchors(dataset_id: str, session: Session = Depends(get_db)):
+    """Physics anchors for chunks generated before Stage 15 (ADR 0014)."""
+    dataset = session.get(SurrogateDataset, dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Surrogate dataset not found")
+    if dataset.status not in ("completed", "partial_completed"):
+        raise HTTPException(status_code=409, detail=f"dataset is {dataset.status}")
+    if dataset.model_version != MODEL_VERSION:
+        raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
+    chunks = _chunks_missing_anchors(session, dataset_id)
+    if chunks:
+        try:
+            group(backfill_chunk_anchors_task.s(c.id).set(queue=SURROGATE_QUEUE) for c in chunks).apply_async()
+        except Exception as error:  # noqa: BLE001
+            raise HTTPException(status_code=503, detail=f"Unable to submit backfill: {error}") from error
+    return dataset_to_response(dataset)
+
+
+# --- models -----------------------------------------------------------------
+
 @router.post("/models", response_model=SurrogateModelResponse, status_code=status.HTTP_202_ACCEPTED)
 def train_model(training: SurrogateTrainingCreate, session: Session = Depends(get_db)):
     dataset = session.get(SurrogateDataset, training.dataset_id)
@@ -124,6 +167,11 @@ def train_model(training: SurrogateTrainingCreate, session: Session = Depends(ge
     spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
     if dataset.model_version != MODEL_VERSION or dataset.parameter_fingerprint != current_fingerprint(spec):
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
+    if training.target_mode == ANCHORED:
+        missing = len(_chunks_missing_anchors(session, dataset.id))
+        if missing:
+            raise HTTPException(status_code=409, detail=(
+                f"{missing} chunk(s) have no physics anchors; POST /datasets/{dataset.id}/backfill-anchors first"))
 
     model = SurrogateModel(
         name=training.name, dataset_id=dataset.id, status="queued",
@@ -193,3 +241,82 @@ async def predict(request: SurrogatePredictRequest, session: Session = Depends(g
         raise HTTPException(status_code=422, detail=str(error)) from error
     except RuntimeError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+# --- screenings (Stage 15, ADR 0015) ------------------------------------------
+
+def _screening_model(session: Session, request: ScreeningCreate) -> tuple[SurrogateModel, SurrogateDatasetCreate]:
+    model = _model_or_404(session, request.model_id)
+    if not model_is_usable(model):
+        raise HTTPException(status_code=409, detail="screening requires an accepted, current surrogate model")
+    spec = SurrogateDatasetCreate.model_validate(model.spec_json)
+    try:
+        for city_id in request.city_ids:
+            get_city(city_id)
+        screening_variables(spec, request.variables)
+        validate_metrics(request, model.targets_json)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return model, spec
+
+
+@router.post("/screenings/estimate", response_model=ScreeningEstimate)
+def estimate_screening_cost(request: ScreeningCreate, session: Session = Depends(get_db)):
+    model, spec = _screening_model(session, request)
+    return estimate_screening(request, spec, anchored=model_target_mode(model) == ANCHORED)
+
+
+@router.post("/screenings", response_model=ScreeningResponse, status_code=status.HTTP_202_ACCEPTED)
+def create_screening(request: ScreeningCreate, session: Session = Depends(get_db)):
+    model, _ = _screening_model(session, request)
+    screening = SurrogateScreening(name=request.name, model_id=model.id, status="queued", stage="queued",
+                                   progress=0, request_json=request.model_dump(mode="json"))
+    session.add(screening)
+    session.commit()
+    try:
+        run_screening_task.apply_async(args=[screening.id], queue=SURROGATE_QUEUE)
+    except Exception as error:  # noqa: BLE001
+        screening.status, screening.stage, screening.error_message = "failed", "queue_submission_failed", str(error)[:4000]
+        session.commit()
+        raise HTTPException(status_code=503, detail=f"Unable to submit screening: {error}") from error
+    session.refresh(screening)
+    return screening_to_response(screening)
+
+
+@router.get("/screenings", response_model=ScreeningListResponse)
+def list_screenings(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                    session: Session = Depends(get_db)):
+    total = session.scalar(select(func.count()).select_from(SurrogateScreening)) or 0
+    items = session.scalars(select(SurrogateScreening).order_by(SurrogateScreening.created_at.desc())
+                            .offset(offset).limit(limit)).all()
+    return ScreeningListResponse(items=[screening_to_response(s) for s in items],
+                                 total=total, limit=limit, offset=offset)
+
+
+@router.get("/screenings/{screening_id}", response_model=ScreeningDetail)
+def get_screening(screening_id: str, session: Session = Depends(get_db)):
+    screening = session.get(SurrogateScreening, screening_id)
+    if screening is None:
+        raise HTTPException(status_code=404, detail="Screening not found")
+    return screening_to_detail(screening)
+
+
+@router.post("/screenings/{screening_id}/cancel", response_model=ScreeningResponse)
+def cancel_screening(screening_id: str, session: Session = Depends(get_db)):
+    screening = session.get(SurrogateScreening, screening_id)
+    if screening is None:
+        raise HTTPException(status_code=404, detail="Screening not found")
+    if screening.status in TERMINAL_SCREENING:
+        raise HTTPException(status_code=409, detail=f"screening is {screening.status}")
+    now = utc_now()
+    screening.cancel_requested_at = screening.cancel_requested_at or now
+    if screening.status == "queued":
+        screening.status, screening.stage, screening.completed_at = "cancelled", "cancelled", now
+    session.commit()
+    session.refresh(screening)
+    return screening_to_response(screening)
+
+@router.get("/models/{model_id}/context", response_model=SurrogateDatasetCreate)
+def get_model_context(model_id: str, session: Session = Depends(get_db)):
+    """The fixed context of a surrogate model (person, garments, window, environment, ranges)."""
+    return SurrogateDatasetCreate.model_validate(_model_or_404(session, model_id).spec_json)

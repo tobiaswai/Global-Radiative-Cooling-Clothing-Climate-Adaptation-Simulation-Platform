@@ -1,14 +1,17 @@
-"""Surrogate prediction with domain checks and physics fallback (ADR 0011)."""
+"""Surrogate prediction with domain checks and physics fallback (ADR 0011; anchors ADR 0014)."""
 
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from time import perf_counter
 
 import anyio
 import numpy as np
+import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,28 +19,30 @@ from app.core.cities import get_city
 from app.models.surrogate import SurrogateModel
 from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import (
+    SUPPORTED_BUNDLE_FORMATS,
     MaterialPrediction,
     SurrogateDatasetCreate,
     SurrogatePredictRequest,
     SurrogatePredictResponse,
     TargetPrediction,
-    CURRENT_BUNDLE_FORMAT,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import required_weather_variables
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
+from app.services.surrogate.anchors import anchor_material, anchor_values
 from app.services.surrogate.context import current_fingerprint
-from app.services.surrogate.features import derived_features, material_quantities, weather_features
+from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
-import pandas as pd
 
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
+CONTEXT_CACHE_SIZE = 64
 
 
 class SurrogateModelNotFoundError(LookupError):
@@ -55,7 +60,8 @@ def resolve_model(session: Session, model_id: str | None) -> SurrogateModel:
         .where(
             SurrogateModel.status == "completed",
             SurrogateModel.accepted.is_(True),
-            SurrogateModel.bundle_format == CURRENT_BUNDLE_FORMAT,
+            SurrogateModel.bundle_format.in_(sorted(SUPPORTED_BUNDLE_FORMATS)),
+            SurrogateModel.model_version == MODEL_VERSION,  # Stage 15: never auto-select stale models
         )
         .order_by(SurrogateModel.completed_at.desc())
         .limit(1)
@@ -86,6 +92,17 @@ def domain_violations(features: dict[str, float], ranges: dict[str, tuple[float,
     return violations
 
 
+def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
+    mask = np.ones(len(frame), dtype=bool)
+    for name, (low, high) in ranges.items():
+        if name not in frame.columns:
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
+        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
+    return mask
+
+
 def _first_error(error: ValueError) -> str:
     errors = getattr(error, "errors", None)
     if callable(errors):
@@ -94,6 +111,81 @@ def _first_error(error: ValueError) -> str:
         except Exception:  # noqa: BLE001
             pass
     return str(error)
+
+
+# --------------------------------------------------------------------------
+# Per-weather-window context (interpolator, control run, anchors), cached
+# --------------------------------------------------------------------------
+
+@dataclass
+class _Context:
+    interpolator: WeatherInterpolator
+    weather_values: dict[str, float]
+    sample: PreparedSample | None = None
+    anchors: dict[str, float] | None = None
+
+
+class _ContextCache:
+    def __init__(self, size: int) -> None:
+        self._items: OrderedDict[tuple, _Context] = OrderedDict()
+        self._lock = threading.Lock()
+        self._size = size
+
+    def get(self, key: tuple) -> _Context | None:
+        with self._lock:
+            value = self._items.get(key)
+            if value is not None:
+                self._items.move_to_end(key)
+            return value
+
+    def put(self, key: tuple, value: _Context) -> None:
+        with self._lock:
+            self._items[key] = value
+            self._items.move_to_end(key)
+            while len(self._items) > self._size:
+                self._items.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+_context_cache = _ContextCache(CONTEXT_CACHE_SIZE)
+
+
+def clear_context_cache() -> None:
+    _context_cache.clear()
+
+
+def _context_for(model_id: str, weather: WeatherTimeSeries, spec: SurrogateDatasetCreate) -> _Context:
+    key = (model_id, weather.city.id, weather.source.payload_sha256,
+           weather.requested_start_time.isoformat(), weather.requested_end_time.isoformat())
+    cached = _context_cache.get(key)
+    if cached is not None:
+        return cached
+    interpolator = WeatherInterpolator.from_series(weather, assumptions=spec.environment_assumptions)
+    context = _Context(interpolator, weather_features(interpolator, spec.duration_minutes))
+    _context_cache.put(key, context)
+    return context
+
+
+def _ensure_sample(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
+    if context.sample is not None:
+        return 0
+    control = simulate_material_with_interpolator(
+        spec.duration_minutes, spec.output_interval_minutes, context.interpolator,
+        spec.person, spec.control_material,
+    )
+    context.sample = PreparedSample(weather.requested_start_time, 1, context.interpolator, control)
+    return 1
+
+
+def _ensure_anchors(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
+    runs = _ensure_sample(context, spec, weather)
+    if context.anchors is None:
+        context.anchors = anchor_values(evaluate_material(context.sample, anchor_material(spec), spec))
+        runs += 1
+    return runs
 
 
 @dataclass
@@ -108,7 +200,7 @@ class _Entry:
 
 
 def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatasetCreate,
-                     weather: dict[str, float], ranges: dict) -> list[_Entry]:
+                     context_values: dict[str, float], ranges: dict) -> list[_Entry]:
     names = spec.variable_names
     base = {n: variable_value(spec.base_material, n) for n in names}
     entries: list[_Entry] = []
@@ -120,7 +212,7 @@ def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatas
         else:
             try:
                 entry.material = candidate_material(spec.base_material, entry.parameters)
-                entry.features = {**weather, **entry.parameters}
+                entry.features = {**context_values, **entry.parameters}
                 entry.violations = domain_violations(entry.features, ranges)
             except ValueError as error:
                 entry.message = f"physically impossible garment: {_first_error(error)}"[:300]
@@ -136,6 +228,8 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     stale = bundle_is_stale(bundle, spec)
     trusted_model = accepted and not stale
     targets: list[str] = list(bundle["targets"])
+    anchored = is_anchored(bundle)
+    wants_surrogate = request.mode != "physics"
 
     warnings: list[str] = []
     if stale:
@@ -143,17 +237,24 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     if not accepted:
         warnings.append("model did not pass its validation thresholds; physics results are authoritative")
 
-    interpolator = WeatherInterpolator.from_series(weather, assumptions=spec.environment_assumptions)
-    weather_values = weather_features(interpolator, spec.duration_minutes)
-    entries = _prepare_entries(request.materials, spec, weather_values, bundle["feature_ranges"])
+    context = _context_for(model_id, weather, spec)
+    context_runs = 0
+    if anchored and wants_surrogate:
+        context_runs += _ensure_anchors(context, spec, weather)
+    context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
+
+    entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"])
     valid = [e for e in entries if e.material is not None]
 
     def trusted(entry: _Entry) -> bool:
         return trusted_model and not entry.violations
 
-    if request.mode != "physics" and valid:
-        matrix = feature_matrix(valid, bundle, spec)
-        outputs = {t: bundle["estimators"][t].predict(matrix) for t in targets}
+    if wants_surrogate and valid:
+        table = pd.DataFrame([{**e.features, "material_index": i} for i, e in enumerate(valid)])
+        quantities = pd.DataFrame(
+            [{"material_index": i, **material_quantities(e.material)} for i, e in enumerate(valid)]
+        )
+        outputs = predict_table(bundle, with_features(bundle, spec, table, quantities))
         for i, entry in enumerate(valid):
             entry.surrogate = {
                 t: TargetPrediction(value=round(float(p[i]), 6), lower=round(float(lo[i]), 6),
@@ -165,13 +266,9 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
               if request.mode != "surrogate" or (request.physics_fallback and not trusted(e))]
     limited = wanted[:PHYSICS_LIMIT_PER_REQUEST]
     if limited:
-        control = simulate_material_with_interpolator(
-            spec.duration_minutes, spec.output_interval_minutes, interpolator,
-            spec.person, spec.control_material,
-        )
-        sample = PreparedSample(weather.requested_start_time, 1, interpolator, control)
+        context_runs += _ensure_sample(context, spec, weather)
         for entry in limited:
-            metrics = evaluate_material(sample, entry.material, spec)
+            metrics = evaluate_material(context.sample, entry.material, spec)
             entry.physics = {t: float(getattr(metrics, t)) for t in targets}
     if len(wanted) > len(limited):
         warnings.append(f"physics limited to {PHYSICS_LIMIT_PER_REQUEST} evaluations per request; "
@@ -204,11 +301,12 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         city_id=request.city_id, sample_date=request.sample_date,
         city_in_training=request.city_id in bundle["training_cities"],
         start_time_local=weather.requested_start_time, duration_minutes=spec.duration_minutes,
-        weather_features={k: (None if math.isnan(v) else round(v, 4)) for k, v in weather_values.items()},
+        weather_features={k: (None if math.isnan(v) else round(v, 4)) for k, v in context.weather_values.items()},
         weather_payload_sha256=weather.source.payload_sha256,
         predictions=predictions, physics_evaluations=len(limited),
         physics_limit=PHYSICS_LIMIT_PER_REQUEST,
         elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
+        target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
     )
 
 
@@ -229,24 +327,3 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
     ))
-
-def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
-    """Vectorised domain_violations: True where every bounded feature is inside its range."""
-    mask = np.ones(len(frame), dtype=bool)
-    for name, (low, high) in ranges.items():
-        if name not in frame.columns:
-            continue
-        values = frame[name].to_numpy(dtype=float)
-        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
-        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
-    return mask
-
-
-def feature_matrix(entries: list["_Entry"], bundle: dict, spec: SurrogateDatasetCreate) -> np.ndarray:
-    table = pd.DataFrame([e.features for e in entries])
-    if bundle.get("feature_set", "base") == "physics_informed":
-        quantities = pd.DataFrame([material_quantities(e.material) for e in entries])
-        derived = derived_features(pd.concat([table, quantities], axis=1),
-                                   person=spec.person, assumptions=spec.environment_assumptions)
-        table = pd.concat([table, derived], axis=1)
-    return table[bundle["feature_columns"]].to_numpy(dtype=float)
