@@ -66,7 +66,7 @@ function NewScreeningContent() {
     Promise.all([listSurrogateModels(), getCities()])
       .then(([modelList, cityList]) => {
         if (disposed) return;
-        const usable = modelList.items.filter(isUsableModel);
+        const usable = modelList.items.filter((m) => isUsableModel(m));
         setModels(usable);
         setCities(cityList);
         setModelId((current) => current ?? usable[0]?.id ?? null);

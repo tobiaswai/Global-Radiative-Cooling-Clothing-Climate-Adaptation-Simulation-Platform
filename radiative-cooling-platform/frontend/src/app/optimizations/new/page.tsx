@@ -217,7 +217,7 @@ export default function NewOptimizationPage() {
     let disposed = false;
     listSurrogateModels()
       .then((list) => {
-        if (!disposed) setSurrogates(list.items.filter(isUsableModel));
+        if (!disposed) setSurrogates(list.items.filter((m) => isUsableModel(m)));
       })
       .catch(() => {
         if (!disposed) setSurrogates([]);
