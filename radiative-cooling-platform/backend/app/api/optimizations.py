@@ -145,7 +145,7 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
     if not model_is_usable(model):
-        raise HTTPException(status_code=409, detail="surrogate initialization requires an accepted, current model")
+        raise HTTPException(status_code=409, detail="screening requires a current model accepted for ranking")
     issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
                                   list(model.targets_json), request)
     if issues:

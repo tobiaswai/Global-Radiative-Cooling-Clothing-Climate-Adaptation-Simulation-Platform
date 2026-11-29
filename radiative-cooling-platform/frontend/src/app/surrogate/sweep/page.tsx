@@ -15,6 +15,7 @@ import {
 } from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import { acceptedUses } from "@/lib/screening";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -110,9 +111,7 @@ function SweepContent() {
         setParameters(d.base_parameters);
         setCityId(d.training_cities[0] ?? "");
         const month = d.months.includes(7) ? 7 : d.months[0];
-        setSampleDate(
-          `${d.year}-${String(month).padStart(2, "0")}-15`,
-        );
+        setSampleDate(`${d.year}-${String(month).padStart(2, "0")}-15`);
         setSweepVariable(d.variables[0]?.name ?? "");
         setTarget(d.targets[0]);
       })
@@ -329,10 +328,13 @@ function SweepContent() {
           <SelectField
             label="Model"
             value={selectedId ?? ""}
-            options={models.map((m) => ({
-              value: m.id,
-              label: `${m.name} · ${m.target_mode}${m.accepted ? "" : " (rejected)"}${m.stale ? " (stale)" : ""}`,
-            }))}
+            options={models.map((m) => {
+              const uses = acceptedUses(m).join("+") || "rejected";
+              return {
+                value: m.id,
+                label: `${m.name} · ${m.target_mode} · ${uses}${m.stale ? " (stale)" : ""}`,
+              };
+            })}
             onChange={setSelectedId}
           />
           <SelectField
@@ -434,6 +436,20 @@ function SweepContent() {
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                   source: {point.source}
                 </span>
+                {current?.context_distance != null &&
+                  current.context_distance_threshold != null && (
+                    <span
+                      className={`rounded-full px-2.5 py-1 ${
+                        current.context_distance <=
+                        current.context_distance_threshold
+                          ? "bg-slate-800 text-slate-300"
+                          : "bg-amber-950 text-amber-300"
+                      }`}
+                    >
+                      context {current.context_distance.toFixed(2)} /{" "}
+                      {current.context_distance_threshold.toFixed(2)}
+                    </span>
+                  )}
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                   target: {current?.target_mode}
                 </span>

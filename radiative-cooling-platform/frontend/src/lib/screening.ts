@@ -1,4 +1,9 @@
-import type { CandidateRole, ScreeningResult, SurrogateModel } from "@/types/surrogate";
+import type {
+  CandidateRole,
+  ModelUse,
+  ScreeningResult,
+  SurrogateModel,
+} from "@/types/surrogate";
 
 export const TERMINAL_SCREENING = new Set(["completed", "failed", "cancelled"]);
 
@@ -10,17 +15,34 @@ export const ROLE_LABELS: Record<CandidateRole, string> = {
   base: "Base garment",
 };
 
-/** Accepted, current physics and a loadable bundle: usable for screening and warm starts. */
+export function acceptedUses(
+  model: Pick<SurrogateModel, "accepted" | "accepted_uses">,
+): ModelUse[] {
+  return model.accepted_uses ?? (model.accepted ? ["prediction"] : []);
+}
+
+/** Accepted for use, current physics and a loadable bundle (ADR 0016). */
 export function isUsableModel(
-  model: Pick<SurrogateModel, "status" | "accepted" | "stale" | "outdated">,
+  model: Pick<
+    SurrogateModel,
+    "status" | "accepted" | "accepted_uses" | "stale" | "outdated"
+  >,
+  use: ModelUse = "ranking",
 ): boolean {
-  return model.status === "completed" && model.accepted && !model.stale && !model.outdated;
+  const uses = acceptedUses(model);
+  const allowed =
+    uses.includes(use) || (use === "ranking" && uses.includes("prediction"));
+  return (
+    model.status === "completed" && allowed && !model.stale && !model.outdated
+  );
 }
 
 export function simulationBudget(
   result: Pick<
     ScreeningResult,
-    "context_simulations" | "verification_simulations" | "full_physics_equivalent_simulations"
+    | "context_simulations"
+    | "verification_simulations"
+    | "full_physics_equivalent_simulations"
   >,
 ): { used: number; full: number; ratio: number | null } {
   const used = result.context_simulations + result.verification_simulations;

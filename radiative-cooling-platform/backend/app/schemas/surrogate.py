@@ -30,10 +30,14 @@ TargetMode = Literal["absolute", "anchored_residual"]
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
 CandidateRole = Literal["top", "audit", "base"]
+# Stage 16 (ADR 0016)
+ModelUse = Literal["prediction", "ranking"]
+MODEL_USES: tuple[str, ...] = ("prediction", "ranking")
+AcceptanceBasis = Literal["all", "in_domain"]
 
-# Format 2 = Stage 14 (conformal margins, feature_set). Format 3 = Stage 15 (target_mode).
-CURRENT_BUNDLE_FORMAT = 3
-SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3})
+# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode), 4 = Stage 16 (context domain).
+CURRENT_BUNDLE_FORMAT = 4
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4})
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -202,7 +206,13 @@ class SurrogateTrainingCreate(BaseModel):
     feature_set: FeatureSet = "physics_informed"
     # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
     target_mode: TargetMode = "absolute"
-
+    # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
+    acceptance_basis: AcceptanceBasis = "in_domain"
+    minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    domain_quantile: float = Field(default=0.95, gt=0.5, le=1.0)
+    minimum_rank_spearman: float = Field(default=0.8, ge=-1.0, le=1.0)
+    regret_factor: float = Field(default=1.0, gt=0.0, le=10.0)
+    
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
         if len(set(self.targets)) != len(self.targets):
@@ -225,21 +235,41 @@ class TargetMetrics(BaseModel):
     interval_coverage: float
     mean_interval_width: float
 
-
+class RankingMetrics(BaseModel):
+    """Within-day ordering of materials (the only thing screening and warm start use)."""
+    target: str
+    day_count: int
+    median_spearman: float
+    mean_top1_regret: float
+    p90_top1_regret: float
+    
 class SplitReport(BaseModel):
     split: str
     fold_count: int
     metrics: list[TargetMetrics]
     group_mae: dict[str, dict[str, float]]
+    # Stage 16: rows inside the domain of the fold's training data
+    in_domain_share: float | None = None
+    group_in_domain_share: dict[str, float] = Field(default_factory=dict)
+    in_domain_metrics: list[TargetMetrics] = Field(default_factory=list)
+    ranking: list[RankingMetrics] = Field(default_factory=list)
 
 
 class AcceptanceCheck(BaseModel):
     split: str
     target: str
-    mae: float
-    mae_threshold: float
-    interval_coverage: float
-    minimum_coverage: float
+    use: ModelUse = "prediction"
+    basis: AcceptanceBasis = "all"
+    mae: float | None = None
+    mae_threshold: float | None = None
+    interval_coverage: float | None = None
+    minimum_coverage: float | None = None
+    in_domain_share: float | None = None
+    minimum_in_domain_share: float | None = None
+    median_spearman: float | None = None
+    minimum_spearman: float | None = None
+    mean_top1_regret: float | None = None
+    regret_threshold: float | None = None
     passed: bool
 
 
@@ -250,7 +280,7 @@ class ValidationReport(BaseModel):
     training_cities: list[str]
     splits: list[SplitReport]
     acceptance: list[AcceptanceCheck]
-    passed: bool
+    passed: bool                     # == "prediction" in accepted_uses (backward compatible)
     nominal_interval_coverage: float
     training_seconds: float
     prediction_microseconds_per_row: float
@@ -259,6 +289,11 @@ class ValidationReport(BaseModel):
     feature_set: str = "base"
     conformal_margins: dict[str, float] = Field(default_factory=dict)
     target_mode: str = "absolute"
+    # Stage 16
+    accepted_uses: list[ModelUse] = Field(default_factory=list)
+    acceptance_basis: str = "all"
+    context_domain_columns: list[str] = Field(default_factory=list)
+    context_domain_threshold: float | None = None
 
 
 class SurrogateModelResponse(BaseModel):
@@ -281,7 +316,7 @@ class SurrogateModelResponse(BaseModel):
     bundle_format: int | None = None
     outdated: bool = False
     target_mode: str = "absolute"
-
+    accepted_uses: list[str] = Field(default_factory=list)
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -352,7 +387,8 @@ class SurrogatePredictResponse(BaseModel):
     # Stage 15
     target_mode: str = "absolute"
     context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
-
+    context_distance: float | None = None
+    context_distance_threshold: float | None = None
 
 # --------------------------------------------------------------------------
 # Stage 15: screening (ADR 0015)

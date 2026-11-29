@@ -31,6 +31,9 @@ frontend/src/app/simulations/new/page.tsx
 frontend/src/app/simulations/page.tsx
 frontend/src/app/simulations/weather/page.tsx
 frontend/src/app/surrogate/page.tsx
+frontend/src/app/surrogate/screenings/[screeningId]/page.tsx
+frontend/src/app/surrogate/screenings/new/page.tsx
+frontend/src/app/surrogate/screenings/page.tsx
 frontend/src/app/surrogate/sweep/page.tsx
 frontend/src/components/charts/benchmark-chart.tsx
 frontend/src/components/charts/heat-flux-chart.tsx
@@ -74,6 +77,7 @@ frontend/src/lib/global-batch-progress.ts
 frontend/src/lib/optimization-labels.ts
 frontend/src/lib/planck.ts
 frontend/src/lib/relative-time.ts
+frontend/src/lib/screening.ts
 frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
 frontend/src/lib/use-simulation-job.ts
@@ -5299,7 +5303,11 @@ import { useEffect, useState } from "react";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ConvergenceChart } from "@/components/optimization/convergence-chart";
 import { RequirementMapChart } from "@/components/optimization/requirement-map-chart";
-import { cancelOptimization, getOptimization, getOptimizationExportUrl } from "@/lib/api-client";
+import {
+  cancelOptimization,
+  getOptimization,
+  getOptimizationExportUrl,
+} from "@/lib/api-client";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import {
   METRIC_LABELS,
@@ -5312,6 +5320,7 @@ import {
 import type {
   CandidateEvaluation,
   DecisionVariableName,
+  InitializationReport,
   MetricName,
   OptimizationCreate,
   OptimizationJobDetail,
@@ -5336,10 +5345,16 @@ export default function OptimizationDetailPage() {
         if (disposed) return;
         setJob(detail);
         setError("");
-        if (!TERMINAL_OPTIMIZATION.has(detail.status)) timer = window.setTimeout(load, 3000);
+        if (!TERMINAL_OPTIMIZATION.has(detail.status)) {
+          timer = window.setTimeout(load, 3000);
+        }
       } catch (caught) {
         if (disposed) return;
-        setError(caught instanceof Error ? caught.message : "Unable to load optimization");
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Unable to load optimization",
+        );
         timer = window.setTimeout(load, 5000);
       }
     }
@@ -5357,7 +5372,9 @@ export default function OptimizationDetailPage() {
       await cancelOptimization(optimizationId);
       setRevision((r) => r + 1);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to cancel");
+      setError(
+        caught instanceof Error ? caught.message : "Unable to cancel",
+      );
     } finally {
       setCancelling(false);
     }
@@ -5366,8 +5383,13 @@ export default function OptimizationDetailPage() {
   if (!job) {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-white">
-        {error ? <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
-               : <p className="text-slate-400">Loading…</p>}
+        {error ? (
+          <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        ) : (
+          <p className="text-slate-400">Loading…</p>
+        )}
       </main>
     );
   }
@@ -5380,8 +5402,10 @@ export default function OptimizationDetailPage() {
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
         <nav className="text-sm text-slate-400">
-          <Link href="/optimizations" className="hover:text-white">Inverse Design</Link> /{" "}
-          <span className="text-slate-200">{job.name}</span>
+          <Link href="/optimizations" className="hover:text-white">
+            Inverse Design
+          </Link>{" "}
+          / <span className="text-slate-200">{job.name}</span>
         </nav>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -5389,8 +5413,9 @@ export default function OptimizationDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{job.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {job.city_id} · months {job.request.months.join(", ")} · {job.request.variables.length} variable(s) ·
-                objective: {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
+                {job.city_id} · months {job.request.months.join(", ")} ·{" "}
+                {job.request.variables.length} variable(s) · objective:{" "}
+                {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
               </p>
             </div>
             <div className="flex items-center gap-4">
@@ -5415,28 +5440,50 @@ export default function OptimizationDetailPage() {
                   disabled={cancelling || job.status === "cancelling"}
                   className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50"
                 >
-                  {job.status === "cancelling" ? "Cancel requested…" : "Cancel"}
+                  {job.status === "cancelling"
+                    ? "Cancel requested…"
+                    : "Cancel"}
                 </button>
               )}
             </div>
           </div>
           <div className="mt-5 h-3 overflow-hidden rounded-full bg-slate-800">
-            <div className="h-full bg-cyan-400 transition-all" style={{ width: `${job.progress}%` }} />
+            <div
+              className="h-full bg-cyan-400 transition-all"
+              style={{ width: `${job.progress}%` }}
+            />
           </div>
           <p className="mt-2 text-sm text-slate-400">
-            {job.status} · {job.stage} · {job.evaluation_count} evaluations · {job.progress}%
+            {job.status} · {job.stage} · {job.evaluation_count} evaluations ·{" "}
+            {job.progress}%
           </p>
-          {job.error_message && <p className="mt-3 text-sm text-red-300">{job.error_message}</p>}
+          {job.error_message && (
+            <p className="mt-3 text-sm text-red-300">{job.error_message}</p>
+          )}
           {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
         </section>
 
         {result && <VerdictCard result={result} />}
-        {result && (result.warnings?.length ?? 0) > 0 && <WarningsPanel warnings={result.warnings!} />}
-        {job.history.length > 0 && <ConvergenceChart history={job.history} metric={objective} />}
-        {result && <CandidateTable result={result} request={job.request} />}
-        {result && (result.sensitivities?.length ?? 0) > 0 && <SensitivityTable result={result} request={job.request} />}
+        {result && (result.warnings?.length ?? 0) > 0 && (
+          <WarningsPanel warnings={result.warnings!} />
+        )}
+        {job.history.length > 0 && (
+          <ConvergenceChart history={job.history} metric={objective} />
+        )}
+        {result && (
+          <CandidateTable result={result} request={job.request} />
+        )}
+        {result && (result.sensitivities?.length ?? 0) > 0 && (
+          <SensitivityTable result={result} request={job.request} />
+        )}
         {result?.requirement_map && (
-          <RequirementMapChart map={result.requirement_map} metric={mapMetricFor(job.request).metric} />
+          <RequirementMapChart
+            map={result.requirement_map}
+            metric={mapMetricFor(job.request).metric}
+          />
+        )}
+        {result?.initialization && (
+          <InitializationPanel report={result.initialization} />
         )}
         {result && <RunRecord result={result} />}
       </div>
@@ -5445,15 +5492,18 @@ export default function OptimizationDetailPage() {
 }
 
 function VerdictCard({ result }: { result: OptimizationResult }) {
-  const tone = result.verdict === "infeasible"
-    ? "border-red-800 bg-red-950/40 text-red-200"
-    : "border-emerald-800 bg-emerald-950/40 text-emerald-200";
+  const tone =
+    result.verdict === "infeasible"
+      ? "border-red-800 bg-red-950/40 text-red-200"
+      : "border-emerald-800 bg-emerald-950/40 text-emerald-200";
   const map = result.requirement_map;
 
   return (
     <section className={`rounded-2xl border p-6 ${tone}`}>
       <p className="text-sm uppercase tracking-wide opacity-70">Verdict</p>
-      <p className="mt-1 text-3xl font-bold">{result.verdict.toUpperCase()}</p>
+      <p className="mt-1 text-3xl font-bold">
+        {result.verdict.toUpperCase()}
+      </p>
       <p className="mt-3 max-w-4xl">{result.message}</p>
       {map && <RequirementReadings map={map} />}
     </section>
@@ -5461,27 +5511,45 @@ function VerdictCard({ result }: { result: OptimizationResult }) {
 }
 
 function RequirementReadings({ map }: { map: RequirementMapResult }) {
-  const step = (values: number[]) => (values.length > 1 ? Math.abs(values[1] - values[0]) : 0);
+  const step = (values: number[]) =>
+    values.length > 1 ? Math.abs(values[1] - values[0]) : 0;
   const rows = [
-    { variable: map.x_variable, value: map.required_x_at_best_y ?? map.minimum_x_at_max_y,
-      direction: map.x_demand_direction ?? "increasing", trend: map.objective_trend_x, step: step(map.x_values) },
-    { variable: map.y_variable, value: map.required_y_at_best_x ?? map.minimum_y_at_max_x,
-      direction: map.y_demand_direction ?? "increasing", trend: map.objective_trend_y, step: step(map.y_values) },
+    {
+      variable: map.x_variable,
+      value: map.required_x_at_best_y ?? map.minimum_x_at_max_y,
+      direction: map.x_demand_direction ?? "increasing",
+      trend: map.objective_trend_x,
+      step: step(map.x_values),
+    },
+    {
+      variable: map.y_variable,
+      value: map.required_y_at_best_x ?? map.minimum_y_at_max_x,
+      direction: map.y_demand_direction ?? "increasing",
+      trend: map.objective_trend_y,
+      step: step(map.y_values),
+    },
   ];
 
   return (
     <div className="mt-5 grid gap-4 sm:grid-cols-2">
       {rows.map((row) => (
-        <div key={row.variable} className="rounded-xl border border-slate-700 bg-slate-950/60 p-4">
-          <p className="text-sm text-slate-400">Requirement on {VARIABLE_LABELS[row.variable]}</p>
+        <div
+          key={row.variable}
+          className="rounded-xl border border-slate-700 bg-slate-950/60 p-4"
+        >
+          <p className="text-sm text-slate-400">
+            Requirement on {VARIABLE_LABELS[row.variable]}
+          </p>
           <p className="mt-1 text-2xl font-semibold text-white">
             {row.value === null || row.value === undefined
               ? "not reachable"
               : `${row.direction === "increasing" ? "≥" : "≤"} ${row.value.toFixed(3)}`}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Least demanding feasible value anywhere on the map (± {row.step.toFixed(3)} grid step).
-            {row.trend && ` Metric ${TREND_LABELS[row.trend]} along this axis.`}
+            Least demanding feasible value anywhere on the map (±{" "}
+            {row.step.toFixed(3)} grid step).
+            {row.trend &&
+              ` Metric ${TREND_LABELS[row.trend]} along this axis.`}
           </p>
         </div>
       ))}
@@ -5492,24 +5560,39 @@ function RequirementReadings({ map }: { map: RequirementMapResult }) {
 function WarningsPanel({ warnings }: { warnings: string[] }) {
   return (
     <section className="rounded-2xl border border-amber-800 bg-amber-950/30 p-6">
-      <h2 className="text-lg font-semibold text-amber-200">Interpretation warnings</h2>
+      <h2 className="text-lg font-semibold text-amber-200">
+        Interpretation warnings
+      </h2>
       <ul className="mt-3 list-inside list-disc space-y-2 text-sm text-amber-100">
-        {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+        {warnings.map((warning) => (
+          <li key={warning}>{warning}</li>
+        ))}
       </ul>
     </section>
   );
 }
 
-function CandidateTable({ result, request }: { result: OptimizationResult; request: OptimizationCreate }) {
+function CandidateTable({
+  result,
+  request,
+}: {
+  result: OptimizationResult;
+  request: OptimizationCreate;
+}) {
   const columns: [string, CandidateEvaluation | null | undefined][] = [
     ["Baseline", result.baseline],
     ["Best found", result.best],
     ["Best corner", result.best_corner],
     ["Most demanding", result.optical_upper_bound],
   ];
-  const parameterNames = Object.keys(result.best.parameters) as DecisionVariableName[];
+  const parameterNames = Object.keys(
+    result.best.parameters,
+  ) as DecisionVariableName[];
   const metricNames = Object.keys(METRIC_LABELS) as MetricName[];
-  const highlighted = new Set<string>([request.objective.metric, ...request.constraints.map((c) => c.metric)]);
+  const highlighted = new Set<string>([
+    request.objective.metric,
+    ...request.constraints.map((c) => c.metric),
+  ]);
   const constraintLabels = Object.keys(result.best.constraint_excess ?? {});
 
   return (
@@ -5519,13 +5602,19 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
         <thead className="border-b border-slate-700 text-slate-400">
           <tr>
             <th className="px-3 py-2">Quantity</th>
-            {columns.map(([label]) => <th key={label} className="px-3 py-2">{label}</th>)}
+            {columns.map(([label]) => (
+              <th key={label} className="px-3 py-2">
+                {label}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
           {parameterNames.map((name) => (
             <tr key={name} className="border-b border-slate-800">
-              <td className="px-3 py-2 text-slate-300">{VARIABLE_LABELS[name]}</td>
+              <td className="px-3 py-2 text-slate-300">
+                {VARIABLE_LABELS[name]}
+              </td>
               {columns.map(([label, c]) => (
                 <td key={label} className="px-3 py-2 font-mono">
                   {formatNumber(c?.parameters[name], 3)}
@@ -5544,9 +5633,13 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
           {metricNames.map((name) => (
             <tr
               key={name}
-              className={`border-b border-slate-800 ${highlighted.has(name) ? "bg-cyan-950/30" : ""}`}
+              className={`border-b border-slate-800 ${
+                highlighted.has(name) ? "bg-cyan-950/30" : ""
+              }`}
             >
-              <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
+              <td className="px-3 py-2 text-slate-300">
+                {METRIC_LABELS[name]}
+              </td>
               {columns.map(([label, c]) => (
                 <td key={label} className="px-3 py-2">
                   {formatNumber(c?.metrics?.[name], 3)}
@@ -5556,13 +5649,19 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
           ))}
           {constraintLabels.map((label) => (
             <tr key={label} className="border-b border-slate-800">
-              <td className="px-3 py-2 font-mono text-xs text-slate-300">excess: {label}</td>
+              <td className="px-3 py-2 font-mono text-xs text-slate-300">
+                excess: {label}
+              </td>
               {columns.map(([column, c]) => {
                 const value = c?.constraint_excess?.[label];
                 return (
                   <td
                     key={column}
-                    className={`px-3 py-2 ${value !== undefined && value > 0 ? "text-red-300" : "text-emerald-300"}`}
+                    className={`px-3 py-2 ${
+                      value !== undefined && value > 0
+                        ? "text-red-300"
+                        : "text-emerald-300"
+                    }`}
                   >
                     {formatSignedNumber(value, 4)}
                   </td>
@@ -5571,17 +5670,24 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
             </tr>
           ))}
           <tr>
-            <td className="px-3 py-2 text-slate-300">Constraints satisfied</td>
+            <td className="px-3 py-2 text-slate-300">
+              Constraints satisfied
+            </td>
             {columns.map(([label, c]) => (
               <td
                 key={label}
-                className={`px-3 py-2 ${c?.feasible ? "text-emerald-300" : "text-red-300"}`}
+                className={`px-3 py-2 ${
+                  c?.feasible ? "text-emerald-300" : "text-red-300"
+                }`}
               >
                 {c
                   ? c.metrics
                     ? c.feasible
                       ? "yes"
-                      : `no (normalised ${formatNumber(c.constraint_violation, 3)})`
+                      : `no (normalised ${formatNumber(
+                          c.constraint_violation,
+                          3,
+                        )})`
                     : "impossible"
                   : "—"}
               </td>
@@ -5593,10 +5699,18 @@ function CandidateTable({ result, request }: { result: OptimizationResult; reque
   );
 }
 
-function SensitivityTable({ result, request }: { result: OptimizationResult; request: OptimizationCreate }) {
+function SensitivityTable({
+  result,
+  request,
+}: {
+  result: OptimizationResult;
+  request: OptimizationCreate;
+}) {
   const metrics = Array.from(
     new Set<MetricName>([
-      ...(request.objective.metric === "material_demand" ? [] : [request.objective.metric as MetricName]),
+      ...(request.objective.metric === "material_demand"
+        ? []
+        : [request.objective.metric as MetricName]),
       ...request.constraints.map((c) => c.metric),
       "mean_skin_temperature_c",
     ]),
@@ -5604,10 +5718,13 @@ function SensitivityTable({ result, request }: { result: OptimizationResult; req
 
   return (
     <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
-      <h2 className="text-xl font-semibold">Sensitivity at the reported optimum</h2>
+      <h2 className="text-xl font-semibold">
+        Sensitivity at the reported optimum
+      </h2>
       <p className="mt-1 text-sm text-slate-400">
-        Change of each metric if the variable swept its whole search range (central difference,
-        linearised). Compare with the constraint excess to see whether a target is reachable at all.
+        Change of each metric if the variable swept its whole search range
+        (central difference, linearised). Compare with the constraint excess to
+        see whether a target is reachable at all.
       </p>
       <table className="mt-4 w-full min-w-[48rem] text-left text-sm">
         <thead className="border-b border-slate-700 text-slate-400">
@@ -5623,7 +5740,9 @@ function SensitivityTable({ result, request }: { result: OptimizationResult; req
         <tbody>
           {result.sensitivities!.map((s) => (
             <tr key={s.name} className="border-b border-slate-800">
-              <td className="px-3 py-2 text-slate-300">{VARIABLE_LABELS[s.name]}</td>
+              <td className="px-3 py-2 text-slate-300">
+                {VARIABLE_LABELS[s.name]}
+              </td>
               {metrics.map((m) => (
                 <td key={m} className="px-3 py-2 font-mono">
                   {formatSignedNumber(s.full_range_effects[m], 4)}
@@ -5637,22 +5756,77 @@ function SensitivityTable({ result, request }: { result: OptimizationResult; req
   );
 }
 
+function InitializationPanel({
+  report,
+}: {
+  report: InitializationReport;
+}) {
+  const used = report.strategy === "surrogate";
+  const predicted = report.predicted_best;
+
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-sm">
+      <h2 className="text-lg font-semibold text-slate-200">Initialization</h2>
+      <p className="mt-2 text-slate-400">
+        {used
+          ? `Surrogate start: ${report.surrogate_members} of ${report.population_size} initial members proposed by model ${report.model_id?.slice(0, 8)} from ${report.valid_candidates} valid candidates (${report.in_domain_samples} in-domain sample day(s)); ${report.lhs_members} Latin hypercube.`
+          : "Latin hypercube. A surrogate start was requested but not used; see the interpretation warnings."}
+      </p>
+      {predicted && (
+        <table className="mt-4 w-full max-w-2xl text-left">
+          <thead className="border-b border-slate-700 text-slate-400">
+            <tr>
+              <th className="px-3 py-2">Surrogate&apos;s predicted best</th>
+              <th className="px-3 py-2">Surrogate</th>
+              <th className="px-3 py-2">Physics</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border-b border-slate-800">
+              <td className="px-3 py-2 font-mono text-xs" colSpan={3}>
+                {Object.entries(predicted.parameters)
+                  .map(([k, v]) => `${k} = ${v.toFixed(3)}`)
+                  .join(", ")}
+              </td>
+            </tr>
+            {Object.entries(predicted.predicted).map(([metric, value]) => (
+              <tr key={metric} className="border-b border-slate-800">
+                <td className="px-3 py-2">
+                  {METRIC_LABELS[metric as MetricName] ?? metric}
+                </td>
+                <td className="px-3 py-2 font-mono">
+                  {formatNumber(value, 4)}
+                </td>
+                <td className="px-3 py-2 font-mono">
+                  {formatNumber(report.predicted_best_physics?.[metric], 4)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function RunRecord({ result }: { result: OptimizationResult }) {
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-sm text-slate-400">
       <h2 className="text-lg font-semibold text-slate-200">Run record</h2>
       <p className="mt-2">
-        {result.sample_count} sample day(s), {result.skipped_samples.length} skipped ·{" "}
-        {result.evaluation_count} garment evaluations · {result.simulation_count} thermal simulations ·{" "}
-        {result.generations} generations · {result.elapsed_seconds.toFixed(1)} s
+        {result.sample_count} sample day(s), {result.skipped_samples.length}{" "}
+        skipped · {result.evaluation_count} garment evaluations ·{" "}
+        {result.simulation_count} thermal simulations · {result.generations}{" "}
+        generations · {result.elapsed_seconds.toFixed(1)} s
       </p>
       <p className="mt-1">
-        Objective normalised as (value − {formatNumber(result.objective_reference, 4)}) /{" "}
+        Objective normalised as (value −{" "}
+        {formatNumber(result.objective_reference, 4)}) /{" "}
         {formatNumber(result.objective_scale, 3)}.
       </p>
       <p className="mt-1 font-mono text-xs">
-        model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 16)}… ·{" "}
-        {result.algorithm_message}
+        model {result.model_version} · fingerprint{" "}
+        {result.parameter_fingerprint.slice(0, 16)}… · {result.algorithm_message}
       </p>
     </section>
   );
@@ -5671,7 +5845,13 @@ import { SelectField } from "@/components/forms/select-field";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
-import { createOptimization, estimateOptimization, getCities } from "@/lib/api-client";
+import {
+  createOptimization,
+  estimateOptimization,
+  getCities,
+  getSurrogateModelContext,
+  listSurrogateModels,
+} from "@/lib/api-client";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import {
   DEFAULT_DEMAND_DIRECTION,
@@ -5681,10 +5861,12 @@ import {
   OBJECTIVE_OPTIONS,
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
+import { isUsableModel } from "@/lib/screening";
 import type {
   DecisionVariable,
   DecisionVariableName,
   DemandDirection,
+  InitializationStrategy,
   MetricConstraint,
   MetricName,
   ObjectiveName,
@@ -5693,8 +5875,12 @@ import type {
   Sense,
 } from "@/types/optimization";
 import type { City } from "@/types/simulation";
+import type { SurrogateModel } from "@/types/surrogate";
 
-const VARIABLE_DEFAULTS: Record<DecisionVariableName, { lower: number; upper: number; step: number }> = {
+const VARIABLE_DEFAULTS: Record<
+  DecisionVariableName,
+  { lower: number; upper: number; step: number }
+> = {
   solar_reflectance: { lower: 0.3, upper: 0.98, step: 0.01 },
   solar_transmittance: { lower: 0, upper: 0.3, step: 0.01 },
   infrared_emissivity: { lower: 0.5, upper: 0.99, step: 0.01 },
@@ -5706,12 +5892,31 @@ const VARIABLE_DEFAULTS: Record<DecisionVariableName, { lower: number; upper: nu
   infrared_emissivity_ground_facing: { lower: 0.05, upper: 0.99, step: 0.01 },
 };
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 const MAX_VARIABLES = 6;
 
 function newVariable(name: DecisionVariableName): DecisionVariable {
   const { lower, upper } = VARIABLE_DEFAULTS[name];
-  return { name, lower, upper, demand_direction: DEFAULT_DEMAND_DIRECTION[name], demand_weight: 1 };
+  return {
+    name,
+    lower,
+    upper,
+    demand_direction: DEFAULT_DEMAND_DIRECTION[name],
+    demand_weight: 1,
+  };
 }
 
 const initialRequest: OptimizationCreate = {
@@ -5726,25 +5931,50 @@ const initialRequest: OptimizationCreate = {
   skin_threshold_c: 35,
   core_threshold_c: 38,
   person: {
-    met: 2.6, body_mass_kg: 70, body_surface_area_m2: 1.8,
-    initial_core_temperature_c: 36.8, initial_skin_temperature_c: 33.7, position: "standing",
+    met: 2.6,
+    body_mass_kg: 70,
+    body_surface_area_m2: 1.8,
+    initial_core_temperature_c: 36.8,
+    initial_skin_temperature_c: 33.7,
+    position: "standing",
   },
   control_material: {
-    name: "Conventional clothing", clothing_insulation_clo: 0.5, clothing_area_factor: null,
-    solar_reflectance: 0.3, solar_transmittance: 0, infrared_emissivity: 0.9,
+    name: "Conventional clothing",
+    clothing_insulation_clo: 0.5,
+    clothing_area_factor: null,
+    solar_reflectance: 0.3,
+    solar_transmittance: 0,
+    infrared_emissivity: 0.9,
     projected_solar_area_factor: 0.25,
   },
   base_material: {
-    name: "RC candidate", clothing_insulation_clo: 0.4, clothing_area_factor: null,
-    solar_reflectance: 0.9, solar_transmittance: 0, infrared_emissivity: 0.95,
+    name: "RC candidate",
+    clothing_insulation_clo: 0.4,
+    clothing_area_factor: null,
+    solar_reflectance: 0.9,
+    solar_transmittance: 0,
+    infrared_emissivity: 0.95,
     projected_solar_area_factor: 0.25,
   },
   environment_assumptions: DEFAULT_ENVIRONMENT_ASSUMPTIONS,
-  variables: [newVariable("solar_reflectance"), newVariable("infrared_emissivity")],
+  variables: [
+    newVariable("solar_reflectance"),
+    newVariable("infrared_emissivity"),
+  ],
   objective: { metric: "skin_excess_degree_hours", sense: "minimize" },
   constraints: [
-    { metric: "skin_excess_degree_hours", operator: "<=", threshold: 0.5, scale: null },
-    { metric: "peak_core_temperature_c", operator: "<=", threshold: 38, scale: null },
+    {
+      metric: "skin_excess_degree_hours",
+      operator: "<=",
+      threshold: 0.5,
+      scale: null,
+    },
+    {
+      metric: "peak_core_temperature_c",
+      operator: "<=",
+      threshold: 38,
+      scale: null,
+    },
   ],
   algorithm: "differential_evolution",
   population_multiplier: 10,
@@ -5752,18 +5982,40 @@ const initialRequest: OptimizationCreate = {
   seed: 42,
   secondary_demand_weight: 0.001,
   convergence_tolerance: 0.0001,
-  requirement_map: { x_variable: "solar_reflectance", y_variable: "infrared_emissivity", resolution: 11 },
+  requirement_map: {
+    x_variable: "solar_reflectance",
+    y_variable: "infrared_emissivity",
+    resolution: 11,
+  },
+  initialization: "latinhypercube",
+  surrogate_model_id: null,
+  surrogate_candidate_count: 1024,
+  surrogate_init_fraction: 0.5,
 };
 
-function blockedReason(name: DecisionVariableName, request: OptimizationCreate): string | null {
+function blockedReason(
+  name: DecisionVariableName,
+  request: OptimizationCreate,
+): string | null {
   const names = new Set(request.variables.map((v) => v.name));
   if (names.has(name)) return null;
   if (name === "infrared_emissivity") {
-    if ([...EMISSIVITY_BAND_VARIABLES].some((n) => names.has(n))) return "Not combinable with ε_W / ε_N.";
-    if (request.base_material.infrared_emissivity_window != null) return "Candidate is selective; use ε_W / ε_N.";
+    if ([...EMISSIVITY_BAND_VARIABLES].some((n) => names.has(n))) {
+      return "Not combinable with ε_W / ε_N.";
+    }
+    if (request.base_material.infrared_emissivity_window != null) {
+      return "Candidate is selective; use ε_W / ε_N.";
+    }
   }
-  if (EMISSIVITY_BAND_VARIABLES.has(name) && names.has("infrared_emissivity")) return "Not combinable with gray ε.";
-  if (request.variables.length >= MAX_VARIABLES) return `At most ${MAX_VARIABLES} variables.`;
+  if (
+    EMISSIVITY_BAND_VARIABLES.has(name) &&
+    names.has("infrared_emissivity")
+  ) {
+    return "Not combinable with gray ε.";
+  }
+  if (request.variables.length >= MAX_VARIABLES) {
+    return `At most ${MAX_VARIABLES} variables.`;
+  }
   return null;
 }
 
@@ -5771,16 +6023,45 @@ export default function NewOptimizationPage() {
   const router = useRouter();
   const [request, setRequest] = useState<OptimizationCreate>(initialRequest);
   const [cities, setCities] = useState<City[]>([]);
-  const [estimate, setEstimate] = useState<{ key: string; data: OptimizationEstimate | null; error: string } | null>(null);
+  const [estimate, setEstimate] = useState<{
+    key: string;
+    data: OptimizationEstimate | null;
+    error: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [surrogates, setSurrogates] = useState<SurrogateModel[]>([]);
 
   useEffect(() => {
     let disposed = false;
     getCities()
-      .then((list) => { if (!disposed) setCities(list); })
-      .catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load cities"); });
-    return () => { disposed = true; };
+      .then((list) => {
+        if (!disposed) setCities(list);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to load cities",
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    listSurrogateModels()
+      .then((list) => {
+        if (!disposed) setSurrogates(list.items.filter(isUsableModel));
+      })
+      .catch(() => {
+        if (!disposed) setSurrogates([]);
+      });
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   const requestKey = JSON.stringify(request);
@@ -5789,18 +6070,91 @@ export default function NewOptimizationPage() {
     let disposed = false;
     const timer = window.setTimeout(() => {
       estimateOptimization(request)
-        .then((data) => { if (!disposed) setEstimate({ key: requestKey, data, error: "" }); })
+        .then((data) => {
+          if (!disposed) setEstimate({ key: requestKey, data, error: "" });
+        })
         .catch((caught: unknown) => {
-          if (!disposed) setEstimate({ key: requestKey, data: null, error: caught instanceof Error ? caught.message : "Estimate failed" });
+          if (!disposed) {
+            setEstimate({
+              key: requestKey,
+              data: null,
+              error:
+                caught instanceof Error ? caught.message : "Estimate failed",
+            });
+          }
         });
     }, 400);
-    return () => { disposed = true; window.clearTimeout(timer); };
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   }, [request, requestKey]);
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
 
-  function update<K extends keyof OptimizationCreate>(key: K, value: OptimizationCreate[K]) {
+  function update<K extends keyof OptimizationCreate>(
+    key: K,
+    value: OptimizationCreate[K],
+  ) {
     setRequest((current) => ({ ...current, [key]: value }));
+  }
+
+  function setInitialization(initialization: InitializationStrategy) {
+    setRequest((current) => ({
+      ...current,
+      initialization,
+      surrogate_model_id:
+        initialization === "surrogate"
+          ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
+          : current.surrogate_model_id,
+    }));
+  }
+
+  /** Copy the surrogate's fixed context so the warm start is valid (ADR 0015). */
+  async function adoptModelContext() {
+    if (!request.surrogate_model_id) return;
+    try {
+      const context = await getSurrogateModelContext(request.surrogate_model_id);
+      setRequest((current) => {
+        const ranges = new Map(context.variables.map((v) => [v.name, v]));
+        const variables = current.variables
+          .filter((v) => ranges.has(v.name))
+          .map((v) => {
+            const range = ranges.get(v.name)!;
+            return {
+              ...v,
+              lower: Math.max(v.lower, range.lower),
+              upper: Math.min(v.upper, range.upper),
+            };
+          });
+        const kept = variables.length > 0 ? variables : current.variables;
+        const map = current.requirement_map;
+        const valid =
+          map &&
+          kept.some((v) => v.name === map.x_variable) &&
+          kept.some((v) => v.name === map.y_variable);
+        return {
+          ...current,
+          person: context.person,
+          control_material: context.control_material,
+          base_material: context.base_material,
+          environment_assumptions: context.environment_assumptions,
+          local_start_hour: context.local_start_hour,
+          duration_minutes: context.duration_minutes,
+          output_interval_minutes: context.output_interval_minutes,
+          skin_threshold_c: context.skin_threshold_c,
+          core_threshold_c: context.core_threshold_c,
+          variables: kept,
+          requirement_map: valid ? map : null,
+        };
+      });
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to load model context",
+      );
+    }
   }
 
   function toggleVariable(name: DecisionVariableName) {
@@ -5810,17 +6164,29 @@ export default function NewOptimizationPage() {
         ? current.variables.filter((v) => v.name !== name)
         : [...current.variables, newVariable(name)];
       const map = current.requirement_map;
-      const valid = map && variables.some((v) => v.name === map.x_variable) && variables.some((v) => v.name === map.y_variable);
+      const valid =
+        map &&
+        variables.some((v) => v.name === map.x_variable) &&
+        variables.some((v) => v.name === map.y_variable);
       return { ...current, variables, requirement_map: valid ? map : null };
     });
   }
 
-  function updateVariable(name: DecisionVariableName, patch: Partial<DecisionVariable>) {
-    update("variables", request.variables.map((v) => (v.name === name ? { ...v, ...patch } : v)));
+  function updateVariable(
+    name: DecisionVariableName,
+    patch: Partial<DecisionVariable>,
+  ) {
+    update(
+      "variables",
+      request.variables.map((v) => (v.name === name ? { ...v, ...patch } : v)),
+    );
   }
 
   function updateConstraint(index: number, patch: Partial<MetricConstraint>) {
-    update("constraints", request.constraints.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+    update(
+      "constraints",
+      request.constraints.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+    );
   }
 
   function toggleMonth(month: number) {
@@ -5831,7 +6197,11 @@ export default function NewOptimizationPage() {
   }
 
   function setObjectiveMetric(metric: ObjectiveName) {
-    update("objective", { metric, sense: metric === "material_demand" ? "minimize" : request.objective.sense });
+    update("objective", {
+      metric,
+      sense:
+        metric === "material_demand" ? "minimize" : request.objective.sense,
+    });
   }
 
   async function submit() {
@@ -5841,12 +6211,19 @@ export default function NewOptimizationPage() {
       const job = await createOptimization(request);
       router.push(`/optimizations/${job.id}`);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to create optimization");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to create optimization",
+      );
       setSubmitting(false);
     }
   }
 
-  const variableOptions = request.variables.map((v) => ({ value: v.name, label: VARIABLE_LABELS[v.name] }));
+  const variableOptions = request.variables.map((v) => ({
+    value: v.name,
+    label: VARIABLE_LABELS[v.name],
+  }));
   const variableNames = request.variables.map((v) => v.name);
 
   return (
@@ -5854,41 +6231,122 @@ export default function NewOptimizationPage() {
       <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
         <header>
           <p className="text-sm text-cyan-400">Inverse Design</p>
-          <h1 className="mt-2 text-3xl font-bold">Derive Material Requirements from a Comfort Target</h1>
+          <h1 className="mt-2 text-3xl font-bold">
+            Derive Material Requirements from a Comfort Target
+          </h1>
           <p className="mt-3 max-w-4xl text-slate-400">
-            Constraints are satisfied first; among feasible garments the objective is optimised and
-            ties go to the least demanding design. Choose <em>Material demand</em> as the objective to
-            ask directly for the minimum properties that meet the constraints.
+            Constraints are satisfied first; among feasible garments the
+            objective is optimised and ties go to the least demanding design.
+            Choose <em>Material demand</em> as the objective to ask directly for
+            the minimum properties that meet the constraints.
           </p>
         </header>
 
-        {error && <div role="alert" className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300"
+          >
+            {error}
+          </div>
+        )}
 
         <Section title="Scenario">
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <label className="block md:col-span-2">
               <span className="mb-2 block text-sm text-slate-300">Name</span>
-              <input value={request.name} onChange={(e) => update("name", e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+              <input
+                value={request.name}
+                onChange={(e) => update("name", e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+              />
             </label>
-            <SelectField label="City" value={request.city_id}
-              options={cities.length ? cities.map((c) => ({ value: c.id, label: `${c.name} – ${c.climate_type}` })) : [{ value: request.city_id, label: request.city_id }]}
-              onChange={(v) => update("city_id", v)} />
-            <NumberField label="Weather year" value={request.year} min={1940} max={2100} onChange={(v) => update("year", v)} />
-            <NumberField label="Sample days / month" value={request.sample_days_per_month} min={1} max={31} onChange={(v) => update("sample_days_per_month", v)} />
-            <NumberField label="Local start hour" value={request.local_start_hour} min={0} max={23} onChange={(v) => update("local_start_hour", v)} />
-            <NumberField label="Exposure duration" suffix="min" value={request.duration_minutes} min={30} max={480} step={10} onChange={(v) => update("duration_minutes", v)} />
-            <NumberField label="Output interval" suffix="min" value={request.output_interval_minutes} min={1} max={30} onChange={(v) => update("output_interval_minutes", v)} />
-            <NumberField label="Skin threshold" suffix="°C" value={request.skin_threshold_c} min={30} max={42} step={0.1} onChange={(v) => update("skin_threshold_c", v)} />
-            <NumberField label="Core threshold" suffix="°C" value={request.core_threshold_c} min={36.5} max={41} step={0.1} onChange={(v) => update("core_threshold_c", v)} />
+            <SelectField
+              label="City"
+              value={request.city_id}
+              options={
+                cities.length
+                  ? cities.map((c) => ({
+                      value: c.id,
+                      label: `${c.name} – ${c.climate_type}`,
+                    }))
+                  : [{ value: request.city_id, label: request.city_id }]
+              }
+              onChange={(v) => update("city_id", v)}
+            />
+            <NumberField
+              label="Weather year"
+              value={request.year}
+              min={1940}
+              max={2100}
+              onChange={(v) => update("year", v)}
+            />
+            <NumberField
+              label="Sample days / month"
+              value={request.sample_days_per_month}
+              min={1}
+              max={31}
+              onChange={(v) => update("sample_days_per_month", v)}
+            />
+            <NumberField
+              label="Local start hour"
+              value={request.local_start_hour}
+              min={0}
+              max={23}
+              onChange={(v) => update("local_start_hour", v)}
+            />
+            <NumberField
+              label="Exposure duration"
+              suffix="min"
+              value={request.duration_minutes}
+              min={30}
+              max={480}
+              step={10}
+              onChange={(v) => update("duration_minutes", v)}
+            />
+            <NumberField
+              label="Output interval"
+              suffix="min"
+              value={request.output_interval_minutes}
+              min={1}
+              max={30}
+              onChange={(v) => update("output_interval_minutes", v)}
+            />
+            <NumberField
+              label="Skin threshold"
+              suffix="°C"
+              value={request.skin_threshold_c}
+              min={30}
+              max={42}
+              step={0.1}
+              onChange={(v) => update("skin_threshold_c", v)}
+            />
+            <NumberField
+              label="Core threshold"
+              suffix="°C"
+              value={request.core_threshold_c}
+              min={36.5}
+              max={41}
+              step={0.1}
+              onChange={(v) => update("core_threshold_c", v)}
+            />
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             {MONTHS.map((label, index) => {
               const month = index + 1;
               const active = request.months.includes(month);
               return (
-                <button key={label} type="button" aria-pressed={active} onClick={() => toggleMonth(month)}
-                  className={`rounded-lg border px-3 py-1.5 text-sm ${active ? "border-cyan-400 bg-cyan-950 text-cyan-200" : "border-slate-700 text-slate-400"}`}>
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleMonth(month)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm ${
+                    active
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-400"
+                  }`}
+                >
                   {label}
                 </button>
               );
@@ -5898,152 +6356,448 @@ export default function NewOptimizationPage() {
 
         <Section title="Decision variables">
           <p className="mb-4 text-sm text-slate-400">
-            Demand direction says which end of a range is harder to manufacture; it drives requirement
-            readings and tie-breaking only, never the physics.
+            Demand direction says which end of a range is harder to
+            manufacture; it drives requirement readings and tie-breaking only,
+            never the physics.
           </p>
           <div className="space-y-3">
-            {(Object.keys(VARIABLE_DEFAULTS) as DecisionVariableName[]).map((name) => {
-              const variable = request.variables.find((v) => v.name === name);
-              const blocked = blockedReason(name, request);
-              const { step } = VARIABLE_DEFAULTS[name];
-              return (
-                <div key={name} className="grid items-end gap-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4 md:grid-cols-[16rem_1fr_1fr_10rem_7rem]">
-                  <label className={`flex items-center gap-3 ${blocked ? "opacity-50" : ""}`}>
-                    <input type="checkbox" checked={Boolean(variable)} disabled={Boolean(blocked)}
-                      onChange={() => toggleVariable(name)} className="h-4 w-4 accent-cyan-400" />
-                    <span>{VARIABLE_LABELS[name]}</span>
-                  </label>
-                  {variable ? (
-                    <>
-                      <NumberField label="Lower" value={variable.lower} step={step} onChange={(v) => updateVariable(name, { lower: v })} />
-                      <NumberField label="Upper" value={variable.upper} step={step} onChange={(v) => updateVariable(name, { upper: v })} />
-                      <SelectField<DemandDirection> label="Harder when"
-                        value={variable.demand_direction ?? DEFAULT_DEMAND_DIRECTION[name]}
-                        options={[{ value: "increasing", label: "Higher" }, { value: "decreasing", label: "Lower" }]}
-                        onChange={(v) => updateVariable(name, { demand_direction: v })} />
-                      <NumberField label="Weight" value={variable.demand_weight ?? 1} min={0.1} max={10} step={0.1}
-                        onChange={(v) => updateVariable(name, { demand_weight: v })} />
-                    </>
-                  ) : (
-                    <p className="text-sm text-slate-500 md:col-span-4">{blocked ?? "Fixed at the candidate garment value."}</p>
-                  )}
-                </div>
-              );
-            })}
+            {(Object.keys(VARIABLE_DEFAULTS) as DecisionVariableName[]).map(
+              (name) => {
+                const variable = request.variables.find((v) => v.name === name);
+                const blocked = blockedReason(name, request);
+                const { step } = VARIABLE_DEFAULTS[name];
+                return (
+                  <div
+                    key={name}
+                    className="grid items-end gap-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4 md:grid-cols-[16rem_1fr_1fr_10rem_7rem]"
+                  >
+                    <label
+                      className={`flex items-center gap-3 ${
+                        blocked ? "opacity-50" : ""
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(variable)}
+                        disabled={Boolean(blocked)}
+                        onChange={() => toggleVariable(name)}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span>{VARIABLE_LABELS[name]}</span>
+                    </label>
+                    {variable ? (
+                      <>
+                        <NumberField
+                          label="Lower"
+                          value={variable.lower}
+                          step={step}
+                          onChange={(v) =>
+                            updateVariable(name, { lower: v })
+                          }
+                        />
+                        <NumberField
+                          label="Upper"
+                          value={variable.upper}
+                          step={step}
+                          onChange={(v) =>
+                            updateVariable(name, { upper: v })
+                          }
+                        />
+                        <SelectField<DemandDirection>
+                          label="Harder when"
+                          value={
+                            variable.demand_direction ??
+                            DEFAULT_DEMAND_DIRECTION[name]
+                          }
+                          options={[
+                            { value: "increasing", label: "Higher" },
+                            { value: "decreasing", label: "Lower" },
+                          ]}
+                          onChange={(v) =>
+                            updateVariable(name, { demand_direction: v })
+                          }
+                        />
+                        <NumberField
+                          label="Weight"
+                          value={variable.demand_weight ?? 1}
+                          min={0.1}
+                          max={10}
+                          step={0.1}
+                          onChange={(v) =>
+                            updateVariable(name, { demand_weight: v })
+                          }
+                        />
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-500 md:col-span-4">
+                        {blocked ?? "Fixed at the candidate garment value."}
+                      </p>
+                    )}
+                  </div>
+                );
+              },
+            )}
           </div>
         </Section>
 
         <Section title="Objective and constraints">
           <div className="grid gap-5 md:grid-cols-2">
-            <SelectField<ObjectiveName> label="Objective" value={request.objective.metric} options={OBJECTIVE_OPTIONS}
-              onChange={setObjectiveMetric} />
-            <SelectField<Sense> label="Sense" value={request.objective.sense}
+            <SelectField<ObjectiveName>
+              label="Objective"
+              value={request.objective.metric}
+              options={OBJECTIVE_OPTIONS}
+              onChange={setObjectiveMetric}
+            />
+            <SelectField<Sense>
+              label="Sense"
+              value={request.objective.sense}
               disabled={request.objective.metric === "material_demand"}
-              options={[{ value: "minimize", label: "Minimize" }, { value: "maximize", label: "Maximize" }]}
-              onChange={(sense) => update("objective", { ...request.objective, sense })} />
+              options={[
+                { value: "minimize", label: "Minimize" },
+                { value: "maximize", label: "Maximize" },
+              ]}
+              onChange={(sense) =>
+                update("objective", { ...request.objective, sense })
+              }
+            />
           </div>
           {request.objective.metric.endsWith("exceedance_fraction") && (
             <p className="mt-3 text-sm text-amber-300">
-              Exceedance fractions saturate when the threshold is crossed almost everywhere. The
-              degree-hour metrics measure the same thing and keep a gradient.
+              Exceedance fractions saturate when the threshold is crossed almost
+              everywhere. The degree-hour metrics measure the same thing and
+              keep a gradient.
             </p>
           )}
           <div className="mt-5 space-y-3">
             {request.constraints.map((constraint, index) => (
-              <div key={index} className="grid items-end gap-4 md:grid-cols-[1fr_7rem_9rem_9rem_auto]">
-                <SelectField<MetricName> label="Metric" value={constraint.metric} options={METRIC_OPTIONS}
-                  onChange={(metric) => updateConstraint(index, { metric })} />
-                <SelectField<"<=" | ">="> label="Operator" value={constraint.operator}
-                  options={[{ value: "<=", label: "≤" }, { value: ">=", label: "≥" }]}
-                  onChange={(operator) => updateConstraint(index, { operator })} />
-                <NumberField label="Threshold" value={constraint.threshold} step={0.01}
-                  onChange={(threshold) => updateConstraint(index, { threshold })} />
-                <OptionalNumberField label="Scale" value={constraint.scale ?? null}
-                  placeholder={`default ${METRIC_SCALES[constraint.metric]}`} step={0.01} min={0}
+              <div
+                key={index}
+                className="grid items-end gap-4 md:grid-cols-[1fr_7rem_9rem_9rem_auto]"
+              >
+                <SelectField<MetricName>
+                  label="Metric"
+                  value={constraint.metric}
+                  options={METRIC_OPTIONS}
+                  onChange={(metric) => updateConstraint(index, { metric })}
+                />
+                <SelectField<"<=" | ">=">
+                  label="Operator"
+                  value={constraint.operator}
+                  options={[
+                    { value: "<=", label: "≤" },
+                    { value: ">=", label: "≥" },
+                  ]}
+                  onChange={(operator) =>
+                    updateConstraint(index, { operator })
+                  }
+                />
+                <NumberField
+                  label="Threshold"
+                  value={constraint.threshold}
+                  step={0.01}
+                  onChange={(threshold) =>
+                    updateConstraint(index, { threshold })
+                  }
+                />
+                <OptionalNumberField
+                  label="Scale"
+                  value={constraint.scale ?? null}
+                  placeholder={`default ${METRIC_SCALES[constraint.metric]}`}
+                  step={0.01}
+                  min={0}
                   hint="Violation is divided by this before summing."
-                  onChange={(scale) => updateConstraint(index, { scale })} />
-                <button type="button" onClick={() => update("constraints", request.constraints.filter((_, i) => i !== index))}
-                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Remove</button>
+                  onChange={(scale) => updateConstraint(index, { scale })}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    update(
+                      "constraints",
+                      request.constraints.filter((_, i) => i !== index),
+                    )
+                  }
+                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300"
+                >
+                  Remove
+                </button>
               </div>
             ))}
             {request.constraints.length < 6 && (
-              <button type="button"
-                onClick={() => update("constraints", [...request.constraints, { metric: "mean_skin_cooling_c", operator: ">=", threshold: 1, scale: null }])}
-                className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300">Add constraint</button>
+              <button
+                type="button"
+                onClick={() =>
+                  update("constraints", [
+                    ...request.constraints,
+                    {
+                      metric: "mean_skin_cooling_c",
+                      operator: ">=",
+                      threshold: 1,
+                      scale: null,
+                    },
+                  ])
+                }
+                className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
+              >
+                Add constraint
+              </button>
             )}
           </div>
         </Section>
 
         <Section title="Search settings">
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            <NumberField label="Population multiplier" value={request.population_multiplier} min={4} max={30}
-              hint="Population = multiplier × variable count" onChange={(v) => update("population_multiplier", v)} />
-            <NumberField label="Max generations" value={request.max_generations} min={1} max={200} onChange={(v) => update("max_generations", v)} />
-            <NumberField label="Seed" value={request.seed ?? 0} min={0} onChange={(v) => update("seed", v)} />
-            <NumberField label="Convergence tolerance" value={request.convergence_tolerance} min={0.000001} max={1} step={0.00001}
-              hint="Absolute, on the normalised objective." onChange={(v) => update("convergence_tolerance", v)} />
-            <NumberField label="Secondary demand weight" value={request.secondary_demand_weight} min={0} max={1} step={0.001}
-              hint="Tie-breaker towards less demanding garments." onChange={(v) => update("secondary_demand_weight", v)} />
+            <NumberField
+              label="Population multiplier"
+              value={request.population_multiplier}
+              min={4}
+              max={30}
+              hint="Population = multiplier × variable count"
+              onChange={(v) => update("population_multiplier", v)}
+            />
+            <NumberField
+              label="Max generations"
+              value={request.max_generations}
+              min={1}
+              max={200}
+              onChange={(v) => update("max_generations", v)}
+            />
+            <NumberField
+              label="Seed"
+              value={request.seed ?? 0}
+              min={0}
+              onChange={(v) => update("seed", v)}
+            />
+            <NumberField
+              label="Convergence tolerance"
+              value={request.convergence_tolerance}
+              min={0.000001}
+              max={1}
+              step={0.00001}
+              hint="Absolute, on the normalised objective."
+              onChange={(v) => update("convergence_tolerance", v)}
+            />
+            <NumberField
+              label="Secondary demand weight"
+              value={request.secondary_demand_weight}
+              min={0}
+              max={1}
+              step={0.001}
+              hint="Tie-breaker towards less demanding garments."
+              onChange={(v) => update("secondary_demand_weight", v)}
+            />
             {request.requirement_map && variableOptions.length >= 2 && (
-              <NumberField label="Map resolution" value={request.requirement_map.resolution} min={3} max={21}
-                onChange={(resolution) => update("requirement_map", { ...request.requirement_map!, resolution })} />
+              <NumberField
+                label="Map resolution"
+                value={request.requirement_map.resolution}
+                min={3}
+                max={21}
+                onChange={(resolution) =>
+                  update("requirement_map", {
+                    ...request.requirement_map!,
+                    resolution,
+                  })
+                }
+              />
             )}
           </div>
           {variableOptions.length >= 2 && (
             <div className="mt-5 grid gap-5 md:grid-cols-3">
               <label className="flex items-center gap-3 text-sm">
-                <input type="checkbox" checked={Boolean(request.requirement_map)} className="h-4 w-4 accent-cyan-400"
-                  onChange={(e) => update("requirement_map", e.target.checked
-                    ? { x_variable: request.variables[0].name, y_variable: request.variables[1].name, resolution: 11 }
-                    : null)} />
+                <input
+                  type="checkbox"
+                  checked={Boolean(request.requirement_map)}
+                  className="h-4 w-4 accent-cyan-400"
+                  onChange={(e) =>
+                    update(
+                      "requirement_map",
+                      e.target.checked
+                        ? {
+                            x_variable: request.variables[0].name,
+                            y_variable: request.variables[1].name,
+                            resolution: 11,
+                          }
+                        : null,
+                    )
+                  }
+                />
                 Build requirement map
               </label>
               {request.requirement_map && (
                 <>
-                  <SelectField<DecisionVariableName> label="Map x axis" value={request.requirement_map.x_variable} options={variableOptions}
-                    onChange={(x) => update("requirement_map", { ...request.requirement_map!, x_variable: x })} />
-                  <SelectField<DecisionVariableName> label="Map y axis" value={request.requirement_map.y_variable} options={variableOptions}
-                    onChange={(y) => update("requirement_map", { ...request.requirement_map!, y_variable: y })} />
+                  <SelectField<DecisionVariableName>
+                    label="Map x axis"
+                    value={request.requirement_map.x_variable}
+                    options={variableOptions}
+                    onChange={(x) =>
+                      update("requirement_map", {
+                        ...request.requirement_map!,
+                        x_variable: x,
+                      })
+                    }
+                  />
+                  <SelectField<DecisionVariableName>
+                    label="Map y axis"
+                    value={request.requirement_map.y_variable}
+                    options={variableOptions}
+                    onChange={(y) =>
+                      update("requirement_map", {
+                        ...request.requirement_map!,
+                        y_variable: y,
+                      })
+                    }
+                  />
                 </>
               )}
             </div>
           )}
         </Section>
 
+        <Section title="Initialization">
+          <p className="mb-4 max-w-4xl text-sm text-slate-400">
+            Differential evolution starts from a Latin hypercube by default.
+            With a surrogate start, part of the first population is chosen by an
+            accepted surrogate model. Every member is still evaluated by
+            physics, so the reported result is a physics result (ADR 0015). The
+            model&apos;s context must equal this request.
+          </p>
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <SelectField<InitializationStrategy>
+              label="Initial population"
+              value={request.initialization}
+              options={[
+                { value: "latinhypercube", label: "Latin hypercube" },
+                {
+                  value: "surrogate",
+                  label: "Surrogate-proposed + Latin hypercube",
+                },
+              ]}
+              onChange={setInitialization}
+            />
+            {request.initialization === "surrogate" && (
+              <>
+                <SelectField
+                  label="Surrogate model"
+                  value={request.surrogate_model_id ?? ""}
+                  options={
+                    surrogates.length
+                      ? surrogates.map((m) => ({
+                          value: m.id,
+                          label: `${m.name} · ${m.target_mode}`,
+                        }))
+                      : [{ value: "", label: "No accepted model" }]
+                  }
+                  onChange={(id) =>
+                    update("surrogate_model_id", id || null)
+                  }
+                />
+                <SelectField
+                  label="Candidates scored"
+                  value={String(request.surrogate_candidate_count)}
+                  options={[256, 512, 1024, 2048, 4096].map((n) => ({
+                    value: String(n),
+                    label: n.toLocaleString(),
+                  }))}
+                  onChange={(v) =>
+                    update("surrogate_candidate_count", Number(v))
+                  }
+                />
+                <NumberField
+                  label="Surrogate share of population"
+                  value={request.surrogate_init_fraction}
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  hint="The rest is Latin hypercube for diversity."
+                  onChange={(v) => update("surrogate_init_fraction", v)}
+                />
+              </>
+            )}
+          </div>
+          {request.initialization === "surrogate" &&
+            request.surrogate_model_id && (
+              <button
+                type="button"
+                onClick={() => void adoptModelContext()}
+                className="mt-4 rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
+              >
+                Adopt model context (person, garments, window, environment,
+                ranges)
+              </button>
+            )}
+        </Section>
+
         <Section title="Person">
-          <PersonInputFields person={request.person} onChange={(person) => update("person", person)} />
+          <PersonInputFields
+            person={request.person}
+            onChange={(person) => update("person", person)}
+          />
         </Section>
 
         <EnvironmentAssumptionsFields
-          value={request.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS}
+          value={
+            request.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS
+          }
           onChange={(value) => update("environment_assumptions", value)}
         />
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Section title="Control clothing">
-            <MaterialInputFields material={request.control_material} showName enableLibrary
-              onChange={(m) => update("control_material", m)} />
+            <MaterialInputFields
+              material={request.control_material}
+              showName
+              enableLibrary
+              onChange={(m) => update("control_material", m)}
+            />
           </Section>
           <Section title="Candidate garment (fixed fields)">
             <p className="mb-4 text-sm text-slate-400">
-              Overwritten by the search: {variableNames.map((n) => VARIABLE_LABELS[n]).join(", ")}.
+              Overwritten by the search:{" "}
+              {variableNames.map((n) => VARIABLE_LABELS[n]).join(", ")}.
             </p>
-            <MaterialInputFields material={request.base_material} showName enableLibrary
-              onChange={(m) => update("base_material", m)} />
+            <MaterialInputFields
+              material={request.base_material}
+              showName
+              enableLibrary
+              onChange={(m) => update("base_material", m)}
+            />
           </Section>
         </div>
 
         <Section title="Workload estimate">
           {currentEstimate?.data ? (
             <dl className="grid gap-4 text-sm sm:grid-cols-3 lg:grid-cols-4">
-              <Stat label="Population" value={currentEstimate.data.population_size} />
-              <Stat label="Optimizer evaluations" value={currentEstimate.data.optimizer_evaluation_budget} />
-              <Stat label="Map evaluations" value={currentEstimate.data.requirement_map_evaluations} />
-              <Stat label="Corners" value={currentEstimate.data.corner_evaluations} />
-              <Stat label="Sensitivity probes" value={currentEstimate.data.sensitivity_evaluations} />
-              <Stat label="Sample days" value={currentEstimate.data.sample_count} />
-              <Stat label="Thermal simulations (max)" value={currentEstimate.data.thermal_simulation_budget} />
-              <Stat label="Weather requests" value={currentEstimate.data.weather_requests} />
+              <Stat
+                label="Population"
+                value={currentEstimate.data.population_size}
+              />
+              <Stat
+                label="Optimizer evaluations"
+                value={currentEstimate.data.optimizer_evaluation_budget}
+              />
+              <Stat
+                label="Map evaluations"
+                value={currentEstimate.data.requirement_map_evaluations}
+              />
+              <Stat
+                label="Corners"
+                value={currentEstimate.data.corner_evaluations}
+              />
+              <Stat
+                label="Sensitivity probes"
+                value={currentEstimate.data.sensitivity_evaluations}
+              />
+              <Stat
+                label="Sample days"
+                value={currentEstimate.data.sample_count}
+              />
+              <Stat
+                label="Thermal simulations (max)"
+                value={currentEstimate.data.thermal_simulation_budget}
+              />
+              <Stat
+                label="Weather requests"
+                value={currentEstimate.data.weather_requests}
+              />
             </dl>
           ) : currentEstimate?.error ? (
             <p className="text-sm text-amber-300">{currentEstimate.error}</p>
@@ -6052,8 +6806,12 @@ export default function NewOptimizationPage() {
           )}
         </Section>
 
-        <button type="button" onClick={submit} disabled={submitting || Boolean(currentEstimate?.error)}
-          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+        <button
+          type="button"
+          onClick={submit}
+          disabled={submitting || Boolean(currentEstimate?.error)}
+          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+        >
           {submitting ? "Submitting…" : "Start Search"}
         </button>
       </div>
@@ -6061,7 +6819,13 @@ export default function NewOptimizationPage() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
       <h2 className="mb-5 text-xl font-semibold">{title}</h2>
@@ -6073,8 +6837,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
-      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
-      <dd className="mt-2 text-lg font-semibold text-cyan-300">{value.toLocaleString()}</dd>
+      <dt className="text-xs uppercase tracking-wide text-slate-500">
+        {label}
+      </dt>
+      <dd className="mt-2 text-lg font-semibold text-cyan-300">
+        {value.toLocaleString()}
+      </dd>
     </div>
   );
 }
@@ -7264,17 +8032,27 @@ export default function WeatherSimulationPage() {
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { SelectField } from "@/components/forms/select-field";
 import {
-  cancelSurrogateDataset, getSurrogateReportUrl, listSurrogateDatasets,
+  backfillSurrogateAnchors, cancelSurrogateDataset, getSurrogateReportUrl, listSurrogateDatasets,
   listSurrogateModels, trainSurrogateModel,
 } from "@/lib/api-client";
 import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { isUsableModel } from "@/lib/screening";
 import type { MetricName } from "@/types/optimization";
-import type { SurrogateDataset, SurrogateModel } from "@/types/surrogate";
+import type { FeatureSet, SurrogateDataset, SurrogateModel, TargetMode } from "@/types/surrogate";
 
 const ACTIVE_DATASET = new Set(["running", "finalizing"]);
 const ACTIVE_MODEL = new Set(["queued", "training"]);
+const TARGET_MODE_LABELS: Record<TargetMode, string> = {
+  absolute: "Absolute",
+  anchored_residual: "Anchored residual",
+};
+
+function missingAnchors(dataset: SurrogateDataset): number {
+  return Math.max(0, dataset.completed_chunks - dataset.anchored_chunks);
+}
 
 export default function SurrogatePage() {
   const [datasets, setDatasets] = useState<SurrogateDataset[]>([]);
@@ -7282,6 +8060,9 @@ export default function SurrogatePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [backfilling, setBackfilling] = useState<string[]>([]);
+  const [featureSet, setFeatureSet] = useState<FeatureSet>("physics_informed");
+  const [targetMode, setTargetMode] = useState<TargetMode>("anchored_residual");
 
   useEffect(() => {
     let disposed = false;
@@ -7293,7 +8074,12 @@ export default function SurrogatePage() {
         setDatasets(d.items);
         setModels(m.items);
         setError("");
-        if (d.items.some((x) => ACTIVE_DATASET.has(x.status)) || m.items.some((x) => ACTIVE_MODEL.has(x.status))) {
+        const pendingBackfill = d.items.some((x) => backfilling.includes(x.id) && missingAnchors(x) > 0);
+        if (
+          pendingBackfill
+          || d.items.some((x) => ACTIVE_DATASET.has(x.status))
+          || m.items.some((x) => ACTIVE_MODEL.has(x.status))
+        ) {
           timer = window.setTimeout(load, 5000);
         }
       } catch (caught) {
@@ -7305,7 +8091,7 @@ export default function SurrogatePage() {
       disposed = true;
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [revision]);
+  }, [revision, backfilling]);
 
   async function run(id: string, action: () => Promise<unknown>) {
     setBusy(id);
@@ -7319,6 +8105,21 @@ export default function SurrogatePage() {
     }
   }
 
+  function train(dataset: SurrogateDataset) {
+    const suffix = targetMode === "anchored_residual" ? "anchored" : "absolute";
+    return run(dataset.id, () => trainSurrogateModel({
+      name: `${dataset.name} ${suffix} ${featureSet}`,
+      dataset_id: dataset.id,
+      feature_set: featureSet,
+      target_mode: targetMode,
+    }));
+  }
+
+  function backfill(dataset: SurrogateDataset) {
+    setBackfilling((current) => (current.includes(dataset.id) ? current : [...current, dataset.id]));
+    return run(dataset.id, () => backfillSurrogateAnchors(dataset.id));
+  }
+
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
@@ -7327,59 +8128,104 @@ export default function SurrogatePage() {
             <p className="text-sm text-cyan-400">Machine Learning</p>
             <h1 className="mt-2 text-3xl font-bold">Physics-trained Surrogate Models</h1>
             <p className="mt-3 max-w-4xl text-slate-400">
-              Datasets are generated by the physics engine; models are accepted only if leave-one-city and
-              leave-one-season errors meet their thresholds. Outside the training domain, or with a stale or
-              rejected model, results come from physics.
+              Datasets are generated by the physics engine. Anchored-residual models learn the difference to the
+              base garment, whose metrics are simulated once per sample day (ADR 0014). Models are accepted only if
+              leave-one-city and leave-one-season errors meet their thresholds; otherwise results come from physics.
             </p>
           </div>
-          <Link href="/surrogate/sweep" className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950">
-            Quick sweep
-          </Link>
+          <div className="flex gap-3">
+            <Link href="/surrogate/screenings" className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300">
+              Screenings
+            </Link>
+            <Link href="/surrogate/sweep" className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950">
+              Quick sweep
+            </Link>
+          </div>
         </header>
 
         {error && <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
 
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <h2 className="text-lg font-semibold">Training options</h2>
+          <div className="mt-4 grid gap-5 md:grid-cols-3">
+            <SelectField<TargetMode>
+              label="Target"
+              value={targetMode}
+              options={[
+                { value: "anchored_residual", label: "Anchored residual (recommended)" },
+                { value: "absolute", label: "Absolute (Stage 13/14)" },
+              ]}
+              hint="Anchored models need physics anchors on every chunk."
+              onChange={setTargetMode}
+            />
+            <SelectField<FeatureSet>
+              label="Feature set"
+              value={featureSet}
+              options={[
+                { value: "physics_informed", label: "Physics-informed" },
+                { value: "base", label: "Base" },
+              ]}
+              onChange={setFeatureSet}
+            />
+          </div>
+        </section>
+
         <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
           <h2 className="p-5 text-xl font-semibold">Datasets</h2>
-          <table className="w-full min-w-[60rem] text-left text-sm">
+          <table className="w-full min-w-[64rem] text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Name</th><th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3">Chunks</th><th className="px-5 py-3">Rows</th>
-                <th className="px-5 py-3">Physics</th><th className="px-5 py-3">Created</th>
-                <th className="px-5 py-3" />
+                <th className="px-5 py-3">Chunks</th><th className="px-5 py-3">Anchors</th>
+                <th className="px-5 py-3">Rows</th><th className="px-5 py-3">Physics</th>
+                <th className="px-5 py-3">Created</th><th className="px-5 py-3" />
               </tr>
             </thead>
             <tbody>
-              {datasets.map((d) => (
-                <tr key={d.id} className="border-t border-slate-800">
-                  <td className="px-5 py-3">{d.name}<p className="font-mono text-xs text-slate-500">{d.id.slice(0, 8)}</p></td>
-                  <td className="px-5 py-3">{d.status}{d.error_message && <p className="text-xs text-red-300">{d.error_message}</p>}</td>
-                  <td className="px-5 py-3">
-                    {d.completed_chunks} / {d.total_chunks}
-                    {d.failed_chunks > 0 && <span className="ml-2 text-red-300">{d.failed_chunks} failed</span>}
-                  </td>
-                  <td className="px-5 py-3">{d.row_count.toLocaleString()}</td>
-                  <td className="px-5 py-3 font-mono text-xs">{d.model_version}</td>
-                  <td className="px-5 py-3 text-slate-400">{formatRelativeTime(d.created_at)}</td>
-                  <td className="px-5 py-3 text-right">
-                    {(d.status === "completed" || d.status === "partial_completed") && (
-                      <button type="button" disabled={busy === d.id}
-                        onClick={() => run(d.id, () => trainSurrogateModel({ name: `${d.name} model`, dataset_id: d.id }))}
-                        className="rounded-lg border border-cyan-700 px-3 py-1.5 text-cyan-300 disabled:opacity-50">
-                        Train model
-                      </button>
-                    )}
-                    {d.status === "running" && (
-                      <button type="button" disabled={busy === d.id}
-                        onClick={() => run(d.id, () => cancelSurrogateDataset(d.id))}
-                        className="rounded-lg border border-red-800 px-3 py-1.5 text-red-300 disabled:opacity-50">
-                        Cancel
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {datasets.map((d) => {
+                const finished = d.status === "completed" || d.status === "partial_completed";
+                const missing = missingAnchors(d);
+                const anchoredBlocked = targetMode === "anchored_residual" && missing > 0;
+                return (
+                  <tr key={d.id} className="border-t border-slate-800">
+                    <td className="px-5 py-3">{d.name}<p className="font-mono text-xs text-slate-500">{d.id.slice(0, 8)}</p></td>
+                    <td className="px-5 py-3">{d.status}{d.error_message && <p className="text-xs text-red-300">{d.error_message}</p>}</td>
+                    <td className="px-5 py-3">
+                      {d.completed_chunks} / {d.total_chunks}
+                      {d.failed_chunks > 0 && <span className="ml-2 text-red-300">{d.failed_chunks} failed</span>}
+                    </td>
+                    <td className={`px-5 py-3 ${missing > 0 ? "text-amber-300" : "text-emerald-300"}`}>
+                      {d.anchored_chunks} / {d.completed_chunks}
+                    </td>
+                    <td className="px-5 py-3">{d.row_count.toLocaleString()}</td>
+                    <td className="px-5 py-3 font-mono text-xs">{d.model_version}</td>
+                    <td className="px-5 py-3 text-slate-400">{formatRelativeTime(d.created_at)}</td>
+                    <td className="space-x-2 px-5 py-3 text-right">
+                      {finished && missing > 0 && (
+                        <button type="button" disabled={busy === d.id} onClick={() => backfill(d)}
+                          className="rounded-lg border border-amber-700 px-3 py-1.5 text-amber-300 disabled:opacity-50">
+                          {backfilling.includes(d.id) ? "Backfilling…" : "Backfill anchors"}
+                        </button>
+                      )}
+                      {finished && (
+                        <button type="button" disabled={busy === d.id || anchoredBlocked}
+                          title={anchoredBlocked ? "Backfill anchors first" : undefined}
+                          onClick={() => train(d)}
+                          className="rounded-lg border border-cyan-700 px-3 py-1.5 text-cyan-300 disabled:opacity-50">
+                          Train model
+                        </button>
+                      )}
+                      {d.status === "running" && (
+                        <button type="button" disabled={busy === d.id}
+                          onClick={() => run(d.id, () => cancelSurrogateDataset(d.id))}
+                          className="rounded-lg border border-red-800 px-3 py-1.5 text-red-300 disabled:opacity-50">
+                          Cancel
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           {datasets.length === 0 && (
@@ -7391,12 +8237,12 @@ export default function SurrogatePage() {
 
         <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
           <h2 className="p-5 text-xl font-semibold">Models</h2>
-          <table className="w-full min-w-[60rem] text-left text-sm">
+          <table className="w-full min-w-[64rem] text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Name</th><th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3">Leave-one-city MAE</th><th className="px-5 py-3">Created</th>
-                <th className="px-5 py-3" />
+                <th className="px-5 py-3">Target</th><th className="px-5 py-3">Leave-one-city MAE</th>
+                <th className="px-5 py-3">Created</th><th className="px-5 py-3" />
               </tr>
             </thead>
             <tbody>
@@ -7414,6 +8260,7 @@ export default function SurrogatePage() {
                     {m.outdated && <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">outdated – retrain</span>}
                     {m.error_message && <p className="text-xs text-red-300">{m.error_message}</p>}
                   </td>
+                  <td className="px-5 py-3 text-xs">{TARGET_MODE_LABELS[m.target_mode] ?? m.target_mode}</td>
                   <td className="px-5 py-3 text-xs text-slate-300">
                     {Object.entries(m.headline_mae).map(([t, v]) => (
                       <p key={t}>{METRIC_LABELS[t as MetricName] ?? t}: <span className="font-mono">{v?.toFixed(4)}</span></p>
@@ -7427,11 +8274,791 @@ export default function SurrogatePage() {
                         <Link href={`/surrogate/sweep?model=${m.id}`} className="text-cyan-300 underline">Sweep</Link>
                       </>
                     )}
+                    {isUsableModel(m) && (
+                      <Link href={`/surrogate/screenings/new?model=${m.id}`} className="text-cyan-300 underline">Screen</Link>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </section>
+      </div>
+    </main>
+  );
+}
+```
+
+### File: `frontend/src/app/surrogate/screenings/[screeningId]/page.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { Data } from "plotly.js";
+
+import { cancelScreening, getScreening } from "@/lib/api-client";
+import { formatNumber } from "@/lib/format";
+import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import { ROLE_LABELS, TERMINAL_SCREENING, simulationBudget } from "@/lib/screening";
+import type { DecisionVariableName, MetricName } from "@/types/optimization";
+import type {
+  CandidateRole, ScreeningCandidate, ScreeningDetail, ScreeningResult, ScreeningTargetError,
+} from "@/types/surrogate";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+const ROLE_COLORS: Record<CandidateRole, string> = { top: "#22d3ee", audit: "#f59e0b", base: "#f8fafc" };
+
+export default function ScreeningDetailPage() {
+  const { screeningId } = useParams<{ screeningId: string }>();
+  const [detail, setDetail] = useState<ScreeningDetail | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+    async function load() {
+      try {
+        const d = await getScreening(screeningId);
+        if (disposed) return;
+        setDetail(d);
+        setError("");
+        if (!TERMINAL_SCREENING.has(d.status)) timer = window.setTimeout(load, 3000);
+      } catch (caught) {
+        if (disposed) return;
+        setError(caught instanceof Error ? caught.message : "Unable to load screening");
+        timer = window.setTimeout(load, 5000);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [screeningId, revision]);
+
+  async function handleCancel() {
+    setCancelling(true);
+    try {
+      await cancelScreening(screeningId);
+      setRevision((r) => r + 1);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to cancel");
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  if (!detail) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        {error ? <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+               : <p className="text-slate-400">Loading…</p>}
+      </main>
+    );
+  }
+
+  const terminal = TERMINAL_SCREENING.has(detail.status);
+  const result = detail.result;
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/surrogate/screenings" className="hover:text-white">Screenings</Link> / <span className="text-slate-200">{detail.name}</span>
+        </nav>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold">{detail.name}</h1>
+              <p className="mt-1 text-sm text-slate-400">
+                {detail.request.city_ids.join(", ")} · {detail.request.year} · months {detail.request.months.join(", ")} ·{" "}
+                {detail.request.objective.sense} {OBJECTIVE_LABELS[detail.request.objective.metric]}
+              </p>
+            </div>
+            {!terminal && (
+              <button type="button" onClick={handleCancel} disabled={cancelling || Boolean(detail.cancel_requested_at)}
+                className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50">
+                {detail.cancel_requested_at ? "Cancel requested…" : "Cancel"}
+              </button>
+            )}
+          </div>
+          <div className="mt-5 h-3 overflow-hidden rounded-full bg-slate-800">
+            <div className="h-full bg-cyan-400 transition-all" style={{ width: `${detail.progress}%` }} />
+          </div>
+          <p className="mt-2 text-sm text-slate-400">{detail.status} · {detail.stage} · {detail.progress}%</p>
+          {detail.error_message && <p className="mt-3 text-sm text-red-300">{detail.error_message}</p>}
+          {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+        </section>
+
+        {result && <Summary result={result} />}
+        {result && result.warnings.length > 0 && (
+          <section className="rounded-2xl border border-amber-800 bg-amber-950/30 p-6">
+            <h2 className="text-lg font-semibold text-amber-200">Warnings</h2>
+            <ul className="mt-3 list-inside list-disc space-y-2 text-sm text-amber-100">
+              {result.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          </section>
+        )}
+        {result?.recommended && <Recommended result={result} candidate={result.recommended} />}
+        {result && <AgreementPlot result={result} />}
+        {result && <CandidateTable result={result} />}
+        {result && (result.top_errors.length > 0 || result.audit_errors.length > 0) && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <ErrorTable title="Surrogate error on top-k" rows={result.top_errors} />
+            <ErrorTable title="Surrogate error on random audit" rows={result.audit_errors} />
+          </div>
+        )}
+        {result && result.skipped_samples.length > 0 && (
+          <details className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-sm">
+            <summary className="cursor-pointer font-semibold">Excluded sample days ({result.skipped_samples.length})</summary>
+            <ul className="mt-3 space-y-1 text-slate-400">
+              {result.skipped_samples.map((s, i) => (
+                <li key={i}><span className="font-mono text-amber-300">{s.reason_code}</span> {s.city_id} {s.sample_date_local}: {s.message}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Summary({ result }: { result: ScreeningResult }) {
+  const budget = simulationBudget(result);
+  const cards: [string, string][] = [
+    ["Sample days (in domain / total)", `${result.in_domain_sample_count} / ${result.sample_count}`],
+    ["Valid materials", `${result.valid_material_count} (${result.rejected_material_count} impossible)`],
+    ["Surrogate-feasible", String(result.surrogate_feasible_count)],
+    ["Physics simulations used", budget.used.toLocaleString()],
+    ["Full-physics equivalent", budget.full.toLocaleString()],
+    ["Saving", budget.ratio === null ? "—" : `${budget.ratio.toFixed(1)}×`],
+    ["Top-k rank agreement (Spearman)", formatNumber(result.top_k_spearman, 2)],
+    ["Surrogate rank 1 confirmed", result.top1_confirmed === null ? "—" : result.top1_confirmed ? "yes" : "no"],
+  ];
+  return (
+    <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {cards.map(([label, value]) => (
+        <div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <p className="text-sm text-slate-400">{label}</p>
+          <p className="mt-2 text-xl font-semibold text-cyan-300">{value}</p>
+        </div>
+      ))}
+      <p className="text-xs text-slate-500 md:col-span-2 lg:col-span-4">
+        target mode {result.target_mode} · ranking {result.ranking} · prediction {result.prediction_seconds.toFixed(2)} s ·
+        physics {result.physics_seconds.toFixed(1)} s · model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 12)}…
+      </p>
+    </section>
+  );
+}
+
+function usedMetrics(result: ScreeningResult): MetricName[] {
+  const metrics = new Set<MetricName>(result.constraints.map((c) => c.metric));
+  if (result.objective.metric !== "material_demand") metrics.add(result.objective.metric);
+  return [...metrics];
+}
+
+function Recommended({ result, candidate }: { result: ScreeningResult; candidate: ScreeningCandidate }) {
+  return (
+    <section className={`rounded-2xl border p-6 ${candidate.physics_feasible ? "border-emerald-800 bg-emerald-950/30" : "border-red-800 bg-red-950/30"}`}>
+      <p className="text-sm uppercase tracking-wide opacity-70">Recommended (physics rank 1)</p>
+      <p className="mt-1 text-lg">
+        {Object.entries(candidate.parameters).map(([k, v]) => `${VARIABLE_LABELS[k as DecisionVariableName] ?? k} = ${v.toFixed(3)}`).join(" · ")}
+      </p>
+      <p className="mt-2 text-sm text-slate-300">
+        {candidate.physics_feasible ? "Satisfies all constraints in physics." : "No verified candidate satisfies the constraints; this one has the smallest violation."}
+        {" "}Surrogate rank {candidate.surrogate_rank ?? "—"}.
+      </p>
+      <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        {usedMetrics(result).map((m) => (
+          <div key={m}>
+            <dt className="text-slate-400">{METRIC_LABELS[m]}</dt>
+            <dd className="mt-1 font-mono">physics {formatNumber(candidate.physics?.[m], 3)} · surrogate {formatNumber(candidate.surrogate[m]?.value, 3)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function AgreementPlot({ result }: { result: ScreeningResult }) {
+  const metric = result.objective.metric;
+  if (metric === "material_demand" || result.candidates.every((c) => c.physics === null)) return null;
+
+  const roles: CandidateRole[] = ["top", "audit", "base"];
+  const traces: Data[] = roles.map((role) => {
+    const cs = result.candidates.filter((c) => c.role === role && c.physics !== null && c.surrogate[metric]);
+    return {
+      type: "scatter", mode: "markers", name: ROLE_LABELS[role],
+      x: cs.map((c) => c.surrogate[metric].value),
+      y: cs.map((c) => c.physics![metric]),
+      error_x: {
+        type: "data", symmetric: false,
+        array: cs.map((c) => c.surrogate[metric].upper - c.surrogate[metric].value),
+        arrayminus: cs.map((c) => c.surrogate[metric].value - c.surrogate[metric].lower),
+      },
+      marker: { color: ROLE_COLORS[role], size: 10 },
+    };
+  });
+  const values = result.candidates.flatMap((c) =>
+    c.physics ? [c.physics[metric], c.surrogate[metric]?.lower ?? c.physics[metric], c.surrogate[metric]?.upper ?? c.physics[metric]] : [],
+  );
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  traces.push({ type: "scatter", mode: "lines", name: "y = x", x: [low, high], y: [low, high],
+    line: { color: "#64748b", dash: "dash" }, hoverinfo: "skip" });
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
+      <h2 className="mb-4 text-xl font-semibold">Surrogate vs physics: {METRIC_LABELS[metric]}</h2>
+      <Plot data={traces}
+        layout={{
+          autosize: true, height: 440, paper_bgcolor: "#0f172a", plot_bgcolor: "#0f172a",
+          font: { color: "#cbd5e1" }, margin: { l: 65, r: 30, t: 20, b: 60 },
+          xaxis: { title: { text: "Surrogate (aggregated interval)" }, gridcolor: "#334155" },
+          yaxis: { title: { text: "Physics" }, gridcolor: "#334155" },
+          legend: { orientation: "h", y: -0.25 },
+        }}
+        config={{ responsive: true, displaylogo: false }} useResizeHandler style={{ width: "100%", height: "100%" }} />
+    </section>
+  );
+}
+
+function CandidateTable({ result }: { result: ScreeningResult }) {
+  const parameterNames = Object.keys(result.candidates[0]?.parameters ?? {});
+  const metrics = usedMetrics(result);
+  return (
+    <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <h2 className="text-xl font-semibold">Verified candidates</h2>
+      <table className="mt-4 w-full min-w-[64rem] text-left text-sm">
+        <thead className="border-b border-slate-700 text-slate-400">
+          <tr>
+            <th className="px-3 py-2">Role</th><th className="px-3 py-2">Surrogate rank</th><th className="px-3 py-2">Physics rank</th>
+            {parameterNames.map((p) => <th key={p} className="px-3 py-2">{VARIABLE_LABELS[p as DecisionVariableName] ?? p}</th>)}
+            {metrics.map((m) => <th key={m} className="px-3 py-2">{METRIC_LABELS[m]}<span className="block text-xs">surrogate [interval] / physics</span></th>)}
+            <th className="px-3 py-2">Feasible (S / P)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.candidates.map((c) => (
+            <tr key={`${c.role}-${c.material_index}`} className={`border-b border-slate-800 ${c.physics_rank === 1 ? "bg-emerald-950/30" : ""}`}>
+              <td className="px-3 py-2" style={{ color: ROLE_COLORS[c.role] }}>{ROLE_LABELS[c.role]}</td>
+              <td className="px-3 py-2">{c.surrogate_rank ?? "—"}</td>
+              <td className="px-3 py-2">{c.physics_rank ?? "—"}</td>
+              {parameterNames.map((p) => <td key={p} className="px-3 py-2 font-mono">{c.parameters[p]?.toFixed(3)}</td>)}
+              {metrics.map((m) => {
+                const s = c.surrogate[m];
+                return (
+                  <td key={m} className="px-3 py-2 font-mono text-xs">
+                    {s ? `${s.value.toFixed(3)} [${s.lower.toFixed(3)}, ${s.upper.toFixed(3)}]` : "—"}
+                    <span className={`block ${c.inside_interval?.[m] === false ? "text-amber-300" : "text-emerald-300"}`}>
+                      {formatNumber(c.physics?.[m], 3)}
+                    </span>
+                  </td>
+                );
+              })}
+              <td className="px-3 py-2">
+                {c.surrogate_feasible ? "yes" : "no"} / {c.physics_feasible === null ? "—" : c.physics_feasible ? "yes" : "no"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function ErrorTable({ title, rows }: { title: string; rows: ScreeningTargetError[] }) {
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {rows.length === 0 ? <p className="mt-3 text-sm text-slate-500">No rows.</p> : (
+        <table className="mt-3 w-full text-left text-sm">
+          <thead className="border-b border-slate-700 text-slate-400">
+            <tr><th className="px-3 py-2">Target</th><th className="px-3 py-2">n</th><th className="px-3 py-2">MAE</th>
+              <th className="px-3 py-2">Max |error|</th><th className="px-3 py-2">Coverage</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.target} className="border-b border-slate-800">
+                <td className="px-3 py-2">{METRIC_LABELS[r.target] ?? r.target}</td>
+                <td className="px-3 py-2">{r.count}</td>
+                <td className="px-3 py-2 font-mono">{r.mae.toFixed(4)}</td>
+                <td className="px-3 py-2 font-mono">{r.max_abs_error.toFixed(4)}</td>
+                <td className="px-3 py-2 font-mono">{(r.interval_coverage * 100).toFixed(0)} %</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+```
+
+### File: `frontend/src/app/surrogate/screenings/new/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+
+import { NumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import {
+  createScreening, estimateScreening, getCities, getSurrogateModel, listSurrogateModels,
+} from "@/lib/api-client";
+import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import type { DecisionVariable, MetricConstraint, MetricName, ObjectiveName, Sense } from "@/types/optimization";
+import type { City } from "@/types/simulation";
+import type {
+  RankingRule, ScreeningCreate, ScreeningEstimate, SurrogateModel, SurrogateModelDetail,
+} from "@/types/surrogate";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function defaultRequest(d: SurrogateModelDetail): ScreeningCreate {
+  const metric = d.targets[0];
+  return {
+    name: `${d.name} screening`,
+    model_id: d.id,
+    city_ids: d.training_cities.length ? d.training_cities.slice(0, 3) : ["dubai"],
+    year: d.year,
+    months: d.months.includes(7) ? [7] : [d.months[0]],
+    sample_days_per_month: 3,
+    variables: d.variables.map((v) => ({ ...v })),
+    material_count: 1024,
+    seed: 0,
+    objective: { metric, sense: defaultSense(metric) },
+    constraints: [],
+    ranking: "pessimistic",
+    top_k: 10,
+    audit_count: 8,
+    physics_verify: true,
+  };
+}
+
+export default function NewScreeningPage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-slate-950 p-10 text-slate-400">Loading…</main>}>
+      <NewScreeningContent />
+    </Suspense>
+  );
+}
+
+function NewScreeningContent() {
+  const router = useRouter();
+  const requested = useSearchParams().get("model");
+  const [models, setModels] = useState<SurrogateModel[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [modelId, setModelId] = useState<string | null>(requested);
+  const [detail, setDetail] = useState<SurrogateModelDetail | null>(null);
+  const [cities, setCities] = useState<City[]>([]);
+  const [request, setRequest] = useState<ScreeningCreate | null>(null);
+  const [estimate, setEstimate] = useState<{ key: string; data: ScreeningEstimate | null; error: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    Promise.all([listSurrogateModels(), getCities()])
+      .then(([modelList, cityList]) => {
+        if (disposed) return;
+        const usable = modelList.items.filter(isUsableModel);
+        setModels(usable);
+        setCities(cityList);
+        setModelId((current) => current ?? usable[0]?.id ?? null);
+        setModelsLoaded(true);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load");
+      });
+    return () => { disposed = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!modelId) return;
+    let disposed = false;
+    getSurrogateModel(modelId)
+      .then((d) => {
+        if (disposed) return;
+        setDetail(d);
+        setRequest(defaultRequest(d));
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load model");
+      });
+    return () => { disposed = true; };
+  }, [modelId]);
+
+  const requestKey = request ? JSON.stringify(request) : "";
+
+  useEffect(() => {
+    if (!request) return;
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      estimateScreening(request)
+        .then((data) => { if (!disposed) setEstimate({ key: requestKey, data, error: "" }); })
+        .catch((caught: unknown) => {
+          if (!disposed) {
+            setEstimate({ key: requestKey, data: null, error: caught instanceof Error ? caught.message : "Estimate failed" });
+          }
+        });
+    }, 400);
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [request, requestKey]);
+
+  function update<K extends keyof ScreeningCreate>(key: K, value: ScreeningCreate[K]) {
+    setRequest((current) => (current ? { ...current, [key]: value } : current));
+  }
+
+  if (modelsLoaded && models.length === 0) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        <p className="text-amber-300">
+          No accepted, current surrogate model is available. Train one on <Link href="/surrogate" className="underline">Surrogate models</Link>.
+        </p>
+      </main>
+    );
+  }
+
+  if (!detail || !request) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        {error ? <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+               : <p className="text-slate-400">Loading…</p>}
+      </main>
+    );
+  }
+
+  const variables = request.variables ?? detail.variables;
+  const modelRange = new Map(detail.variables.map((v) => [v.name, v]));
+  const metricOptions = detail.targets.map((t) => ({ value: t, label: METRIC_LABELS[t] }));
+  const objectiveOptions: { value: ObjectiveName; label: string }[] = [
+    ...metricOptions,
+    { value: "material_demand", label: OBJECTIVE_LABELS.material_demand },
+  ];
+  const currentEstimate = estimate?.key === requestKey ? estimate : null;
+
+  function updateVariable(name: string, patch: Partial<DecisionVariable>) {
+    update("variables", variables.map((v) => (v.name === name ? { ...v, ...patch } : v)));
+  }
+
+  function updateConstraint(index: number, patch: Partial<MetricConstraint>) {
+    update("constraints", request!.constraints.map((c, i) => (i === index ? { ...c, ...patch } : c)));
+  }
+
+  function toggleCity(cityId: string) {
+    const selected = request!.city_ids.includes(cityId);
+    const next = selected ? request!.city_ids.filter((c) => c !== cityId) : [...request!.city_ids, cityId];
+    if (next.length > 0 && next.length <= 20) update("city_ids", next);
+  }
+
+  function toggleMonth(month: number) {
+    const months = request!.months.includes(month)
+      ? request!.months.filter((m) => m !== month)
+      : [...request!.months, month].sort((a, b) => a - b);
+    if (months.length > 0) update("months", months);
+  }
+
+  async function submit() {
+    if (!request) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const screening = await createScreening(request);
+      router.push(`/surrogate/screenings/${screening.id}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to create screening");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/surrogate/screenings" className="hover:text-white">Screenings</Link> / <span className="text-slate-200">New</span>
+        </nav>
+        <header>
+          <h1 className="text-3xl font-bold">New Surrogate Screening</h1>
+          <p className="mt-2 max-w-4xl text-slate-400">
+            The context (person, garments, exposure window, environment) is fixed by the model. Sample days outside
+            the training domain are excluded. Only physics-verified candidates can be recommended.
+          </p>
+        </header>
+
+        {error && <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+
+        <Section title="Model and scenario">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <SelectField label="Model" value={modelId ?? ""}
+              options={models.map((m) => ({ value: m.id, label: `${m.name} · ${m.target_mode}` }))}
+              onChange={setModelId} />
+            <label className="block md:col-span-2">
+              <span className="mb-2 block text-sm text-slate-300">Name</span>
+              <input value={request.name} onChange={(e) => update("name", e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+            </label>
+            <NumberField label="Weather year" value={request.year} min={1940} max={2100}
+              hint={request.year === detail.year ? "Training year" : `Model trained on ${detail.year}; temporal extrapolation`}
+              onChange={(v) => update("year", v)} />
+            <NumberField label="Sample days / month" value={request.sample_days_per_month} min={1} max={10}
+              onChange={(v) => update("sample_days_per_month", v)} />
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2">
+            {MONTHS.map((label, index) => {
+              const month = index + 1;
+              const active = request.months.includes(month);
+              return (
+                <button key={label} type="button" aria-pressed={active} onClick={() => toggleMonth(month)}
+                  className={`rounded-lg border px-3 py-1.5 text-sm ${active ? "border-cyan-400 bg-cyan-950 text-cyan-200" : "border-slate-700 text-slate-400"}`}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section title={`Cities (${request.city_ids.length} selected, max 20)`}>
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {cities.map((city) => {
+              const active = request.city_ids.includes(city.id);
+              const trained = detail.training_cities.includes(city.id);
+              return (
+                <button key={city.id} type="button" aria-pressed={active} onClick={() => toggleCity(city.id)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm ${active ? "border-cyan-400 bg-cyan-950" : "border-slate-700 bg-slate-950"}`}>
+                  {city.name}
+                  <span className={`block text-xs ${trained ? "text-emerald-400" : "text-amber-400"}`}>
+                    {trained ? "trained" : "not in training set"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section title="Material space">
+          <div className="grid gap-5 md:grid-cols-3">
+            <SelectField label="Materials (Sobol, power of two)" value={String(request.material_count)}
+              options={MATERIAL_COUNT_OPTIONS.map((n) => ({ value: String(n), label: n.toLocaleString() }))}
+              onChange={(v) => update("material_count", Number(v))} />
+            <NumberField label="Seed" value={request.seed} min={0} onChange={(v) => update("seed", v)} />
+          </div>
+          <div className="mt-5 space-y-3">
+            {variables.map((v) => {
+              const range = modelRange.get(v.name);
+              return (
+                <div key={v.name} className="grid items-end gap-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4 md:grid-cols-[16rem_1fr_1fr]">
+                  <p className="text-sm">
+                    {VARIABLE_LABELS[v.name] ?? v.name}
+                    {range && <span className="block text-xs text-slate-500">model range {range.lower}–{range.upper}</span>}
+                  </p>
+                  <NumberField label="Lower" value={v.lower} step={0.01} min={range?.lower} max={range?.upper}
+                    onChange={(lower) => updateVariable(v.name, { lower })} />
+                  <NumberField label="Upper" value={v.upper} step={0.01} min={range?.lower} max={range?.upper}
+                    onChange={(upper) => updateVariable(v.name, { upper })} />
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section title="Objective and constraints">
+          <div className="grid gap-5 md:grid-cols-2">
+            <SelectField<ObjectiveName> label="Objective" value={request.objective.metric} options={objectiveOptions}
+              onChange={(metric) => update("objective", {
+                metric, sense: metric === "material_demand" ? "minimize" : defaultSense(metric),
+              })} />
+            <SelectField<Sense> label="Sense" value={request.objective.sense}
+              disabled={request.objective.metric === "material_demand"}
+              options={[{ value: "minimize", label: "Minimize" }, { value: "maximize", label: "Maximize" }]}
+              onChange={(sense) => update("objective", { ...request.objective, sense })} />
+          </div>
+          <div className="mt-5 space-y-3">
+            {request.constraints.map((constraint, index) => (
+              <div key={index} className="grid items-end gap-4 md:grid-cols-[1fr_7rem_9rem_auto]">
+                <SelectField<MetricName> label="Metric" value={constraint.metric} options={metricOptions}
+                  onChange={(metric) => updateConstraint(index, { metric })} />
+                <SelectField<"<=" | ">="> label="Operator" value={constraint.operator}
+                  options={[{ value: "<=", label: "≤" }, { value: ">=", label: "≥" }]}
+                  onChange={(operator) => updateConstraint(index, { operator })} />
+                <NumberField label="Threshold" value={constraint.threshold} step={0.01}
+                  onChange={(threshold) => updateConstraint(index, { threshold })} />
+                <button type="button" onClick={() => update("constraints", request.constraints.filter((_, i) => i !== index))}
+                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300">Remove</button>
+              </div>
+            ))}
+            {request.constraints.length < 6 && (
+              <button type="button"
+                onClick={() => update("constraints", [...request.constraints,
+                  { metric: detail.targets[0], operator: "<=", threshold: 1, scale: null }])}
+                className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300">Add constraint</button>
+            )}
+          </div>
+        </Section>
+
+        <Section title="Ranking and verification">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <SelectField<RankingRule> label="Ranking" value={request.ranking}
+              options={[
+                { value: "pessimistic", label: "Pessimistic (unfavourable interval bound)" },
+                { value: "point", label: "Point prediction" },
+              ]}
+              onChange={(ranking) => update("ranking", ranking)} />
+            <NumberField label="Top-k verified" value={request.top_k} min={1} max={50}
+              onChange={(v) => update("top_k", v)} />
+            <NumberField label="Random audit" value={request.audit_count} min={0} max={50}
+              hint="Measures surrogate error outside the top-k." onChange={(v) => update("audit_count", v)} />
+            <label className="flex items-center gap-3 text-sm">
+              <input type="checkbox" checked={request.physics_verify} className="h-4 w-4 accent-cyan-400"
+                onChange={(e) => update("physics_verify", e.target.checked)} />
+              Verify with physics
+            </label>
+          </div>
+          {!request.physics_verify && (
+            <p className="mt-3 text-sm text-amber-300">Without verification the result is surrogate-only and has no recommendation.</p>
+          )}
+        </Section>
+
+        <Section title="Workload estimate">
+          {currentEstimate?.data ? (
+            <dl className="grid gap-4 text-sm sm:grid-cols-3 lg:grid-cols-4">
+              <Stat label="Sample days" value={currentEstimate.data.sample_count} />
+              <Stat label="Valid materials" value={currentEstimate.data.valid_material_count} />
+              <Stat label="Surrogate predictions" value={currentEstimate.data.prediction_rows} />
+              <Stat label="Context simulations" value={currentEstimate.data.context_simulations} />
+              <Stat label="Verification simulations" value={currentEstimate.data.verification_simulations} />
+              <Stat label="Full-physics equivalent" value={currentEstimate.data.full_physics_equivalent_simulations} />
+            </dl>
+          ) : currentEstimate?.error ? (
+            <p className="text-sm text-amber-300">{currentEstimate.error}</p>
+          ) : (
+            <p className="text-sm text-slate-400">Calculating…</p>
+          )}
+        </Section>
+
+        <button type="button" onClick={submit} disabled={submitting || Boolean(currentEstimate?.error)}
+          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+          {submitting ? "Submitting…" : "Start screening"}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <h2 className="mb-5 text-xl font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-2 text-lg font-semibold text-cyan-300">{value.toLocaleString()}</dd>
+    </div>
+  );
+}
+```
+
+### File: `frontend/src/app/surrogate/screenings/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { listScreenings } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/relative-time";
+import { TERMINAL_SCREENING } from "@/lib/screening";
+import type { Screening } from "@/types/surrogate";
+
+export default function ScreeningListPage() {
+  const [items, setItems] = useState<Screening[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+    async function load() {
+      try {
+        const response = await listScreenings();
+        if (disposed) return;
+        setItems(response.items);
+        setError("");
+        if (response.items.some((s) => !TERMINAL_SCREENING.has(s.status))) timer = window.setTimeout(load, 5000);
+      } catch (caught) {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load screenings");
+      } finally {
+        if (!disposed) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <nav className="mb-4 text-sm text-slate-400">
+          <Link href="/surrogate" className="hover:text-white">Surrogate models</Link> / <span className="text-slate-200">Screenings</span>
+        </nav>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold">Surrogate Screenings</h1>
+            <p className="mt-2 max-w-3xl text-slate-400">
+              Rank a material space with the surrogate, then verify the top candidates, a random audit set and the
+              base garment with physics. Recommendations are taken from physics results only (ADR 0015).
+            </p>
+          </div>
+          <Link href="/surrogate/screenings/new" className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950">
+            New screening
+          </Link>
+        </header>
+
+        {error && <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+
+        <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-5 py-4">Name</th><th className="px-5 py-4">Status</th>
+                <th className="px-5 py-4">Progress</th><th className="px-5 py-4">Model</th><th className="px-5 py-4">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((s) => (
+                <tr key={s.id} className="border-t border-slate-800">
+                  <td className="px-5 py-4">
+                    <Link href={`/surrogate/screenings/${s.id}`} className="text-cyan-300 hover:underline">{s.name}</Link>
+                    <p className="font-mono text-xs text-slate-500">{s.id.slice(0, 8)}</p>
+                  </td>
+                  <td className="px-5 py-4">{s.status}<p className="text-xs text-slate-500">{s.stage}</p></td>
+                  <td className="px-5 py-4">{s.progress}%</td>
+                  <td className="px-5 py-4 font-mono text-xs">{s.model_id?.slice(0, 8) ?? "—"}</td>
+                  <td className="px-5 py-4 text-slate-400">{formatRelativeTime(s.created_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loading && <div className="p-10 text-center text-slate-400">Loading…</div>}
+          {!loading && items.length === 0 && <div className="p-10 text-center text-slate-400">No screenings yet.</div>}
         </section>
       </div>
     </main>
@@ -7450,24 +9077,42 @@ import { Suspense, useEffect, useState } from "react";
 import type { Data } from "plotly.js";
 
 import { SelectField } from "@/components/forms/select-field";
-import { getCities, getSurrogateModel, listSurrogateModels, predictSurrogate } from "@/lib/api-client";
+import {
+  getCities,
+  getSurrogateModel,
+  listSurrogateModels,
+  predictSurrogate,
+} from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
-import type { SurrogateModel, SurrogateModelDetail, SurrogatePredictResponse } from "@/types/surrogate";
+import type {
+  SurrogateModel,
+  SurrogateModelDetail,
+  SurrogatePredictResponse,
+} from "@/types/surrogate";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
 const SWEEP_POINTS = 41;
 const DEBOUNCE_MS = 300;
 
 function linspace(lower: number, upper: number, count: number): number[] {
-  return Array.from({ length: count }, (_, i) => lower + ((upper - lower) * i) / (count - 1));
+  return Array.from(
+    { length: count },
+    (_, i) => lower + ((upper - lower) * i) / (count - 1),
+  );
 }
 
 export default function SurrogateSweepPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-slate-950 p-10 text-slate-400">Loading…</main>}>
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-slate-950 p-10 text-slate-400">
+          Loading…
+        </main>
+      }
+    >
       <SweepContent />
     </Suspense>
   );
@@ -7484,8 +9129,14 @@ function SweepContent() {
   const [parameters, setParameters] = useState<Record<string, number>>({});
   const [sweepVariable, setSweepVariable] = useState("");
   const [target, setTarget] = useState<MetricName>("mean_skin_cooling_c");
-  const [prediction, setPrediction] = useState<{ key: string; data: SurrogatePredictResponse } | null>(null);
-  const [verification, setVerification] = useState<{ key: string; data: SurrogatePredictResponse } | null>(null);
+  const [prediction, setPrediction] = useState<{
+    key: string;
+    data: SurrogatePredictResponse;
+  } | null>(null);
+  const [verification, setVerification] = useState<{
+    key: string;
+    data: SurrogatePredictResponse;
+  } | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
 
@@ -7494,13 +9145,29 @@ function SweepContent() {
     Promise.all([listSurrogateModels(), getCities()])
       .then(([modelList, cityList]) => {
         if (disposed) return;
-        const usable = modelList.items.filter((m) => m.status === "completed" && !m.outdated);
+        const usable = modelList.items.filter(
+          (m) => m.status === "completed" && !m.outdated,
+        );
         setModels(usable);
         setCities(cityList);
-        setSelectedId((current) => current ?? usable.find((m) => m.accepted)?.id ?? usable[0]?.id ?? null);
+        setSelectedId(
+          (current) =>
+            current ??
+            usable.find((m) => m.accepted)?.id ??
+            usable[0]?.id ??
+            null,
+        );
       })
-      .catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load"); });
-    return () => { disposed = true; };
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to load",
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -7513,18 +9180,44 @@ function SweepContent() {
         setParameters(d.base_parameters);
         setCityId(d.training_cities[0] ?? "");
         const month = d.months.includes(7) ? 7 : d.months[0];
-        setSampleDate(`${d.year}-${String(month).padStart(2, "0")}-15`);
+        setSampleDate(
+          `${d.year}-${String(month).padStart(2, "0")}-15`,
+        );
         setSweepVariable(d.variables[0]?.name ?? "");
         setTarget(d.targets[0]);
       })
-      .catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load model"); });
-    return () => { disposed = true; };
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Unable to load model",
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+    };
   }, [selectedId]);
 
-  const requestKey = detail && cityId && sampleDate
-    ? JSON.stringify({ model: detail.id, cityId, sampleDate, parameters, sweepVariable })
+  const requestKey =
+    detail && cityId && sampleDate
+      ? JSON.stringify({
+          model: detail.id,
+          cityId,
+          sampleDate,
+          parameters,
+          sweepVariable,
+        })
+      : "";
+  const pointKey = detail
+    ? JSON.stringify({
+        model: detail.id,
+        cityId,
+        sampleDate,
+        parameters,
+      })
     : "";
-  const pointKey = detail ? JSON.stringify({ model: detail.id, cityId, sampleDate, parameters }) : "";
 
   useEffect(() => {
     if (!detail || !requestKey) return;
@@ -7532,16 +9225,39 @@ function SweepContent() {
     const timer = window.setTimeout(() => {
       const variable = detail.variables.find((v) => v.name === sweepVariable);
       const sweep = variable
-        ? linspace(variable.lower, variable.upper, SWEEP_POINTS).map((x) => ({ ...parameters, [variable.name]: x }))
+        ? linspace(variable.lower, variable.upper, SWEEP_POINTS).map((x) => ({
+            ...parameters,
+            [variable.name]: x,
+          }))
         : [];
       predictSurrogate({
-        model_id: detail.id, city_id: cityId, sample_date: sampleDate,
-        materials: [parameters, ...sweep], mode: "surrogate", physics_fallback: false,
+        model_id: detail.id,
+        city_id: cityId,
+        sample_date: sampleDate,
+        materials: [parameters, ...sweep],
+        mode: "surrogate",
+        physics_fallback: false,
       })
-        .then((data) => { if (!disposed) { setPrediction({ key: requestKey, data }); setError(""); } })
-        .catch((caught: unknown) => { if (!disposed) setError(caught instanceof Error ? caught.message : "Prediction failed"); });
+        .then((data) => {
+          if (!disposed) {
+            setPrediction({ key: requestKey, data });
+            setError("");
+          }
+        })
+        .catch((caught: unknown) => {
+          if (!disposed) {
+            setError(
+              caught instanceof Error
+                ? caught.message
+                : "Prediction failed",
+            );
+          }
+        });
     }, DEBOUNCE_MS);
-    return () => { disposed = true; window.clearTimeout(timer); };
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   }, [detail, cityId, sampleDate, parameters, sweepVariable, requestKey]);
 
   async function verify() {
@@ -7549,12 +9265,20 @@ function SweepContent() {
     setVerifying(true);
     try {
       const data = await predictSurrogate({
-        model_id: detail.id, city_id: cityId, sample_date: sampleDate,
-        materials: [parameters], mode: "both", physics_fallback: true,
+        model_id: detail.id,
+        city_id: cityId,
+        sample_date: sampleDate,
+        materials: [parameters],
+        mode: "both",
+        physics_fallback: true,
       });
       setVerification({ key: pointKey, data });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Physics verification failed");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Physics verification failed",
+      );
     } finally {
       setVerifying(false);
     }
@@ -7563,62 +9287,152 @@ function SweepContent() {
   const current = prediction?.key === requestKey ? prediction.data : null;
   const point = current?.predictions[0] ?? null;
   const sweep = current?.predictions.slice(1) ?? [];
-  const checked = verification?.key === pointKey ? verification.data.predictions[0] : null;
-  const quantiles = detail ? `${detail.training.lower_quantile * 100}–${detail.training.upper_quantile * 100} %` : "";
+  const checked =
+    verification?.key === pointKey ? verification.data.predictions[0] : null;
+  const quantiles = detail
+    ? `${detail.training.lower_quantile * 100}–${detail.training.upper_quantile * 100} %`
+    : "";
 
   const xs = sweep.map((p) => p.parameters[sweepVariable]);
   const value = (i: number) => sweep[i].surrogate?.[target];
-  const outside = sweep.map((p, i) => ({ p, i })).filter(({ p }) => !p.within_domain);
+  const outside = sweep
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => !p.within_domain);
   const chart: Data[] = [
-    { x: xs, y: sweep.map((_, i) => value(i)?.upper ?? null), type: "scatter", mode: "lines",
-      line: { width: 0 }, showlegend: false, hoverinfo: "skip" },
-    { x: xs, y: sweep.map((_, i) => value(i)?.lower ?? null), type: "scatter", mode: "lines",
-      line: { width: 0 }, fill: "tonexty", fillcolor: "rgba(34,211,238,0.2)", name: `${quantiles} interval` },
-    { x: xs, y: sweep.map((_, i) => value(i)?.value ?? null), type: "scatter", mode: "lines",
-      name: "Surrogate", line: { color: "#22d3ee", width: 3 } },
-    { x: outside.map(({ p }) => p.parameters[sweepVariable]), y: outside.map(({ i }) => value(i)?.value ?? null),
-      type: "scatter", mode: "markers", name: "Outside training domain",
-      marker: { color: "#f59e0b", symbol: "x", size: 9 } },
-    ...(point?.surrogate?.[target] ? [{
-      x: [parameters[sweepVariable]], y: [point.surrogate[target]!.value], type: "scatter" as const,
-      mode: "markers" as const, name: "Current design", marker: { color: "#f8fafc", size: 12 } }] : []),
-    ...(checked?.physics?.[target] !== undefined ? [{
-      x: [parameters[sweepVariable]], y: [checked.physics![target]!], type: "scatter" as const,
-      mode: "markers" as const, name: "Physics (verified)", marker: { color: "#10b981", size: 12, symbol: "diamond" as const} }] : []),
+    {
+      x: xs,
+      y: sweep.map((_, i) => value(i)?.upper ?? null),
+      type: "scatter",
+      mode: "lines",
+      line: { width: 0 },
+      showlegend: false,
+      hoverinfo: "skip",
+    },
+    {
+      x: xs,
+      y: sweep.map((_, i) => value(i)?.lower ?? null),
+      type: "scatter",
+      mode: "lines",
+      line: { width: 0 },
+      fill: "tonexty",
+      fillcolor: "rgba(34,211,238,0.2)",
+      name: `${quantiles} interval`,
+    },
+    {
+      x: xs,
+      y: sweep.map((_, i) => value(i)?.value ?? null),
+      type: "scatter",
+      mode: "lines",
+      name: "Surrogate",
+      line: { color: "#22d3ee", width: 3 },
+    },
+    {
+      x: outside.map(({ p }) => p.parameters[sweepVariable]),
+      y: outside.map(({ i }) => value(i)?.value ?? null),
+      type: "scatter",
+      mode: "markers",
+      name: "Outside training domain",
+      marker: { color: "#f59e0b", symbol: "x", size: 9 },
+    },
+    ...(point?.surrogate?.[target]
+      ? [
+          {
+            x: [parameters[sweepVariable]],
+            y: [point.surrogate[target]!.value],
+            type: "scatter" as const,
+            mode: "markers" as const,
+            name: "Current design",
+            marker: { color: "#f8fafc", size: 12 },
+          },
+        ]
+      : []),
+    ...(checked?.physics?.[target] !== undefined
+      ? [
+          {
+            x: [parameters[sweepVariable]],
+            y: [checked.physics![target]!],
+            type: "scatter" as const,
+            mode: "markers" as const,
+            name: "Physics (verified)",
+            marker: {
+              color: "#10b981",
+              size: 12,
+              symbol: "diamond" as const,
+            },
+          },
+        ]
+      : []),
   ];
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
         <nav className="text-sm text-slate-400">
-          <Link href="/surrogate" className="hover:text-white">Surrogate models</Link> / <span className="text-slate-200">Quick sweep</span>
+          <Link href="/surrogate" className="hover:text-white">
+            Surrogate models
+          </Link>{" "}
+          / <span className="text-slate-200">Quick sweep</span>
         </nav>
         <h1 className="text-3xl font-bold">Quick Material Sweep</h1>
         <p className="max-w-4xl text-slate-400">
-          Surrogate predictions are approximations. Use &quot;Verify with physics&quot; before reporting a design;
-          conclusions are based on physics results (ADR 0011).
+          Surrogate predictions are approximations. Use &quot;Verify with
+          physics&quot; before reporting a design; conclusions are based on
+          physics results (ADR 0011). Anchored-residual models simulate the
+          control and base garments once per day (cached afterwards).
         </p>
 
-        {error && <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+        {error && (
+          <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
         {current?.warnings.map((w) => (
-          <div key={w} className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">{w}</div>
+          <div
+            key={w}
+            className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200"
+          >
+            {w}
+          </div>
         ))}
 
         <section className="grid gap-5 rounded-2xl border border-slate-800 bg-slate-900 p-6 md:grid-cols-2 lg:grid-cols-4">
-          <SelectField label="Model" value={selectedId ?? ""}
-            options={models.map((m) => ({ value: m.id, label: `${m.name}${m.accepted ? "" : " (rejected)"}${m.stale ? " (stale)" : ""}` }))}
-            onChange={setSelectedId} />
-          <SelectField label="City" value={cityId}
-            options={cities.map((c) => ({ value: c.id, label: `${c.name}${detail?.training_cities.includes(c.id) ? " · trained" : ""}` }))}
-            onChange={setCityId} />
+          <SelectField
+            label="Model"
+            value={selectedId ?? ""}
+            options={models.map((m) => ({
+              value: m.id,
+              label: `${m.name} · ${m.target_mode}${m.accepted ? "" : " (rejected)"}${m.stale ? " (stale)" : ""}`,
+            }))}
+            onChange={setSelectedId}
+          />
+          <SelectField
+            label="City"
+            value={cityId}
+            options={cities.map((c) => ({
+              value: c.id,
+              label: `${c.name}${detail?.training_cities.includes(c.id) ? " · trained" : ""}`,
+            }))}
+            onChange={setCityId}
+          />
           <label className="block">
             <span className="mb-2 block text-sm text-slate-300">Date</span>
-            <input type="date" value={sampleDate} onChange={(e) => setSampleDate(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+            <input
+              type="date"
+              value={sampleDate}
+              onChange={(e) => setSampleDate(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+            />
           </label>
           {detail && (
-            <SelectField<MetricName> label="Target" value={target}
-              options={detail.targets.map((t) => ({ value: t, label: METRIC_LABELS[t] }))} onChange={setTarget} />
+            <SelectField<MetricName>
+              label="Target"
+              value={target}
+              options={detail.targets.map((t) => ({
+                value: t,
+                label: METRIC_LABELS[t],
+              }))}
+              onChange={setTarget}
+            />
           )}
         </section>
 
@@ -7626,22 +9440,43 @@ function SweepContent() {
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-semibold">Design</h2>
             <p className="mt-1 text-sm text-slate-400">
-              Context fixed by the model: start {detail.local_start_hour}:00, {detail.duration_minutes} min exposure.
+              Context fixed by the model: start {detail.local_start_hour}:00,{" "}
+              {detail.duration_minutes} min exposure.
             </p>
             <div className="mt-5 grid gap-6 md:grid-cols-2">
               {detail.variables.map((v) => (
                 <label key={v.name} className="block">
                   <span className="flex justify-between text-sm text-slate-300">
-                    <span>{VARIABLE_LABELS[v.name as DecisionVariableName] ?? v.name}</span>
-                    <span className="font-mono text-cyan-300">{formatNumber(parameters[v.name], 3)}</span>
+                    <span>
+                      {VARIABLE_LABELS[v.name as DecisionVariableName] ??
+                        v.name}
+                    </span>
+                    <span className="font-mono text-cyan-300">
+                      {formatNumber(parameters[v.name], 3)}
+                    </span>
                   </span>
-                  <input type="range" min={v.lower} max={v.upper} step={(v.upper - v.lower) / 200}
+                  <input
+                    type="range"
+                    min={v.lower}
+                    max={v.upper}
+                    step={(v.upper - v.lower) / 200}
                     value={parameters[v.name] ?? v.lower}
-                    onChange={(e) => setParameters((p) => ({ ...p, [v.name]: Number(e.target.value) }))}
-                    className="mt-2 w-full accent-cyan-400" />
+                    onChange={(e) =>
+                      setParameters((p) => ({
+                        ...p,
+                        [v.name]: Number(e.target.value),
+                      }))
+                    }
+                    className="mt-2 w-full accent-cyan-400"
+                  />
                   <span className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                    <input type="radio" name="sweep" checked={sweepVariable === v.name}
-                      onChange={() => setSweepVariable(v.name)} className="accent-cyan-400" />
+                    <input
+                      type="radio"
+                      name="sweep"
+                      checked={sweepVariable === v.name}
+                      onChange={() => setSweepVariable(v.name)}
+                      className="accent-cyan-400"
+                    />
                     sweep this variable
                   </span>
                 </label>
@@ -7655,21 +9490,49 @@ function SweepContent() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="text-xl font-semibold">Current design</h2>
               <div className="flex items-center gap-3 text-xs">
-                <span className={`rounded-full px-2.5 py-1 ${point.within_domain ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}>
-                  {point.within_domain ? "inside training domain" : `outside domain: ${point.out_of_domain_features.join(", ")}`}
+                <span
+                  className={`rounded-full px-2.5 py-1 ${
+                    point.within_domain
+                      ? "bg-emerald-950 text-emerald-300"
+                      : "bg-amber-950 text-amber-300"
+                  }`}
+                >
+                  {point.within_domain
+                    ? "inside training domain"
+                    : `outside domain: ${point.out_of_domain_features.join(", ")}`}
                 </span>
-                <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">source: {point.source}</span>
-                <span className="text-slate-500">{current?.elapsed_ms.toFixed(0)} ms</span>
-                <button type="button" onClick={verify} disabled={verifying}
-                  className="rounded-lg border border-emerald-700 px-3 py-1.5 text-emerald-300 disabled:opacity-50">
+                <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                  source: {point.source}
+                </span>
+                <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                  target: {current?.target_mode}
+                </span>
+                {(current?.context_simulations ?? 0) > 0 && (
+                  <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                    {current?.context_simulations} context simulation(s)
+                  </span>
+                )}
+                <span className="text-slate-500">
+                  {current?.elapsed_ms.toFixed(0)} ms
+                </span>
+                <button
+                  type="button"
+                  onClick={verify}
+                  disabled={verifying}
+                  className="rounded-lg border border-emerald-700 px-3 py-1.5 text-emerald-300 disabled:opacity-50"
+                >
                   {verifying ? "Running physics…" : "Verify with physics"}
                 </button>
               </div>
             </div>
             <table className="mt-4 w-full text-left text-sm">
               <thead className="border-b border-slate-700 text-slate-400">
-                <tr><th className="px-3 py-2">Metric</th><th className="px-3 py-2">Surrogate</th>
-                  <th className="px-3 py-2">{quantiles} interval</th><th className="px-3 py-2">Physics</th></tr>
+                <tr>
+                  <th className="px-3 py-2">Metric</th>
+                  <th className="px-3 py-2">Surrogate</th>
+                  <th className="px-3 py-2">{quantiles} interval</th>
+                  <th className="px-3 py-2">Physics</th>
+                </tr>
               </thead>
               <tbody>
                 {detail.targets.map((t) => {
@@ -7677,14 +9540,26 @@ function SweepContent() {
                   const physics = checked?.physics?.[t];
                   return (
                     <tr key={t} className="border-b border-slate-800">
-                      <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[t]}</td>
-                      <td className="px-3 py-2 font-mono text-cyan-300">{formatNumber(s?.value, 4)}</td>
-                      <td className="px-3 py-2 font-mono text-slate-400">{s ? `${s.lower.toFixed(4)} – ${s.upper.toFixed(4)}` : "—"}</td>
+                      <td className="px-3 py-2 text-slate-300">
+                        {METRIC_LABELS[t]}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-cyan-300">
+                        {formatNumber(s?.value, 4)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-400">
+                        {s
+                          ? `${s.lower.toFixed(4)} – ${s.upper.toFixed(4)}`
+                          : "—"}
+                      </td>
                       <td className="px-3 py-2 font-mono text-emerald-300">
                         {formatNumber(physics, 4)}
-                        {s && physics !== undefined && (physics < s.lower || physics > s.upper) && (
-                          <span className="ml-2 text-amber-300">outside interval</span>
-                        )}
+                        {s &&
+                          physics !== undefined &&
+                          (physics < s.lower || physics > s.upper) && (
+                            <span className="ml-2 text-amber-300">
+                              outside interval
+                            </span>
+                          )}
                       </td>
                     </tr>
                   );
@@ -7697,17 +9572,39 @@ function SweepContent() {
         {sweep.length > 0 && detail && (
           <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
             <h2 className="mb-4 text-xl font-semibold">
-              {METRIC_LABELS[target]} vs {VARIABLE_LABELS[sweepVariable as DecisionVariableName] ?? sweepVariable}
+              {METRIC_LABELS[target]} vs{" "}
+              {VARIABLE_LABELS[sweepVariable as DecisionVariableName] ??
+                sweepVariable}
             </h2>
-            <Plot data={chart}
+            <Plot
+              data={chart}
               layout={{
-                autosize: true, height: 420, paper_bgcolor: "#0f172a", plot_bgcolor: "#0f172a",
-                font: { color: "#cbd5e1" }, margin: { l: 65, r: 30, t: 20, b: 55 },
-                xaxis: { title: { text: VARIABLE_LABELS[sweepVariable as DecisionVariableName] ?? sweepVariable }, gridcolor: "#334155" },
-                yaxis: { title: { text: METRIC_LABELS[target] }, gridcolor: "#334155" },
-                legend: { orientation: "h", y: -0.25 }, hovermode: "x unified",
+                autosize: true,
+                height: 420,
+                paper_bgcolor: "#0f172a",
+                plot_bgcolor: "#0f172a",
+                font: { color: "#cbd5e1" },
+                margin: { l: 65, r: 30, t: 20, b: 55 },
+                xaxis: {
+                  title: {
+                    text:
+                      VARIABLE_LABELS[
+                        sweepVariable as DecisionVariableName
+                      ] ?? sweepVariable,
+                  },
+                  gridcolor: "#334155",
+                },
+                yaxis: {
+                  title: { text: METRIC_LABELS[target] },
+                  gridcolor: "#334155",
+                },
+                legend: { orientation: "h", y: -0.25 },
+                hovermode: "x unified",
               }}
-              config={{ responsive: true, displaylogo: false }} useResizeHandler style={{ width: "100%", height: "100%" }} />
+              config={{ responsive: true, displaylogo: false }}
+              useResizeHandler
+              style={{ width: "100%", height: "100%" }}
+            />
           </section>
         )}
       </div>
@@ -11886,7 +13783,7 @@ import type {
   GlobalBatchDetail,
   GlobalBatchEstimate,
   GlobalCity,
-  CityCheckpointList, 
+  CityCheckpointList,
   GlobalBatchListResponse,
 } from "@/types/global-batch";
 
@@ -11901,8 +13798,14 @@ import type {
 } from "@/types/optimization";
 
 import type {
-  Material, MaterialCreate, MaterialListResponse, SpectrumBandSummary,
-  MaterialVersionListResponse, MaterialUpdate, MaterialVersion, MaterialVersionInput, 
+  Material,
+  MaterialCreate,
+  MaterialListResponse,
+  SpectrumBandSummary,
+  MaterialVersionListResponse,
+  MaterialUpdate,
+  MaterialVersion,
+  MaterialVersionInput,
 } from "@/types/material";
 import type {
   City,
@@ -11915,20 +13818,28 @@ import type {
   WeatherSimulationRequest,
   WeatherSimulationResponse,
   WeatherTimeSeries,
-  MaterialFieldManifest, 
-  ModelMetadata, 
+  MaterialFieldManifest,
+  ModelMetadata,
   ModelParameterManifest,
 } from "@/types/simulation";
 
 import type {
-  Paged, SurrogateDataset, SurrogateModel, SurrogateModelDetail,
-  SurrogatePredictRequest, SurrogatePredictResponse,
+  Paged,
+  Screening,
+  ScreeningCreate,
+  ScreeningDetail,
+  ScreeningEstimate,
+  SurrogateDataset,
+  SurrogateModel,
+  SurrogateModelContext,
+  SurrogateModelDetail,
+  SurrogatePredictRequest,
+  SurrogatePredictResponse,
+  SurrogateTrainingCreate,
 } from "@/types/surrogate";
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8000";
-
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 /**
  * 嘗試從後端回應中取得可讀的錯誤訊息。
@@ -11942,9 +13853,7 @@ async function getErrorMessage(
   response: Response,
   fallbackMessage: string,
 ): Promise<string> {
-  const errorBody: unknown = await response
-    .json()
-    .catch(() => null);
+  const errorBody: unknown = await response.json().catch(() => null);
 
   if (
     typeof errorBody === "object" &&
@@ -11965,8 +13874,12 @@ async function getErrorMessage(
     if (Array.isArray(detail)) {
       return (detail as Array<{ loc?: unknown[]; msg?: string }>)
         .map((item) => {
-          const loc = (item.loc ?? []).filter((part) => part !== "body").join(".");
-          return loc ? `${loc}: ${item.msg}` : String(item.msg ?? JSON.stringify(item));
+          const loc = (item.loc ?? [])
+            .filter((part) => part !== "body")
+            .join(".");
+          return loc
+            ? `${loc}: ${item.msg}`
+            : String(item.msg ?? JSON.stringify(item));
         })
         .join("; ");
     }
@@ -11979,57 +13892,41 @@ async function getErrorMessage(
       return JSON.stringify(detail);
     }
   }
-  
+
   return `${fallbackMessage}：HTTP ${response.status}`;
 }
 
 export async function runSimulation(
   request: SimulationRequest,
 ): Promise<SimulationResponse> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/simulations/run`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/run`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Simulation request failed",
-      ),
+      await getErrorMessage(response, "Simulation request failed"),
     );
   }
 
   return response.json() as Promise<SimulationResponse>;
 }
 
-
 export async function getCities(): Promise<City[]> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/weather/cities`,
-    {
-      cache: "no-store",
-    },
-  );
+  const response = await fetch(`${API_BASE_URL}/api/v1/weather/cities`, {
+    cache: "no-store",
+  });
 
   if (!response.ok) {
-    throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch city list",
-      ),
-    );
+    throw new Error(await getErrorMessage(response, "Failed to fetch city list"));
   }
 
   return response.json() as Promise<City[]>;
 }
-
 
 export async function getWeatherHistory(
   cityId: string,
@@ -12051,10 +13948,7 @@ export async function getWeatherHistory(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch weather history",
-      ),
+      await getErrorMessage(response, "Failed to fetch weather history"),
     );
   }
 
@@ -12077,37 +13971,27 @@ export async function runWeatherSimulation(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Weather simulation failed",
-      ),
+      await getErrorMessage(response, "Weather simulation failed"),
     );
   }
 
   return response.json() as Promise<WeatherSimulationResponse>;
 }
 
-
 export async function createSimulationJob(
   request: WeatherSimulationRequest,
 ): Promise<SimulationJob> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/simulations/jobs`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/jobs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to create simulation job",
-      ),
+      await getErrorMessage(response, "Failed to create simulation job"),
     );
   }
 
@@ -12126,17 +14010,12 @@ export async function getSimulationJob(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch simulation job",
-      ),
+      await getErrorMessage(response, "Failed to fetch simulation job"),
     );
   }
 
   return response.json() as Promise<SimulationJobDetail>;
 }
-
-
 
 export async function getSimulationJobs(
   limit = 20,
@@ -12151,7 +14030,7 @@ export async function getSimulationJobs(
   if (materialVersionId) {
     parameters.set("material_version_id", materialVersionId);
   }
-  
+
   const response = await fetch(
     `${API_BASE_URL}/api/v1/simulations/jobs?${parameters.toString()}`,
     {
@@ -12161,16 +14040,12 @@ export async function getSimulationJobs(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch simulation job list",
-      ),
+      await getErrorMessage(response, "Failed to fetch simulation job list"),
     );
   }
 
   return response.json() as Promise<SimulationJobList>;
 }
-
 
 export async function getSimulationResult(
   jobId: string,
@@ -12184,16 +14059,12 @@ export async function getSimulationResult(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to fetch simulation result",
-      ),
+      await getErrorMessage(response, "Failed to fetch simulation result"),
     );
   }
 
   return response.json() as Promise<WeatherSimulationResponse>;
 }
-
 
 export async function cancelSimulationJob(
   jobId: string,
@@ -12207,27 +14078,19 @@ export async function cancelSimulationJob(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(
-        response,
-        "Failed to cancel simulation job",
-      ),
+      await getErrorMessage(response, "Failed to cancel simulation job"),
     );
   }
 
   return response.json() as Promise<SimulationJob>;
 }
 
-
-export function getSimulationEventsUrl(
-  jobId: string,
-): string {
+export function getSimulationEventsUrl(jobId: string): string {
   return (
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
     `${encodeURIComponent(jobId)}/events`
   );
 }
-
-
 
 export async function getMaterials(
   search = "",
@@ -12237,12 +14100,17 @@ export async function getMaterials(
   if (search) parameters.set("search", search);
   if (includeArchived) parameters.set("include_archived", "true");
 
-  const response = await fetch(`${API_BASE_URL}/api/v1/materials?${parameters}`, {
-    cache: "no-store",
-  });
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/materials?${parameters}`,
+    {
+      cache: "no-store",
+    },
+  );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch material list"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch material list"),
+    );
   }
 
   return response.json() as Promise<MaterialListResponse>;
@@ -12262,7 +14130,9 @@ export async function updateMaterial(
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to update material"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to update material"),
+    );
   }
 
   return response.json() as Promise<Material>;
@@ -12275,7 +14145,9 @@ export async function deleteMaterial(materialId: string): Promise<void> {
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to delete material"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to delete material"),
+    );
   }
 }
 
@@ -12293,16 +14165,15 @@ export async function createMaterialVersion(
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to create material version"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to create material version"),
+    );
   }
 
   return response.json() as Promise<MaterialVersion>;
 }
 
-
-export async function getMaterial(
-  materialId: string,
-): Promise<Material> {
+export async function getMaterial(materialId: string): Promise<Material> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/materials/${materialId}`,
     {
@@ -12317,34 +14188,25 @@ export async function getMaterial(
   return response.json();
 }
 
-
 export async function createMaterial(
   request: MaterialCreate,
 ): Promise<Material> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/materials`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/materials`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail ?? "Failed to create material",
-    );
+    throw new Error(body?.detail ?? "Failed to create material");
   }
 
   return response.json();
 }
-
 
 export async function uploadMaterialSpectrum(
   versionId: string,
@@ -12353,15 +14215,8 @@ export async function uploadMaterialSpectrum(
 ) {
   const formData = new FormData();
 
-  formData.append(
-    "spectrum_type",
-    spectrumType,
-  );
-
-  formData.append(
-    "file",
-    file,
-  );
+  formData.append("spectrum_type", spectrumType);
+  formData.append("file", file);
 
   const response = await fetch(
     `${API_BASE_URL}/api/v1/materials/versions/${versionId}/spectra`,
@@ -12372,18 +14227,13 @@ export async function uploadMaterialSpectrum(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail ?? "Failed to upload spectrum",
-    );
+    throw new Error(body?.detail ?? "Failed to upload spectrum");
   }
 
   return response.json();
 }
-
 
 export async function getMaterialSimulationInput(
   versionId: string,
@@ -12395,7 +14245,10 @@ export async function getMaterialSimulationInput(
 
   if (!response.ok) {
     throw new Error(
-      await getErrorMessage(response, "Failed to fetch material simulation input"),
+      await getErrorMessage(
+        response,
+        "Failed to fetch material simulation input",
+      ),
     );
   }
 
@@ -12403,7 +14256,9 @@ export async function getMaterialSimulationInput(
 }
 
 export async function getMaterialFieldManifest(): Promise<MaterialFieldManifest> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/model/material-fields`);
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/model/material-fields`,
+  );
 
   if (!response.ok) {
     throw new Error(
@@ -12418,7 +14273,9 @@ export async function getModelMetadata(): Promise<ModelMetadata> {
   const response = await fetch(`${API_BASE_URL}/api/v1/model/metadata`);
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch model metadata"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch model metadata"),
+    );
   }
 
   return response.json() as Promise<ModelMetadata>;
@@ -12428,7 +14285,9 @@ export async function getModelParameters(): Promise<ModelParameterManifest> {
   const response = await fetch(`${API_BASE_URL}/api/v1/model/parameters`);
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch model parameters"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch model parameters"),
+    );
   }
 
   return response.json() as Promise<ModelParameterManifest>;
@@ -12444,21 +14303,13 @@ export function getSimulationExportUrl(
   );
 }
 
-
-export async function getGlobalCities(): Promise<
-  GlobalCity[]
-> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/cities`,
-    {
-      cache: "no-store",
-    },
-  );
+export async function getGlobalCities(): Promise<GlobalCity[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches/cities`, {
+    cache: "no-store",
+  });
 
   if (!response.ok) {
-    throw new Error(
-      "Unable to load supported cities",
-    );
+    throw new Error("Unable to load supported cities");
   }
 
   const body = await response.json();
@@ -12466,30 +14317,21 @@ export async function getGlobalCities(): Promise<
   return body.items;
 }
 
-
 export async function createGlobalBatch(
   request: GlobalBatchCreate,
 ): Promise<GlobalBatch> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
+  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(request),
+  });
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to create global batch",
-    );
+    throw new Error(body?.detail ?? "Unable to create global batch");
   }
 
   return response.json();
@@ -12510,14 +14352,9 @@ export async function estimateGlobalBatch(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to estimate global batch",
-    );
+    throw new Error(body?.detail ?? "Unable to estimate global batch");
   }
 
   return response.json();
@@ -12534,14 +14371,11 @@ export async function getGlobalBatch(
   );
 
   if (!response.ok) {
-    throw new Error(
-      "Unable to load global batch",
-    );
+    throw new Error("Unable to load global batch");
   }
 
   return response.json();
 }
-
 
 export async function getGlobalBatchGeoJson(
   batchId: string,
@@ -12554,14 +14388,11 @@ export async function getGlobalBatchGeoJson(
   );
 
   if (!response.ok) {
-    throw new Error(
-      "Unable to load global map data",
-    );
+    throw new Error("Unable to load global map data");
   }
 
   return response.json();
 }
-
 
 export async function cancelGlobalBatch(
   batchId: string,
@@ -12574,14 +14405,9 @@ export async function cancelGlobalBatch(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to cancel global batch",
-    );
+    throw new Error(body?.detail ?? "Unable to cancel global batch");
   }
 
   return response.json();
@@ -12598,27 +14424,16 @@ export async function retryFailedGlobalBatchCities(
   );
 
   if (!response.ok) {
-    const body = await response
-      .json()
-      .catch(() => null);
+    const body = await response.json().catch(() => null);
 
-    throw new Error(
-      body?.detail
-      ?? "Unable to retry failed cities",
-    );
+    throw new Error(body?.detail ?? "Unable to retry failed cities");
   }
 
   return response.json();
 }
 
-
-export function getGlobalBatchExportUrl(
-  batchId: string,
-): string {
-  return (
-    `${API_BASE_URL}/api/v1/` +
-    `global-batches/${batchId}/export`
-  );
+export function getGlobalBatchExportUrl(batchId: string): string {
+  return `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`;
 }
 
 export async function compareWithGagge(
@@ -12670,13 +14485,21 @@ export async function listGlobalBatches(
   limit = 20,
   offset = 0,
 ): Promise<GlobalBatchListResponse> {
-  const parameters = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches?${parameters}`, {
-    cache: "no-store",
+  const parameters = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
   });
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/global-batches?${parameters}`,
+    {
+      cache: "no-store",
+    },
+  );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load global batches"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load global batches"),
+    );
   }
 
   return response.json() as Promise<GlobalBatchListResponse>;
@@ -12693,23 +14516,33 @@ export async function getGlobalBatchCityCheckpoints(
   );
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load city checkpoints"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load city checkpoints"),
+    );
   }
 
   return response.json() as Promise<CityCheckpointList>;
 }
 
 export async function getOpsStatus(): Promise<OpsStatus> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ops/status`, { cache: "no-store" });
+  const response = await fetch(`${API_BASE_URL}/api/v1/ops/status`, {
+    cache: "no-store",
+  });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load operations status"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load operations status"),
+    );
   }
 
   return response.json() as Promise<OpsStatus>;
 }
 
-async function postJson<T>(path: string, body: unknown, fallback: string): Promise<T> {
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  fallback: string,
+): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -12741,7 +14574,9 @@ export async function cancelOptimization(id: string): Promise<OptimizationJob> {
     { method: "POST" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to cancel optimization"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to cancel optimization"),
+    );
   }
   return response.json() as Promise<OptimizationJob>;
 }
@@ -12759,18 +14594,24 @@ export async function listOptimizations(
     { cache: "no-store" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load optimizations"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load optimizations"),
+    );
   }
   return response.json() as Promise<OptimizationJobList>;
 }
 
-export async function getOptimization(id: string): Promise<OptimizationJobDetail> {
+export async function getOptimization(
+  id: string,
+): Promise<OptimizationJobDetail> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}`,
     { cache: "no-store" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to load optimization"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to load optimization"),
+    );
   }
   return response.json() as Promise<OptimizationJobDetail>;
 }
@@ -12785,38 +14626,109 @@ export async function getSpectrumBandSummary(
     { cache: "no-store" },
   );
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Unable to summarise spectrum"));
+    throw new Error(
+      await getErrorMessage(response, "Unable to summarise spectrum"),
+    );
   }
   return response.json() as Promise<SpectrumBandSummary>;
 }
 
 async function getJson<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { cache: "no-store" });
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    cache: "no-store",
+  });
   if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
   return response.json() as Promise<T>;
 }
 
 export const listSurrogateDatasets = () =>
-  getJson<Paged<SurrogateDataset>>("/api/v1/surrogate/datasets?limit=50", "Unable to load datasets");
+  getJson<Paged<SurrogateDataset>>(
+    "/api/v1/surrogate/datasets?limit=50",
+    "Unable to load datasets",
+  );
 
 export const listSurrogateModels = () =>
-  getJson<Paged<SurrogateModel>>("/api/v1/surrogate/models?limit=50", "Unable to load models");
+  getJson<Paged<SurrogateModel>>(
+    "/api/v1/surrogate/models?limit=50",
+    "Unable to load models",
+  );
 
 export const getSurrogateModel = (id: string) =>
-  getJson<SurrogateModelDetail>(`/api/v1/surrogate/models/${encodeURIComponent(id)}`, "Unable to load model");
+  getJson<SurrogateModelDetail>(
+    `/api/v1/surrogate/models/${encodeURIComponent(id)}`,
+    "Unable to load model",
+  );
 
-export const trainSurrogateModel = (body: { name: string; dataset_id: string }) =>
-  postJson<SurrogateModel>("/api/v1/surrogate/models", body, "Unable to start training");
+export const getSurrogateModelContext = (id: string) =>
+  getJson<SurrogateModelContext>(
+    `/api/v1/surrogate/models/${encodeURIComponent(id)}/context`,
+    "Unable to load model context",
+  );
+
+export const trainSurrogateModel = (body: SurrogateTrainingCreate) =>
+  postJson<SurrogateModel>(
+    "/api/v1/surrogate/models",
+    body,
+    "Unable to start training",
+  );
 
 export const cancelSurrogateDataset = (id: string) =>
-  postJson<SurrogateDataset>(`/api/v1/surrogate/datasets/${encodeURIComponent(id)}/cancel`, {}, "Unable to cancel");
+  postJson<SurrogateDataset>(
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/cancel`,
+    {},
+    "Unable to cancel",
+  );
+
+export const backfillSurrogateAnchors = (id: string) =>
+  postJson<SurrogateDataset>(
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/backfill-anchors`,
+    {},
+    "Unable to start anchor backfill",
+  );
 
 export const predictSurrogate = (body: SurrogatePredictRequest) =>
-  postJson<SurrogatePredictResponse>("/api/v1/surrogate/predict", body, "Surrogate prediction failed");
+  postJson<SurrogatePredictResponse>(
+    "/api/v1/surrogate/predict",
+    body,
+    "Surrogate prediction failed",
+  );
 
 export function getSurrogateReportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
 }
+
+export const estimateScreening = (body: ScreeningCreate) =>
+  postJson<ScreeningEstimate>(
+    "/api/v1/surrogate/screenings/estimate",
+    body,
+    "Unable to estimate screening",
+  );
+
+export const createScreening = (body: ScreeningCreate) =>
+  postJson<Screening>(
+    "/api/v1/surrogate/screenings",
+    body,
+    "Unable to create screening",
+  );
+
+export const listScreenings = () =>
+  getJson<Paged<Screening>>(
+    "/api/v1/surrogate/screenings?limit=50",
+    "Unable to load screenings",
+  );
+
+export const getScreening = (id: string) =>
+  getJson<ScreeningDetail>(
+    `/api/v1/surrogate/screenings/${encodeURIComponent(id)}`,
+    "Unable to load screening",
+  );
+
+export const cancelScreening = (id: string) =>
+  postJson<Screening>(
+    `/api/v1/surrogate/screenings/${encodeURIComponent(id)}/cancel`,
+    {},
+    "Unable to cancel screening",
+  );
 
 import type { BatchComparison } from "@/types/comparison";
 
@@ -12826,10 +14738,19 @@ function comparisonQuery(ids: string[], baseline?: string | null): string {
   return parameters.toString();
 }
 
-export const compareGlobalBatches = (ids: string[], baseline?: string | null) =>
-  getJson<BatchComparison>(`/api/v1/comparisons/global-batches?${comparisonQuery(ids, baseline)}`, "Comparison failed");
+export const compareGlobalBatches = (
+  ids: string[],
+  baseline?: string | null,
+) =>
+  getJson<BatchComparison>(
+    `/api/v1/comparisons/global-batches?${comparisonQuery(ids, baseline)}`,
+    "Comparison failed",
+  );
 
-export function getComparisonExportUrl(ids: string[], baseline?: string | null): string {
+export function getComparisonExportUrl(
+  ids: string[],
+  baseline?: string | null,
+): string {
   return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
 }
 
@@ -13307,6 +15228,43 @@ export function shortOwner(owner: string | null | undefined): string {
   const host = parts[0] ?? owner;
   const tail = parts.at(-1) ?? "";
   return tail && tail !== host ? `${host} · ${tail.slice(0, 6)}` : host;
+}
+```
+
+### File: `frontend/src/lib/screening.ts`
+```typescript
+import type { CandidateRole, ScreeningResult, SurrogateModel } from "@/types/surrogate";
+
+export const TERMINAL_SCREENING = new Set(["completed", "failed", "cancelled"]);
+
+export const MATERIAL_COUNT_OPTIONS = [64, 128, 256, 512, 1024, 2048, 4096];
+
+export const ROLE_LABELS: Record<CandidateRole, string> = {
+  top: "Top-ranked",
+  audit: "Random audit",
+  base: "Base garment",
+};
+
+/** Accepted, current physics and a loadable bundle: usable for screening and warm starts. */
+export function isUsableModel(
+  model: Pick<SurrogateModel, "status" | "accepted" | "stale" | "outdated">,
+): boolean {
+  return model.status === "completed" && model.accepted && !model.stale && !model.outdated;
+}
+
+export function simulationBudget(
+  result: Pick<
+    ScreeningResult,
+    "context_simulations" | "verification_simulations" | "full_physics_equivalent_simulations"
+  >,
+): { used: number; full: number; ratio: number | null } {
+  const used = result.context_simulations + result.verification_simulations;
+  const full = result.full_physics_equivalent_simulations;
+  return { used, full, ratio: used > 0 ? full / used : null };
+}
+
+export function defaultSense(metric: string): "minimize" | "maximize" {
+  return metric.includes("cooling") ? "maximize" : "minimize";
 }
 ```
 
@@ -14638,6 +16596,8 @@ export type DemandDirection = "increasing" | "decreasing";
 export type ObjectiveTrend = "improves" | "worsens" | "flat" | "mixed";
 export type Sense = "minimize" | "maximize";
 
+export type InitializationStrategy = "latinhypercube" | "surrogate";
+
 export type DecisionVariable = {
   name: DecisionVariableName;
   lower: number;
@@ -14686,6 +16646,10 @@ export type OptimizationCreate = {
   secondary_demand_weight: number;
   convergence_tolerance: number;
   requirement_map: RequirementMapSpec | null;
+  initialization: InitializationStrategy;
+  surrogate_model_id: string | null;
+  surrogate_candidate_count: number;
+  surrogate_init_fraction: number;
 };
 
 export type OptimizationEstimate = {
@@ -14759,6 +16723,23 @@ export type ParameterSensitivity = {
   full_range_effects: Partial<Record<MetricName, number>>;
 };
 
+export type InitializationReport = {
+  strategy: InitializationStrategy;
+  requested: InitializationStrategy;
+  model_id: string | null;
+  warnings: string[];
+  candidates_scored?: number;
+  valid_candidates?: number;
+  in_domain_samples?: number;
+  out_of_domain_samples?: number;
+  anchor_simulations?: number;
+  population_size?: number;
+  surrogate_members?: number;
+  lhs_members?: number;
+  predicted_best?: { parameters: Record<string, number>; predicted: Record<string, number> } | null;
+  predicted_best_physics?: Record<string, number | null> | null;
+};
+
 export type OptimizationResult = {
   verdict: "feasible" | "infeasible" | "unconstrained";
   message: string;
@@ -14784,6 +16765,7 @@ export type OptimizationResult = {
   sensitivities?: ParameterSensitivity[];
   objective_reference?: number | null;
   objective_scale?: number | null;
+  initialization?: InitializationReport | null;
 };
 
 export type OptimizationStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
@@ -15185,16 +17167,28 @@ export type ModelParameterManifest = ModelMetadata & {
 
 ### File: `frontend/src/types/surrogate.ts`
 ```typescript
-import type { DecisionVariable, MetricName } from "@/types/optimization";
+import type {
+  DecisionVariable,
+  MetricConstraint,
+  MetricName,
+  ObjectiveName,
+  Sense,
+} from "@/types/optimization";
+import type { EnvironmentAssumptions, MaterialInput, PersonInput } from "@/types/simulation";
 
 export type SurrogateDatasetStatus =
   | "running" | "finalizing" | "completed" | "partial_completed" | "failed" | "cancelled";
 export type SurrogateModelStatus = "queued" | "training" | "completed" | "failed";
 export type PredictionSource = "surrogate" | "physics" | "none";
+export type FeatureSet = "base" | "physics_informed";
+export type TargetMode = "absolute" | "anchored_residual";
+export type ScreeningStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type RankingRule = "point" | "pessimistic";
+export type CandidateRole = "top" | "audit" | "base";
 
 export type SurrogateDataset = {
   id: string; name: string; status: SurrogateDatasetStatus;
-  total_chunks: number; completed_chunks: number; failed_chunks: number;
+  total_chunks: number; completed_chunks: number; failed_chunks: number; anchored_chunks: number;
   row_count: number; valid_material_count: number;
   model_version: string; parameter_fingerprint: string; context_sha256: string;
   error_message: string | null; created_at: string; updated_at: string; completed_at: string | null;
@@ -15205,7 +17199,7 @@ export type SurrogateModel = {
   accepted: boolean; targets: MetricName[]; model_version: string; parameter_fingerprint: string;
   stale: boolean; headline_mae: Partial<Record<MetricName, number>>;
   error_message: string | null; created_at: string; updated_at: string; completed_at: string | null;
-  bundle_format: number | null; outdated: boolean;
+  bundle_format: number | null; outdated: boolean; target_mode: TargetMode;
 };
 
 export type TargetMetrics = {
@@ -15220,17 +17214,38 @@ export type ValidationReport = {
                 interval_coverage: number; minimum_coverage: number; passed: boolean }[];
   passed: boolean; nominal_interval_coverage: number; training_seconds: number;
   prediction_microseconds_per_row: number; physics_seconds_per_simulation: number | null;
-  sklearn_version: string;
-  feature_set: string; conformal_margins: Record<string, number>;
+  sklearn_version: string; feature_set: string; conformal_margins: Record<string, number>;
+  target_mode: TargetMode;
+};
+
+export type SurrogateTrainingCreate = {
+  name: string;
+  dataset_id: string;
+  feature_set?: FeatureSet;
+  target_mode?: TargetMode;
+  max_rows?: number | null;
 };
 
 export type SurrogateModelDetail = SurrogateModel & {
-  training: { lower_quantile: number; upper_quantile: number; targets: MetricName[] };
+  training: {
+    lower_quantile: number; upper_quantile: number; targets: MetricName[];
+    feature_set?: FeatureSet; target_mode?: TargetMode;
+  };
   report: ValidationReport | null;
   variables: DecisionVariable[];
   base_parameters: Record<string, number>;
   training_cities: string[];
   year: number; months: number[]; local_start_hour: number; duration_minutes: number;
+};
+
+/** GET /surrogate/models/{id}/context: the fixed context the model is valid in. */
+export type SurrogateModelContext = {
+  name: string; city_ids: string[]; year: number; months: number[];
+  sample_days_per_month: number; local_start_hour: number; duration_minutes: number;
+  output_interval_minutes: number; skin_threshold_c: number; core_threshold_c: number;
+  person: PersonInput; control_material: MaterialInput; base_material: MaterialInput;
+  environment_assumptions: EnvironmentAssumptions; variables: DecisionVariable[];
+  material_count: number; seed: number;
 };
 
 export type SurrogatePredictRequest = {
@@ -15256,7 +17271,76 @@ export type SurrogatePredictResponse = {
   weather_features: Record<string, number | null>; weather_payload_sha256: string | null;
   predictions: MaterialPrediction[]; physics_evaluations: number; physics_limit: number;
   elapsed_ms: number; warnings: string[];
+  target_mode: TargetMode; context_simulations: number;
 };
+
+// --- Stage 15 screening (ADR 0015) -----------------------------------------
+
+export type ScreeningCreate = {
+  name: string;
+  model_id: string;
+  city_ids: string[];
+  year: number;
+  months: number[];
+  sample_days_per_month: number;
+  variables: DecisionVariable[] | null;
+  material_count: number;
+  seed: number;
+  objective: { metric: ObjectiveName; sense: Sense };
+  constraints: MetricConstraint[];
+  ranking: RankingRule;
+  top_k: number;
+  audit_count: number;
+  physics_verify: boolean;
+};
+
+export type ScreeningEstimate = {
+  sample_count: number; valid_material_count: number; rejected_material_count: number;
+  prediction_rows: number; context_simulations: number; verification_simulations: number;
+  full_physics_equivalent_simulations: number;
+};
+
+export type ScreeningCandidate = {
+  material_index: number;
+  role: CandidateRole;
+  parameters: Record<string, number>;
+  surrogate_rank: number | null;
+  surrogate: Record<string, TargetPrediction>;
+  surrogate_feasible: boolean;
+  surrogate_objective: number;
+  physics: Record<string, number> | null;
+  physics_feasible: boolean | null;
+  physics_rank: number | null;
+  inside_interval: Record<string, boolean> | null;
+};
+
+export type ScreeningTargetError = {
+  target: MetricName; count: number; mae: number; max_abs_error: number; interval_coverage: number;
+};
+
+export type ScreeningResult = {
+  model_id: string; model_version: string; parameter_fingerprint: string; target_mode: TargetMode;
+  ranking: RankingRule; objective: { metric: ObjectiveName; sense: Sense }; constraints: MetricConstraint[];
+  sample_count: number; in_domain_sample_count: number;
+  skipped_samples: { city_id: string; sample_date_local: string; reason_code: string; message: string }[];
+  material_count: number; valid_material_count: number; rejected_material_count: number;
+  surrogate_feasible_count: number; prediction_seconds: number; physics_seconds: number;
+  context_simulations: number; verification_simulations: number; full_physics_equivalent_simulations: number;
+  candidates: ScreeningCandidate[];
+  top_k_spearman: number | null; top1_confirmed: boolean | null;
+  recommended: ScreeningCandidate | null;
+  top_errors: ScreeningTargetError[]; audit_errors: ScreeningTargetError[];
+  weather_payload_sha256: Record<string, string | null>;
+  warnings: string[]; elapsed_seconds: number;
+};
+
+export type Screening = {
+  id: string; name: string; model_id: string | null; status: ScreeningStatus; stage: string;
+  progress: number; error_message: string | null; created_at: string; updated_at: string;
+  started_at: string | null; completed_at: string | null; cancel_requested_at: string | null;
+};
+
+export type ScreeningDetail = Screening & { request: ScreeningCreate; result: ScreeningResult | null };
 
 export type Paged<T> = { items: T[]; total: number; limit: number; offset: number };
 ```

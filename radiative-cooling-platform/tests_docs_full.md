@@ -15,6 +15,13 @@ backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md
 backend/docs/acceptance/stage-14/README.md
 backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md
 backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-physics_informed.md
+backend/docs/acceptance/stage-15/README.md
+backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.json
+backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.md
+backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.json
+backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.md
+backend/docs/acceptance/stage-15/validation-report-M3-base.md
+backend/docs/acceptance/stage-15/validation-report-M3-pi.md
 backend/docs/acceptance/stage-2/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
@@ -39,6 +46,8 @@ backend/docs/decisions/0010-two-zone-garment-longwave.md
 backend/docs/decisions/0011-physics-trained-surrogate.md
 backend/docs/decisions/0012-walking-relative-air-speed.md
 backend/docs/decisions/0013-heat-stress-outcomes-and-comparison.md
+backend/docs/decisions/0014-anchored-residual-surrogate.md
+backend/docs/decisions/0015-surrogate-screening-and-warm-start.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 backend/tests/__init__.py
@@ -96,6 +105,10 @@ backend/tests/test_spectral_summary.py
 backend/tests/test_spectrum_parser.py
 backend/tests/test_stage12_defaults.py
 backend/tests/test_stage13_fixes.py
+backend/tests/test_stage15_anchors.py
+backend/tests/test_stage15_api.py
+backend/tests/test_stage15_screening.py
+backend/tests/test_stage15_warm_start.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
 backend/tests/test_stage_4_2_sampling.py
@@ -18029,6 +18042,342 @@ Acceptance (P2): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
 
 ```
 
+### File: `backend/docs/acceptance/stage-15/README.md`
+```markdown
+# Stage 15 acceptance: anchored-residual surrogate (ADR 0014), screening and warm start (ADR 0015)
+
+Physics unchanged: MODEL_VERSION 0.11.0, parameter set 6.0.0, golden fixture must pass unchanged.
+Record raw commands and observed values; an entry without a value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| Q0a | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | all green; `test_golden_dubai_2h` unchanged | |
+| Q0b | `/surrogate` lists S14-M2 models | format 2 still loads; target "Absolute"; /predict without model_id never picks a stale model | |
+| Q1 | Backfill D1 and D2 anchors | `anchored_chunks == completed_chunks`; cost = 2 simulations per sample day (record wall time); no chunk refused for weather change | |
+| Q2 | Train S15-M3-anchored-{physics_informed, base} on D1 | conformal margins non-zero; record LOCO/LOSO MAE vs S14-M2 for all 4 targets | |
+| Q3 (P2) | `evaluate_surrogate.py M3 D2` | at least one M3: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets (Verdict PASSED). Gate for Q4/Q5 | |
+| Q4 | Screenings S1-S4 | S1: top1_confirmed true, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold for objective/constraint metrics, physics used <= 5 % of full-physics equivalent. S3 vs S1: record whether pessimistic ranking changes the recommendation. S4: record in-domain share and audit MAE on 2022 | |
+| Q5 | W1 warm start, 5 seeds | median evaluation ratio <= 0.7; surrogate final <= LHS final + tolerance in every seed; `initialization.strategy == surrogate` in every surrogate run | |
+| Q6 | Fallback drills: (a) optimization with a model whose context differs (e.g. duration 60) -> 422 SURROGATE_CONTEXT_MISMATCH; (b) screening with a rejected model -> 409; (c) bump MODEL_VERSION locally -> stale model: warm start falls back to LHS with a warning, screening -> 409 | as stated | |
+| Q7 | UI: train anchored model, backfill button, sweep shows target mode and context simulations, new screening, detail plot and table, optimization "Adopt model context" + surrogate start | all reachable; recommended candidate is a physics result | |
+
+If Q3 fails for both M3 models: read the per-city MAE table of the validation report.
+A single climate (e.g. Lhasa or Nairobi highlands) usually dominates; either generate a
+dedicated dataset for it or exclude it from the model's domain and record that in ADR 0014.
+Do not lower thresholds without recording the reason in ADR 0011. Q4/Q5 are not run
+without a passing Q3 (screening refuses rejected models by design).
+```
+
+### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.json`
+```json
+{
+  "model_id": "96363618-e6df-416d-a67e-70d18c471124",
+  "dataset_id": "e01149e0-c2ca-4b69-b226-d027e1ef6b3b",
+  "passed": true,
+  "in_domain_share": 0.8958333333333334,
+  "out_of_domain_share": {
+    "air_temperature_max_c": 0.020833333333333332,
+    "air_temperature_mean_c": 0.041666666666666664,
+    "anchor_core_exceedance_fraction": 0.020833333333333332,
+    "anchor_mean_skin_cooling_c": 0.041666666666666664,
+    "anchor_mean_skin_temperature_c": 0.041666666666666664,
+    "anchor_peak_core_temperature_c": 0.041666666666666664,
+    "anchor_skin_exceedance_fraction": 0.020833333333333332,
+    "dni_mean_w_m2": 0.020833333333333332,
+    "sky_temperature_mean_c": 0.08333333333333333,
+    "surround_temperature_max_c": 0.020833333333333332,
+    "surround_temperature_mean_c": 0.020833333333333332,
+    "wind_speed_mean_m_s": 0.020833333333333332
+  }
+}
+```
+
+### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.md`
+```markdown
+# Temporal hold-out – S15-M3-anchored-base on 2022
+
+Model `96363618-e6df-416d-a67e-70d18c471124` (feature set `base`, target mode `anchored_residual`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0956 | 0.0750 | 0.2013 | 0.9802 | 0.808 | NO |
+| mean_core_cooling_c | 3072 | 0.0221 | 0.0450 | 0.0315 | 0.9923 | 0.837 | yes |
+| skin_excess_degree_hours | 3072 | 0.0739 | 0.1500 | 0.1054 | 0.9974 | 0.870 | yes |
+| peak_core_temperature_c | 3072 | 0.0474 | 0.0750 | 0.0697 | 0.9964 | 0.831 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0721 | 0.0750 | 0.1210 | 0.9871 | 0.835 | yes |
+| mean_core_cooling_c | 2752 | 0.0207 | 0.0450 | 0.0285 | 0.9928 | 0.858 | yes |
+| skin_excess_degree_hours | 2752 | 0.0694 | 0.1500 | 0.0938 | 0.9974 | 0.864 | yes |
+| peak_core_temperature_c | 2752 | 0.0463 | 0.0750 | 0.0674 | 0.9957 | 0.854 | yes |
+
+**Verdict: PASSED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_mean_skin_cooling_c | 4.17% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.json`
+```json
+{
+  "model_id": "b8507ebe-f05b-4ede-8c19-2c063780947c",
+  "dataset_id": "e01149e0-c2ca-4b69-b226-d027e1ef6b3b",
+  "passed": true,
+  "in_domain_share": 0.8958333333333334,
+  "out_of_domain_share": {
+    "air_temperature_max_c": 0.020833333333333332,
+    "air_temperature_mean_c": 0.041666666666666664,
+    "anchor_core_exceedance_fraction": 0.020833333333333332,
+    "anchor_mean_skin_cooling_c": 0.041666666666666664,
+    "anchor_mean_skin_temperature_c": 0.041666666666666664,
+    "anchor_peak_core_temperature_c": 0.041666666666666664,
+    "anchor_skin_exceedance_fraction": 0.020833333333333332,
+    "dni_mean_w_m2": 0.020833333333333332,
+    "sky_temperature_mean_c": 0.08333333333333333,
+    "surround_temperature_max_c": 0.020833333333333332,
+    "surround_temperature_mean_c": 0.020833333333333332,
+    "wind_speed_mean_m_s": 0.020833333333333332
+  }
+}
+```
+
+### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.md`
+```markdown
+# Temporal hold-out – S15-M3-anchored-physics_informed on 2022
+
+Model `b8507ebe-f05b-4ede-8c19-2c063780947c` (feature set `physics_informed`, target mode `anchored_residual`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0890 | 0.0750 | 0.1841 | 0.9834 | 0.821 | NO |
+| mean_core_cooling_c | 3072 | 0.0220 | 0.0450 | 0.0314 | 0.9923 | 0.842 | yes |
+| skin_excess_degree_hours | 3072 | 0.0694 | 0.1500 | 0.0977 | 0.9977 | 0.892 | yes |
+| peak_core_temperature_c | 3072 | 0.0473 | 0.0750 | 0.0694 | 0.9964 | 0.840 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0688 | 0.0750 | 0.1138 | 0.9886 | 0.847 | yes |
+| mean_core_cooling_c | 2752 | 0.0209 | 0.0450 | 0.0292 | 0.9924 | 0.859 | yes |
+| skin_excess_degree_hours | 2752 | 0.0661 | 0.1500 | 0.0888 | 0.9977 | 0.888 | yes |
+| peak_core_temperature_c | 2752 | 0.0465 | 0.0750 | 0.0679 | 0.9956 | 0.861 | yes |
+
+**Verdict: PASSED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_mean_skin_cooling_c | 4.17% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-15/validation-report-M3-base.md`
+```markdown
+# Surrogate validation report – S15-M3-anchored-base
+
+- Model: `96363618-e6df-416d-a67e-70d18c471124`  Dataset: `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- Rows: 400000; training cities: cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, manaus, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Interval: quantiles 0.1–0.9 (nominal coverage 80%)
+- Verdict: **REJECTED**
+
+## Acceptance checks
+
+| split | target | MAE | threshold | coverage | minimum | passed |
+|---|---|---|---|---|---|---|
+| leave_one_city | mean_skin_cooling_c | 0.1066 | 0.05 | 0.855 | 0.75 | NO |
+| leave_one_city | mean_core_cooling_c | 0.0216 | 0.03 | 0.842 | 0.75 | yes |
+| leave_one_city | skin_excess_degree_hours | 0.0792 | 0.1 | 0.885 | 0.75 | yes |
+| leave_one_city | peak_core_temperature_c | 0.0501 | 0.05 | 0.833 | 0.75 | NO |
+| leave_one_season | mean_skin_cooling_c | 0.0775 | 0.05 | 0.832 | 0.75 | NO |
+| leave_one_season | mean_core_cooling_c | 0.0208 | 0.03 | 0.877 | 0.75 | yes |
+| leave_one_season | skin_excess_degree_hours | 0.0781 | 0.1 | 0.893 | 0.75 | yes |
+| leave_one_season | peak_core_temperature_c | 0.0487 | 0.05 | 0.870 | 0.75 | yes |
+
+## grouped_kfold (5 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0629 | 0.1127 | 0.9849 | 0.852 | 0.2696 |
+| mean_core_cooling_c | 400000 | 0.0193 | 0.0275 | 0.9938 | 0.888 | 0.0867 |
+| skin_excess_degree_hours | 400000 | 0.0709 | 0.0954 | 0.9974 | 0.892 | 1.0513 |
+| peak_core_temperature_c | 400000 | 0.0450 | 0.0676 | 0.9959 | 0.883 | 0.1927 |
+
+## leave_one_city (16 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.1066 | 0.3668 | 0.8405 | 0.855 | 0.2918 |
+| mean_core_cooling_c | 400000 | 0.0216 | 0.0312 | 0.9920 | 0.842 | 0.0864 |
+| skin_excess_degree_hours | 400000 | 0.0792 | 0.1074 | 0.9967 | 0.885 | 1.0495 |
+| peak_core_temperature_c | 400000 | 0.0501 | 0.0771 | 0.9947 | 0.833 | 0.1873 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| cairo | 0.0520 | 0.0206 | 0.0717 | 0.0459 |
+| darwin | 0.0503 | 0.0277 | 0.0874 | 0.0677 |
+| delhi | 0.0563 | 0.0251 | 0.0872 | 0.0570 |
+| dubai | 0.0538 | 0.0296 | 0.1005 | 0.0643 |
+| guangzhou | 0.0797 | 0.0189 | 0.0691 | 0.0420 |
+| houston | 0.0717 | 0.0194 | 0.0762 | 0.0444 |
+| lagos | 0.0444 | 0.0273 | 0.0865 | 0.0689 |
+| lhasa | 0.8191 | 0.0161 | 0.0653 | 0.0232 |
+| manaus | 0.0439 | 0.0254 | 0.0723 | 0.0680 |
+| mexico-city | 0.0523 | 0.0151 | 0.0888 | 0.0328 |
+| nairobi | 0.0565 | 0.0118 | 0.0660 | 0.0211 |
+| phoenix | 0.0912 | 0.0226 | 0.0830 | 0.0526 |
+| riyadh | 0.0714 | 0.0258 | 0.0910 | 0.0708 |
+| sao-paulo | 0.0563 | 0.0206 | 0.0823 | 0.0480 |
+| singapore | 0.0372 | 0.0229 | 0.0677 | 0.0620 |
+| sydney | 0.0670 | 0.0161 | 0.0724 | 0.0337 |
+
+## leave_one_season (4 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0775 | 0.1747 | 0.9638 | 0.832 | 0.2807 |
+| mean_core_cooling_c | 400000 | 0.0208 | 0.0300 | 0.9927 | 0.877 | 0.0916 |
+| skin_excess_degree_hours | 400000 | 0.0781 | 0.1064 | 0.9967 | 0.893 | 0.9557 |
+| peak_core_temperature_c | 400000 | 0.0487 | 0.0742 | 0.9950 | 0.870 | 0.2003 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| DJF | 0.1399 | 0.0166 | 0.0765 | 0.0340 |
+| JJA | 0.0509 | 0.0257 | 0.0817 | 0.0611 |
+| MAM | 0.0634 | 0.0211 | 0.0844 | 0.0501 |
+| SON | 0.0556 | 0.0199 | 0.0698 | 0.0496 |
+
+## Cost
+
+- Surrogate: 81.0 µs per material (all targets)
+- Physics: 0.0736 s per simulation
+- Speed-up: ~909x
+- Training time: 6930.2 s; scikit-learn 1.9.1
+
+```
+
+### File: `backend/docs/acceptance/stage-15/validation-report-M3-pi.md`
+```markdown
+# Surrogate validation report – S15-M3-anchored-physics_informed
+
+- Model: `b8507ebe-f05b-4ede-8c19-2c063780947c`  Dataset: `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- Rows: 400000; training cities: cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, manaus, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Interval: quantiles 0.1–0.9 (nominal coverage 80%)
+- Verdict: **REJECTED**
+
+## Acceptance checks
+
+| split | target | MAE | threshold | coverage | minimum | passed |
+|---|---|---|---|---|---|---|
+| leave_one_city | mean_skin_cooling_c | 0.1034 | 0.05 | 0.854 | 0.75 | NO |
+| leave_one_city | mean_core_cooling_c | 0.0221 | 0.03 | 0.844 | 0.75 | yes |
+| leave_one_city | skin_excess_degree_hours | 0.0803 | 0.1 | 0.879 | 0.75 | yes |
+| leave_one_city | peak_core_temperature_c | 0.0508 | 0.05 | 0.834 | 0.75 | NO |
+| leave_one_season | mean_skin_cooling_c | 0.0746 | 0.05 | 0.833 | 0.75 | NO |
+| leave_one_season | mean_core_cooling_c | 0.0216 | 0.03 | 0.875 | 0.75 | yes |
+| leave_one_season | skin_excess_degree_hours | 0.0775 | 0.1 | 0.883 | 0.75 | yes |
+| leave_one_season | peak_core_temperature_c | 0.0487 | 0.05 | 0.874 | 0.75 | yes |
+
+## grouped_kfold (5 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0619 | 0.1111 | 0.9854 | 0.857 | 0.2623 |
+| mean_core_cooling_c | 400000 | 0.0197 | 0.0279 | 0.9936 | 0.888 | 0.0880 |
+| skin_excess_degree_hours | 400000 | 0.0717 | 0.0965 | 0.9973 | 0.874 | 0.9074 |
+| peak_core_temperature_c | 400000 | 0.0452 | 0.0683 | 0.9958 | 0.884 | 0.1916 |
+
+## leave_one_city (16 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.1034 | 0.3584 | 0.8477 | 0.854 | 0.2788 |
+| mean_core_cooling_c | 400000 | 0.0221 | 0.0320 | 0.9916 | 0.844 | 0.0887 |
+| skin_excess_degree_hours | 400000 | 0.0803 | 0.1099 | 0.9965 | 0.879 | 1.0515 |
+| peak_core_temperature_c | 400000 | 0.0508 | 0.0773 | 0.9946 | 0.834 | 0.1910 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| cairo | 0.0497 | 0.0209 | 0.0721 | 0.0478 |
+| darwin | 0.0493 | 0.0291 | 0.0888 | 0.0695 |
+| delhi | 0.0555 | 0.0260 | 0.0856 | 0.0585 |
+| dubai | 0.0564 | 0.0311 | 0.1047 | 0.0657 |
+| guangzhou | 0.0802 | 0.0187 | 0.0697 | 0.0420 |
+| houston | 0.0632 | 0.0199 | 0.0736 | 0.0440 |
+| lagos | 0.0445 | 0.0276 | 0.0829 | 0.0670 |
+| lhasa | 0.8025 | 0.0177 | 0.0823 | 0.0285 |
+| manaus | 0.0423 | 0.0264 | 0.0792 | 0.0658 |
+| mexico-city | 0.0501 | 0.0153 | 0.0831 | 0.0347 |
+| nairobi | 0.0509 | 0.0115 | 0.0633 | 0.0211 |
+| phoenix | 0.0835 | 0.0233 | 0.0880 | 0.0529 |
+| riyadh | 0.0712 | 0.0263 | 0.0933 | 0.0715 |
+| sao-paulo | 0.0526 | 0.0208 | 0.0806 | 0.0492 |
+| singapore | 0.0378 | 0.0236 | 0.0671 | 0.0609 |
+| sydney | 0.0619 | 0.0161 | 0.0702 | 0.0335 |
+
+## leave_one_season (4 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0746 | 0.1648 | 0.9678 | 0.833 | 0.2768 |
+| mean_core_cooling_c | 400000 | 0.0216 | 0.0310 | 0.9921 | 0.875 | 0.0925 |
+| skin_excess_degree_hours | 400000 | 0.0775 | 0.1050 | 0.9968 | 0.883 | 0.9401 |
+| peak_core_temperature_c | 400000 | 0.0487 | 0.0742 | 0.9950 | 0.874 | 0.2040 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| DJF | 0.1292 | 0.0167 | 0.0720 | 0.0345 |
+| JJA | 0.0523 | 0.0267 | 0.0842 | 0.0617 |
+| MAM | 0.0607 | 0.0219 | 0.0837 | 0.0489 |
+| SON | 0.0562 | 0.0210 | 0.0701 | 0.0495 |
+
+## Cost
+
+- Surrogate: 47.7 µs per material (all targets)
+- Physics: 0.0736 s per simulation
+- Speed-up: ~1,543x
+- Training time: 7064.9 s; scikit-learn 1.9.1
+
+```
+
 ### File: `backend/docs/acceptance/stage-2/golden-refresh.md`
 ```markdown
 # Stage 2 golden refresh (Dubai 2023-07-15 12:00, 2 h)
@@ -19372,6 +19721,13 @@ Inference
   the out-of-domain share per feature is reported.
 - Stuck chunks (running > SURROGATE_CHUNK_TIMEOUT_SECONDS) are re-queued up to
   SURROGATE_CHUNK_MAX_ATTEMPTS; stuck training runs are failed by surrogate.reap_stuck.
+
+## Amendment (Stage 15)
+- Anchored-residual targets (ADR 0014) are the recommended mode; absolute models remain
+  supported. Bundle format 3; formats 2 and 3 are loadable.
+- Automatic model selection (`/predict` without `model_id`) excludes models of another
+  MODEL_VERSION.
+- Surrogate uses beyond sweeps (screening, DE warm start) are specified in ADR 0015.
 ```
 
 ### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
@@ -19438,6 +19794,99 @@ city-level results move when one assumption changes.
 - Representative-day weights spread one sample over up to ~10 days; daily resolution
   is needed for event-level statements.
 - Spearman with fewer than ~8 common cities is noisy; it is shown, not used for decisions.
+```
+
+### File: `backend/docs/decisions/0014-anchored-residual-surrogate.md`
+```markdown
+# ADR 0014: anchored-residual surrogate targets
+
+## Context
+Stage 14 P2 failed on the 2022 hold-out: `mean_skin_cooling_c` in-domain MAE 0.087
+(limit 0.075) for both feature sets; physics-informed features made coverage of
+`skin_excess_degree_hours` and MAE of `peak_core_temperature_c` worse. The error is
+in the absolute level of each sample day: window means of the weather cannot describe
+the 2 h transient, the initial state and the timing within the window. Adding
+material x weather interaction features does not address that.
+
+## Decision
+- For every weather sample day the physics engine simulates the base garment (every
+  decision variable at its base value) in addition to the control. Its nine metrics
+  are the day's "anchor" (`anchor_<metric>`), stored per chunk in
+  `anchors-<city>-<month>.parquet` (SHA-256 in the chunk row).
+- `target_mode = anchored_residual`: models learn y(material) - y(anchor) with the
+  anchors as extra features; predictions add the anchor back. Validation and
+  acceptance are always reported on the absolute metric.
+- The domain box includes the anchors. Inference computes control and anchor once per
+  (model, weather window) and caches them (LRU, 64 entries).
+- Existing datasets are backfilled (`POST /surrogate/datasets/{id}/backfill-anchors`);
+  backfill refuses chunks whose weather payload hash changed since generation.
+- Bundle format 3 (adds `target_mode`); format 2 bundles remain loadable.
+- `target_mode = absolute` keeps the Stage 13/14 behaviour.
+
+## Consequences
+- Physics, MODEL_VERSION and the golden fixture are unchanged.
+- Dataset cost: + 1 simulation per sample day (< 0.2 % for 512 materials).
+- Each anchored prediction for a new weather window costs 2 physics simulations
+  (~0.1-0.2 s) before the surrogate answers; repeated sweeps of the same window are cached.
+
+## Limitations
+- The surrogate is no longer physics-free at inference time; this is intended (brief 4.5:
+  the surrogate does not replace physics).
+- The residual still has to generalise across materials far from the base garment; large
+  material distances keep their error.
+- The anchor fixes the base garment of the model context; models are not transferable to
+  a different base garment.
+```
+
+### File: `backend/docs/decisions/0015-surrogate-screening-and-warm-start.md`
+```markdown
+# ADR 0015: surrogate screening with physics verification; surrogate warm start
+
+## Context
+Brief 4.5 names two uses beyond interactive sweeps: coarse ranking of large material
+spaces with physics refinement of the candidates, and a low-cost evaluator in the
+optimizer with physics near the optimum. Both must keep physics as the source of
+reported results.
+
+## Decision
+Screening (`surrogate_screenings`, `POST /surrogate/screenings`)
+- Requires an accepted, current model; cities, months, year, Sobol material count
+  (power of two) and narrower variable ranges are chosen per screening.
+- Days outside the training box are excluded from ranking and verification
+  (`SURROGATE_OUT_OF_DOMAIN`). Aggregation: weighted mean over days, max for peaks
+  (same rule as `compute_metrics`).
+- Ranking is feasibility-first with normalised violations; `pessimistic` uses the
+  unfavourable bound of each interval, `point` the point prediction.
+- Physics verifies the top-k, a seeded random audit set (to measure error outside the
+  top-k) and the base garment. The recommendation is physics rank 1 among verified
+  candidates. Reported: top-k Spearman, top-1 confirmation, audit MAE and coverage,
+  and physics simulations used vs the full-physics equivalent.
+
+Warm start (`OptimizationCreate.initialization = surrogate`)
+- The model context must equal the optimization request (person, garments, window,
+  thresholds, environment, variable ranges inside the model's, metrics are targets);
+  otherwise 422 `SURROGATE_CONTEXT_MISMATCH`.
+- `surrogate_candidate_count` Sobol points are ranked with the same scalarisation as DE;
+  the best `surrogate_init_fraction` of the population is taken from them, the rest is
+  Latin hypercube. Model variables the optimization does not vary take the value of the
+  actual candidate garment.
+- DE evaluates every member with physics; the result records the initialization and the
+  physics value of the surrogate's predicted best. Any failure falls back to Latin
+  hypercube with a warning.
+
+## Consequences
+- No physics change. Optimization results stay physics results; only search efficiency
+  changes. Screening recommendations are physics results of verified candidates.
+
+## Limitations
+- Aggregated intervals are weighted means of per-day intervals, not calibrated intervals
+  of the aggregate.
+- A material that the surrogate ranks far below the top-k is never verified; the audit
+  set bounds, but does not eliminate, that risk.
+- Warm start helps only when the surrogate's optimum region overlaps the physics optimum;
+  Q5 measures it.
+- The surrogate is not used inside the DE loop (no surrogate-only generations); this would
+  be the next step if Q5 shows the warm start is reliable.
 ```
 
 ### File: `backend/docs/environment-assumptions.md`
@@ -19760,6 +20209,13 @@ def hourly_weather() -> WeatherTimeSeries:
             from_cache=True, attribution="test",
         ),
     )
+    
+@pytest.fixture(autouse=True)
+def _clear_surrogate_context_cache():
+    from app.services.surrogate.inference import clear_context_cache
+    clear_context_cache()
+    yield
+    clear_context_cache()
 ```
 
 ### File: `backend/tests/core/test_numba_cache_integration.py`
@@ -24729,6 +25185,487 @@ def test_stale_environment_module_is_removed():
     assert find_spec("app.services.environment") is None
 ```
 
+### File: `backend/tests/test_stage15_anchors.py`
+```python
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.schemas.surrogate import SurrogatePredictRequest
+from app.services.optimization import evaluator as evaluator_module
+from app.services.surrogate.anchors import ANCHOR_COLUMNS
+from app.services.surrogate.features import WEATHER_FEATURES
+from app.services.surrogate.generation import (
+    ANCHOR_FRAME_COLUMNS, LABEL_COLUMNS, generate_anchor_chunk, generate_chunk,
+)
+from app.services.surrogate.inference import predict_from_weather
+from app.services.surrogate.predictor import predict_table
+from app.services.surrogate.registry import load_bundle, save_bundle
+from app.services.surrogate.training import ANCHORED, attach_anchors, build_bundle, train_and_validate
+from tests.test_stage_8_resume_benchmark import SyntheticWeatherProvider
+from tests.test_surrogate_core import fast_training, make_spec
+
+BASE_RHO, BASE_EPS = 0.92, 0.95  # rc_material fixture
+
+
+def day_offset_frames(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Labels carry a per-day offset that the weather features cannot see.
+
+    This is the failure mode of Stage 14 (absolute level of a 2 h transient not
+    explained by window means). The anchor of each day reveals the offset.
+    """
+    rng = np.random.default_rng(seed)
+    rows, anchors = [], []
+    for city, latitude in (("a", 25.0), ("b", 10.0), ("c", -20.0), ("d", 40.0)):
+        for month in range(1, 13):
+            for day in (5, 20):
+                sample_date = f"2023-{month:02d}-{day:02d}"
+                offset = float(rng.normal(0.0, 1.0))
+                weather = {name: float(rng.normal()) for name in WEATHER_FEATURES}
+                anchor_y = offset + 2 * BASE_RHO + 0.4 * BASE_EPS
+                anchors.append({"city_id": city, "sample_date": sample_date,
+                                **{column: anchor_y for column in ANCHOR_COLUMNS}})
+                for index in range(16):
+                    rho, eps = rng.uniform(0.3, 0.98), rng.uniform(0.05, 0.99)
+                    y = offset + 2 * rho + 0.4 * eps + rng.normal(0.0, 0.01)
+                    rows.append({"city_id": city, "latitude": latitude, "month": month,
+                                 "sample_date": sample_date, "weight_days": 15, "material_index": index,
+                                 **weather, "solar_reflectance": rho, "infrared_emissivity": eps,
+                                 **{t: y for t in LABEL_COLUMNS}})
+    return pd.DataFrame(rows), pd.DataFrame(anchors)
+
+
+def anchored_bundle(person, control_material, rc_material, targets=("mean_skin_cooling_c",), **spec_overrides):
+    spec = make_spec(person, control_material, rc_material, **spec_overrides)
+    frame, anchors = day_offset_frames()
+    training = fast_training(feature_set="base", target_mode=ANCHORED, validation_splits=[],
+                             targets=list(targets))
+    outcome = train_and_validate(frame, spec, training, anchors=anchors)
+    bundle = build_bundle(outcome, spec=spec, training=training, model_id="anchored", dataset_id="d")
+    bundle["feature_ranges"] = {name: (-1e9, 1e9) for name in bundle["feature_ranges"]}
+    return bundle
+
+
+@pytest.mark.unit
+def test_anchored_residual_removes_unobserved_day_effect(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    frame, anchors = day_offset_frames()
+
+    absolute = train_and_validate(frame, spec, fast_training(feature_set="base", validation_splits=["leave_one_city"]))
+    anchored = train_and_validate(
+        frame, spec,
+        fast_training(feature_set="base", target_mode=ANCHORED, validation_splits=["leave_one_city"]),
+        anchors=anchors,
+    )
+
+    def mae(outcome):
+        return outcome.report.splits[0].metrics[0].mae
+
+    assert mae(anchored) < 0.25 * mae(absolute)
+    assert anchored.report.target_mode == ANCHORED
+    assert set(ANCHOR_COLUMNS) <= set(anchored.feature_columns)
+    assert set(ANCHOR_COLUMNS) <= set(anchored.feature_ranges)
+
+
+@pytest.mark.unit
+def test_attach_anchors_requires_every_day():
+    frame, anchors = day_offset_frames()
+    with pytest.raises(ValueError, match="backfill"):
+        attach_anchors(frame, None)
+    with pytest.raises(ValueError, match="no anchor"):
+        attach_anchors(frame, anchors.iloc[1:])
+
+
+@pytest.mark.unit
+def test_predictor_returns_native_units(person, control_material, rc_material):
+    bundle = anchored_bundle(person, control_material, rc_material)
+    frame, anchors = day_offset_frames(seed=3)  # unseen offsets
+    table = attach_anchors(frame.head(64), anchors)
+    point, lower, upper = predict_table(bundle, table)["mean_skin_cooling_c"]
+    assert np.all(lower <= point) and np.all(point <= upper)
+    assert np.mean(np.abs(point - table["mean_skin_cooling_c"].to_numpy())) < 0.15
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_chunk_anchors_match_backfill(monkeypatch, person, control_material, rc_material):
+    monkeypatch.setattr(evaluator_module, "get_historical_weather_range", SyntheticWeatherProvider())
+    spec = make_spec(person, control_material, rc_material, duration_minutes=60)
+
+    chunk = await generate_chunk(spec, "dubai", 7)
+    backfill = await generate_anchor_chunk(spec, "dubai", 7)
+
+    assert chunk.simulation_count == 18
+    assert list(chunk.anchors.columns) == list(ANCHOR_FRAME_COLUMNS)
+    assert len(chunk.anchors) == 1
+    assert backfill.simulation_count == 2
+    pd.testing.assert_frame_equal(chunk.anchors, backfill.anchors)
+
+
+@pytest.mark.unit
+def test_format_two_bundles_still_load(tmp_path):
+    path = tmp_path / "format2.joblib"
+    sha = save_bundle({"format": 2}, path)
+    assert load_bundle(str(path), sha)["format"] == 2
+
+
+@pytest.mark.unit
+def test_anchored_prediction_simulates_context_once_then_caches(hourly_weather, person, control_material, rc_material):
+    bundle = anchored_bundle(person, control_material, rc_material)
+    request = SurrogatePredictRequest(city_id="dubai", sample_date=date(2023, 7, 15),
+                                      materials=[{"solar_reflectance": 0.9, "infrared_emissivity": 0.9}])
+
+    first = predict_from_weather(bundle=bundle, model_id="anchored", model_name="t", accepted=True,
+                                 request=request, weather=hourly_weather)
+    second = predict_from_weather(bundle=bundle, model_id="anchored", model_name="t", accepted=True,
+                                  request=request, weather=hourly_weather)
+
+    assert first.target_mode == ANCHORED
+    assert first.context_simulations == 2 and second.context_simulations == 0
+    prediction = first.predictions[0]
+    assert prediction.source == "surrogate"
+    value = prediction.surrogate["mean_skin_cooling_c"]
+    assert value.lower <= value.value <= value.upper
+```
+
+### File: `backend/tests/test_stage15_api.py`
+```python
+from types import SimpleNamespace
+
+import pytest
+
+from app.api import surrogates as surrogates_api
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.services.surrogate.context import context_sha256, current_fingerprint
+from app.services.two_node import MODEL_VERSION
+from tests.test_optimization import make_request
+from tests.test_surrogate_core import make_spec
+
+
+def seed_dataset(session, spec, *, status="completed", anchored=False) -> SurrogateDataset:
+    dataset = SurrogateDataset(
+        name="d", status=status, spec_json=spec.model_dump(mode="json"), context_sha256=context_sha256(spec),
+        model_version=MODEL_VERSION, parameter_fingerprint=current_fingerprint(spec),
+        total_chunks=1, completed_chunks=1, valid_material_count=16,
+    )
+    session.add(dataset)
+    session.flush()
+    session.add(SurrogateDatasetChunk(
+        dataset_id=dataset.id, city_id="dubai", month=7, status="completed", file_path="/tmp/part.parquet",
+        anchor_file_path="/tmp/anchors.parquet" if anchored else None,
+    ))
+    session.commit()
+    return dataset
+
+
+@pytest.mark.integration
+def test_anchored_training_requires_anchors(client, db_session, person, control_material, rc_material):
+    dataset = seed_dataset(db_session, make_spec(person, control_material, rc_material))
+    response = client.post("/api/v1/surrogate/models",
+                           json={"name": "m", "dataset_id": dataset.id, "target_mode": "anchored_residual"})
+    assert response.status_code == 409
+    assert "backfill" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_backfill_submits_missing_chunks_only(client, db_session, monkeypatch, person, control_material, rc_material):
+    dataset = seed_dataset(db_session, make_spec(person, control_material, rc_material))
+    calls: list[list] = []
+    monkeypatch.setattr(surrogates_api, "group",
+                        lambda tasks: SimpleNamespace(apply_async=lambda: calls.append(list(tasks))))
+
+    response = client.post(f"/api/v1/surrogate/datasets/{dataset.id}/backfill-anchors")
+
+    assert response.status_code == 202, response.text
+    assert len(calls) == 1 and len(calls[0]) == 1
+
+
+@pytest.mark.integration
+def test_backfill_refuses_running_dataset(client, db_session, person, control_material, rc_material):
+    dataset = seed_dataset(db_session, make_spec(person, control_material, rc_material), status="running")
+    assert client.post(f"/api/v1/surrogate/datasets/{dataset.id}/backfill-anchors").status_code == 409
+
+
+@pytest.mark.integration
+def test_screening_requires_an_accepted_model(client, db_session, person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    model = SurrogateModel(
+        name="m", status="completed", accepted=False, training_spec_json={"target_mode": "anchored_residual"},
+        spec_json=spec.model_dump(mode="json"), targets_json=["mean_skin_cooling_c"],
+        context_sha256=context_sha256(spec), model_version=MODEL_VERSION,
+        parameter_fingerprint=current_fingerprint(spec), bundle_format=3,
+    )
+    db_session.add(model)
+    db_session.commit()
+
+    response = client.post("/api/v1/surrogate/screenings", json={
+        "model_id": model.id, "city_ids": ["dubai"], "material_count": 64,
+        "objective": {"metric": "mean_skin_cooling_c", "sense": "maximize"},
+    })
+    assert response.status_code == 409
+
+    context = client.get(f"/api/v1/surrogate/models/{model.id}/context")
+    assert context.status_code == 200
+    assert context.json()["duration_minutes"] == spec.duration_minutes
+
+
+@pytest.mark.integration
+def test_optimization_with_unknown_surrogate_is_rejected(client, person, control_material, rc_material):
+    body = make_request(person, control_material, rc_material, initialization="surrogate",
+                        surrogate_model_id="does-not-exist").model_dump(mode="json")
+    assert client.post("/api/v1/optimizations/estimate", json=body).status_code == 404
+```
+
+### File: `backend/tests/test_stage15_screening.py`
+```python
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.optimization import DecisionVariable, MetricConstraint, OptimizationObjective
+from app.schemas.surrogate import ScreeningCreate
+from app.services.optimization import evaluator as evaluator_module
+from app.services.surrogate.screening import (
+    Accumulator, ScreeningInputs, estimate_screening, run_screening, score, screening_variables, validate_metrics,
+)
+from tests.test_stage15_anchors import anchored_bundle
+from tests.test_stage_8_resume_benchmark import SyntheticWeatherProvider
+from tests.test_surrogate_core import make_spec
+
+
+def screening_request(**overrides) -> ScreeningCreate:
+    payload = dict(model_id="m", city_ids=["dubai"], year=2023, months=[7], sample_days_per_month=1,
+                   material_count=64, top_k=3, audit_count=2,
+                   objective=OptimizationObjective(metric="mean_skin_cooling_c", sense="maximize"))
+    payload.update(overrides)
+    return ScreeningCreate(**payload)
+
+
+@pytest.mark.unit
+def test_accumulator_weighted_mean_and_max():
+    accumulator = Accumulator(["mean_skin_cooling_c", "peak_core_temperature_c"], 2)
+    one, two = np.array([1.0, 2.0]), np.array([3.0, 0.0])
+    accumulator.add(1, {m: (one, one, one) for m in accumulator.metrics})
+    accumulator.add(3, {m: (two, two, two) for m in accumulator.metrics})
+    result = accumulator.result()
+    np.testing.assert_allclose(result["mean_skin_cooling_c"][0], [2.5, 0.5])
+    np.testing.assert_allclose(result["peak_core_temperature_c"][0], [3.0, 2.0])
+
+
+@pytest.mark.unit
+def test_feasibility_first_ranking_and_pessimistic_bounds():
+    request = SimpleNamespace(
+        objective=OptimizationObjective(metric="mean_skin_cooling_c", sense="maximize"),
+        constraints=[MetricConstraint(metric="peak_core_temperature_c", operator="<=", threshold=38.0)],
+    )
+    variables = [DecisionVariable(name="solar_reflectance", lower=0.3, upper=0.98)]
+    parameters = [{"solar_reflectance": v} for v in (0.5, 0.7, 0.9)]
+    values = {
+        "mean_skin_cooling_c": (np.array([3.0, 2.0, 1.0]), np.array([2.5, 1.9, 0.9]), np.array([3.5, 2.1, 1.1])),
+        "peak_core_temperature_c": (np.array([38.5, 37.8, 37.0]), np.array([38.4, 37.5, 36.9]),
+                                    np.array([38.6, 38.2, 37.1])),
+    }
+    assert score(values, request, parameters, variables, "point").order().tolist() == [1, 2, 0]
+    assert score(values, request, parameters, variables, "pessimistic").order().tolist() == [2, 1, 0]
+
+
+@pytest.mark.unit
+def test_screening_ranges_must_lie_inside_the_model(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    narrowed = screening_variables(spec, [DecisionVariable(name="solar_reflectance", lower=0.8, upper=0.98)])
+    assert [v.name for v in narrowed] == ["solar_reflectance", "infrared_emissivity"]
+    assert narrowed[0].lower == 0.8
+    with pytest.raises(ValueError, match="inside the model range"):
+        screening_variables(spec, [DecisionVariable(name="solar_reflectance", lower=0.2, upper=0.98)])
+    with pytest.raises(ValueError, match="not variables"):
+        screening_variables(spec, [DecisionVariable(name="clothing_insulation_clo", lower=0.2, upper=0.8)])
+
+
+@pytest.mark.unit
+def test_metrics_must_be_surrogate_targets():
+    with pytest.raises(ValueError, match="not surrogate targets"):
+        validate_metrics(SimpleNamespace(objective=OptimizationObjective(metric="skin_excess_degree_hours"),
+                                         constraints=[]), ["mean_skin_cooling_c"])
+    validate_metrics(SimpleNamespace(objective=OptimizationObjective(metric="material_demand"), constraints=[]),
+                     ["mean_skin_cooling_c"])
+
+
+@pytest.mark.unit
+def test_screening_material_count_is_validated():
+    with pytest.raises(ValidationError, match="power of two"):
+        screening_request(material_count=100)
+    with pytest.raises(ValidationError, match="power of two"):
+        screening_request(material_count=32)
+
+
+@pytest.mark.unit
+def test_screening_estimate(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    estimate = estimate_screening(screening_request(), spec, anchored=True)
+    assert estimate.sample_count == 1
+    assert estimate.context_simulations == 2
+    assert estimate.verification_simulations == 3 + 2 + 1
+    assert estimate.full_physics_equivalent_simulations == estimate.valid_material_count + 2
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_screening_verifies_top_audit_and_base(monkeypatch, person, control_material, rc_material):
+    monkeypatch.setattr(evaluator_module, "get_historical_weather_range", SyntheticWeatherProvider())
+    bundle = anchored_bundle(person, control_material, rc_material, duration_minutes=60)
+
+    result = await run_screening(ScreeningInputs(request=screening_request(), bundle=bundle, model_id="m"))
+
+    roles = [c.role for c in result.candidates]
+    assert roles.count("top") == 3 and roles.count("audit") == 2 and roles[-1] == "base"
+    assert all(c.physics is not None for c in result.candidates)
+    assert [c.surrogate_rank for c in result.candidates if c.role == "top"] == [1, 2, 3]
+    assert result.context_simulations == 2
+    assert result.verification_simulations == 6
+    assert result.valid_material_count + result.rejected_material_count == 64
+    assert result.recommended is not None
+    assert result.recommended.physics_rank == 1 and result.recommended.role != "base"
+    assert result.target_mode == "anchored_residual"
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_screening_refuses_when_every_day_is_out_of_domain(monkeypatch, person, control_material, rc_material):
+    monkeypatch.setattr(evaluator_module, "get_historical_weather_range", SyntheticWeatherProvider())
+    bundle = anchored_bundle(person, control_material, rc_material, duration_minutes=60)
+    bundle = {**bundle, "feature_ranges": {**bundle["feature_ranges"], "air_temperature_mean_c": (-100.0, -99.0)}}
+
+    with pytest.raises(RuntimeError, match="outside the surrogate training domain"):
+        await run_screening(ScreeningInputs(request=screening_request(), bundle=bundle, model_id="m"))
+```
+
+### File: `backend/tests/test_stage15_warm_start.py`
+```python
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.optimization import DecisionVariable
+from app.services.optimization.evaluator import MaterialEvaluator, PreparedSample
+from app.services.optimization.runner import run_differential_evolution
+from app.services.optimization.search_space import build_search_space
+from app.services.optimization.warm_start import (
+    build_warm_start, compatibility_issues, mix_population, population_size,
+)
+from app.services.surrogate.training import build_bundle, train_and_validate
+from app.services.two_node import simulate_material_with_interpolator
+from app.services.weather_interpolation import WeatherInterpolator
+from tests.helpers.environment import LEGACY
+from tests.test_optimization import AnalyticEvaluator, make_request
+from tests.test_stage15_anchors import day_offset_frames
+from tests.test_surrogate_core import fast_training, make_spec
+
+TARGETS = ["mean_skin_cooling_c", "skin_excess_degree_hours"]
+
+
+@pytest.fixture
+def prepared_sample(hourly_weather, person, control_material):
+    interpolator = WeatherInterpolator.from_series(hourly_weather, assumptions=LEGACY)
+    control = simulate_material_with_interpolator(120, 10, interpolator, person, control_material)
+    return PreparedSample(hourly_weather.requested_start_time, 1, interpolator, control)
+
+
+@pytest.fixture
+def absolute_bundle(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    frame, _ = day_offset_frames()
+    training = fast_training(feature_set="base", validation_splits=[], targets=TARGETS)
+    outcome = train_and_validate(frame, spec, training)
+    bundle = build_bundle(outcome, spec=spec, training=training, model_id="m", dataset_id="d")
+    bundle["feature_ranges"] = {name: (-1e9, 1e9) for name in bundle["feature_ranges"]}
+    return bundle
+
+
+@pytest.mark.unit
+def test_matching_context_has_no_issues(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    request = make_request(person, control_material, rc_material)
+    assert compatibility_issues(spec, TARGETS, request) == []
+
+
+@pytest.mark.unit
+def test_incompatible_context_is_reported(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    request = make_request(
+        person, control_material, rc_material, duration_minutes=60, requirement_map=None,
+        variables=[DecisionVariable(name="solar_reflectance", lower=0.2, upper=0.98)],
+    )
+    joined = " ".join(compatibility_issues(spec, ["mean_skin_cooling_c"], request))
+    assert "duration_minutes" in joined
+    assert "exceeds the model range" in joined
+    assert "not surrogate targets" in joined
+
+
+@pytest.mark.unit
+def test_surrogate_initialization_is_validated(person, control_material, rc_material):
+    with pytest.raises(ValidationError, match="surrogate_model_id"):
+        make_request(person, control_material, rc_material, initialization="surrogate")
+    with pytest.raises(ValidationError, match="power of two"):
+        make_request(person, control_material, rc_material, initialization="surrogate",
+                     surrogate_model_id="m", surrogate_candidate_count=1000)
+
+
+@pytest.mark.unit
+def test_mix_population_puts_ranked_points_first():
+    ranked = np.array([[0.5, 0.6], [0.7, 0.8], [0.9, 0.9]])
+    lower, upper = np.array([0.3, 0.5]), np.array([0.98, 0.99])
+    population = mix_population(ranked, lower, upper, size=8, fraction=0.25, seed=1)
+    assert population.shape == (8, 2)
+    np.testing.assert_allclose(population[:2], ranked[:2])
+    assert (population >= lower).all() and (population <= upper).all()
+
+
+@pytest.mark.unit
+def test_differential_evolution_accepts_initial_population(person, control_material, rc_material):
+    request = make_request(person, control_material, rc_material, population_multiplier=4,
+                           max_generations=3, secondary_demand_weight=0.0)
+    init = mix_population(np.array([[0.8, 0.9]]), np.array([0.3, 0.5]), np.array([0.98, 0.99]), 8, 0.5, 0)
+    outcome = run_differential_evolution(AnalyticEvaluator(), request, init=init)
+    best = outcome.history[0].best_parameters
+    assert best["solar_reflectance"] == pytest.approx(0.8, abs=1e-9)
+    assert best["infrared_emissivity"] == pytest.approx(0.9, abs=1e-9)
+
+
+@pytest.mark.unit
+def test_warm_start_population_is_inside_the_search_space(prepared_sample, absolute_bundle, person,
+                                                          control_material, rc_material):
+    request = make_request(person, control_material, rc_material, initialization="surrogate",
+                           surrogate_model_id="m", surrogate_candidate_count=64)
+    evaluator = MaterialEvaluator(request, [prepared_sample])
+
+    warm = build_warm_start(request, evaluator, [prepared_sample], absolute_bundle, "m")
+
+    space = build_search_space(request)
+    assert warm.population.shape == (population_size(request), 2)
+    assert (warm.population >= space.lower - 1e-12).all() and (warm.population <= space.upper + 1e-12).all()
+    assert warm.report["strategy"] == "surrogate"
+    assert warm.report["surrogate_members"] == 4 and warm.report["lhs_members"] == 4
+    assert warm.report["in_domain_samples"] == 1
+    assert evaluator.evaluation_count == 0  # ranking uses no physics evaluation of candidates
+
+
+@pytest.mark.unit
+def test_warm_start_falls_back_when_out_of_domain(prepared_sample, absolute_bundle, person,
+                                                  control_material, rc_material):
+    bundle = {**absolute_bundle,
+              "feature_ranges": {**absolute_bundle["feature_ranges"], "air_temperature_mean_c": (-100.0, -99.0)}}
+    request = make_request(person, control_material, rc_material, initialization="surrogate",
+                           surrogate_model_id="m", surrogate_candidate_count=64)
+    warm = build_warm_start(request, MaterialEvaluator(request, [prepared_sample]), [prepared_sample], bundle, "m")
+    assert warm.population is None
+    assert warm.report["strategy"] == "latinhypercube"
+    assert "fell back" in warm.report["warnings"][0]
+```
+
 ### File: `backend/tests/test_stage_4_2_export.py`
 ```python
 import zipfile
@@ -26426,7 +27363,7 @@ async def test_chunk_generation_is_deterministic(monkeypatch, person, control_ma
     assert list(first.frame.columns) == frame_columns(spec)
     assert len(first.frame) == 16
     assert np.isfinite(first.frame[list(LABEL_COLUMNS)].to_numpy(dtype=float)).all()
-    assert first.simulation_count == 17
+    assert first.simulation_count == 18  # control + anchor + 16 materials (Stage 15)
     pd.testing.assert_frame_equal(first.frame, second.frame)
 
 

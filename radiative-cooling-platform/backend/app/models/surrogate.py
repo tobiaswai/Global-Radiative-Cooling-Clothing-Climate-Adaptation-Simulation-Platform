@@ -97,7 +97,8 @@ class SurrogateModel(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     bundle_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
+    # Stage 16 (ADR 0016): uses the validation accepted, e.g. ["prediction", "ranking"].
+    accepted_uses: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
 class SurrogateScreening(Base):
     """Surrogate ranking of a material space followed by physics verification (Stage 15)."""

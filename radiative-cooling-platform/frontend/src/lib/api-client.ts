@@ -2,6 +2,7 @@ import type {
   GaggeBenchmarkRequest,
   GaggeBenchmarkResponse,
 } from "@/types/benchmark";
+import type { BatchComparison } from "@/types/comparison";
 import type {
   GeoJsonFeatureCollection,
   GlobalBatch,
@@ -12,17 +13,6 @@ import type {
   CityCheckpointList,
   GlobalBatchListResponse,
 } from "@/types/global-batch";
-
-import type { OpsStatus } from "@/types/ops";
-
-import type {
-  OptimizationCreate,
-  OptimizationEstimate,
-  OptimizationJob,
-  OptimizationJobDetail,
-  OptimizationJobList,
-} from "@/types/optimization";
-
 import type {
   Material,
   MaterialCreate,
@@ -33,6 +23,14 @@ import type {
   MaterialVersion,
   MaterialVersionInput,
 } from "@/types/material";
+import type {
+  OptimizationCreate,
+  OptimizationEstimate,
+  OptimizationJob,
+  OptimizationJobDetail,
+  OptimizationJobList,
+} from "@/types/optimization";
+import type { OpsStatus } from "@/types/ops";
 import type {
   City,
   MaterialInput,
@@ -48,7 +46,6 @@ import type {
   ModelMetadata,
   ModelParameterManifest,
 } from "@/types/simulation";
-
 import type {
   Paged,
   Screening,
@@ -122,6 +119,36 @@ async function getErrorMessage(
   return `${fallbackMessage}：HTTP ${response.status}`;
 }
 
+async function ensureOk(
+  response: Response,
+  fallback: string,
+): Promise<Response> {
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response;
+}
+
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  fallback: string,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response.json() as Promise<T>;
+}
+
+async function getJson<T>(path: string, fallback: string): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response.json() as Promise<T>;
+}
+
 export async function runSimulation(
   request: SimulationRequest,
 ): Promise<SimulationResponse> {
@@ -148,7 +175,9 @@ export async function getCities(): Promise<City[]> {
   });
 
   if (!response.ok) {
-    throw new Error(await getErrorMessage(response, "Failed to fetch city list"));
+    throw new Error(
+      await getErrorMessage(response, "Failed to fetch city list"),
+    );
   }
 
   return response.json() as Promise<City[]>;
@@ -401,17 +430,11 @@ export async function createMaterialVersion(
 
 export async function getMaterial(materialId: string): Promise<Material> {
   const response = await fetch(
-    `${API_BASE_URL}/api/v1/materials/${materialId}`,
-    {
-      cache: "no-store",
-    },
+    `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
+    { cache: "no-store" },
   );
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch material");
-  }
-
-  return response.json();
+  await ensureOk(response, "Failed to fetch material");
+  return response.json() as Promise<Material>;
 }
 
 export async function createMaterial(
@@ -419,19 +442,11 @@ export async function createMaterial(
 ): Promise<Material> {
   const response = await fetch(`${API_BASE_URL}/api/v1/materials`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
   });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-
-    throw new Error(body?.detail ?? "Failed to create material");
-  }
-
-  return response.json();
+  await ensureOk(response, "Failed to create material");
+  return response.json() as Promise<Material>;
 }
 
 export async function uploadMaterialSpectrum(
@@ -440,24 +455,13 @@ export async function uploadMaterialSpectrum(
   file: File,
 ) {
   const formData = new FormData();
-
   formData.append("spectrum_type", spectrumType);
   formData.append("file", file);
-
   const response = await fetch(
-    `${API_BASE_URL}/api/v1/materials/versions/${versionId}/spectra`,
-    {
-      method: "POST",
-      body: formData,
-    },
+    `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra`,
+    { method: "POST", body: formData },
   );
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-
-    throw new Error(body?.detail ?? "Failed to upload spectrum");
-  }
-
+  await ensureOk(response, "Failed to upload spectrum");
   return response.json();
 }
 
@@ -530,132 +534,70 @@ export function getSimulationExportUrl(
 }
 
 export async function getGlobalCities(): Promise<GlobalCity[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches/cities`, {
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error("Unable to load supported cities");
-  }
-
-  const body = await response.json();
-
-  return body.items;
+  const response = await fetch(
+    `${API_BASE_URL}/api/v1/global-batches/cities`,
+    { cache: "no-store" },
+  );
+  await ensureOk(response, "Unable to load supported cities");
+  return (await response.json()).items as GlobalCity[];
 }
 
 export async function createGlobalBatch(
   request: GlobalBatchCreate,
 ): Promise<GlobalBatch> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/global-batches`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(request),
-  });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-
-    throw new Error(body?.detail ?? "Unable to create global batch");
-  }
-
-  return response.json();
+  return postJson<GlobalBatch>(
+    "/api/v1/global-batches",
+    request,
+    "Unable to create global batch",
+  );
 }
 
 export async function estimateGlobalBatch(
   request: GlobalBatchCreate,
 ): Promise<GlobalBatchEstimate> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/estimate`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
-    },
+  return postJson<GlobalBatchEstimate>(
+    "/api/v1/global-batches/estimate",
+    request,
+    "Unable to estimate global batch",
   );
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-
-    throw new Error(body?.detail ?? "Unable to estimate global batch");
-  }
-
-  return response.json();
 }
 
 export async function getGlobalBatch(
   batchId: string,
 ): Promise<GlobalBatchDetail> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/${batchId}`,
-    {
-      cache: "no-store",
-    },
+  return getJson<GlobalBatchDetail>(
+    `/api/v1/global-batches/${encodeURIComponent(batchId)}`,
+    "Unable to load global batch",
   );
-
-  if (!response.ok) {
-    throw new Error("Unable to load global batch");
-  }
-
-  return response.json();
 }
 
 export async function getGlobalBatchGeoJson(
   batchId: string,
 ): Promise<GeoJsonFeatureCollection> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/${batchId}/geojson`,
-    {
-      cache: "no-store",
-    },
+  return getJson<GeoJsonFeatureCollection>(
+    `/api/v1/global-batches/${encodeURIComponent(batchId)}/geojson`,
+    "Unable to load global map data",
   );
-
-  if (!response.ok) {
-    throw new Error("Unable to load global map data");
-  }
-
-  return response.json();
 }
 
 export async function cancelGlobalBatch(
   batchId: string,
 ): Promise<GlobalBatch> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/${batchId}/cancel`,
-    {
-      method: "POST",
-    },
+  return postJson<GlobalBatch>(
+    `/api/v1/global-batches/${encodeURIComponent(batchId)}/cancel`,
+    {},
+    "Unable to cancel global batch",
   );
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-
-    throw new Error(body?.detail ?? "Unable to cancel global batch");
-  }
-
-  return response.json();
 }
 
 export async function retryFailedGlobalBatchCities(
   batchId: string,
 ): Promise<GlobalBatch> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/v1/global-batches/${batchId}/retry-failed`,
-    {
-      method: "POST",
-    },
+  return postJson<GlobalBatch>(
+    `/api/v1/global-batches/${encodeURIComponent(batchId)}/retry-failed`,
+    {},
+    "Unable to retry failed cities",
   );
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-
-    throw new Error(body?.detail ?? "Unable to retry failed cities");
-  }
-
-  return response.json();
 }
 
 export function getGlobalBatchExportUrl(batchId: string): string {
@@ -764,20 +706,6 @@ export async function getOpsStatus(): Promise<OpsStatus> {
   return response.json() as Promise<OpsStatus>;
 }
 
-async function postJson<T>(
-  path: string,
-  body: unknown,
-  fallback: string,
-): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
-  return response.json() as Promise<T>;
-}
-
 export function estimateOptimization(request: OptimizationCreate) {
   return postJson<OptimizationEstimate>(
     "/api/v1/optimizations/estimate",
@@ -794,7 +722,9 @@ export function createOptimization(request: OptimizationCreate) {
   );
 }
 
-export async function cancelOptimization(id: string): Promise<OptimizationJob> {
+export async function cancelOptimization(
+  id: string,
+): Promise<OptimizationJob> {
   const response = await fetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/cancel`,
     { method: "POST" },
@@ -857,14 +787,6 @@ export async function getSpectrumBandSummary(
     );
   }
   return response.json() as Promise<SpectrumBandSummary>;
-}
-
-async function getJson<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
-  return response.json() as Promise<T>;
 }
 
 export const listSurrogateDatasets = () =>
@@ -955,8 +877,6 @@ export const cancelScreening = (id: string) =>
     {},
     "Unable to cancel screening",
   );
-
-import type { BatchComparison } from "@/types/comparison";
 
 function comparisonQuery(ids: string[], baseline?: string | null): string {
   const parameters = new URLSearchParams({ ids: ids.join(",") });

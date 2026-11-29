@@ -36,6 +36,7 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
+from app.services.surrogate.domain import box_mask, bundle_context_domain
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
@@ -43,6 +44,8 @@ from app.services.weather_interpolation import WeatherInterpolator
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
 CONTEXT_CACHE_SIZE = 64
+CONTEXT_DISTANCE = "context_distance"
+
 
 
 class SurrogateModelNotFoundError(LookupError):
@@ -93,14 +96,16 @@ def domain_violations(features: dict[str, float], ranges: dict[str, tuple[float,
 
 
 def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
-    mask = np.ones(len(frame), dtype=bool)
-    for name, (low, high) in ranges.items():
-        if name not in frame.columns:
-            continue
-        values = frame[name].to_numpy(dtype=float)
-        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
-        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
-    return mask
+    return box_mask(frame, ranges)
+
+
+def sample_domain_violations(bundle: dict, values: dict[str, float]) -> list[str]:
+    """Box (ADR 0011) plus joint context distance (ADR 0016) for one sample day."""
+    violations = domain_violations(values, bundle["feature_ranges"])
+    domain = bundle_context_domain(bundle)
+    if domain is not None and domain.distance_of(values) > domain.threshold:
+        violations.append(CONTEXT_DISTANCE)
+    return violations
 
 
 def _first_error(error: ValueError) -> str:
@@ -243,7 +248,20 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         context_runs += _ensure_anchors(context, spec, weather)
     context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
 
+    domain = bundle_context_domain(bundle) if wants_surrogate else None
+    context_distance = None if domain is None else domain.distance_of(context_values)
+    context_outside = context_distance is not None and context_distance > domain.threshold
+    if context_outside:
+        warnings.append(
+            f"weather window lies {context_distance:.2f} from the nearest training day "
+            f"(limit {domain.threshold:.2f}); surrogate not trusted for this window"
+        )
+
     entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"])
+    if context_outside:
+        for entry in entries:
+            if entry.material is not None:
+                entry.violations.append(CONTEXT_DISTANCE)
     valid = [e for e in entries if e.material is not None]
 
     def trusted(entry: _Entry) -> bool:
@@ -307,6 +325,8 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         physics_limit=PHYSICS_LIMIT_PER_REQUEST,
         elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
         target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
+        context_distance=None if context_distance is None else round(context_distance, 4),
+        context_distance_threshold=None if domain is None else round(domain.threshold, 4),
     )
 
 

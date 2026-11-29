@@ -15,21 +15,68 @@ describe("screening helpers", () => {
 
   it("returns no ratio when no physics ran", () => {
     expect(
-      simulationBudget({ context_simulations: 0, verification_simulations: 0, full_physics_equivalent_simulations: 10 })
-        .ratio,
+      simulationBudget({
+        context_simulations: 0,
+        verification_simulations: 0,
+        full_physics_equivalent_simulations: 10,
+      }).ratio,
     ).toBeNull();
-  });
-
-  it("only treats accepted, current models as usable", () => {
-    const base = { status: "completed" as const, accepted: true, stale: false, outdated: false };
-    expect(isUsableModel(base)).toBe(true);
-    expect(isUsableModel({ ...base, accepted: false })).toBe(false);
-    expect(isUsableModel({ ...base, stale: true })).toBe(false);
-    expect(isUsableModel({ ...base, outdated: true })).toBe(false);
   });
 
   it("maximizes cooling metrics and minimizes the others", () => {
     expect(defaultSense("mean_skin_cooling_c")).toBe("maximize");
     expect(defaultSense("skin_excess_degree_hours")).toBe("minimize");
+  });
+});
+
+const base = {
+  status: "completed" as const,
+  stale: false,
+  outdated: false,
+};
+
+describe("isUsableModel", () => {
+  it("allows ranking-only models for screening but not for prediction", () => {
+    const model = {
+      ...base,
+      accepted: false,
+      accepted_uses: ["ranking" as const],
+    };
+    expect(isUsableModel(model)).toBe(true);
+    expect(isUsableModel(model, "prediction")).toBe(false);
+  });
+
+  it("treats legacy accepted models as prediction (and therefore ranking)", () => {
+    const model = {
+      ...base,
+      accepted: true,
+      accepted_uses: undefined as never,
+    };
+    expect(isUsableModel(model, "ranking")).toBe(true);
+  });
+
+  it("rejects stale models", () => {
+    expect(
+      isUsableModel({
+        ...base,
+        stale: true,
+        accepted: true,
+        accepted_uses: ["prediction"],
+      }),
+    ).toBe(false);
+  });
+
+  it("only treats accepted, current models as usable", () => {
+    const model = {
+      ...base,
+      accepted: true,
+      accepted_uses: ["prediction" as const],
+    };
+    expect(isUsableModel(model)).toBe(true);
+    expect(
+      isUsableModel({ ...model, accepted: false, accepted_uses: [] }),
+    ).toBe(false);
+    expect(isUsableModel({ ...model, stale: true })).toBe(false);
+    expect(isUsableModel({ ...model, outdated: true })).toBe(false);
   });
 });

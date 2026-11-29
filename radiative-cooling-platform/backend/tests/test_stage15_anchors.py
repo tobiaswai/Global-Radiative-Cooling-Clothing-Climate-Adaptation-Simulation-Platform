@@ -56,6 +56,7 @@ def anchored_bundle(person, control_material, rc_material, targets=("mean_skin_c
     outcome = train_and_validate(frame, spec, training, anchors=anchors)
     bundle = build_bundle(outcome, spec=spec, training=training, model_id="anchored", dataset_id="d")
     bundle["feature_ranges"] = {name: (-1e9, 1e9) for name in bundle["feature_ranges"]}
+    bundle["context_domain"] = None
     return bundle
 
 

@@ -1,46 +1,76 @@
-"""Markdown rendering of a validation report."""
+"""Markdown rendering of a validation report (Stage 16: uses, domain, ranking)."""
 
 from __future__ import annotations
 
-from app.schemas.surrogate import SurrogateTrainingCreate, TargetMetrics, ValidationReport
+from app.schemas.surrogate import RankingMetrics, SurrogateTrainingCreate, TargetMetrics, ValidationReport
+
+GROUP_SPLITS = ("leave_one_city", "leave_one_season")
+
+
+def _f(value: float | None, spec: str = ".4f") -> str:
+    return "—" if value is None else format(value, spec)
 
 
 def _metrics_table(metrics: list[TargetMetrics]) -> list[str]:
     lines = ["| target | n | MAE | RMSE | R² | coverage | mean width |", "|---|---|---|---|---|---|---|"]
     for m in metrics:
-        r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
-        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {m.rmse:.4f} | {r2} | "
+        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {m.rmse:.4f} | {_f(m.r2)} | "
                      f"{m.interval_coverage:.3f} | {m.mean_interval_width:.4f} |")
+    return lines
+
+
+def _ranking_table(rows: list[RankingMetrics]) -> list[str]:
+    lines = ["| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |", "|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r.target} | {r.day_count} | {r.median_spearman:.3f} | "
+                     f"{r.mean_top1_regret:.4f} | {r.p90_top1_regret:.4f} |")
     return lines
 
 
 def render_validation_report(*, name: str, model_id: str, dataset_id: str | None,
                              report: ValidationReport, training: SurrogateTrainingCreate) -> str:
+    uses = ", ".join(report.accepted_uses) or "none"
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
         f"(nominal coverage {report.nominal_interval_coverage:.0%})",
-        f"- Verdict: **{'ACCEPTED' if report.passed else 'REJECTED'}**", "",
+        f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
+        f"{training.minimum_in_domain_share:g}; context radius {_f(report.context_domain_threshold, '.3f')} "
+        f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features)",
+        f"- Accepted for: **{uses}** (prediction = trusted interactive values; ranking = screening and "
+        "warm start, always followed by physics)",
+        f"- Verdict (prediction): **{'ACCEPTED' if report.passed else 'REJECTED'}**", "",
         "## Acceptance checks", "",
-        "| split | target | MAE | threshold | coverage | minimum | passed |",
-        "|---|---|---|---|---|---|---|",
+        "| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | "
+        "top-1 regret | regret limit | passed |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for c in report.acceptance:
-        lines.append(f"| {c.split} | {c.target} | {c.mae:.4f} | {c.mae_threshold:g} | "
-                     f"{c.interval_coverage:.3f} | {c.minimum_coverage:g} | {'yes' if c.passed else 'NO'} |")
+        lines.append(
+            f"| {c.use} | {c.split} | {c.target} | {c.basis} | {_f(c.in_domain_share, '.2f')} | {_f(c.mae)} | "
+            f"{_f(c.mae_threshold, 'g')} | {_f(c.interval_coverage, '.3f')} | {_f(c.median_spearman, '.3f')} | "
+            f"{_f(c.mean_top1_regret)} | {_f(c.regret_threshold, 'g')} | {'yes' if c.passed else 'NO'} |"
+        )
     if not report.acceptance:
-        lines.append("| — | no acceptance split could be evaluated | | | | | NO |")
+        lines.append("| — | — | no acceptance split could be evaluated | | | | | | | | | NO |")
 
     for split in report.splits:
-        lines += ["", f"## {split.split} ({split.fold_count} folds)", "", *_metrics_table(split.metrics)]
-        if split.split in ("leave_one_city", "leave_one_season"):
+        lines += ["", f"## {split.split} ({split.fold_count} folds)", "", "All rows:", "",
+                  *_metrics_table(split.metrics)]
+        if split.in_domain_metrics:
+            lines += ["", f"In-domain rows ({split.in_domain_share:.1%} of all):", "",
+                      *_metrics_table(split.in_domain_metrics)]
+        if split.ranking:
+            lines += ["", "Within-day ranking:", "", *_ranking_table(split.ranking)]
+        if split.split in GROUP_SPLITS:
             targets = [m.target for m in split.metrics]
-            lines += ["", "| held-out group | " + " | ".join(targets) + " |",
-                      "|---|" + "---|" * len(targets)]
+            lines += ["", "| held-out group | in-domain share | " + " | ".join(targets) + " |",
+                      "|---|---|" + "---|" * len(targets)]
             for group, values in sorted(split.group_mae.items()):
-                lines.append(f"| {group} | " + " | ".join(f"{values[t]:.4f}" for t in targets) + " |")
+                share = _f(split.group_in_domain_share.get(group), ".2f")
+                lines.append(f"| {group} | {share} | " + " | ".join(f"{values[t]:.4f}" for t in targets) + " |")
 
     lines += ["", "## Cost", "",
               f"- Surrogate: {report.prediction_microseconds_per_row:.1f} µs per material (all targets)"]

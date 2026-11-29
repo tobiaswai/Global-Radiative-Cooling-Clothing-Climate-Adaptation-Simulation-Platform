@@ -20,6 +20,7 @@ backend/alembic/versions/b83aed15c819_add_material_version_and_spectrum_tables.p
 backend/alembic/versions/c3f5a8d1e924_stage14_surrogate_bundle_format.py
 backend/alembic/versions/c7d2e9f4a1b8_stage3_material_version_clothing_area_factor.py
 backend/alembic/versions/d7e1f3a9b2c4_stage10_material_ir_window_emissivity.py
+backend/alembic/versions/d9e2f6a4b7c1_stage15_anchors_and_screening.py
 backend/alembic/versions/df85b07c9163_add_stage_4_4_checkpoint_and_analytics_.py
 backend/alembic/versions/e3b8c1d5f702_stage12_ground_facing_emissivity.py
 backend/alembic/versions/e4ee64441802_add_stage_4_2_exposure_and_retry_fields.py
@@ -101,6 +102,7 @@ backend/app/services/optimization/runner.py
 backend/app/services/optimization/search_space.py
 backend/app/services/optimization/service.py
 backend/app/services/optimization/variables.py
+backend/app/services/optimization/warm_start.py
 backend/app/services/planck.py
 backend/app/services/psychrometrics.py
 backend/app/services/reproducibility.py
@@ -112,15 +114,18 @@ backend/app/services/spectral_summary.py
 backend/app/services/spectrum_parser.py
 backend/app/services/stored_requests.py
 backend/app/services/surrogate/__init__.py
+backend/app/services/surrogate/anchors.py
 backend/app/services/surrogate/context.py
 backend/app/services/surrogate/dataset_io.py
 backend/app/services/surrogate/features.py
 backend/app/services/surrogate/generation.py
 backend/app/services/surrogate/inference.py
 backend/app/services/surrogate/jobs.py
+backend/app/services/surrogate/predictor.py
 backend/app/services/surrogate/registry.py
 backend/app/services/surrogate/report.py
 backend/app/services/surrogate/sampling.py
+backend/app/services/surrogate/screening.py
 backend/app/services/surrogate/training.py
 backend/app/services/two_node.py
 backend/app/services/weather.py
@@ -144,7 +149,9 @@ backend/scripts/run_stage11_experiments.py
 backend/scripts/run_stage12_experiments.py
 backend/scripts/run_stage13_experiments.py
 backend/scripts/run_stage14_experiments.py
+backend/scripts/run_stage15_experiments.py
 backend/scripts/summarize_optimizations.py
+backend/scripts/summarize_warm_start.py
 ```
 
 ---
@@ -1284,6 +1291,63 @@ def downgrade() -> None:
     op.drop_constraint("ck_material_ir_window_energy_sum", "material_versions", type_="check")
     op.drop_constraint("ck_material_ir_emissivity_window", "material_versions", type_="check")
     op.drop_column("material_versions", "infrared_emissivity_window")
+```
+
+### File: `backend/alembic/versions/d9e2f6a4b7c1_stage15_anchors_and_screening.py`
+```python
+"""Stage 15: physics anchors for surrogate chunks, surrogate screening jobs (ADR 0014, 0015).
+
+Revision ID: d9e2f6a4b7c1
+Revises: c3f5a8d1e924
+"""
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+revision = "d9e2f6a4b7c1"
+down_revision = "c3f5a8d1e924"
+branch_labels = None
+depends_on = None
+
+JSONB = postgresql.JSONB(astext_type=sa.Text())
+
+
+def upgrade() -> None:
+    op.add_column("surrogate_dataset_chunks", sa.Column("anchor_file_path", sa.Text(), nullable=True))
+    op.add_column("surrogate_dataset_chunks", sa.Column("anchor_file_sha256", sa.String(64), nullable=True))
+    op.add_column(
+        "surrogate_datasets",
+        sa.Column("anchored_chunks", sa.Integer(), server_default="0", nullable=False),
+    )
+
+    op.create_table(
+        "surrogate_screenings",
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("name", sa.String(200), nullable=False),
+        sa.Column("model_id", sa.String(36), nullable=True),
+        sa.Column("status", sa.String(30), nullable=False),
+        sa.Column("stage", sa.String(100), nullable=False),
+        sa.Column("progress", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("request_json", JSONB, nullable=False),
+        sa.Column("result_json", JSONB, nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("cancel_requested_at", sa.DateTime(timezone=True), nullable=True),
+        sa.ForeignKeyConstraint(["model_id"], ["surrogate_models.id"], ondelete="SET NULL"),
+    )
+    op.create_index("ix_surrogate_screenings_status", "surrogate_screenings", ["status"])
+    op.create_index("ix_surrogate_screenings_model_id", "surrogate_screenings", ["model_id"])
+
+
+def downgrade() -> None:
+    op.drop_table("surrogate_screenings")
+    op.drop_column("surrogate_datasets", "anchored_chunks")
+    op.drop_column("surrogate_dataset_chunks", "anchor_file_sha256")
+    op.drop_column("surrogate_dataset_chunks", "anchor_file_path")
 ```
 
 ### File: `backend/alembic/versions/df85b07c9163_add_stage_4_4_checkpoint_and_analytics_.py`
@@ -3236,6 +3300,11 @@ from app.services.optimization.export import build_optimization_export_zip
 from app.worker.celery_app import celery_app
 from app.worker.optimization_tasks import run_optimization_task
 
+from app.models.surrogate import SurrogateModel
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.warm_start import compatibility_issues
+from app.services.surrogate.jobs import model_is_usable
+
 
 router = APIRouter(prefix="/api/v1/optimizations", tags=["optimizations"])
 
@@ -3255,6 +3324,7 @@ def _validate(request: OptimizationCreate) -> None:
 def estimate(request: OptimizationCreate, session: Session = Depends(get_db)) -> OptimizationEstimate:
     request = resolve_request_materials(session, request, fields=MATERIAL_FIELDS)
     _validate(request)
+    _validate_initialization(session, request)
     return estimate_optimization(request)
 
 
@@ -3262,6 +3332,7 @@ def estimate(request: OptimizationCreate, session: Session = Depends(get_db)) ->
 def create_optimization(request: OptimizationCreate, session: Session = Depends(get_db)) -> OptimizationJobResponse:
     request = resolve_request_materials(session, request, fields=MATERIAL_FIELDS)
     _validate(request)
+    _validate_initialization(session, request)
 
     job = OptimizationJob(
         name=request.name, city_id=request.city_id,
@@ -3343,6 +3414,23 @@ def export_optimization(job_id: str, session: Session = Depends(get_db)) -> Resp
     content = build_optimization_export_zip(optimization_to_detail(job, now=db_now(session)))
     return Response(content=content, media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="optimization-{job_id}.zip"'})
+    
+def _validate_initialization(session: Session, request: OptimizationCreate) -> None:
+    if request.initialization != "surrogate":
+        return
+    model = session.get(SurrogateModel, request.surrogate_model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="Surrogate model not found")
+    if not model_is_usable(model):
+        raise HTTPException(status_code=409, detail="surrogate initialization requires an accepted, current model")
+    issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
+                                  list(model.targets_json), request)
+    if issues:
+        raise HTTPException(status_code=422, detail={
+            "code": "SURROGATE_CONTEXT_MISMATCH",
+            "message": "The surrogate model does not cover this optimization: " + "; ".join(issues),
+            "issues": issues,
+        })
 ```
 
 ### File: `backend/app/api/router.py`
@@ -3927,8 +4015,9 @@ from sqlalchemy.orm import Session
 from app.core.cities import get_city
 from app.core.time import utc_now
 from app.db.session import get_db
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    ScreeningCreate, ScreeningDetail, ScreeningEstimate, ScreeningListResponse, ScreeningResponse,
     SurrogateDatasetCreate, SurrogateDatasetDetail, SurrogateDatasetEstimate,
     SurrogateDatasetListResponse, SurrogateDatasetResponse, SurrogateModelDetail,
     SurrogateModelListResponse, SurrogateModelResponse, SurrogatePredictRequest,
@@ -3938,16 +4027,25 @@ from app.services.material_resolution import resolve_request_materials
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
-from app.services.surrogate.jobs import dataset_to_detail, dataset_to_response, model_to_detail, model_to_response
+from app.services.surrogate.jobs import (
+    dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
+    model_to_response, screening_to_detail, screening_to_response,
+)
 from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArtifactOutdatedError
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
+from app.services.surrogate.screening import estimate_screening, screening_variables, validate_metrics
+from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.services.weather_quality import WeatherDataError
-from app.worker.surrogate_tasks import SURROGATE_QUEUE, generate_dataset_chunk_task, train_surrogate_task
+from app.worker.surrogate_tasks import (
+    SURROGATE_QUEUE, backfill_chunk_anchors_task, generate_dataset_chunk_task,
+    run_screening_task, train_surrogate_task,
+)
 
 router = APIRouter(prefix="/api/v1/surrogate", tags=["surrogate"])
 MATERIAL_FIELDS = ("control_material", "base_material")
+TERMINAL_SCREENING = {"completed", "failed", "cancelled"}
 
 
 def _resolved(session: Session, spec: SurrogateDatasetCreate) -> SurrogateDatasetCreate:
@@ -3959,6 +4057,17 @@ def _resolved(session: Session, spec: SurrogateDatasetCreate) -> SurrogateDatase
         raise HTTPException(status_code=422, detail=str(error)) from error
     return spec
 
+
+def _chunks_missing_anchors(session: Session, dataset_id: str) -> list[SurrogateDatasetChunk]:
+    return list(session.scalars(select(SurrogateDatasetChunk).where(
+        SurrogateDatasetChunk.dataset_id == dataset_id,
+        SurrogateDatasetChunk.status == "completed",
+        SurrogateDatasetChunk.file_path.is_not(None),
+        SurrogateDatasetChunk.anchor_file_path.is_(None),
+    )).all())
+
+
+# --- datasets ---------------------------------------------------------------
 
 @router.post("/datasets/estimate", response_model=SurrogateDatasetEstimate)
 def estimate_dataset(spec: SurrogateDatasetCreate, session: Session = Depends(get_db)):
@@ -4034,6 +4143,28 @@ def cancel_dataset(dataset_id: str, session: Session = Depends(get_db)):
     return dataset_to_response(dataset)
 
 
+@router.post("/datasets/{dataset_id}/backfill-anchors", response_model=SurrogateDatasetResponse,
+             status_code=status.HTTP_202_ACCEPTED)
+def backfill_anchors(dataset_id: str, session: Session = Depends(get_db)):
+    """Physics anchors for chunks generated before Stage 15 (ADR 0014)."""
+    dataset = session.get(SurrogateDataset, dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Surrogate dataset not found")
+    if dataset.status not in ("completed", "partial_completed"):
+        raise HTTPException(status_code=409, detail=f"dataset is {dataset.status}")
+    if dataset.model_version != MODEL_VERSION:
+        raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
+    chunks = _chunks_missing_anchors(session, dataset_id)
+    if chunks:
+        try:
+            group(backfill_chunk_anchors_task.s(c.id).set(queue=SURROGATE_QUEUE) for c in chunks).apply_async()
+        except Exception as error:  # noqa: BLE001
+            raise HTTPException(status_code=503, detail=f"Unable to submit backfill: {error}") from error
+    return dataset_to_response(dataset)
+
+
+# --- models -----------------------------------------------------------------
+
 @router.post("/models", response_model=SurrogateModelResponse, status_code=status.HTTP_202_ACCEPTED)
 def train_model(training: SurrogateTrainingCreate, session: Session = Depends(get_db)):
     dataset = session.get(SurrogateDataset, training.dataset_id)
@@ -4044,6 +4175,11 @@ def train_model(training: SurrogateTrainingCreate, session: Session = Depends(ge
     spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
     if dataset.model_version != MODEL_VERSION or dataset.parameter_fingerprint != current_fingerprint(spec):
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
+    if training.target_mode == ANCHORED:
+        missing = len(_chunks_missing_anchors(session, dataset.id))
+        if missing:
+            raise HTTPException(status_code=409, detail=(
+                f"{missing} chunk(s) have no physics anchors; POST /datasets/{dataset.id}/backfill-anchors first"))
 
     model = SurrogateModel(
         name=training.name, dataset_id=dataset.id, status="queued",
@@ -4113,6 +4249,85 @@ async def predict(request: SurrogatePredictRequest, session: Session = Depends(g
         raise HTTPException(status_code=422, detail=str(error)) from error
     except RuntimeError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+# --- screenings (Stage 15, ADR 0015) ------------------------------------------
+
+def _screening_model(session: Session, request: ScreeningCreate) -> tuple[SurrogateModel, SurrogateDatasetCreate]:
+    model = _model_or_404(session, request.model_id)
+    if not model_is_usable(model):
+        raise HTTPException(status_code=409, detail="screening requires an accepted, current surrogate model")
+    spec = SurrogateDatasetCreate.model_validate(model.spec_json)
+    try:
+        for city_id in request.city_ids:
+            get_city(city_id)
+        screening_variables(spec, request.variables)
+        validate_metrics(request, model.targets_json)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return model, spec
+
+
+@router.post("/screenings/estimate", response_model=ScreeningEstimate)
+def estimate_screening_cost(request: ScreeningCreate, session: Session = Depends(get_db)):
+    model, spec = _screening_model(session, request)
+    return estimate_screening(request, spec, anchored=model_target_mode(model) == ANCHORED)
+
+
+@router.post("/screenings", response_model=ScreeningResponse, status_code=status.HTTP_202_ACCEPTED)
+def create_screening(request: ScreeningCreate, session: Session = Depends(get_db)):
+    model, _ = _screening_model(session, request)
+    screening = SurrogateScreening(name=request.name, model_id=model.id, status="queued", stage="queued",
+                                   progress=0, request_json=request.model_dump(mode="json"))
+    session.add(screening)
+    session.commit()
+    try:
+        run_screening_task.apply_async(args=[screening.id], queue=SURROGATE_QUEUE)
+    except Exception as error:  # noqa: BLE001
+        screening.status, screening.stage, screening.error_message = "failed", "queue_submission_failed", str(error)[:4000]
+        session.commit()
+        raise HTTPException(status_code=503, detail=f"Unable to submit screening: {error}") from error
+    session.refresh(screening)
+    return screening_to_response(screening)
+
+
+@router.get("/screenings", response_model=ScreeningListResponse)
+def list_screenings(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                    session: Session = Depends(get_db)):
+    total = session.scalar(select(func.count()).select_from(SurrogateScreening)) or 0
+    items = session.scalars(select(SurrogateScreening).order_by(SurrogateScreening.created_at.desc())
+                            .offset(offset).limit(limit)).all()
+    return ScreeningListResponse(items=[screening_to_response(s) for s in items],
+                                 total=total, limit=limit, offset=offset)
+
+
+@router.get("/screenings/{screening_id}", response_model=ScreeningDetail)
+def get_screening(screening_id: str, session: Session = Depends(get_db)):
+    screening = session.get(SurrogateScreening, screening_id)
+    if screening is None:
+        raise HTTPException(status_code=404, detail="Screening not found")
+    return screening_to_detail(screening)
+
+
+@router.post("/screenings/{screening_id}/cancel", response_model=ScreeningResponse)
+def cancel_screening(screening_id: str, session: Session = Depends(get_db)):
+    screening = session.get(SurrogateScreening, screening_id)
+    if screening is None:
+        raise HTTPException(status_code=404, detail="Screening not found")
+    if screening.status in TERMINAL_SCREENING:
+        raise HTTPException(status_code=409, detail=f"screening is {screening.status}")
+    now = utc_now()
+    screening.cancel_requested_at = screening.cancel_requested_at or now
+    if screening.status == "queued":
+        screening.status, screening.stage, screening.completed_at = "cancelled", "cancelled", now
+    session.commit()
+    session.refresh(screening)
+    return screening_to_response(screening)
+
+@router.get("/models/{model_id}/context", response_model=SurrogateDatasetCreate)
+def get_model_context(model_id: str, session: Session = Depends(get_db)):
+    """The fixed context of a surrogate model (person, garments, window, environment, ranges)."""
+    return SurrogateDatasetCreate.model_validate(_model_or_404(session, model_id).spec_json)
 ```
 
 ### File: `backend/app/api/weather.py`
@@ -4901,7 +5116,7 @@ from app.models.global_batch import GlobalBatchJob, GlobalCityCheckpoint, Global
 
 from app.models.optimization_job import OptimizationJob
 
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 
 __all__ = [
     "GlobalBatchJob",
@@ -4915,6 +5130,7 @@ __all__ = [
     "SurrogateDataset",
     "SurrogateDatasetChunk",
     "SurrogateModel",
+    "SurrogateScreening",
 ]
 ```
 
@@ -5970,7 +6186,7 @@ class SimulationJob(Base):
 
 ### File: `backend/app/models/surrogate.py`
 ```python
-"""Surrogate datasets, generation chunks and trained models (Stage 13, ADR 0011)."""
+"""Surrogate datasets, chunks, models and screenings (Stage 13-15, ADR 0011, 0014, 0015)."""
 
 from datetime import datetime
 from uuid import uuid4
@@ -5999,6 +6215,8 @@ class SurrogateDataset(Base):
     total_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     completed_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     failed_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Stage 15: completed chunks that carry a physics-anchor file.
+    anchored_chunks: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     valid_material_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     manifest_path: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -6019,9 +6237,7 @@ class SurrogateDatasetChunk(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    dataset_id: Mapped[str] = mapped_column(
-        ForeignKey("surrogate_datasets.id", ondelete="CASCADE"), nullable=False
-    )
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("surrogate_datasets.id", ondelete="CASCADE"), nullable=False)
     city_id: Mapped[str] = mapped_column(String(100), nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued")
@@ -6030,6 +6246,9 @@ class SurrogateDatasetChunk(Base):
     simulation_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Stage 15 (ADR 0014): one row per sample day, base garment metrics.
+    anchor_file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    anchor_file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     weather_payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     skipped_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     elapsed_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -6065,8 +6284,32 @@ class SurrogateModel(Base):
     )
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Stage 14: None for artifacts written before format 2 (no conformal calibration).
     bundle_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class SurrogateScreening(Base):
+    """Surrogate ranking of a material space followed by physics verification (Stage 15)."""
+
+    __tablename__ = "surrogate_screenings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    model_id: Mapped[str | None] = mapped_column(
+        ForeignKey("surrogate_models.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued", index=True)
+    stage: Mapped[str] = mapped_column(String(100), nullable=False, default="queued")
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    request_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    result_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 ```
 
 ### File: `backend/app/schemas/__init__.py`
@@ -7423,6 +7666,7 @@ ObjectiveName = Literal[
 OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
 LeaseState = Literal["none", "live", "expired"]
 ObjectiveTrend = Literal["improves", "worsens", "flat", "mixed"]
+InitializationStrategy = Literal["latinhypercube", "surrogate"]
 
 
 class DecisionVariable(BaseModel):
@@ -7499,7 +7743,12 @@ class OptimizationCreate(BaseModel):
     )
 
     requirement_map: RequirementMapSpec | None = Field(default_factory=RequirementMapSpec)
-
+    # Stage 15 (ADR 0015): where DE starts. Physics still evaluates every member.
+    initialization: InitializationStrategy = "latinhypercube"
+    surrogate_model_id: str | None = None
+    surrogate_candidate_count: int = Field(default=1024, ge=64, le=8192)
+    surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
+    
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
         self.city_id = self.city_id.strip().lower()
@@ -7536,6 +7785,16 @@ class OptimizationCreate(BaseModel):
 
     def samples_per_month(self, month: int) -> int:
         return min(self.sample_days_per_month, calendar.monthrange(self.year, month)[1])
+
+    @model_validator(mode="after")
+    def check_initialization(self):
+        if self.initialization == "surrogate":
+            if not self.surrogate_model_id:
+                raise ValueError("surrogate_model_id is required when initialization is 'surrogate'")
+            n = self.surrogate_candidate_count
+            if n < 64 or n > 8192 or n & (n - 1):
+                raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
+        return self
 
 
 class OptimizationEstimate(BaseModel):
@@ -7691,7 +7950,7 @@ class OptimizationJobDetail(OptimizationJobResponse):
     request: OptimizationCreate
     history: list[GenerationRecord]
     result: OptimizationResult | None
-
+    initialization: dict | None = None  # Stage 15 warm-start report
 
 class OptimizationJobListResponse(BaseModel):
     items: list[OptimizationJobResponse]
@@ -8305,7 +8564,7 @@ class WeatherSimulationResponse(
 
 ### File: `backend/app/schemas/surrogate.py`
 ```python
-"""Surrogate models trained on physics simulations (Stage 13, ADR 0011)."""
+"""Surrogate models trained on physics simulations (Stage 13-15, ADR 0011, 0014, 0015)."""
 
 from __future__ import annotations
 
@@ -8316,7 +8575,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
-from app.schemas.optimization import EMISSIVITY_BAND_VARIABLES, DecisionVariable, MetricName
+from app.schemas.optimization import (
+    EMISSIVITY_BAND_VARIABLES,
+    DecisionVariable,
+    MetricConstraint,
+    MetricName,
+    OptimizationObjective,
+)
 from app.schemas.simulation import MaterialInput, PersonInput
 
 DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
@@ -8326,9 +8591,15 @@ ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
 FeatureSet = Literal["base", "physics_informed"]
+# Stage 15 (ADR 0014)
+TargetMode = Literal["absolute", "anchored_residual"]
+ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+RankingRule = Literal["point", "pessimistic"]
+CandidateRole = Literal["top", "audit", "base"]
 
-# Stage 14: format 2 = conformal margins applied to the deployed estimators + feature_set.
-CURRENT_BUNDLE_FORMAT = 2
+# Format 2 = Stage 14 (conformal margins, feature_set). Format 3 = Stage 15 (target_mode).
+CURRENT_BUNDLE_FORMAT = 3
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3})
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -8337,7 +8608,6 @@ DEFAULT_TARGETS: list[MetricName] = [
     "peak_core_temperature_c",
 ]
 
-# Out-of-fold MAE thresholds in native units (ADR 0011).
 DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "mean_skin_temperature_c": 0.05,
     "peak_skin_temperature_c": 0.08,
@@ -8354,6 +8624,12 @@ ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season")
 MIN_MATERIAL_COUNT = 16
 MAX_MATERIAL_COUNT = 4096
 MAX_PREDICTION_MATERIALS = 500
+MIN_SCREENING_MATERIALS = 64
+MAX_SCREENING_CITIES = 20
+
+
+def _is_power_of_two(n: int) -> bool:
+    return n > 0 and not n & (n - 1)
 
 
 class SurrogateDatasetCreate(BaseModel):
@@ -8395,7 +8671,7 @@ class SurrogateDatasetCreate(BaseModel):
             raise ValueError("base_material is selective; use band emissivity variables")
 
         n = self.material_count
-        if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or n & (n - 1):
+        if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
             raise ValueError(
                 f"material_count must be a power of two between {MIN_MATERIAL_COUNT} and "
                 f"{MAX_MATERIAL_COUNT} (balanced Sobol sequence)"
@@ -8435,6 +8711,7 @@ class SurrogateDatasetChunkResponse(BaseModel):
     skipped_sample_count: int
     elapsed_seconds: float | None
     error_message: str | None
+    has_anchors: bool = False
 
 
 class SurrogateDatasetResponse(BaseModel):
@@ -8446,6 +8723,7 @@ class SurrogateDatasetResponse(BaseModel):
     total_chunks: int
     completed_chunks: int
     failed_chunks: int
+    anchored_chunks: int = 0
     row_count: int
     valid_material_count: int
     model_version: str
@@ -8488,7 +8766,8 @@ class SurrogateTrainingCreate(BaseModel):
     max_rows: int | None = Field(default=None, ge=1000)
     random_seed: int = 0
     feature_set: FeatureSet = "physics_informed"
-
+    # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
+    target_mode: TargetMode = "absolute"
 
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
@@ -8543,9 +8822,10 @@ class ValidationReport(BaseModel):
     prediction_microseconds_per_row: float
     physics_seconds_per_simulation: float | None = None
     sklearn_version: str
-# Stage 14
     feature_set: str = "base"
     conformal_margins: dict[str, float] = Field(default_factory=dict)
+    target_mode: str = "absolute"
+
 
 class SurrogateModelResponse(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
@@ -8564,9 +8844,10 @@ class SurrogateModelResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
-# Stage 14
     bundle_format: int | None = None
     outdated: bool = False
+    target_mode: str = "absolute"
+
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -8634,6 +8915,148 @@ class SurrogatePredictResponse(BaseModel):
     physics_limit: int
     elapsed_ms: float
     warnings: list[str]
+    # Stage 15
+    target_mode: str = "absolute"
+    context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
+
+
+# --------------------------------------------------------------------------
+# Stage 15: screening (ADR 0015)
+# --------------------------------------------------------------------------
+
+class ScreeningCreate(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    name: str = Field(default="Surrogate screening", min_length=1, max_length=200)
+    model_id: str
+    city_ids: list[str] = Field(min_length=1, max_length=MAX_SCREENING_CITIES)
+    year: int = Field(default=2023, ge=1940, le=2100)
+    months: list[int] = Field(default_factory=lambda: [7, 8], min_length=1, max_length=12)
+    sample_days_per_month: int = Field(default=3, ge=1, le=10)
+    # Optional narrower ranges; missing variables use the model's ranges.
+    variables: list[DecisionVariable] | None = None
+    material_count: int = 1024
+    seed: int = Field(default=0, ge=0)
+    objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
+    constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
+    ranking: RankingRule = "pessimistic"
+    top_k: int = Field(default=10, ge=1, le=50)
+    audit_count: int = Field(default=8, ge=0, le=50)
+    physics_verify: bool = True
+
+    @model_validator(mode="after")
+    def validate_screening(self) -> "ScreeningCreate":
+        ids = [c.strip().lower() for c in self.city_ids]
+        if any(not c for c in ids) or len(set(ids)) != len(ids):
+            raise ValueError("city_ids must be unique and non-empty")
+        self.city_ids = ids
+        if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
+            raise ValueError("months must be unique values between 1 and 12")
+        self.months = sorted(self.months)
+        n = self.material_count
+        if n < MIN_SCREENING_MATERIALS or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
+            raise ValueError(
+                f"material_count must be a power of two between {MIN_SCREENING_MATERIALS} and {MAX_MATERIAL_COUNT}"
+            )
+        if self.variables is not None:
+            names = [v.name for v in self.variables]
+            if len(set(names)) != len(names):
+                raise ValueError("variables cannot contain duplicate names")
+        return self
+
+
+class ScreeningEstimate(BaseModel):
+    sample_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    prediction_rows: int
+    context_simulations: int
+    verification_simulations: int
+    full_physics_equivalent_simulations: int
+
+
+class ScreeningCandidate(BaseModel):
+    material_index: int
+    role: CandidateRole
+    parameters: dict[str, float]
+    surrogate_rank: int | None
+    surrogate: dict[str, TargetPrediction]
+    surrogate_feasible: bool
+    surrogate_objective: float
+    physics: dict[str, float] | None = None
+    physics_feasible: bool | None = None
+    physics_rank: int | None = None
+    inside_interval: dict[str, bool] | None = None
+
+
+class ScreeningTargetError(BaseModel):
+    target: str
+    count: int
+    mae: float
+    max_abs_error: float
+    interval_coverage: float
+
+
+class ScreeningResult(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    model_version: str
+    parameter_fingerprint: str
+    target_mode: str
+    ranking: RankingRule
+    objective: OptimizationObjective
+    constraints: list[MetricConstraint]
+    sample_count: int
+    in_domain_sample_count: int
+    skipped_samples: list[dict]
+    material_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    surrogate_feasible_count: int
+    prediction_seconds: float
+    physics_seconds: float
+    context_simulations: int
+    verification_simulations: int
+    full_physics_equivalent_simulations: int
+    candidates: list[ScreeningCandidate]
+    top_k_spearman: float | None
+    top1_confirmed: bool | None
+    recommended: ScreeningCandidate | None
+    top_errors: list[ScreeningTargetError]
+    audit_errors: list[ScreeningTargetError]
+    weather_payload_sha256: dict[str, str | None]
+    warnings: list[str]
+    elapsed_seconds: float
+
+
+class ScreeningResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    name: str
+    model_id: str | None
+    status: ScreeningStatus
+    stage: str
+    progress: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    cancel_requested_at: datetime | None
+
+
+class ScreeningDetail(ScreeningResponse):
+    request: ScreeningCreate
+    result: ScreeningResult | None
+
+
+class ScreeningListResponse(BaseModel):
+    items: list[ScreeningResponse]
+    total: int
+    limit: int
+    offset: int
 ```
 
 ### File: `backend/app/schemas/weather.py`
@@ -15467,6 +15890,7 @@ def run_differential_evolution(
     space: SearchSpace | None = None,
     objective: ObjectiveFunction | None = None,
     on_generation: Callable[[GenerationRecord], None] | None = None,
+    init: np.ndarray | None = None,           # Stage 15
 ) -> DifferentialEvolutionOutcome:
     space = space or build_search_space(request)
     objective = objective or ObjectiveFunction(request)
@@ -15510,7 +15934,7 @@ def run_differential_evolution(
         popsize=request.population_multiplier,
         maxiter=request.max_generations,
         rng=np.random.default_rng(request.seed),
-        init="latinhypercube",
+        init=init if init is not None else "latinhypercube",
         updating="immediate",
         polish=False,
         tol=0.0,
@@ -16046,6 +16470,8 @@ def execute_optimization(
     preparation: PreparationReport,
     *,
     report: Reporter | None = None,
+    initial_population=None,              # Stage 15
+    initialization: dict | None = None,   # Stage 15
 ) -> OptimizationResult:
     started = perf_counter()
 
@@ -16068,17 +16494,14 @@ def execute_optimization(
     # 2. Differential evolution.
     generations = request.max_generations
     outcome = run_differential_evolution(
-        evaluator,
-        request,
-        space=space,
-        objective=objective,
+        evaluator, request, space=space, objective=objective,
         on_generation=lambda record: progress(
             20 + round(64 * min(record.generation, generations) / generations),
-            f"generation_{record.generation}",
-            history_record=record,
-            force=True,
+            f"generation_{record.generation}", history_record=record, force=True,
         ),
+        init=initial_population,
     )
+
 
     # 3. Corners and the most demanding design (populate the cache).
     progress(84, "evaluating_corners", force=True)
@@ -16114,6 +16537,15 @@ def execute_optimization(
     warnings = build_warnings(
         request, space, best, baseline, most_demanding, requirement_map, sensitivities
     )
+    if initialization is not None:
+        predicted_best = initialization.get("predicted_best")
+        if predicted_best:
+            metrics = evaluator.evaluate(evaluator.vector(predicted_best["parameters"]))
+            initialization["predicted_best_physics"] = (
+                None if metrics is None
+                else {k: getattr(metrics, k) for k in predicted_best["predicted"]}
+            )
+        warnings += list(initialization.get("warnings", []))
     verdict, message = _verdict(request, best, most_demanding)
 
     return OptimizationResult(
@@ -16141,6 +16573,7 @@ def execute_optimization(
         sensitivities=sensitivities,
         objective_reference=reference,
         objective_scale=objective.scale,
+        initialization=initialization,
     )
 ```
 
@@ -16215,6 +16648,203 @@ def candidate_material(base: MaterialInput, parameters: dict[str, float]) -> Mat
         update["infrared_emissivity"] = broadband_emissivity(window, outside)
 
     return MaterialInput.model_validate({**base.model_dump(), **update, **PROVENANCE_RESET})
+```
+
+### File: `backend/app/services/optimization/warm_start.py`
+```python
+"""Surrogate-proposed initial population for differential evolution (Stage 15, ADR 0015).
+
+Every member is still evaluated by the physics engine. The surrogate only
+decides where the search starts, so reported results remain physics results.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from types import SimpleNamespace
+from collections.abc import Sequence
+
+import numpy as np
+import pandas as pd
+from scipy.stats import qmc
+
+from app.schemas.optimization import OptimizationCreate
+from app.schemas.provenance import MATERIAL_PHYSICAL_FIELD_ORDER
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.evaluator import MaterialEvaluator, PreparedSample
+from app.services.optimization.objective import ObjectiveFunction
+from app.services.optimization.search_space import build_search_space
+from app.services.optimization.variables import variable_value
+from app.services.surrogate.anchors import anchor_material, anchor_values
+from app.services.surrogate.features import material_quantities, weather_features
+from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.inference import domain_violations
+from app.services.surrogate.predictor import is_anchored, predict_table, with_features
+from app.services.surrogate.screening import Accumulator, required_metrics
+
+MATCHED_FIELDS = ("local_start_hour", "duration_minutes", "output_interval_minutes",
+                  "skin_threshold_c", "core_threshold_c")
+BOUND_TOLERANCE = 1e-9
+MIN_POPULATION = 5  # scipy requires at least 5 rows in an init array
+
+
+def _physical(material) -> dict:
+    return {f: getattr(material, f) for f in MATERIAL_PHYSICAL_FIELD_ORDER}
+
+
+def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[str],
+                         request: OptimizationCreate) -> list[str]:
+    """Empty list = the model's context covers the optimization request."""
+    issues: list[str] = []
+    for name in MATCHED_FIELDS:
+        model_value, request_value = getattr(model_spec, name), getattr(request, name)
+        if model_value != request_value:
+            issues.append(f"{name}: model {model_value} vs request {request_value}")
+    if model_spec.person.model_dump(mode="json") != request.person.model_dump(mode="json"):
+        issues.append("person differs from the model context")
+    if _physical(model_spec.control_material) != _physical(request.control_material):
+        issues.append("control_material differs from the model context")
+    if _physical(model_spec.base_material) != _physical(request.base_material):
+        issues.append("base_material differs from the model context")
+    if (model_spec.environment_assumptions.model_dump(mode="json")
+            != request.environment_assumptions.model_dump(mode="json")):
+        issues.append("environment_assumptions differ from the model context")
+
+    model_vars = {v.name: v for v in model_spec.variables}
+    for variable in request.variables:
+        model_variable = model_vars.get(variable.name)
+        if model_variable is None:
+            issues.append(f"{variable.name} is not a variable of the surrogate model")
+        elif (variable.lower < model_variable.lower - BOUND_TOLERANCE
+              or variable.upper > model_variable.upper + BOUND_TOLERANCE):
+            issues.append(f"{variable.name}: range [{variable.lower}, {variable.upper}] exceeds the model "
+                          f"range [{model_variable.lower}, {model_variable.upper}]")
+    for name in set(model_vars) - {v.name for v in request.variables}:
+        value = variable_value(request.base_material, name)
+        mv = model_vars[name]
+        if value < mv.lower - BOUND_TOLERANCE or value > mv.upper + BOUND_TOLERANCE:
+            issues.append(f"fixed {name} = {value:g} lies outside the model range [{mv.lower}, {mv.upper}]")
+
+    missing = sorted(required_metrics(request) - set(targets))
+    if missing:
+        issues.append("objective/constraint metrics are not surrogate targets: " + ", ".join(missing))
+    return issues
+
+
+def _engine(kind, d: int, seed: int):
+    try:  # SciPy >= 1.15
+        return kind(d=d, rng=np.random.default_rng(seed))
+    except TypeError:
+        return kind(d=d, seed=seed)
+
+
+def population_size(request: OptimizationCreate) -> int:
+    return max(MIN_POPULATION, request.population_multiplier * len(request.variables))
+
+
+def mix_population(ranked: np.ndarray, lower: np.ndarray, upper: np.ndarray, size: int,
+                   fraction: float, seed: int | None) -> np.ndarray:
+    """Top-ranked surrogate points first, the rest Latin hypercube for diversity."""
+    take = min(len(ranked), max(1, round(fraction * size)), size)
+    parts = [np.asarray(ranked[:take], dtype=float)]
+    rest = size - take
+    if rest > 0:
+        unit = _engine(qmc.LatinHypercube, len(lower), (seed or 0) + 7).random(rest)
+        parts.append(qmc.scale(unit, lower, upper))
+    return np.vstack(parts)
+
+
+@dataclass
+class WarmStart:
+    population: np.ndarray | None
+    report: dict
+
+
+def _fallback(report: dict, reason: str) -> WarmStart:
+    report["strategy"] = "latinhypercube"
+    report["warnings"].append(f"surrogate initialization unavailable, fell back to Latin hypercube: {reason}")
+    return WarmStart(None, report)
+
+
+def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
+                     samples: Sequence[PreparedSample], bundle: dict, model_id: str) -> WarmStart:
+    spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+    targets = list(bundle["targets"])
+    report: dict = {"strategy": "surrogate", "requested": "surrogate", "model_id": model_id, "warnings": []}
+    space = build_search_space(request)
+    names = space.names
+
+    exponent = int(math.log2(request.surrogate_candidate_count))
+    unit = _engine(qmc.Sobol, len(names), request.seed or 0).random_base2(m=exponent)
+    points = qmc.scale(unit, space.lower, space.upper)
+    candidates = []
+    for x in points:
+        parameters = {n: float(v) for n, v in zip(names, x)}
+        material = evaluator.material_for(parameters)
+        if material is not None:
+            candidates.append((np.asarray(x, dtype=float), parameters, material))
+    report["candidates_scored"] = int(len(points))
+    report["valid_candidates"] = len(candidates)
+    if not candidates:
+        return _fallback(report, "every surrogate candidate is physically impossible")
+    # Model variables that the optimization does not vary take the value of the
+    # actual candidate garment (e.g. a uniform garment has eps_g == eps), not the
+    # model's base value, so the surrogate sees the garment physics will simulate.
+    material_table = pd.DataFrame([
+        {"material_index": i, **{n: variable_value(m, n) for n in spec.variable_names}}
+        for i, (_, _, m) in enumerate(candidates)
+    ])
+    quantities = pd.DataFrame([{"material_index": i, **material_quantities(m)}
+                               for i, (_, _, m) in enumerate(candidates)])
+
+    anchored = is_anchored(bundle)
+    anchor = anchor_material(spec) if anchored else None
+    accumulator = Accumulator(targets, len(candidates))
+    in_domain = out_of_domain = anchor_runs = 0
+    for sample in samples:
+        values = weather_features(sample.interpolator, spec.duration_minutes)
+        if anchored:
+            values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+            anchor_runs += 1
+        if domain_violations(values, bundle["feature_ranges"]):
+            out_of_domain += 1
+            continue
+        in_domain += 1
+        table = with_features(bundle, spec, material_table.assign(**values), quantities)
+        accumulator.add(sample.weight_days, predict_table(bundle, table))
+    report.update(in_domain_samples=in_domain, out_of_domain_samples=out_of_domain,
+                  anchor_simulations=anchor_runs)
+    if in_domain == 0:
+        return _fallback(report, "no sample day lies inside the surrogate training domain")
+    if out_of_domain:
+        report["warnings"].append(f"{out_of_domain} sample day(s) outside the surrogate domain were "
+                                  "ignored when ranking initial candidates")
+
+    predicted = accumulator.result()
+    objective = ObjectiveFunction(request)  # reference only shifts the score; ranking is unchanged
+    scores = np.empty(len(candidates))
+    for i, (_, parameters, _) in enumerate(candidates):
+        metrics = SimpleNamespace(**{t: float(predicted[t][0][i]) for t in targets})
+        scores[i] = objective(metrics, parameters)
+    order = np.argsort(scores, kind="stable")
+    ranked = np.vstack([candidates[i][0] for i in order])
+
+    size = population_size(request)
+    population = mix_population(ranked, space.lower, space.upper, size,
+                                request.surrogate_init_fraction, request.seed)
+    best = int(order[0])
+    report.update(
+        population_size=size,
+        surrogate_members=int(min(len(ranked), max(1, round(request.surrogate_init_fraction * size)), size)),
+        lhs_members=int(size - min(len(ranked), max(1, round(request.surrogate_init_fraction * size)), size)),
+        predicted_best={
+            "parameters": {k: round(v, 6) for k, v in candidates[best][1].items()},
+            "predicted": {t: round(float(predicted[t][0][best]), 6) for t in targets},
+        },
+        predicted_best_physics=None,
+    )
+    return WarmStart(population, report)
 ```
 
 ### File: `backend/app/services/planck.py`
@@ -17381,6 +18011,49 @@ def load_stored_request(model: type[ModelT], payload: dict[str, Any] | None) -> 
 """Physics-trained surrogate models (Stage 13)."""
 ```
 
+### File: `backend/app/services/surrogate/anchors.py`
+```python
+"""Physics anchors for residual surrogates (Stage 15, ADR 0014).
+
+The anchor of a weather sample is the metric vector of the base garment
+(every decision variable at its base value) simulated by the physics engine.
+An anchored model learns y(material) - y(anchor) for the same sample.
+"""
+
+from __future__ import annotations
+
+from typing import get_args
+
+from app.schemas.optimization import MetricName
+from app.schemas.simulation import MaterialInput
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.variables import candidate_material, variable_value
+
+ANCHOR_PREFIX = "anchor_"
+ANCHOR_KEYS: tuple[str, ...] = ("city_id", "sample_date")
+METRICS: tuple[str, ...] = get_args(MetricName)
+
+
+def anchor_column(metric: str) -> str:
+    return f"{ANCHOR_PREFIX}{metric}"
+
+
+ANCHOR_COLUMNS: tuple[str, ...] = tuple(anchor_column(m) for m in METRICS)
+
+
+def base_parameters(spec: SurrogateDatasetCreate) -> dict[str, float]:
+    return {name: variable_value(spec.base_material, name) for name in spec.variable_names}
+
+
+def anchor_material(spec: SurrogateDatasetCreate) -> MaterialInput:
+    return candidate_material(spec.base_material, base_parameters(spec))
+
+
+def anchor_values(metrics) -> dict[str, float]:
+    """EvaluationMetrics -> {anchor_<metric>: value}."""
+    return {anchor_column(m): float(getattr(metrics, m)) for m in METRICS}
+```
+
 ### File: `backend/app/services/surrogate/context.py`
 ```python
 """Context hash: every field a surrogate model assumes fixed (ADR 0011)."""
@@ -17473,6 +18146,16 @@ def load_frame(paths: Iterable[str]) -> pd.DataFrame:
     frames = [pd.read_parquet(p) for p in paths]
     if not frames:
         raise ValueError("dataset has no completed chunk files")
+    return pd.concat(frames, ignore_index=True)
+
+def anchor_path(dataset_id: str, city_id: str, month: int) -> Path:
+    return dataset_directory(dataset_id) / f"anchors-{city_id}-{month:02d}.parquet"
+
+
+def load_optional_frame(paths: Iterable[str], columns: Iterable[str]) -> pd.DataFrame:
+    frames = [pd.read_parquet(p) for p in paths]
+    if not frames:
+        return pd.DataFrame(columns=list(columns))
     return pd.concat(frames, ignore_index=True)
 ```
 
@@ -17640,7 +18323,7 @@ def derived_features(
 
 ### File: `backend/app/services/surrogate/generation.py`
 ```python
-"""Physics-labelled rows for surrogate training (Stage 13, ADR 0011)."""
+"""Physics-labelled rows for surrogate training (Stage 13, ADR 0011; anchors Stage 15, ADR 0014)."""
 
 from __future__ import annotations
 
@@ -17656,6 +18339,7 @@ from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateDatasetEstimate
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.metrics import compute_metrics
+from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_material, anchor_values
 from app.services.surrogate.features import WEATHER_FEATURES, weather_features
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import simulate_material_with_interpolator
@@ -17664,6 +18348,7 @@ LABEL_COLUMNS: tuple[str, ...] = get_args(MetricName)
 CONTEXT_COLUMNS: tuple[str, ...] = (
     "city_id", "latitude", "month", "sample_date", "weight_days", "material_index",
 )
+ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS)
 CANCEL_CHECK_EVERY = 16
 
 
@@ -17671,13 +18356,25 @@ class SurrogateCancelled(Exception):
     pass
 
 
+def empty_anchor_frame() -> pd.DataFrame:
+    return pd.DataFrame(columns=list(ANCHOR_FRAME_COLUMNS))
+
+
 @dataclass
 class ChunkOutput:
     frame: pd.DataFrame
+    anchors: pd.DataFrame = field(default_factory=empty_anchor_frame)
     skipped: list[dict] = field(default_factory=list)
     weather_payload_sha256: str | None = None
     simulation_count: int = 0
     rejected_material_count: int = 0
+
+
+@dataclass
+class AnchorOutput:
+    anchors: pd.DataFrame
+    simulation_count: int
+    weather_payload_sha256: str | None
 
 
 def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
@@ -17698,7 +18395,7 @@ def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int) -> Sampl
 def evaluate_material(
     sample: PreparedSample, material: MaterialInput, spec: SurrogateDatasetCreate
 ) -> EvaluationMetrics:
-    """The single physics evaluation shared by dataset generation and inference fallback."""
+    """The single physics evaluation shared by generation, anchors, screening and fallback."""
     candidate = simulate_material_with_interpolator(
         spec.duration_minutes, spec.output_interval_minutes,
         sample.interpolator, spec.person, material,
@@ -17708,6 +18405,16 @@ def evaluate_material(
         skin_threshold_c=spec.skin_threshold_c,
         core_threshold_c=spec.core_threshold_c,
     )
+
+
+def anchor_record(
+    sample: PreparedSample, city_id: str, material: MaterialInput, spec: SurrogateDatasetCreate
+) -> dict:
+    return {
+        "city_id": city_id,
+        "sample_date": sample.start_time_local.date().isoformat(),
+        **anchor_values(evaluate_material(sample, material, spec)),
+    }
 
 
 async def generate_chunk(
@@ -17720,10 +18427,14 @@ async def generate_chunk(
     preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
     materials, rejected = sample_materials(spec)
     city = get_city(city_id)
+    anchor = anchor_material(spec)
 
     rows: list[dict] = []
+    anchors: list[dict] = []
     simulations = len(preparation.samples)  # one control run per sample day
     for sample in preparation.samples:
+        anchors.append(anchor_record(sample, city.id, anchor, spec))
+        simulations += 1
         weather = weather_features(sample.interpolator, spec.duration_minutes)
         for position, sampled in enumerate(materials):
             if position % CANCEL_CHECK_EVERY == 0 and should_cancel():
@@ -17744,10 +18455,24 @@ async def generate_chunk(
 
     return ChunkOutput(
         frame=pd.DataFrame(rows, columns=frame_columns(spec)),
+        anchors=pd.DataFrame(anchors, columns=list(ANCHOR_FRAME_COLUMNS)),
         skipped=list(preparation.skipped),
         weather_payload_sha256=preparation.weather_payload_sha256.get(f"{month:02d}"),
         simulation_count=simulations,
         rejected_material_count=rejected,
+    )
+
+
+async def generate_anchor_chunk(spec: SurrogateDatasetCreate, city_id: str, month: int) -> AnchorOutput:
+    """Anchors only (backfill of Stage 13/14 datasets). Same samples as generate_chunk."""
+    preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
+    city = get_city(city_id)
+    anchor = anchor_material(spec)
+    records = [anchor_record(sample, city.id, anchor, spec) for sample in preparation.samples]
+    return AnchorOutput(
+        anchors=pd.DataFrame(records, columns=list(ANCHOR_FRAME_COLUMNS)),
+        simulation_count=2 * len(preparation.samples),
+        weather_payload_sha256=preparation.weather_payload_sha256.get(f"{month:02d}"),
     )
 
 
@@ -17760,7 +18485,7 @@ def estimate_dataset_cost(spec: SurrogateDatasetCreate) -> SurrogateDatasetEstim
         material_count=spec.material_count,
         valid_material_count=len(materials),
         rejected_material_count=rejected,
-        thermal_simulation_count=samples * (len(materials) + 1),
+        thermal_simulation_count=samples * (len(materials) + 2),  # + control + anchor
     )
 
 
@@ -17771,17 +18496,20 @@ def materials_frame(spec: SurrogateDatasetCreate) -> pd.DataFrame:
 
 ### File: `backend/app/services/surrogate/inference.py`
 ```python
-"""Surrogate prediction with domain checks and physics fallback (ADR 0011)."""
+"""Surrogate prediction with domain checks and physics fallback (ADR 0011; anchors ADR 0014)."""
 
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, time
 from time import perf_counter
 
 import anyio
 import numpy as np
+import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17789,28 +18517,30 @@ from app.core.cities import get_city
 from app.models.surrogate import SurrogateModel
 from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import (
+    SUPPORTED_BUNDLE_FORMATS,
     MaterialPrediction,
     SurrogateDatasetCreate,
     SurrogatePredictRequest,
     SurrogatePredictResponse,
     TargetPrediction,
-    CURRENT_BUNDLE_FORMAT,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import required_weather_variables
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
+from app.services.surrogate.anchors import anchor_material, anchor_values
 from app.services.surrogate.context import current_fingerprint
-from app.services.surrogate.features import derived_features, material_quantities, weather_features
+from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
-import pandas as pd
 
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
+CONTEXT_CACHE_SIZE = 64
 
 
 class SurrogateModelNotFoundError(LookupError):
@@ -17828,7 +18558,8 @@ def resolve_model(session: Session, model_id: str | None) -> SurrogateModel:
         .where(
             SurrogateModel.status == "completed",
             SurrogateModel.accepted.is_(True),
-            SurrogateModel.bundle_format == CURRENT_BUNDLE_FORMAT,
+            SurrogateModel.bundle_format.in_(sorted(SUPPORTED_BUNDLE_FORMATS)),
+            SurrogateModel.model_version == MODEL_VERSION,  # Stage 15: never auto-select stale models
         )
         .order_by(SurrogateModel.completed_at.desc())
         .limit(1)
@@ -17859,6 +18590,17 @@ def domain_violations(features: dict[str, float], ranges: dict[str, tuple[float,
     return violations
 
 
+def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
+    mask = np.ones(len(frame), dtype=bool)
+    for name, (low, high) in ranges.items():
+        if name not in frame.columns:
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
+        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
+    return mask
+
+
 def _first_error(error: ValueError) -> str:
     errors = getattr(error, "errors", None)
     if callable(errors):
@@ -17867,6 +18609,81 @@ def _first_error(error: ValueError) -> str:
         except Exception:  # noqa: BLE001
             pass
     return str(error)
+
+
+# --------------------------------------------------------------------------
+# Per-weather-window context (interpolator, control run, anchors), cached
+# --------------------------------------------------------------------------
+
+@dataclass
+class _Context:
+    interpolator: WeatherInterpolator
+    weather_values: dict[str, float]
+    sample: PreparedSample | None = None
+    anchors: dict[str, float] | None = None
+
+
+class _ContextCache:
+    def __init__(self, size: int) -> None:
+        self._items: OrderedDict[tuple, _Context] = OrderedDict()
+        self._lock = threading.Lock()
+        self._size = size
+
+    def get(self, key: tuple) -> _Context | None:
+        with self._lock:
+            value = self._items.get(key)
+            if value is not None:
+                self._items.move_to_end(key)
+            return value
+
+    def put(self, key: tuple, value: _Context) -> None:
+        with self._lock:
+            self._items[key] = value
+            self._items.move_to_end(key)
+            while len(self._items) > self._size:
+                self._items.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+_context_cache = _ContextCache(CONTEXT_CACHE_SIZE)
+
+
+def clear_context_cache() -> None:
+    _context_cache.clear()
+
+
+def _context_for(model_id: str, weather: WeatherTimeSeries, spec: SurrogateDatasetCreate) -> _Context:
+    key = (model_id, weather.city.id, weather.source.payload_sha256,
+           weather.requested_start_time.isoformat(), weather.requested_end_time.isoformat())
+    cached = _context_cache.get(key)
+    if cached is not None:
+        return cached
+    interpolator = WeatherInterpolator.from_series(weather, assumptions=spec.environment_assumptions)
+    context = _Context(interpolator, weather_features(interpolator, spec.duration_minutes))
+    _context_cache.put(key, context)
+    return context
+
+
+def _ensure_sample(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
+    if context.sample is not None:
+        return 0
+    control = simulate_material_with_interpolator(
+        spec.duration_minutes, spec.output_interval_minutes, context.interpolator,
+        spec.person, spec.control_material,
+    )
+    context.sample = PreparedSample(weather.requested_start_time, 1, context.interpolator, control)
+    return 1
+
+
+def _ensure_anchors(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
+    runs = _ensure_sample(context, spec, weather)
+    if context.anchors is None:
+        context.anchors = anchor_values(evaluate_material(context.sample, anchor_material(spec), spec))
+        runs += 1
+    return runs
 
 
 @dataclass
@@ -17881,7 +18698,7 @@ class _Entry:
 
 
 def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatasetCreate,
-                     weather: dict[str, float], ranges: dict) -> list[_Entry]:
+                     context_values: dict[str, float], ranges: dict) -> list[_Entry]:
     names = spec.variable_names
     base = {n: variable_value(spec.base_material, n) for n in names}
     entries: list[_Entry] = []
@@ -17893,7 +18710,7 @@ def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatas
         else:
             try:
                 entry.material = candidate_material(spec.base_material, entry.parameters)
-                entry.features = {**weather, **entry.parameters}
+                entry.features = {**context_values, **entry.parameters}
                 entry.violations = domain_violations(entry.features, ranges)
             except ValueError as error:
                 entry.message = f"physically impossible garment: {_first_error(error)}"[:300]
@@ -17909,6 +18726,8 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     stale = bundle_is_stale(bundle, spec)
     trusted_model = accepted and not stale
     targets: list[str] = list(bundle["targets"])
+    anchored = is_anchored(bundle)
+    wants_surrogate = request.mode != "physics"
 
     warnings: list[str] = []
     if stale:
@@ -17916,17 +18735,24 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     if not accepted:
         warnings.append("model did not pass its validation thresholds; physics results are authoritative")
 
-    interpolator = WeatherInterpolator.from_series(weather, assumptions=spec.environment_assumptions)
-    weather_values = weather_features(interpolator, spec.duration_minutes)
-    entries = _prepare_entries(request.materials, spec, weather_values, bundle["feature_ranges"])
+    context = _context_for(model_id, weather, spec)
+    context_runs = 0
+    if anchored and wants_surrogate:
+        context_runs += _ensure_anchors(context, spec, weather)
+    context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
+
+    entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"])
     valid = [e for e in entries if e.material is not None]
 
     def trusted(entry: _Entry) -> bool:
         return trusted_model and not entry.violations
 
-    if request.mode != "physics" and valid:
-        matrix = feature_matrix(valid, bundle, spec)
-        outputs = {t: bundle["estimators"][t].predict(matrix) for t in targets}
+    if wants_surrogate and valid:
+        table = pd.DataFrame([{**e.features, "material_index": i} for i, e in enumerate(valid)])
+        quantities = pd.DataFrame(
+            [{"material_index": i, **material_quantities(e.material)} for i, e in enumerate(valid)]
+        )
+        outputs = predict_table(bundle, with_features(bundle, spec, table, quantities))
         for i, entry in enumerate(valid):
             entry.surrogate = {
                 t: TargetPrediction(value=round(float(p[i]), 6), lower=round(float(lo[i]), 6),
@@ -17938,13 +18764,9 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
               if request.mode != "surrogate" or (request.physics_fallback and not trusted(e))]
     limited = wanted[:PHYSICS_LIMIT_PER_REQUEST]
     if limited:
-        control = simulate_material_with_interpolator(
-            spec.duration_minutes, spec.output_interval_minutes, interpolator,
-            spec.person, spec.control_material,
-        )
-        sample = PreparedSample(weather.requested_start_time, 1, interpolator, control)
+        context_runs += _ensure_sample(context, spec, weather)
         for entry in limited:
-            metrics = evaluate_material(sample, entry.material, spec)
+            metrics = evaluate_material(context.sample, entry.material, spec)
             entry.physics = {t: float(getattr(metrics, t)) for t in targets}
     if len(wanted) > len(limited):
         warnings.append(f"physics limited to {PHYSICS_LIMIT_PER_REQUEST} evaluations per request; "
@@ -17977,11 +18799,12 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         city_id=request.city_id, sample_date=request.sample_date,
         city_in_training=request.city_id in bundle["training_cities"],
         start_time_local=weather.requested_start_time, duration_minutes=spec.duration_minutes,
-        weather_features={k: (None if math.isnan(v) else round(v, 4)) for k, v in weather_values.items()},
+        weather_features={k: (None if math.isnan(v) else round(v, 4)) for k, v in context.weather_values.items()},
         weather_payload_sha256=weather.source.payload_sha256,
         predictions=predictions, physics_evaluations=len(limited),
         physics_limit=PHYSICS_LIMIT_PER_REQUEST,
         elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
+        target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
     )
 
 
@@ -18002,37 +18825,21 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
     ))
-
-def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
-    """Vectorised domain_violations: True where every bounded feature is inside its range."""
-    mask = np.ones(len(frame), dtype=bool)
-    for name, (low, high) in ranges.items():
-        if name not in frame.columns:
-            continue
-        values = frame[name].to_numpy(dtype=float)
-        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
-        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
-    return mask
-
-
-def feature_matrix(entries: list["_Entry"], bundle: dict, spec: SurrogateDatasetCreate) -> np.ndarray:
-    table = pd.DataFrame([e.features for e in entries])
-    if bundle.get("feature_set", "base") == "physics_informed":
-        quantities = pd.DataFrame([material_quantities(e.material) for e in entries])
-        derived = derived_features(pd.concat([table, quantities], axis=1),
-                                   person=spec.person, assumptions=spec.environment_assumptions)
-        table = pd.concat([table, derived], axis=1)
-    return table[bundle["feature_columns"]].to_numpy(dtype=float)
 ```
 
 ### File: `backend/app/services/surrogate/jobs.py`
 ```python
-"""ORM -> response conversion for surrogate datasets and models."""
+"""ORM -> response conversion for surrogate datasets, models and screenings."""
 
 from __future__ import annotations
 
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    SUPPORTED_BUNDLE_FORMATS,
+    ScreeningCreate,
+    ScreeningDetail,
+    ScreeningResponse,
+    ScreeningResult,
     SurrogateDatasetChunkResponse,
     SurrogateDatasetCreate,
     SurrogateDatasetDetail,
@@ -18041,7 +18848,6 @@ from app.schemas.surrogate import (
     SurrogateModelResponse,
     SurrogateTrainingCreate,
     ValidationReport,
-    CURRENT_BUNDLE_FORMAT,
 )
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
@@ -18051,7 +18857,8 @@ from app.services.two_node import MODEL_VERSION
 def dataset_to_response(d: SurrogateDataset) -> SurrogateDatasetResponse:
     return SurrogateDatasetResponse(
         id=d.id, name=d.name, status=d.status, total_chunks=d.total_chunks,
-        completed_chunks=d.completed_chunks, failed_chunks=d.failed_chunks, row_count=d.row_count,
+        completed_chunks=d.completed_chunks, failed_chunks=d.failed_chunks,
+        anchored_chunks=d.anchored_chunks or 0, row_count=d.row_count,
         valid_material_count=d.valid_material_count, model_version=d.model_version,
         parameter_fingerprint=d.parameter_fingerprint, context_sha256=d.context_sha256,
         error_message=d.error_message, created_at=d.created_at, updated_at=d.updated_at,
@@ -18064,6 +18871,7 @@ def chunk_to_response(c: SurrogateDatasetChunk) -> SurrogateDatasetChunkResponse
         id=c.id, city_id=c.city_id, month=c.month, status=c.status, attempt=c.attempt,
         row_count=c.row_count, skipped_sample_count=len(c.skipped_json or []),
         elapsed_seconds=c.elapsed_seconds, error_message=c.error_message,
+        has_anchors=c.anchor_file_path is not None,
     )
 
 
@@ -18081,11 +18889,21 @@ def model_is_stale(m: SurrogateModel) -> bool:
     return m.parameter_fingerprint != current_fingerprint(SurrogateDatasetCreate.model_validate(m.spec_json))
 
 
+def model_is_usable(m: SurrogateModel) -> bool:
+    """Accepted, current physics and a loadable bundle format."""
+    return (m.status == "completed" and m.accepted and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
+            and not model_is_stale(m))
+
+
 def headline_mae(report_json: dict | None) -> dict[str, float]:
     for split in (report_json or {}).get("splits", []):
         if split["split"] == "leave_one_city":
             return {m["target"]: m["mae"] for m in split["metrics"]}
     return {}
+
+
+def model_target_mode(m: SurrogateModel) -> str:
+    return (m.training_spec_json or {}).get("target_mode", "absolute")
 
 
 def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
@@ -18096,7 +18914,8 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         headline_mae=headline_mae(m.report_json), error_message=m.error_message,
         created_at=m.created_at, updated_at=m.updated_at, completed_at=m.completed_at,
         bundle_format=m.bundle_format,
-        outdated=m.status == "completed" and m.bundle_format != CURRENT_BUNDLE_FORMAT,
+        outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
+        target_mode=model_target_mode(m),
     )
 
 
@@ -18113,6 +18932,80 @@ def model_to_detail(m: SurrogateModel) -> SurrogateModelDetail:
         year=spec.year, months=spec.months,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
     )
+
+
+def screening_to_response(s: SurrogateScreening) -> ScreeningResponse:
+    return ScreeningResponse(
+        id=s.id, name=s.name, model_id=s.model_id, status=s.status, stage=s.stage,
+        progress=s.progress, error_message=s.error_message, created_at=s.created_at,
+        updated_at=s.updated_at, started_at=s.started_at, completed_at=s.completed_at,
+        cancel_requested_at=s.cancel_requested_at,
+    )
+
+
+def screening_to_detail(s: SurrogateScreening) -> ScreeningDetail:
+    return ScreeningDetail(
+        **screening_to_response(s).model_dump(),
+        request=ScreeningCreate.model_validate(s.request_json),
+        result=None if s.result_json is None else ScreeningResult.model_validate(s.result_json),
+    )
+```
+
+### File: `backend/app/services/surrogate/predictor.py`
+```python
+"""Bundle-level prediction shared by inference, screening, warm start and evaluation (Stage 15)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from app.schemas.surrogate import SurrogateDatasetCreate, TargetMetrics
+from app.services.surrogate.anchors import anchor_column
+from app.services.surrogate.training import ANCHORED, add_feature_set, target_metrics
+
+Prediction = tuple[np.ndarray, np.ndarray, np.ndarray]
+
+
+def bundle_target_mode(bundle: dict) -> str:
+    return bundle.get("target_mode", "absolute")
+
+
+def bundle_feature_set(bundle: dict) -> str:
+    return bundle.get("feature_set", "base")
+
+
+def is_anchored(bundle: dict) -> bool:
+    return bundle_target_mode(bundle) == ANCHORED
+
+
+def with_features(bundle: dict, spec: SurrogateDatasetCreate, table: pd.DataFrame,
+                  quantities: pd.DataFrame | None = None) -> pd.DataFrame:
+    """table: weather features, variables, material_index (and anchors in anchored mode)."""
+    return add_feature_set(table, spec, bundle_feature_set(bundle), quantities=quantities)
+
+
+def predict_table(bundle: dict, table: pd.DataFrame) -> dict[str, Prediction]:
+    """(point, lower, upper) per target in native units; anchors are added back."""
+    features = table[bundle["feature_columns"]].to_numpy(dtype=float)
+    anchored = is_anchored(bundle)
+    out: dict[str, Prediction] = {}
+    for target in bundle["targets"]:
+        point, lower, upper = bundle["estimators"][target].predict(features)
+        if anchored:
+            offset = table[anchor_column(target)].to_numpy(dtype=float)
+            point, lower, upper = point + offset, lower + offset, upper + offset
+        out[target] = (point, lower, upper)
+    return out
+
+
+def evaluate_bundle(bundle: dict, table: pd.DataFrame) -> list[TargetMetrics]:
+    results = []
+    for target, (point, lower, upper) in predict_table(bundle, table).items():
+        y = table[target].to_numpy(dtype=float)
+        mask = np.isfinite(y)
+        results.append(target_metrics(target, y[mask], point[mask], lower[mask], upper[mask]))
+    return results
 ```
 
 ### File: `backend/app/services/surrogate/registry.py`
@@ -18128,7 +19021,7 @@ from uuid import uuid4
 
 import joblib
 
-from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT, SUPPORTED_BUNDLE_FORMATS
 from app.services.surrogate.dataset_io import file_sha256
 
 
@@ -18157,10 +19050,10 @@ def load_bundle(path: str, sha256: str) -> dict:
         raise SurrogateArtifactError(f"artifact checksum mismatch: {path}")
     bundle = joblib.load(artifact)
     version = bundle.get("format")
-    if version != CURRENT_BUNDLE_FORMAT:
+    if version not in SUPPORTED_BUNDLE_FORMATS:
         raise SurrogateArtifactOutdatedError(
-            f"artifact format {version} is not supported (current {CURRENT_BUNDLE_FORMAT}); "
-            "retrain the model"
+            f"artifact format {version} is not supported (supported {sorted(SUPPORTED_BUNDLE_FORMATS)}, "
+            f"current {CURRENT_BUNDLE_FORMAT}); retrain the model"
         )
     return bundle
 ```
@@ -18276,9 +19169,432 @@ def sample_materials(spec: SurrogateDatasetCreate) -> tuple[list[SampledMaterial
     return valid, rejected
 ```
 
+### File: `backend/app/services/surrogate/screening.py`
+```python
+"""Surrogate screening of a material space with physics verification (Stage 15, ADR 0015).
+
+1. Prepare sample days (weather, control run) for every requested city.
+2. Anchored models: one physics anchor per day. Days outside the training
+   domain are excluded from ranking and verification.
+3. Predict every Sobol material on every in-domain day; aggregate with the
+   same rule as compute_metrics (weighted mean, max for peaks).
+4. Rank feasibility-first ("pessimistic": the unfavourable interval bound).
+5. Physics-verify the top-k, a random audit set and the base garment.
+Recommendations are taken from physics results only.
+"""
+
+from __future__ import annotations
+
+import calendar
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from time import perf_counter
+from types import SimpleNamespace
+from typing import get_args
+
+import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr
+
+from app.schemas.optimization import DecisionVariable, MetricName
+from app.schemas.surrogate import (
+    DEFAULT_MAE_THRESHOLDS,
+    ScreeningCandidate,
+    ScreeningCreate,
+    ScreeningEstimate,
+    ScreeningResult,
+    ScreeningTargetError,
+    SurrogateDatasetCreate,
+    TargetPrediction,
+)
+from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
+from app.services.optimization.objective import FEASIBILITY_TOLERANCE, constraint_scale, material_demand
+from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
+from app.services.surrogate.features import material_quantities, weather_features
+from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.inference import domain_violations
+from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
+from app.services.surrogate.sampling import sample_materials
+
+METRICS: tuple[str, ...] = get_args(MetricName)
+MAX_AGGREGATED = frozenset({"peak_skin_temperature_c", "peak_core_temperature_c"})
+AUDIT_WARNING_FACTOR = 1.5
+BOUND_TOLERANCE = 1e-9
+Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
+Progress = Callable[[int, str], None]
+
+
+# --------------------------------------------------------------------------
+# Validation helpers (also used by the API)
+# --------------------------------------------------------------------------
+
+def screening_variables(model_spec: SurrogateDatasetCreate,
+                        overrides: Sequence[DecisionVariable] | None) -> list[DecisionVariable]:
+    model_vars = {v.name: v for v in model_spec.variables}
+    by_name = {v.name: v for v in overrides or []}
+    unknown = sorted(set(by_name) - set(model_vars))
+    if unknown:
+        raise ValueError("not variables of the surrogate model: " + ", ".join(unknown))
+    out = []
+    for name, model_variable in model_vars.items():
+        variable = by_name.get(name, model_variable)
+        if (variable.lower < model_variable.lower - BOUND_TOLERANCE
+                or variable.upper > model_variable.upper + BOUND_TOLERANCE):
+            raise ValueError(
+                f"{name}: screening range must lie inside the model range "
+                f"[{model_variable.lower}, {model_variable.upper}]"
+            )
+        out.append(variable)
+    return out
+
+
+def required_metrics(request) -> set[str]:
+    needed = {c.metric for c in request.constraints}
+    if request.objective.metric != "material_demand":
+        needed.add(request.objective.metric)
+    return needed
+
+
+def validate_metrics(request, targets: Sequence[str]) -> None:
+    missing = sorted(required_metrics(request) - set(targets))
+    if missing:
+        raise ValueError("objective/constraint metrics are not surrogate targets: " + ", ".join(missing))
+
+
+def screening_window(spec: SurrogateDatasetCreate, request: ScreeningCreate, city_id: str) -> SampleWindowSpec:
+    return SampleWindowSpec(
+        city_id=city_id, year=request.year, months=tuple(request.months),
+        sample_days_per_month=request.sample_days_per_month,
+        local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
+        output_interval_minutes=spec.output_interval_minutes, person=spec.person,
+        control_material=spec.control_material, environment_assumptions=spec.environment_assumptions,
+    )
+
+
+def _sampling_spec(spec: SurrogateDatasetCreate, request: ScreeningCreate, variables) -> SurrogateDatasetCreate:
+    return spec.model_copy(update={"variables": list(variables), "material_count": request.material_count,
+                                   "seed": request.seed})
+
+
+def estimate_screening(request: ScreeningCreate, spec: SurrogateDatasetCreate, *, anchored: bool) -> ScreeningEstimate:
+    variables = screening_variables(spec, request.variables)
+    materials, rejected = sample_materials(_sampling_spec(spec, request, variables))
+    per_city = sum(min(request.sample_days_per_month, calendar.monthrange(request.year, m)[1])
+                   for m in request.months)
+    samples = per_city * len(request.city_ids)
+    valid = len(materials)
+    chosen = min(request.top_k, valid) + min(request.audit_count, max(0, valid - request.top_k)) + 1
+    return ScreeningEstimate(
+        sample_count=samples, valid_material_count=valid, rejected_material_count=rejected,
+        prediction_rows=samples * (valid + 1),
+        context_simulations=samples * (2 if anchored else 1),
+        verification_simulations=samples * chosen if request.physics_verify else 0,
+        full_physics_equivalent_simulations=samples * (valid + 2),
+    )
+
+
+# --------------------------------------------------------------------------
+# Aggregation and ranking (pure; unit-tested)
+# --------------------------------------------------------------------------
+
+class Accumulator:
+    """Weighted mean over sample days; max for peak metrics (same rule as compute_metrics)."""
+
+    def __init__(self, metrics: Sequence[str], size: int) -> None:
+        self.metrics = list(metrics)
+        self.weight = 0.0
+        self.values = {
+            m: np.full((3, size), -np.inf) if m in MAX_AGGREGATED else np.zeros((3, size))
+            for m in self.metrics
+        }
+
+    def add(self, weight: float, values: dict[str, Triple]) -> None:
+        self.weight += float(weight)
+        for m in self.metrics:
+            stacked = np.vstack(values[m])
+            if m in MAX_AGGREGATED:
+                np.maximum(self.values[m], stacked, out=self.values[m])
+            else:
+                self.values[m] += float(weight) * stacked
+
+    def result(self) -> dict[str, Triple]:
+        if self.weight <= 0:
+            raise ValueError("no sample was aggregated")
+        out = {}
+        for m, v in self.values.items():
+            arr = v if m in MAX_AGGREGATED else v / self.weight
+            out[m] = (arr[0], arr[1], arr[2])
+        return out
+
+
+@dataclass
+class Scores:
+    feasible: np.ndarray
+    violation: np.ndarray
+    objective: np.ndarray
+    sign: float
+    demand: np.ndarray
+
+    def order(self, indices: Sequence[int] | np.ndarray | None = None) -> np.ndarray:
+        """Feasible first, then normalised violation, objective, material demand."""
+        idx = np.arange(len(self.feasible)) if indices is None else np.asarray(indices, dtype=int)
+        if idx.size == 0:
+            return idx
+        keys = (
+            self.demand[idx],
+            self.sign * self.objective[idx],
+            np.where(self.feasible[idx], 0.0, self.violation[idx]),
+            (~self.feasible[idx]).astype(int),
+        )
+        return idx[np.lexsort(keys)]
+
+
+def _pick(values: dict[str, Triple], metric: str, worse_when_high: bool, rule: str) -> np.ndarray:
+    point, lower, upper = values[metric]
+    if rule == "point":
+        return point
+    return upper if worse_when_high else lower
+
+
+def score(values: dict[str, Triple], request, parameters: Sequence[dict[str, float]],
+          variables: Sequence[DecisionVariable], rule: str) -> Scores:
+    n = len(parameters)
+    violation = np.zeros(n)
+    for constraint in request.constraints:
+        value = _pick(values, constraint.metric, constraint.operator == "<=", rule)
+        excess = value - constraint.threshold if constraint.operator == "<=" else constraint.threshold - value
+        violation += np.maximum(0.0, excess) / constraint_scale(constraint)
+    holder = SimpleNamespace(variables=list(variables))
+    demand = np.asarray([material_demand(p, holder) for p in parameters], dtype=float)
+    minimize = request.objective.sense == "minimize" or request.objective.metric == "material_demand"
+    if request.objective.metric == "material_demand":
+        objective = demand
+    else:
+        objective = _pick(values, request.objective.metric, minimize, rule)
+    return Scores(
+        feasible=violation <= FEASIBILITY_TOLERANCE, violation=violation,
+        objective=np.asarray(objective, dtype=float), sign=1.0 if minimize else -1.0, demand=demand,
+    )
+
+
+def _spearman(x: Sequence[float], y: Sequence[float]) -> float | None:
+    if len(x) < 3 or np.ptp(x) == 0 or np.ptp(y) == 0:
+        return None
+    value = float(spearmanr(x, y).statistic)
+    return None if math.isnan(value) else round(value, 4)
+
+
+def _errors(targets, predicted, physics, chosen, role) -> list[ScreeningTargetError]:
+    js = [j for j, (_, r) in enumerate(chosen) if r == role]
+    if not js or physics is None:
+        return []
+    positions = [chosen[j][0] for j in js]
+    out = []
+    for t in targets:
+        y = physics[t][js]
+        point, lower, upper = (a[positions] for a in predicted[t])
+        error = np.abs(point - y)
+        out.append(ScreeningTargetError(
+            target=t, count=len(js), mae=round(float(error.mean()), 6),
+            max_abs_error=round(float(error.max()), 6),
+            interval_coverage=round(float(np.mean((y >= lower - 1e-9) & (y <= upper + 1e-9))), 4),
+        ))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Orchestration
+# --------------------------------------------------------------------------
+
+@dataclass
+class ScreeningInputs:
+    request: ScreeningCreate
+    bundle: dict
+    model_id: str
+
+
+async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda p, s: None) -> ScreeningResult:
+    started = perf_counter()
+    request, bundle = inputs.request, inputs.bundle
+    spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+    targets = list(bundle["targets"])
+    validate_metrics(request, targets)
+    variables = screening_variables(spec, request.variables)
+    anchored = is_anchored(bundle)
+    anchor = anchor_material(spec)
+    warnings: list[str] = []
+
+    # 1. sample days -----------------------------------------------------------
+    samples: list[tuple[str, PreparedSample]] = []
+    skipped: list[dict] = []
+    payloads: dict[str, str | None] = {}
+    for position, city_id in enumerate(request.city_ids):
+        progress(2 + round(18 * position / len(request.city_ids)), f"preparing_{city_id}")
+        report = await prepare_samples(screening_window(spec, request, city_id), require_samples=False)
+        skipped.extend({**item, "city_id": city_id} for item in report.skipped)
+        payloads.update({f"{city_id}-{month}": sha for month, sha in report.weather_payload_sha256.items()})
+        samples.extend((city_id, sample) for sample in report.samples)
+    if not samples:
+        raise RuntimeError("No usable sample day: every sample failed weather validation")
+
+    # 2. weather features, anchors, domain -------------------------------------
+    context_runs = len(samples)  # one control simulation per sample day
+    contexts: list[tuple[str, PreparedSample, dict[str, float]]] = []
+    for city_id, sample in samples:
+        values = weather_features(sample.interpolator, spec.duration_minutes)
+        if anchored:
+            values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+            context_runs += 1
+        violations = domain_violations(values, bundle["feature_ranges"])
+        if violations:
+            skipped.append({
+                "city_id": city_id, "sample_date_local": sample.start_time_local.isoformat(),
+                "reason_code": "SURROGATE_OUT_OF_DOMAIN",
+                "message": "outside the training range: " + ", ".join(violations),
+            })
+            continue
+        contexts.append((city_id, sample, values))
+    if not contexts:
+        raise RuntimeError("every sample day lies outside the surrogate training domain")
+
+    # 3. materials and prediction ------------------------------------------------
+    materials, rejected = sample_materials(_sampling_spec(spec, request, variables))
+    if not materials:
+        raise RuntimeError("every sampled material is physically impossible")
+    entries = [(m.index, m.parameters, m.material) for m in materials] + [(-1, base_parameters(spec), anchor)]
+    n = len(materials)
+    base_position = n
+    material_table = pd.DataFrame([{"material_index": i, **p} for i, p, _ in entries])
+    quantities = pd.DataFrame([{"material_index": i, **material_quantities(mat)} for i, _, mat in entries])
+
+    accumulator = Accumulator(targets, len(entries))
+    clock = perf_counter()
+    for k, (_, sample, values) in enumerate(contexts):
+        progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
+        table = with_features(bundle, spec, material_table.assign(**values), quantities)
+        accumulator.add(sample.weight_days, predict_table(bundle, table))
+    prediction_seconds = perf_counter() - clock
+    predicted = accumulator.result()
+
+    # 4. ranking -------------------------------------------------------------------
+    parameters = [p for _, p, _ in entries]
+    scores = score(predicted, request, parameters, variables, request.ranking)
+    order = scores.order(np.arange(n))
+    surrogate_rank = np.zeros(len(entries), dtype=int)
+    surrogate_rank[order] = np.arange(1, n + 1)
+    top = order[: request.top_k]
+    remaining = order[request.top_k:]
+    rng = np.random.default_rng(request.seed + 1)
+    audit = (rng.choice(remaining, size=min(request.audit_count, len(remaining)), replace=False)
+             if len(remaining) and request.audit_count else np.array([], dtype=int))
+    chosen = ([(int(i), "top") for i in top] + [(int(i), "audit") for i in sorted(audit)]
+              + [(base_position, "base")])
+
+    # 5. physics verification --------------------------------------------------------
+    physics: dict[str, np.ndarray] | None = None
+    physics_scores: Scores | None = None
+    physics_rank: dict[int, int] = {}
+    verification_runs = 0
+    physics_seconds = 0.0
+    top_k_spearman: float | None = None
+    top1_confirmed: bool | None = None
+    if request.physics_verify:
+        clock = perf_counter()
+        physics_accumulator = Accumulator(METRICS, len(chosen))
+        for k, (_, sample, _) in enumerate(contexts):
+            progress(50 + round(45 * k / len(contexts)), "physics_verification")
+            arrays = {m: np.empty(len(chosen)) for m in METRICS}
+            for j, (position, _) in enumerate(chosen):
+                metrics = evaluate_material(sample, entries[position][2], spec)
+                for m in METRICS:
+                    arrays[m][j] = float(getattr(metrics, m))
+            physics_accumulator.add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
+            verification_runs += len(chosen)
+        physics = {m: v[0] for m, v in physics_accumulator.result().items()}
+        physics_seconds = perf_counter() - clock
+
+        chosen_parameters = [entries[p][1] for p, _ in chosen]
+        physics_scores = score({m: (v, v, v) for m, v in physics.items()}, request,
+                               chosen_parameters, variables, "point")
+        verified = [j for j, (_, role) in enumerate(chosen) if role != "base"]
+        physics_rank = {int(j): r + 1 for r, j in enumerate(physics_scores.order(verified))}
+        top_js = [j for j, (_, role) in enumerate(chosen) if role == "top"]
+        top_order = physics_scores.order(top_js)
+        within = {int(j): r + 1 for r, j in enumerate(top_order)}
+        top_k_spearman = _spearman([surrogate_rank[chosen[j][0]] for j in top_js], [within[j] for j in top_js])
+        top1_confirmed = bool(top_js) and int(top_order[0]) == top_js[0]
+
+    # 6. assemble ---------------------------------------------------------------------
+    def prediction_of(position: int) -> dict[str, TargetPrediction]:
+        return {t: TargetPrediction(value=round(float(predicted[t][0][position]), 6),
+                                    lower=round(float(predicted[t][1][position]), 6),
+                                    upper=round(float(predicted[t][2][position]), 6)) for t in targets}
+
+    candidates: list[ScreeningCandidate] = []
+    for j, (position, role) in enumerate(chosen):
+        phys = None if physics is None else {m: round(float(physics[m][j]), 6) for m in METRICS}
+        inside = None if phys is None else {
+            t: bool(predicted[t][1][position] - 1e-9 <= phys[t] <= predicted[t][2][position] + 1e-9)
+            for t in targets
+        }
+        candidates.append(ScreeningCandidate(
+            material_index=entries[position][0], role=role,
+            parameters={k: round(float(v), 6) for k, v in entries[position][1].items()},
+            surrogate_rank=None if role == "base" else int(surrogate_rank[position]),
+            surrogate=prediction_of(position),
+            surrogate_feasible=bool(scores.feasible[position]),
+            surrogate_objective=round(float(scores.objective[position]), 6),
+            physics=phys,
+            physics_feasible=None if physics_scores is None else bool(physics_scores.feasible[j]),
+            physics_rank=physics_rank.get(j),
+            inside_interval=inside,
+        ))
+    recommended = next((c for c in candidates if c.physics_rank == 1), None)
+    top_errors = _errors(targets, predicted, physics, chosen, "top")
+    audit_errors = _errors(targets, predicted, physics, chosen, "audit")
+
+    untrained = sorted(set(request.city_ids) - set(bundle["training_cities"]))
+    if untrained:
+        warnings.append("cities not in the training set (generalisation only tested by leave-one-city): "
+                        + ", ".join(untrained))
+    out_of_domain = sum(1 for s in skipped if s["reason_code"] == "SURROGATE_OUT_OF_DOMAIN")
+    if out_of_domain:
+        warnings.append(f"{out_of_domain} sample day(s) outside the training domain were excluded "
+                        "from ranking and verification")
+    thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
+    used = required_metrics(request)
+    for error in audit_errors:
+        if error.target in used and error.mae > AUDIT_WARNING_FACTOR * thresholds.get(error.target, math.inf):
+            warnings.append(f"audit MAE of {error.target} ({error.mae:.4g}) exceeds "
+                            f"{AUDIT_WARNING_FACTOR}x its threshold; the surrogate ranking is not reliable here")
+    if top1_confirmed is False:
+        warnings.append("the surrogate's rank-1 material is not the physics best within the top-k")
+    if not request.physics_verify:
+        warnings.append("no physics verification: results are surrogate-only and must not be reported")
+    warnings.append("aggregated intervals are weighted means (max for peak metrics) of per-sample "
+                    "intervals; they are not calibrated intervals of the aggregate")
+
+    return ScreeningResult(
+        model_id=inputs.model_id, model_version=bundle["model_version"],
+        parameter_fingerprint=bundle["parameter_fingerprint"], target_mode=bundle_target_mode(bundle),
+        ranking=request.ranking, objective=request.objective, constraints=request.constraints,
+        sample_count=len(samples), in_domain_sample_count=len(contexts), skipped_samples=skipped,
+        material_count=request.material_count, valid_material_count=n, rejected_material_count=rejected,
+        surrogate_feasible_count=int(scores.feasible[:n].sum()),
+        prediction_seconds=round(prediction_seconds, 3), physics_seconds=round(physics_seconds, 3),
+        context_simulations=context_runs, verification_simulations=verification_runs,
+        full_physics_equivalent_simulations=len(contexts) * (n + 2),
+        candidates=candidates, top_k_spearman=top_k_spearman, top1_confirmed=top1_confirmed,
+        recommended=recommended, top_errors=top_errors, audit_errors=audit_errors,
+        weather_payload_sha256=payloads, warnings=warnings,
+        elapsed_seconds=round(perf_counter() - started, 3),
+    )
+```
+
 ### File: `backend/app/services/surrogate/training.py`
 ```python
-"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes)."""
+"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes; Stage 15 anchors, ADR 0014)."""
 
 from __future__ import annotations
 
@@ -18303,6 +19619,7 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
+from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_column
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
@@ -18314,6 +19631,7 @@ from app.services.surrogate.features import (
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
 
+ANCHORED = "anchored_residual"
 GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
@@ -18331,10 +19649,14 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def feature_columns_for(spec: SurrogateDatasetCreate, feature_set: str = "base") -> list[str]:
+def feature_columns_for(
+    spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
+) -> list[str]:
     columns = [*WEATHER_FEATURES, *spec.variable_names]
     if feature_set == "physics_informed":
         columns += list(DERIVED_FEATURES)
+    if target_mode == ANCHORED:
+        columns += list(ANCHOR_COLUMNS)
     return columns
 
 
@@ -18343,21 +19665,51 @@ def material_quantity_frame(spec: SurrogateDatasetCreate) -> pd.DataFrame:
     return pd.DataFrame([{"material_index": m.index, **material_quantities(m.material)} for m in materials])
 
 
-def add_feature_set(frame: pd.DataFrame, spec: SurrogateDatasetCreate, feature_set: str) -> pd.DataFrame:
-    """Append derived features. `spec` must be the spec that generated `frame` (its Sobol materials)."""
+def add_feature_set(
+    frame: pd.DataFrame,
+    spec: SurrogateDatasetCreate,
+    feature_set: str,
+    quantities: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Append derived features.
+
+    ``quantities`` maps material_index -> MATERIAL_QUANTITIES. When omitted the
+    Sobol materials of ``spec`` are used (training on a generated dataset).
+    """
     if feature_set == "base":
         return frame
-    quantities = frame[["material_index"]].merge(
-        material_quantity_frame(spec), on="material_index", how="left", validate="many_to_one"
-    )
-    if quantities[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
+    quantities = material_quantity_frame(spec) if quantities is None else quantities
+    merged = frame[["material_index"]].merge(quantities, on="material_index", how="left", validate="many_to_one")
+    if merged[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
         raise ValueError("dataset rows reference materials that the dataset spec does not produce")
-    quantities.index = frame.index
+    merged.index = frame.index
     derived = derived_features(
-        pd.concat([frame, quantities[list(MATERIAL_QUANTITIES)]], axis=1),
+        pd.concat([frame, merged[list(MATERIAL_QUANTITIES)]], axis=1),
         person=spec.person, assumptions=spec.environment_assumptions,
     )
     return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
+
+
+def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None) -> pd.DataFrame:
+    """Join the anchor metrics of each (city, sample day) onto the material rows."""
+    if anchors is None or anchors.empty:
+        raise ValueError(
+            "dataset has no anchor rows; run POST /api/v1/surrogate/datasets/{id}/backfill-anchors first"
+        )
+    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS if c in frame.columns])
+    keys = list(ANCHOR_KEYS)
+    merged = frame.merge(anchors[keys + list(ANCHOR_COLUMNS)], on=keys, how="left", validate="many_to_one")
+    missing = int(merged[list(ANCHOR_COLUMNS)].isna().any(axis=1).sum())
+    if missing:
+        raise ValueError(f"{missing} row(s) have no anchor for their (city, sample day); backfill anchors")
+    merged.index = frame.index
+    return merged
+
+
+def target_offsets(frame: pd.DataFrame, targets: list[str], target_mode: str) -> dict[str, np.ndarray]:
+    if target_mode != ANCHORED:
+        return {t: np.zeros(len(frame)) for t in targets}
+    return {t: frame[anchor_column(t)].to_numpy(dtype=float) for t in targets}
 
 
 @dataclass
@@ -18406,7 +19758,6 @@ def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
 
 
 def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
-    """Calibrate against unseen cities when possible, otherwise unseen days."""
     cities = frame["city_id"].astype(str).to_numpy()
     if len(np.unique(cities)) >= MIN_CALIBRATION_GROUPS:
         return cities
@@ -18458,19 +19809,23 @@ def target_metrics(target: str, y: np.ndarray, point: np.ndarray,
 
 
 def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
-                   training: SurrogateTrainingCreate, split: str) -> SplitReport | None:
+                   training: SurrogateTrainingCreate, split: str,
+                   offsets: dict[str, np.ndarray] | None = None) -> SplitReport | None:
+    """Metrics are always reported on the absolute metric (offset added back)."""
     groups = _groups(frame, split)
     folds = _folds(groups, split)
     if not folds:
         return None
 
+    offsets = offsets or {t: np.zeros(len(frame)) for t in targets}
     observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
     out_of_fold = {t: np.full((3, len(frame)), np.nan) for t in targets}
     for train_index, test_index in folds:
         fold_groups = calibration_groups(frame.iloc[train_index])
         for t in targets:
-            estimator = fit_target(features[train_index], observed[t][train_index], training, fold_groups)
-            out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index]))
+            residual = observed[t] - offsets[t]
+            estimator = fit_target(features[train_index], residual[train_index], training, fold_groups)
+            out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index])) + offsets[t][test_index]
 
     group_mae = {
         str(group): {
@@ -18503,10 +19858,12 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
     return checks
 
 
-def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate) -> dict[str, tuple[float, float]]:
-    """Domain box: weather features and variable bounds only (derived features are functions of these)."""
+def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
+                   target_mode: str = "absolute") -> dict[str, tuple[float, float]]:
+    """Domain box: weather features, anchors (anchored mode) and variable bounds."""
     ranges: dict[str, tuple[float, float]] = {}
-    for column in WEATHER_FEATURES:
+    columns = list(WEATHER_FEATURES) + (list(ANCHOR_COLUMNS) if target_mode == ANCHORED else [])
+    for column in columns:
         values = frame[column].dropna()
         if len(values):
             ranges[column] = (float(values.min()), float(values.max()))
@@ -18521,6 +19878,7 @@ class TrainingOutcome:
     estimators: dict[str, TargetEstimator]
     feature_columns: list[str]
     feature_ranges: dict[str, tuple[float, float]]
+    target_mode: str = "absolute"
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -18538,22 +19896,26 @@ def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
 
 def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        training: SurrogateTrainingCreate, *,
+                       anchors: pd.DataFrame | None = None,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
+    if training.target_mode == ANCHORED:
+        frame = attach_anchors(frame, anchors)
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
-    columns = feature_columns_for(spec, training.feature_set)
+    columns = feature_columns_for(spec, training.feature_set, training.target_mode)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
+    offsets = target_offsets(frame, targets, training.target_mode)
 
     splits = [
         report for split in training.validation_splits
-        if (report := cross_validate(frame, features, targets, training, split)) is not None
+        if (report := cross_validate(frame, features, targets, training, split, offsets)) is not None
     ]
 
-    # Stage 14 fix: the deployed estimators are calibrated exactly like the CV folds.
-    # Stage 13 refitted them without groups afterwards, so every bundle had margin = 0.
     groups = calibration_groups(frame)
-    estimators = {t: fit_target(features, frame[t].to_numpy(dtype=float), training, groups) for t in targets}
+    estimators = {
+        t: fit_target(features, frame[t].to_numpy(dtype=float) - offsets[t], training, groups) for t in targets
+    }
 
     timing = features[:TIMING_ROWS]
     timer = perf_counter()
@@ -18577,19 +19939,23 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         sklearn_version=sklearn.__version__,
         feature_set=training.feature_set,
         conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
+        target_mode=training.target_mode,
     )
-    return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec))
+    return TrainingOutcome(report, estimators, columns,
+                           feature_ranges(frame, spec, training.target_mode), training.target_mode)
 
 
 def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
-                        frame: pd.DataFrame) -> list[TargetMetrics]:
-    """Metrics of a trained bundle on an independent, already feature-augmented dataset."""
+                        frame: pd.DataFrame, target_mode: str = "absolute") -> list[TargetMetrics]:
+    """Metrics on an independent, already feature-augmented (and anchored) dataset."""
     features = frame[columns].to_numpy(dtype=float)
     results = []
     for target, estimator in estimators.items():
         mask = frame[target].notna().to_numpy()
+        offset = target_offsets(frame, [target], target_mode)[target][mask]
         point, lower, upper = estimator.predict(features[mask])
-        results.append(target_metrics(target, frame[target].to_numpy(dtype=float)[mask], point, lower, upper))
+        results.append(target_metrics(target, frame[target].to_numpy(dtype=float)[mask],
+                                      point + offset, lower + offset, upper + offset))
     return results
 
 
@@ -18602,6 +19968,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
         "feature_set": training.feature_set,
+        "target_mode": outcome.target_mode,
         "targets": list(outcome.estimators),
         "estimators": outcome.estimators,
         "feature_columns": outcome.feature_columns,
@@ -20780,6 +22147,12 @@ from app.worker.celery_app import celery_app
 from app.worker.tasks import LeaseLostError, _owner_id
 from app.services.stored_requests import load_stored_request
 
+from app.models.surrogate import SurrogateModel
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.warm_start import build_warm_start, compatibility_issues
+from app.services.surrogate.inference import bundle_is_stale
+from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
+
 logger = logging.getLogger(__name__)
 
 OPTIMIZATION_QUEUE = "optimization"
@@ -20889,7 +22262,14 @@ def run_optimization_task(self: Task, job_id: str) -> dict:
             request, preparation.samples,
             on_evaluation=lambda count: reporter(evaluations=count),
         )
-        result = execute_optimization(request, evaluator, preparation, report=reporter)
+        initial_population, initialization = None, None
+        if request.initialization == "surrogate":
+            reporter(stage="building_surrogate_initialization", force=True)
+            initial_population, initialization = _surrogate_initialization(request, evaluator, preparation)
+        result = execute_optimization(
+            request, evaluator, preparation, report=reporter,
+            initial_population=initial_population, initialization=initialization,
+        )
         reporter(force=True)  # last cancel check, flush history
 
         with SessionLocal() as session:
@@ -20963,46 +22343,81 @@ def reap_expired_optimization_leases() -> dict:
         run_optimization_task.apply_async(args=[job_id], queue=OPTIMIZATION_QUEUE)
 
     return {"requeued": requeued, "failed": failed}
+
+def _surrogate_initialization(request: OptimizationCreate, evaluator, preparation):
+    """(population | None, report). Any problem falls back to Latin hypercube with a warning."""
+    try:
+        with SessionLocal() as session:
+            model = session.get(SurrogateModel, request.surrogate_model_id)
+            if model is None or model.status != "completed" or not model.artifact_path:
+                raise ValueError("surrogate model unavailable")
+            path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
+        bundle = load_bundle(path, sha)
+        spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+        issues = compatibility_issues(spec, bundle["targets"], request)
+        if bundle_is_stale(bundle, spec):
+            issues.append("model is stale")
+        if issues:
+            raise ValueError("; ".join(issues))
+        warm = build_warm_start(request, evaluator, preparation.samples, bundle, model_id)
+        return warm.population, warm.report
+    except (ValueError, SurrogateArtifactError) as error:
+        return None, {
+            "strategy": "latinhypercube", "requested": "surrogate",
+            "model_id": request.surrogate_model_id,
+            "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
+        }
 ```
 
 ### File: `backend/app/worker/surrogate_tasks.py`
 ```python
-"""Surrogate dataset generation and training (Stage 13, ADR 0011).
+"""Surrogate dataset generation, anchors, training and screening (Stage 13-15).
 
-Chunks are idempotent: the content of a (city, month) part is a deterministic
-function of the spec, written atomically. Redelivery (acks_late) recomputes it.
+Chunks and anchor files are idempotent: their content is a deterministic
+function of the spec and the cached weather, written atomically.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
+from datetime import timedelta
 from time import perf_counter
 
 from sqlalchemy import func, select, update
 
+from app.core.config import settings
 from app.core.time import utc_now
 from app.db.session import SessionLocal
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel
-from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT, SurrogateDatasetCreate, SurrogateTrainingCreate
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
+from app.schemas.surrogate import (
+    CURRENT_BUNDLE_FORMAT,
+    ScreeningCreate,
+    SurrogateDatasetCreate,
+    SurrogateTrainingCreate,
+)
 from app.services.surrogate.context import current_fingerprint
 from app.services.surrogate.dataset_io import (
-    chunk_path, dataset_directory, load_frame, model_artifact_path, write_frame, write_json,
+    anchor_path, chunk_path, dataset_directory, load_frame, load_optional_frame,
+    model_artifact_path, write_frame, write_json,
 )
-from app.services.surrogate.generation import SurrogateCancelled, generate_chunk, materials_frame
-from app.services.surrogate.registry import save_bundle
-from app.services.surrogate.training import build_bundle, train_and_validate
+from app.services.surrogate.generation import (
+    ANCHOR_FRAME_COLUMNS, SurrogateCancelled, generate_anchor_chunk, generate_chunk, materials_frame,
+)
+from app.services.surrogate.registry import load_bundle, save_bundle
+from app.services.surrogate.screening import ScreeningInputs, run_screening
+from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
-from datetime import timedelta
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 SURROGATE_QUEUE = "surrogate"
 CHUNK_RETRY_COUNTDOWN_SECONDS = 30
 TERMINAL_CHUNK = {"completed", "failed", "cancelled"}
+SCREENING_HEARTBEAT_SECONDS = 5.0
 
 
 @dataclass
@@ -21023,6 +22438,23 @@ def _update_chunk(chunk_id: str, **values) -> None:
 def _dataset_status(dataset_id: str) -> str | None:
     with SessionLocal() as session:
         return session.scalar(select(SurrogateDataset.status).where(SurrogateDataset.id == dataset_id))
+
+
+def _count_anchored(session, dataset_id: str) -> int:
+    return session.scalar(
+        select(func.count()).select_from(SurrogateDatasetChunk).where(
+            SurrogateDatasetChunk.dataset_id == dataset_id,
+            SurrogateDatasetChunk.status == "completed",
+            SurrogateDatasetChunk.anchor_file_path.is_not(None),
+        )
+    ) or 0
+
+
+def _recount_anchors(dataset_id: str) -> None:
+    with SessionLocal() as session:
+        session.execute(update(SurrogateDataset).where(SurrogateDataset.id == dataset_id)
+                        .values(anchored_chunks=_count_anchored(session, dataset_id)))
+        session.commit()
 
 
 def _claim_chunk(chunk_id: str) -> _Claim | None:
@@ -21058,6 +22490,7 @@ def finalize_dataset(dataset_id: str) -> None:
         ).all())
         session.execute(update(SurrogateDataset).where(SurrogateDataset.id == dataset_id).values(
             completed_chunks=counts.get("completed", 0), failed_chunks=counts.get("failed", 0),
+            anchored_chunks=_count_anchored(session, dataset_id),
         ))
         session.commit()
         if counts.get("queued", 0) + counts.get("running", 0):
@@ -21071,7 +22504,7 @@ def finalize_dataset(dataset_id: str) -> None:
         ).scalar_one_or_none()
         session.commit()
         if claimed is None:
-            return  # cancelled or already finalised
+            return
 
         dataset = session.get(SurrogateDataset, dataset_id)
         spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
@@ -21090,6 +22523,7 @@ def finalize_dataset(dataset_id: str) -> None:
             "materials_file": "materials.parquet",
             "chunks": [{"city_id": c.city_id, "month": c.month, "rows": c.row_count,
                         "file": c.file_path, "sha256": c.file_sha256,
+                        "anchor_file": c.anchor_file_path, "anchor_sha256": c.anchor_file_sha256,
                         "weather_payload_sha256": c.weather_payload_sha256,
                         "skipped_samples": len(c.skipped_json or [])} for c in chunks],
         })
@@ -21120,10 +22554,13 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
             claim.spec, claim.city_id, claim.month,
             should_cancel=lambda: _dataset_status(claim.dataset_id) == "cancelled",
         ))
-        file_path = file_sha = None
+        file_path = file_sha = anchor_file = anchor_sha = None
         if not output.frame.empty:
             path = chunk_path(claim.dataset_id, claim.city_id, claim.month)
             file_sha, file_path = write_frame(output.frame, path), str(path)
+        if not output.anchors.empty:
+            apath = anchor_path(claim.dataset_id, claim.city_id, claim.month)
+            anchor_sha, anchor_file = write_frame(output.anchors, apath), str(apath)
     except SurrogateCancelled:
         _update_chunk(chunk_id, status="cancelled", completed_at=utc_now())
         finalize_dataset(claim.dataset_id)
@@ -21140,11 +22577,49 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
     _update_chunk(
         chunk_id, status="completed", row_count=len(output.frame),
         simulation_count=output.simulation_count, file_path=file_path, file_sha256=file_sha,
+        anchor_file_path=anchor_file, anchor_file_sha256=anchor_sha,
         weather_payload_sha256=output.weather_payload_sha256, skipped_json=output.skipped,
         elapsed_seconds=round(perf_counter() - started, 3), completed_at=utc_now(),
     )
     finalize_dataset(claim.dataset_id)
     return {"chunk_id": chunk_id, "status": "completed", "rows": len(output.frame)}
+
+
+@celery_app.task(bind=True, name="surrogate.backfill_anchors", acks_late=True,
+                 reject_on_worker_lost=True, max_retries=2)
+def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
+    """Add the physics anchors to a chunk generated before Stage 15 (ADR 0014)."""
+    with SessionLocal() as session:
+        chunk = session.get(SurrogateDatasetChunk, chunk_id)
+        if chunk is None or chunk.status != "completed" or chunk.file_path is None or chunk.anchor_file_path:
+            return {"chunk_id": chunk_id, "status": "skipped"}
+        dataset = session.get(SurrogateDataset, chunk.dataset_id)
+        if dataset.model_version != MODEL_VERSION:
+            chunk.error_message = "anchor backfill refused: dataset is stale"
+            session.commit()
+            return {"chunk_id": chunk_id, "status": "stale"}
+        spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
+        dataset_id, city_id, month = dataset.id, chunk.city_id, chunk.month
+        expected_sha = chunk.weather_payload_sha256
+
+    try:
+        output = asyncio.run(generate_anchor_chunk(spec, city_id, month))
+    except Exception as error:  # noqa: BLE001
+        logger.exception("anchor backfill %s failed", chunk_id)
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=error, countdown=CHUNK_RETRY_COUNTDOWN_SECONDS, queue=SURROGATE_QUEUE)
+        _update_chunk(chunk_id, error_message=f"anchor backfill failed: {error}"[:4000])
+        return {"chunk_id": chunk_id, "status": "failed"}
+
+    if expected_sha and output.weather_payload_sha256 != expected_sha:
+        _update_chunk(chunk_id, error_message="anchor backfill refused: weather payload changed since generation")
+        return {"chunk_id": chunk_id, "status": "weather_changed"}
+
+    path = anchor_path(dataset_id, city_id, month)
+    sha = write_frame(output.anchors, path)
+    _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha)
+    _recount_anchors(dataset_id)
+    return {"chunk_id": chunk_id, "status": "completed", "anchors": len(output.anchors)}
 
 
 @celery_app.task(bind=True, name="surrogate.train", acks_late=True, reject_on_worker_lost=True)
@@ -21169,10 +22644,10 @@ def train_surrogate_task(self, model_id: str) -> dict:
             SurrogateDatasetChunk.file_path.is_not(None),
         )).all()
         files = [c.file_path for c in chunks]
+        anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
         simulations = sum(c.simulation_count for c in chunks)
         seconds = sum(c.elapsed_seconds or 0.0 for c in chunks)
         dataset_id, fingerprint = model.dataset_id, model.parameter_fingerprint
-
         dataset_version = session.scalar(
             select(SurrogateDataset.model_version).where(SurrogateDataset.id == model.dataset_id)
         )
@@ -21186,11 +22661,14 @@ def train_surrogate_task(self, model_id: str) -> dict:
 
     if dataset_version != MODEL_VERSION or fingerprint != current_fingerprint(spec):
         return fail("dataset is stale: physics or parameters changed since generation")
-    
+    if training.target_mode == ANCHORED and len(anchor_files) < len(files):
+        return fail(f"{len(files) - len(anchor_files)} chunk(s) have no anchors; run backfill-anchors first")
+
     try:
         frame = load_frame(files)
+        anchors = load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS) if training.target_mode == ANCHORED else None
         outcome = train_and_validate(
-            frame, spec, training,
+            frame, spec, training, anchors=anchors,
             physics_seconds_per_simulation=(round(seconds / simulations, 6) if simulations else None),
         )
         bundle = build_bundle(outcome, spec=spec, training=training, model_id=model_id, dataset_id=dataset_id)
@@ -21209,16 +22687,83 @@ def train_surrogate_task(self, model_id: str) -> dict:
         session.commit()
     return {"model_id": model_id, "status": "completed", "accepted": outcome.report.passed}
 
+
+class _ScreeningReporter:
+    """Throttled progress writes; raises SurrogateCancelled when a cancel was requested."""
+
+    def __init__(self, screening_id: str) -> None:
+        self.screening_id = screening_id
+        self.last = 0.0
+
+    def __call__(self, progress: int, stage: str) -> None:
+        if time.monotonic() - self.last < SCREENING_HEARTBEAT_SECONDS:
+            return
+        self.last = time.monotonic()
+        with SessionLocal() as session:
+            row = session.execute(
+                select(SurrogateScreening.status, SurrogateScreening.cancel_requested_at)
+                .where(SurrogateScreening.id == self.screening_id)
+            ).one_or_none()
+            if row is None or row.cancel_requested_at is not None or row.status != "running":
+                raise SurrogateCancelled()
+            session.execute(update(SurrogateScreening).where(SurrogateScreening.id == self.screening_id)
+                            .values(progress=max(0, min(99, int(progress))), stage=stage[:100]))
+            session.commit()
+
+
+def _finish_screening(screening_id: str, **values) -> None:
+    with SessionLocal() as session:
+        session.execute(update(SurrogateScreening).where(SurrogateScreening.id == screening_id)
+                        .values(completed_at=func.now(), **values))
+        session.commit()
+
+
+@celery_app.task(bind=True, name="surrogate.screen", acks_late=True, reject_on_worker_lost=True)
+def run_screening_task(self, screening_id: str) -> dict:
+    with SessionLocal() as session:
+        claimed = session.execute(
+            update(SurrogateScreening)
+            .where(SurrogateScreening.id == screening_id, SurrogateScreening.status == "queued")
+            .values(status="running", stage="starting", started_at=func.now())
+            .returning(SurrogateScreening.id)
+        ).scalar_one_or_none()
+        session.commit()
+        if claimed is None:
+            return {"screening_id": screening_id, "status": "skipped"}
+        screening = session.get(SurrogateScreening, screening_id)
+        request = ScreeningCreate.model_validate(screening.request_json)
+        model = session.get(SurrogateModel, request.model_id)
+        artifact = None if model is None else (model.artifact_path, model.artifact_sha256, model.id)
+
+    if artifact is None or artifact[0] is None:
+        _finish_screening(screening_id, status="failed", stage="failed", error_message="surrogate model unavailable")
+        return {"screening_id": screening_id, "status": "failed"}
+
+    try:
+        bundle = load_bundle(artifact[0], artifact[1])
+        result = asyncio.run(run_screening(
+            ScreeningInputs(request=request, bundle=bundle, model_id=artifact[2]),
+            progress=_ScreeningReporter(screening_id),
+        ))
+    except SurrogateCancelled:
+        _finish_screening(screening_id, status="cancelled", stage="cancelled")
+        return {"screening_id": screening_id, "status": "cancelled"}
+    except Exception as error:  # noqa: BLE001
+        logger.exception("screening %s failed", screening_id)
+        _finish_screening(screening_id, status="failed", stage="failed", error_message=str(error)[:4000])
+        return {"screening_id": screening_id, "status": "failed"}
+
+    _finish_screening(screening_id, status="completed", stage="completed", progress=100,
+                      result_json=result.model_dump(mode="json"), error_message=None)
+    return {"screening_id": screening_id, "status": "completed"}
+
+
 @celery_app.task(name="surrogate.reap_stuck")
 def reap_stuck_surrogate_work() -> dict:
-    """Recover chunks and training runs whose worker died (Stage 14).
-
-    Chunks are idempotent (deterministic content, atomic write), so re-queuing a chunk
-    that is in fact still running only costs compute.
-    """
+    """Recover chunks, training runs and screenings whose worker died (Stage 14/15)."""
     now = utc_now()
     chunk_cutoff = now - timedelta(seconds=settings.SURROGATE_CHUNK_TIMEOUT_SECONDS)
-    training_cutoff = now - timedelta(seconds=settings.SURROGATE_TRAINING_TIMEOUT_SECONDS)
+    long_cutoff = now - timedelta(seconds=settings.SURROGATE_TRAINING_TIMEOUT_SECONDS)
     requeued: list[str] = []
     exhausted: set[str] = set()
 
@@ -21241,11 +22786,19 @@ def reap_stuck_surrogate_work() -> dict:
 
         failed_models = session.scalars(
             update(SurrogateModel)
-            .where(SurrogateModel.status == "training", SurrogateModel.started_at < training_cutoff)
+            .where(SurrogateModel.status == "training", SurrogateModel.started_at < long_cutoff)
             .values(status="failed", completed_at=func.now(),
                     error_message="training exceeded SURROGATE_TRAINING_TIMEOUT_SECONDS "
                                   "or its worker died; resubmit")
             .returning(SurrogateModel.id)
+        ).all()
+        failed_screenings = session.scalars(
+            update(SurrogateScreening)
+            .where(SurrogateScreening.status == "running", SurrogateScreening.started_at < long_cutoff)
+            .values(status="failed", stage="failed", completed_at=func.now(),
+                    error_message="screening exceeded SURROGATE_TRAINING_TIMEOUT_SECONDS "
+                                  "or its worker died; resubmit")
+            .returning(SurrogateScreening.id)
         ).all()
         session.commit()
 
@@ -21254,7 +22807,7 @@ def reap_stuck_surrogate_work() -> dict:
     for dataset_id in exhausted:
         finalize_dataset(dataset_id)
     return {"requeued_chunks": requeued, "failed_models": list(failed_models),
-            "finalized_datasets": sorted(exhausted)}
+            "failed_screenings": list(failed_screenings), "finalized_datasets": sorted(exhausted)}
 ```
 
 ### File: `backend/app/worker/tasks.py`
@@ -21996,16 +23549,19 @@ if __name__ == "__main__":
 ```python
 """Evaluate a trained surrogate on an independent dataset (temporal hold-out).
 
-Reports all rows and in-domain rows. In production, rows outside the training
-box are routed to physics, so the in-domain numbers are the acceptance basis.
+Absolute and anchored-residual models are supported. Anchored models need the
+hold-out dataset's anchors (POST /surrogate/datasets/{id}/backfill-anchors).
+In production, rows outside the training box are routed to physics, so the
+in-domain numbers are the acceptance basis (P2 / Q3).
 
 Usage (from backend/):
-    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-14]
+    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-15]
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -22018,32 +23574,39 @@ from sqlalchemy import select  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel  # noqa: E402
 from app.schemas.surrogate import SurrogateDatasetCreate  # noqa: E402
-from app.services.surrogate.dataset_io import load_frame  # noqa: E402
+from app.services.surrogate.dataset_io import load_frame, load_optional_frame  # noqa: E402
+from app.services.surrogate.generation import ANCHOR_FRAME_COLUMNS  # noqa: E402
 from app.services.surrogate.inference import in_domain_mask  # noqa: E402
+from app.services.surrogate.predictor import (  # noqa: E402
+    bundle_feature_set, bundle_target_mode, evaluate_bundle, is_anchored,
+)
 from app.services.surrogate.registry import load_bundle  # noqa: E402
-from app.services.surrogate.training import add_feature_set, evaluate_estimators  # noqa: E402
+from app.services.surrogate.training import add_feature_set, attach_anchors  # noqa: E402
 
 MAE_FACTOR = 1.5
 MINIMUM_COVERAGE = 0.70
 
 
-def table(metrics, thresholds) -> list[str]:
+def table(metrics, thresholds) -> tuple[list[str], bool]:
     lines = ["| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |",
              "|---|---|---|---|---|---|---|---|"]
+    all_pass = True
     for m in metrics:
         limit = thresholds.get(m.target)
         ok = limit is not None and m.mae <= MAE_FACTOR * limit and m.interval_coverage >= MINIMUM_COVERAGE
+        all_pass &= ok
         r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
-        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {MAE_FACTOR * limit if limit else '—'} | "
-                     f"{m.rmse:.4f} | {r2} | {m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |")
-    return lines
+        bound = f"{MAE_FACTOR * limit:.4f}" if limit else "—"
+        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {bound} | {m.rmse:.4f} | {r2} | "
+                     f"{m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |")
+    return lines, all_pass
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model_id")
     parser.add_argument("dataset_id")
-    parser.add_argument("--out", default="docs/acceptance/stage-14")
+    parser.add_argument("--out", default="docs/acceptance/stage-15")
     args = parser.parse_args()
 
     with SessionLocal() as session:
@@ -22053,38 +23616,55 @@ def main() -> None:
             raise SystemExit("model or dataset not found")
         if model.context_sha256 != dataset.context_sha256:
             raise SystemExit("context differs: the hold-out set must use the model's context")
-        files = session.scalars(select(SurrogateDatasetChunk.file_path).where(
+        chunks = session.scalars(select(SurrogateDatasetChunk).where(
             SurrogateDatasetChunk.dataset_id == args.dataset_id,
             SurrogateDatasetChunk.status == "completed",
             SurrogateDatasetChunk.file_path.is_not(None))).all()
+        files = [c.file_path for c in chunks]
+        anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
         holdout_spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
         artifact, sha, name = model.artifact_path, model.artifact_sha256, model.name
 
     bundle = load_bundle(artifact, sha)
-    frame = add_feature_set(load_frame(files), holdout_spec, bundle.get("feature_set", "base"))
+    frame = load_frame(files)
+    if is_anchored(bundle):
+        if len(anchor_files) < len(files):
+            raise SystemExit(f"{len(files) - len(anchor_files)} hold-out chunk(s) lack anchors; "
+                             f"POST /api/v1/surrogate/datasets/{args.dataset_id}/backfill-anchors first")
+        frame = attach_anchors(frame, load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS))
+    frame = add_feature_set(frame, holdout_spec, bundle_feature_set(bundle))
+
     ranges = bundle["feature_ranges"]
     mask = in_domain_mask(frame, ranges)
     thresholds = bundle["training"]["mae_thresholds"]
-    estimators, columns = bundle["estimators"], bundle["feature_columns"]
 
+    all_lines, _ = table(evaluate_bundle(bundle, frame), thresholds)
     lines = [f"# Temporal hold-out – {name} on {holdout_spec.year}", "",
-             f"Model `{args.model_id}` (feature set `{bundle.get('feature_set', 'base')}`), "
-             f"dataset `{args.dataset_id}`, {len(frame)} rows, "
+             f"Model `{args.model_id}` (feature set `{bundle_feature_set(bundle)}`, target mode "
+             f"`{bundle_target_mode(bundle)}`), dataset `{args.dataset_id}`, {len(frame)} rows, "
              f"{int(mask.sum())} in-domain ({mask.mean():.1%}).", "",
-             f"Acceptance (P2): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.", "",
-             "## All rows", "", *table(evaluate_estimators(estimators, columns, frame), thresholds)]
+             f"Acceptance (P2/Q3): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.", "",
+             "## All rows", "", *all_lines]
+    verdict = False
     if mask.any():
-        lines += ["", "## In-domain rows (served by the surrogate)", "",
-                  *table(evaluate_estimators(estimators, columns, frame[mask]), thresholds)]
-    lines += ["", "## Out-of-domain share per feature", "", "| feature | share outside |", "|---|---|"]
+        in_lines, verdict = table(evaluate_bundle(bundle, frame[mask]), thresholds)
+        lines += ["", "## In-domain rows (served by the surrogate)", "", *in_lines]
+    lines += ["", f"**Verdict: {'PASSED' if verdict else 'FAILED'}**", "",
+              "## Out-of-domain share per feature", "", "| feature | share outside |", "|---|---|"]
+    shares = {}
     for feature, bounds in sorted(ranges.items()):
         share = float(np.mean(~in_domain_mask(frame, {feature: bounds})))
         if share > 0:
+            shares[feature] = share
             lines.append(f"| {feature} | {share:.2%} |")
 
     out = Path(args.out) / f"temporal-holdout-{name.replace(' ', '_')}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out.with_suffix(".json").write_text(json.dumps({
+        "model_id": args.model_id, "dataset_id": args.dataset_id, "passed": verdict,
+        "in_domain_share": float(mask.mean()), "out_of_domain_share": shares,
+    }, indent=2), encoding="utf-8")
     print("\n".join(lines))
 
 
@@ -22680,6 +24260,122 @@ if __name__ == "__main__":
     main()
 ```
 
+### File: `backend/scripts/run_stage15_experiments.py`
+```python
+"""Stage 15 experiments (ADR 0014, 0015).
+
+Usage (from backend/, API and a surrogate worker running):
+    python scripts/run_stage15_experiments.py --backfill <D1>,<D2>
+    python scripts/run_stage15_experiments.py --train <D1> [--max-rows 400000]
+    python scripts/run_stage15_experiments.py --screen <model_id>
+    python scripts/run_stage15_experiments.py --warm-start <model_id> [--seeds 1,2,3,4,5]
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import httpx
+
+HOT_CITIES = ["dubai", "riyadh", "phoenix", "delhi", "cairo"]
+CORE_LIMIT = {"metric": "peak_core_temperature_c", "operator": "<=", "threshold": 38.5}
+
+
+def train_bodies(dataset_id: str, max_rows: int | None) -> list[dict]:
+    return [
+        {"name": f"S15-M3-anchored-{feature_set}", "dataset_id": dataset_id, "feature_set": feature_set,
+         "target_mode": "anchored_residual", "max_rows": max_rows}
+        for feature_set in ("physics_informed", "base")
+    ]
+
+
+def screening_bodies(model_id: str) -> dict[str, dict]:
+    base = {"model_id": model_id, "year": 2023, "sample_days_per_month": 3, "material_count": 1024,
+            "seed": 0, "top_k": 10, "audit_count": 10, "physics_verify": True}
+    s1 = {**base, "name": "S15-S1 hot cities Jun-Aug, min skin excess (pessimistic)", "city_ids": HOT_CITIES,
+          "months": [6, 7, 8], "objective": {"metric": "skin_excess_degree_hours", "sense": "minimize"},
+          "constraints": [CORE_LIMIT], "ranking": "pessimistic"}
+    return {
+        "S1": s1,
+        "S2": {**base, "name": "S15-S2 Guangzhou Aug, least demanding garment", "city_ids": ["guangzhou"],
+               "months": [8], "objective": {"metric": "material_demand", "sense": "minimize"},
+               "constraints": [{"metric": "mean_skin_cooling_c", "operator": ">=", "threshold": 1.0}],
+               "ranking": "pessimistic"},
+        "S3": {**s1, "name": "S15-S3 = S1 with point ranking", "ranking": "point"},
+        "S4": {**s1, "name": "S15-S4 = S1 on 2022 weather", "year": 2022},
+    }
+
+
+def optimization_body(context: dict, strategy: str, seed: int, model_id: str) -> dict:
+    ranges = {v["name"]: v for v in context["variables"]}
+    variables = [{"name": n, "lower": ranges[n]["lower"], "upper": ranges[n]["upper"]}
+                 for n in ("solar_reflectance", "infrared_emissivity") if n in ranges]
+    fixed = ("local_start_hour", "duration_minutes", "output_interval_minutes", "skin_threshold_c",
+             "core_threshold_c", "person", "control_material", "base_material", "environment_assumptions")
+    return {
+        "name": f"S15-W1 {strategy} seed {seed}", "city_id": "guangzhou", "year": context["year"],
+        "months": [8], "sample_days_per_month": 3, **{k: context[k] for k in fixed},
+        "variables": variables,
+        "objective": {"metric": "skin_excess_degree_hours", "sense": "minimize"},
+        "constraints": [CORE_LIMIT],
+        "population_multiplier": 10, "max_generations": 30, "seed": seed, "requirement_map": None,
+        "initialization": strategy, "surrogate_model_id": model_id if strategy == "surrogate" else None,
+        "surrogate_candidate_count": 1024, "surrogate_init_fraction": 0.5,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://localhost:8000")
+    parser.add_argument("--backfill", default="")
+    parser.add_argument("--train", default="")
+    parser.add_argument("--max-rows", type=int, default=400_000)
+    parser.add_argument("--screen", default="")
+    parser.add_argument("--only", default="")
+    parser.add_argument("--warm-start", default="")
+    parser.add_argument("--seeds", default="1,2,3,4,5")
+    args = parser.parse_args()
+
+    with httpx.Client(base_url=args.base_url, timeout=120) as client:
+        for dataset_id in filter(None, args.backfill.split(",")):
+            r = client.post(f"/api/v1/surrogate/datasets/{dataset_id}/backfill-anchors")
+            r.raise_for_status()
+            body = r.json()
+            print(f"backfill {dataset_id}: anchored {body['anchored_chunks']} / {body['completed_chunks']} (re-poll)")
+
+        if args.train:
+            for body in train_bodies(args.train, args.max_rows):
+                r = client.post("/api/v1/surrogate/models", json=body)
+                r.raise_for_status()
+                print(f"model {body['name']:36s} {r.json()['id']}")
+
+        if args.screen:
+            for key, body in screening_bodies(args.screen).items():
+                if args.only and key not in args.only.split(","):
+                    continue
+                estimate = client.post("/api/v1/surrogate/screenings/estimate", json=body)
+                estimate.raise_for_status()
+                r = client.post("/api/v1/surrogate/screenings", json=body)
+                r.raise_for_status()
+                e = estimate.json()
+                print(f"{key} screening {r.json()['id']}  physics={e['context_simulations'] + e['verification_simulations']:,} "
+                      f"full={e['full_physics_equivalent_simulations']:,}")
+
+        if args.warm_start:
+            context = client.get(f"/api/v1/surrogate/models/{args.warm_start}/context")
+            context.raise_for_status()
+            for seed in (int(s) for s in args.seeds.split(",")):
+                for strategy in ("latinhypercube", "surrogate"):
+                    r = client.post("/api/v1/optimizations",
+                                    json=optimization_body(context.json(), strategy, seed, args.warm_start))
+                    r.raise_for_status()
+                    print(f"W1 {strategy:15s} seed {seed}: {r.json()['id']}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
 ### File: `backend/scripts/summarize_optimizations.py`
 ```python
 """Summarize completed optimization jobs (Markdown + JSON).
@@ -23011,6 +24707,85 @@ def main() -> None:
 
     print("\n".join(lines))
     print(f"\nWrote {md_path} and {json_path} ({len(rows)} runs)")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### File: `backend/scripts/summarize_warm_start.py`
+```python
+"""Paired comparison of Latin hypercube vs surrogate-initialised DE (Stage 15, Q5).
+
+For each seed: physics evaluations needed to reach the LHS run's final best
+penalised objective (within --tolerance), and both final values.
+
+Usage: python scripts/summarize_warm_start.py [--prefix "S15-W1"] [--out docs/acceptance/stage-15]
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import statistics
+from pathlib import Path
+
+import httpx
+
+NAME = re.compile(r"(?P<prefix>.+) (?P<strategy>latinhypercube|surrogate) seed (?P<seed>\d+)$")
+
+
+def evaluations_to(history: list[dict], target: float) -> int | None:
+    for record in history:
+        if record["penalised_objective"] <= target:
+            return record["evaluation_count"]
+    return None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://localhost:8000")
+    parser.add_argument("--prefix", default="S15-W1")
+    parser.add_argument("--tolerance", type=float, default=1e-3)
+    parser.add_argument("--out", default="docs/acceptance/stage-15")
+    args = parser.parse_args()
+
+    runs: dict[int, dict[str, dict]] = {}
+    with httpx.Client(base_url=args.base_url, timeout=120) as client:
+        items = client.get("/api/v1/optimizations", params={"limit": 100}).json()["items"]
+        for item in items:
+            match = NAME.match(item["name"])
+            if not match or match["prefix"] != args.prefix or item["status"] != "completed":
+                continue
+            detail = client.get(f"/api/v1/optimizations/{item['id']}").json()
+            runs.setdefault(int(match["seed"]), {})[match["strategy"]] = detail
+
+    lines = [f"# Warm start – {args.prefix}", "",
+             "| seed | LHS final | surrogate final | evals LHS -> target | evals surrogate -> target | init used |",
+             "|---|---|---|---|---|---|"]
+    ratios = []
+    for seed in sorted(runs):
+        pair = runs[seed]
+        if {"latinhypercube", "surrogate"} - set(pair):
+            continue
+        lhs, sur = pair["latinhypercube"], pair["surrogate"]
+        lhs_final = lhs["history"][-1]["penalised_objective"]
+        sur_final = sur["history"][-1]["penalised_objective"]
+        target = lhs_final + args.tolerance * max(1.0, abs(lhs_final))
+        e_lhs, e_sur = evaluations_to(lhs["history"], target), evaluations_to(sur["history"], target)
+        used = ((sur.get("result") or {}).get("initialization") or {}).get("strategy")
+        if e_lhs and e_sur:
+            ratios.append(e_sur / e_lhs)
+        lines.append(f"| {seed} | {lhs_final:.5f} | {sur_final:.5f} | {e_lhs} | {e_sur} | {used} |")
+
+    if ratios:
+        lines += ["", f"Median evaluation ratio (surrogate / LHS) to reach the LHS final: "
+                      f"**{statistics.median(ratios):.2f}** over {len(ratios)} seed(s).",
+                  "Acceptance Q5: median ratio <= 0.7 and surrogate final <= LHS final + tolerance in every seed."]
+    out = Path(args.out) / "warm-start-summary.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
 
 
 if __name__ == "__main__":

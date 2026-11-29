@@ -248,7 +248,7 @@ async def predict(request: SurrogatePredictRequest, session: Session = Depends(g
 def _screening_model(session: Session, request: ScreeningCreate) -> tuple[SurrogateModel, SurrogateDatasetCreate]:
     model = _model_or_404(session, request.model_id)
     if not model_is_usable(model):
-        raise HTTPException(status_code=409, detail="screening requires an accepted, current surrogate model")
+        raise HTTPException(status_code=409, detail="screening requires a current model accepted for ranking")
     spec = SurrogateDatasetCreate.model_validate(model.spec_json)
     try:
         for city_id in request.city_ids:

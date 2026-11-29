@@ -307,7 +307,9 @@ def train_surrogate_task(self, model_id: str) -> dict:
 
     with SessionLocal() as session:
         session.execute(update(SurrogateModel).where(SurrogateModel.id == model_id).values(
-            status="completed", accepted=outcome.report.passed, bundle_format=CURRENT_BUNDLE_FORMAT,
+            status="completed", accepted=outcome.report.passed,
+            accepted_uses=list(outcome.report.accepted_uses),
+            bundle_format=CURRENT_BUNDLE_FORMAT,
             report_json=outcome.report.model_dump(mode="json"),
             artifact_path=str(path), artifact_sha256=sha, completed_at=func.now(), error_message=None,
         ))

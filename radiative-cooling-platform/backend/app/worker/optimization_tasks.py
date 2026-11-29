@@ -34,6 +34,7 @@ from app.services.stored_requests import load_stored_request
 
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.surrogate.jobs import model_is_usable
 from app.services.optimization.warm_start import build_warm_start, compatibility_issues
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
@@ -234,8 +235,8 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
     try:
         with SessionLocal() as session:
             model = session.get(SurrogateModel, request.surrogate_model_id)
-            if model is None or model.status != "completed" or not model.artifact_path:
-                raise ValueError("surrogate model unavailable")
+            if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
+                raise ValueError("surrogate model is missing, stale or not accepted for ranking")
             path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
         bundle = load_bundle(path, sha)
         spec = SurrogateDatasetCreate.model_validate(bundle["spec"])

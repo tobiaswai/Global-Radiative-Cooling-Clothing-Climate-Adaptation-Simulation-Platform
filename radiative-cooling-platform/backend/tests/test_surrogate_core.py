@@ -107,7 +107,7 @@ def synthetic_frame(seed: int = 0) -> pd.DataFrame:
 
 def fast_training(**overrides) -> SurrogateTrainingCreate:
     payload = dict(dataset_id="d", targets=["mean_skin_cooling_c"], max_iter=60, min_samples_leaf=10,
-                   mae_thresholds={"mean_skin_cooling_c": 0.2})
+                   mae_thresholds={"mean_skin_cooling_c": 0.2}, minimum_in_domain_share=0.0)
     payload.update(overrides)
     return SurrogateTrainingCreate(**payload)
 
@@ -132,6 +132,7 @@ def bundle(person, control_material, rc_material):
     outcome = train_and_validate(synthetic_frame(), spec, fast_training(validation_splits=[]))
     result = build_bundle(outcome, spec=spec, training=fast_training(), model_id="m", dataset_id="d")
     result["feature_ranges"].update({name: (-1e9, 1e9) for name in WEATHER_FEATURES})
+    result["context_domain"] = None
     return result
 
 

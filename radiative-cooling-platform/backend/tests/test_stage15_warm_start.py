@@ -35,6 +35,7 @@ def absolute_bundle(person, control_material, rc_material):
     outcome = train_and_validate(frame, spec, training)
     bundle = build_bundle(outcome, spec=spec, training=training, model_id="m", dataset_id="d")
     bundle["feature_ranges"] = {name: (-1e9, 1e9) for name in bundle["feature_ranges"]}
+    bundle["context_domain"] = None
     return bundle
 
 

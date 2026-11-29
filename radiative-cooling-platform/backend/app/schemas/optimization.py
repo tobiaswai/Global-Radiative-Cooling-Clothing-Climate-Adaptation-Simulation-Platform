@@ -338,7 +338,9 @@ class OptimizationResult(BaseModel):
     sensitivities: list[ParameterSensitivity] = Field(default_factory=list)
     objective_reference: float | None = None
     objective_scale: float | None = None
-
+    # Stage 16 fix: execute_optimization passed this but the field did not exist,
+    # so Pydantic silently dropped it (ADR 0015 report never reached clients).
+    initialization: dict | None = None
 
 class OptimizationJobResponse(BaseModel):
     id: str

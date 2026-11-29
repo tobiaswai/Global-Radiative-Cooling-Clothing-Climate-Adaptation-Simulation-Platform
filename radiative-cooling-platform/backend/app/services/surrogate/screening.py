@@ -40,7 +40,7 @@ from app.services.optimization.objective import FEASIBILITY_TOLERANCE, constrain
 from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
-from app.services.surrogate.inference import domain_violations
+from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.sampling import sample_materials
 
@@ -273,7 +273,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         if anchored:
             values.update(anchor_values(evaluate_material(sample, anchor, spec)))
             context_runs += 1
-        violations = domain_violations(values, bundle["feature_ranges"])
+        violations = sample_domain_violations(bundle, values)
         if violations:
             skipped.append({
                 "city_id": city_id, "sample_date_local": sample.start_time_local.isoformat(),

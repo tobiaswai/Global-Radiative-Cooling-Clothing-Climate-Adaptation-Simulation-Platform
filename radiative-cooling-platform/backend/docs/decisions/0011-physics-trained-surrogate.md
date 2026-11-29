@@ -69,3 +69,7 @@ Inference
 - Automatic model selection (`/predict` without `model_id`) excludes models of another
   MODEL_VERSION.
 - Surrogate uses beyond sweeps (screening, DE warm start) are specified in ADR 0015.
+
+## Amendment (Stage 16)
+Acceptance is judged on in-domain rows of each fold and split into prediction and
+ranking uses (ADR 0016). The domain check adds a joint context-distance test (bundle format 4).

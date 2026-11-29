@@ -58,9 +58,22 @@ def model_is_stale(m: SurrogateModel) -> bool:
     return m.parameter_fingerprint != current_fingerprint(SurrogateDatasetCreate.model_validate(m.spec_json))
 
 
-def model_is_usable(m: SurrogateModel) -> bool:
-    """Accepted, current physics and a loadable bundle format."""
-    return (m.status == "completed" and m.accepted and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
+def model_accepted_uses(m: SurrogateModel) -> list[str]:
+    uses = getattr(m, "accepted_uses", None)
+    if uses is not None:
+        return list(uses)
+    return ["prediction"] if m.accepted else []
+
+
+def model_is_usable(m: SurrogateModel, use: str = "ranking") -> bool:
+    """Accepted for ``use``, current physics and a loadable bundle format.
+
+    A model accepted for prediction is also usable for ranking (ADR 0015 behaviour);
+    a model accepted only for ranking is never served as a trusted prediction.
+    """
+    uses = model_accepted_uses(m)
+    allowed = use in uses or (use == "ranking" and "prediction" in uses)
+    return (m.status == "completed" and allowed and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
             and not model_is_stale(m))
 
 
@@ -85,6 +98,7 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         bundle_format=m.bundle_format,
         outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
         target_mode=model_target_mode(m),
+        accepted_uses=model_accepted_uses(m),
     )
 
 

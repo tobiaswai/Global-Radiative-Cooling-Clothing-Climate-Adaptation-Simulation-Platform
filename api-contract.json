@@ -4,25 +4,128 @@
       "schemas": {
         "AcceptanceCheck": {
           "properties": {
+            "basis": {
+              "default": "all",
+              "enum": [
+                "all",
+                "in_domain"
+              ],
+              "title": "Basis",
+              "type": "string"
+            },
+            "in_domain_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "In Domain Share"
+            },
             "interval_coverage": {
-              "title": "Interval Coverage",
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interval Coverage"
             },
             "mae": {
-              "title": "Mae",
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mae"
             },
             "mae_threshold": {
-              "title": "Mae Threshold",
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mae Threshold"
+            },
+            "mean_top1_regret": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Top1 Regret"
+            },
+            "median_spearman": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Median Spearman"
             },
             "minimum_coverage": {
-              "title": "Minimum Coverage",
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum Coverage"
+            },
+            "minimum_in_domain_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum In Domain Share"
+            },
+            "minimum_spearman": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum Spearman"
             },
             "passed": {
               "title": "Passed",
               "type": "boolean"
+            },
+            "regret_threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Regret Threshold"
             },
             "split": {
               "title": "Split",
@@ -31,15 +134,20 @@
             "target": {
               "title": "Target",
               "type": "string"
+            },
+            "use": {
+              "default": "prediction",
+              "enum": [
+                "prediction",
+                "ranking"
+              ],
+              "title": "Use",
+              "type": "string"
             }
           },
           "required": [
             "split",
             "target",
-            "mae",
-            "mae_threshold",
-            "interval_coverage",
-            "minimum_coverage",
             "passed"
           ],
           "title": "AcceptanceCheck",
@@ -5557,6 +5665,18 @@
               "title": "Generations",
               "type": "integer"
             },
+            "initialization": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Initialization"
+            },
             "message": {
               "title": "Message",
               "type": "string"
@@ -5910,6 +6030,40 @@
             "spearman"
           ],
           "title": "RankAgreement",
+          "type": "object"
+        },
+        "RankingMetrics": {
+          "description": "Within-day ordering of materials (the only thing screening and warm start use).",
+          "properties": {
+            "day_count": {
+              "title": "Day Count",
+              "type": "integer"
+            },
+            "mean_top1_regret": {
+              "title": "Mean Top1 Regret",
+              "type": "number"
+            },
+            "median_spearman": {
+              "title": "Median Spearman",
+              "type": "number"
+            },
+            "p90_top1_regret": {
+              "title": "P90 Top1 Regret",
+              "type": "number"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target",
+            "day_count",
+            "median_spearman",
+            "mean_top1_regret",
+            "p90_top1_regret"
+          ],
+          "title": "RankingMetrics",
           "type": "object"
         },
         "ReferencePortParity": {
@@ -7899,6 +8053,13 @@
               "title": "Fold Count",
               "type": "integer"
             },
+            "group_in_domain_share": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Group In Domain Share",
+              "type": "object"
+            },
             "group_mae": {
               "additionalProperties": {
                 "additionalProperties": {
@@ -7909,11 +8070,36 @@
               "title": "Group Mae",
               "type": "object"
             },
+            "in_domain_metrics": {
+              "items": {
+                "$ref": "#/components/schemas/TargetMetrics"
+              },
+              "title": "In Domain Metrics",
+              "type": "array"
+            },
+            "in_domain_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "In Domain Share"
+            },
             "metrics": {
               "items": {
                 "$ref": "#/components/schemas/TargetMetrics"
               },
               "title": "Metrics",
+              "type": "array"
+            },
+            "ranking": {
+              "items": {
+                "$ref": "#/components/schemas/RankingMetrics"
+              },
+              "title": "Ranking",
               "type": "array"
             },
             "split": {
@@ -8441,6 +8627,13 @@
               "title": "Accepted",
               "type": "boolean"
             },
+            "accepted_uses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Accepted Uses",
+              "type": "array"
+            },
             "base_parameters": {
               "additionalProperties": {
                 "type": "number"
@@ -8669,6 +8862,13 @@
               "title": "Accepted",
               "type": "boolean"
             },
+            "accepted_uses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Accepted Uses",
+              "type": "array"
+            },
             "bundle_format": {
               "anyOf": [
                 {
@@ -8871,6 +9071,28 @@
               "title": "City In Training",
               "type": "boolean"
             },
+            "context_distance": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Context Distance"
+            },
+            "context_distance_threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Context Distance Threshold"
+            },
             "context_simulations": {
               "default": 0,
               "title": "Context Simulations",
@@ -8982,9 +9204,25 @@
         },
         "SurrogateTrainingCreate": {
           "properties": {
+            "acceptance_basis": {
+              "default": "in_domain",
+              "enum": [
+                "all",
+                "in_domain"
+              ],
+              "title": "Acceptance Basis",
+              "type": "string"
+            },
             "dataset_id": {
               "title": "Dataset Id",
               "type": "string"
+            },
+            "domain_quantile": {
+              "default": 0.95,
+              "exclusiveMinimum": 0.5,
+              "maximum": 1.0,
+              "title": "Domain Quantile",
+              "type": "number"
             },
             "feature_set": {
               "default": "physics_informed",
@@ -9055,11 +9293,25 @@
               "title": "Min Samples Leaf",
               "type": "integer"
             },
+            "minimum_in_domain_share": {
+              "default": 0.5,
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Minimum In Domain Share",
+              "type": "number"
+            },
             "minimum_interval_coverage": {
               "default": 0.75,
               "exclusiveMinimum": 0.0,
               "maximum": 1.0,
               "title": "Minimum Interval Coverage",
+              "type": "number"
+            },
+            "minimum_rank_spearman": {
+              "default": 0.8,
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "title": "Minimum Rank Spearman",
               "type": "number"
             },
             "name": {
@@ -9073,6 +9325,13 @@
               "default": 0,
               "title": "Random Seed",
               "type": "integer"
+            },
+            "regret_factor": {
+              "default": 1.0,
+              "exclusiveMinimum": 0.0,
+              "maximum": 10.0,
+              "title": "Regret Factor",
+              "type": "number"
             },
             "target_mode": {
               "default": "absolute",
@@ -9409,12 +9668,46 @@
               "title": "Acceptance",
               "type": "array"
             },
+            "acceptance_basis": {
+              "default": "all",
+              "title": "Acceptance Basis",
+              "type": "string"
+            },
+            "accepted_uses": {
+              "items": {
+                "enum": [
+                  "prediction",
+                  "ranking"
+                ],
+                "type": "string"
+              },
+              "title": "Accepted Uses",
+              "type": "array"
+            },
             "conformal_margins": {
               "additionalProperties": {
                 "type": "number"
               },
               "title": "Conformal Margins",
               "type": "object"
+            },
+            "context_domain_columns": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Context Domain Columns",
+              "type": "array"
+            },
+            "context_domain_threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Context Domain Threshold"
             },
             "feature_columns": {
               "items": {
