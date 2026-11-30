@@ -21,26 +21,29 @@ export default function SimulationJobsPage() {
   const [loading, setLoading] =
     useState(true);
 
+  const [error, setError] = useState("");
+
   useEffect(() => {
+    let disposed = false;
+
     async function loadJobs() {
       try {
-        const response =
-          await getSimulationJobs();
-
-        setJobs(response.items);
+        const response = await getSimulationJobs();
+        if (!disposed) {
+          setJobs(response.items);
+          setError("");
+        }
+      } catch (caught) {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load jobs");
       } finally {
-        setLoading(false);
+        if (!disposed) setLoading(false);
       }
     }
 
     void loadJobs();
-
-    const timer = window.setInterval(
-      loadJobs,
-      5000,
-    );
-
+    const timer = window.setInterval(loadJobs, 5000);
     return () => {
+      disposed = true;
       window.clearInterval(timer);
     };
   }, []);
@@ -66,6 +69,10 @@ export default function SimulationJobsPage() {
             New Simulation
           </Link>
         </header>
+
+        {error && (
+          <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+        )}
 
         <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
           <table className="w-full text-left">

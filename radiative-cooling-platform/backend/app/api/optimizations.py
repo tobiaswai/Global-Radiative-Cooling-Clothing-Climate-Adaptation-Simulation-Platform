@@ -22,7 +22,7 @@ from app.services.optimization.service import estimate_optimization
 from app.services.optimization.export import build_optimization_export_zip
 from app.worker.celery_app import celery_app
 from app.worker.optimization_tasks import run_optimization_task
-
+from app.services.optimization.jobs import request_optimization_cancel
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.optimization.warm_start import compatibility_issues
@@ -110,19 +110,10 @@ def cancel_optimization(job_id: str, session: Session = Depends(get_db)) -> Opti
     job = session.get(OptimizationJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Optimization job not found")
-    if job.status in TERMINAL:
+    if not request_optimization_cancel(job):
         raise HTTPException(status_code=409, detail="Optimization job in terminal state cannot be cancelled")
-
-    now = utc_now()
-    job.cancel_requested_at = job.cancel_requested_at or now
-    if job.status == "queued":
-        job.status, job.stage, job.completed_at = "cancelled", "cancelled", now
-    else:
-        job.status, job.stage = "cancelling", "waiting_for_cooperative_cancel"
-
     if job.celery_task_id:
         celery_app.control.revoke(job.celery_task_id, terminate=False)
-
     session.commit()
     session.refresh(job)
     return optimization_to_response(job, now=db_now(session))
@@ -144,8 +135,11 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
     model = session.get(SurrogateModel, request.surrogate_model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
-    if not model_is_usable(model):
-        raise HTTPException(status_code=409, detail="screening requires a current model accepted for ranking")
+    if not model_is_usable(model, "ranking"):
+        raise HTTPException(
+            status_code=409,
+            detail="surrogate warm start requires a current model accepted for ranking (ADR 0016)",
+        )
     issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
                                   list(model.targets_json), request)
     if issues:

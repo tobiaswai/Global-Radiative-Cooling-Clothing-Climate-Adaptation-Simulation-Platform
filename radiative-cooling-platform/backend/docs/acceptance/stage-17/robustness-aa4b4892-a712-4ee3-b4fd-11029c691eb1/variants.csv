@@ -1,0 +1,6 @@
+variant,label,optimization_id,status,verdict,best_objective,best_feasible,material_demand,required_x,required_y,environment,solar_reflectance,infrared_emissivity
+reference,As requested (reference),ff4a8fe9-e313-4ca0-ada5-962c619fa8f4,completed,infeasible,2.599091,False,0.5,,,"ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.5
+legacy,"Legacy Stage 1 proxies (sun counted twice, ADR 0008)",3559e374-7873-44b2-afd5-12d8c1785bc4,completed,feasible,2.126385,True,1.0,0.98,0.99,"air_plus_solar_linear / humidity_offset, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.99
+shaded,Shaded surroundings (T_surround = T_air),5e9d919d-f24d-43c0-8ee8-08f2ff8fd4b2,completed,feasible,2.045011,True,1.0,0.98,0.5,"equal_to_air / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.99
+canyon,Street-canyon proxy (sky view factor 0.3),d8ffb727-b4c2-4b9a-bf63-52c9f8f03bcd,completed,infeasible,2.781653,False,0.5,,,"ground_energy_balance / brutsaert_cloud, F_sky 0.3; 2.6 met, 0 m/s",0.98,0.5
+standing,Standing still (ISO 8996 light activity),93b40f65-13d1-49b7-83ad-d1375f9a6a47,completed,feasible,1.064565,True,0.5,0.436,0.5,"ground_energy_balance / brutsaert_cloud, F_sky 0.5; 1.4 met, 0 m/s",0.98,0.5

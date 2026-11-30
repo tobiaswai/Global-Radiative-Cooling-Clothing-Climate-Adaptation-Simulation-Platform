@@ -48,3 +48,8 @@ class OptimizationJob(Base):
     base_material_version_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("material_versions.id", ondelete="SET NULL"), nullable=True, index=True
     )
+# Stage 17 (ADR 0017): child of a robustness study.
+    robustness_study_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("robustness_studies.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    variant_key: Mapped[str | None] = mapped_column(String(40), nullable=True)

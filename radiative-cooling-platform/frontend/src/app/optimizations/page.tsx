@@ -48,12 +48,19 @@ export default function OptimizationListPage() {
             <p className="text-sm text-cyan-400">Inverse Design</p>
             <h1 className="mt-2 text-3xl font-bold">Material Requirement Searches</h1>
           </div>
-          <Link href="/optimizations/new" className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950">
+          <Link
+            href="/optimizations/new"
+            className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
+          >
             New Search
           </Link>
         </header>
 
-        {error && <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+        {error && (
+          <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
 
         <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
           <table className="w-full text-left text-sm">
@@ -71,20 +78,38 @@ export default function OptimizationListPage() {
               {items.map((job) => (
                 <tr key={job.id} className="border-t border-slate-800">
                   <td className="px-5 py-4">
-                    <Link href={`/optimizations/${job.id}`} className="text-cyan-300 hover:underline">{job.name}</Link>
-                    <p className="font-mono text-xs text-slate-500">{job.id.slice(0, 8)}</p>
+                    <Link
+                      href={`/optimizations/${job.id}`}
+                      className="text-cyan-300 hover:underline"
+                    >
+                      {job.name}
+                    </Link>
+                    {job.variant_key && (
+                      <span className="ml-2 rounded-full bg-violet-950 px-2 py-0.5 text-xs text-violet-300">
+                        {job.variant_key}
+                      </span>
+                    )}
+                    <p className="font-mono text-xs text-slate-500">
+                      {job.id.slice(0, 8)}
+                    </p>
                   </td>
                   <td className="px-5 py-4">{job.city_id}</td>
                   <td className="px-5 py-4">{job.status}</td>
                   <td className="px-5 py-4">{job.progress}%</td>
                   <td className="px-5 py-4">{job.evaluation_count}</td>
-                  <td className="px-5 py-4 text-slate-400">{formatRelativeTime(job.created_at)}</td>
+                  <td className="px-5 py-4 text-slate-400">
+                    {formatRelativeTime(job.created_at)}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {loading && <div className="p-10 text-center text-slate-400">Loading…</div>}
-          {!loading && items.length === 0 && <div className="p-10 text-center text-slate-400">No searches yet.</div>}
+          {loading && (
+            <div className="p-10 text-center text-slate-400">Loading…</div>
+          )}
+          {!loading && items.length === 0 && (
+            <div className="p-10 text-center text-slate-400">No searches yet.</div>
+          )}
         </section>
       </div>
     </main>

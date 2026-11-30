@@ -189,6 +189,7 @@ def run_optimization_task(self: Task, job_id: str) -> dict:
         if not lease_lost:
             with SessionLocal() as session:
                 release_optimization_lease(session, job_id, owner)
+        _notify_robustness_study(job_id)
 
 
 @celery_app.task(name="optimization.reap_expired_leases")
@@ -253,3 +254,15 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
             "model_id": request.surrogate_model_id,
             "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
         }
+        
+def _notify_robustness_study(job_id: str) -> None:
+    """Advance the parent study, if any. Never fails the optimization task."""
+    try:
+        with SessionLocal() as session:
+            study_id = session.scalar(
+                select(OptimizationJob.robustness_study_id).where(OptimizationJob.id == job_id)
+            )
+        if study_id:
+            celery_app.send_task("robustness.advance", args=[study_id], queue="default")
+    except Exception as error:  # noqa: BLE001
+        logger.warning("could not notify robustness study for %s: %s", job_id, error)

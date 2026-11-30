@@ -1,0 +1,11 @@
+variable,variant,best_value,effect_sign,relative_spread,stable,direction
+solar_reflectance,canyon,0.600333,-1,0.441666,False,consistent
+solar_reflectance,legacy,0.480593,-1,0.441666,False,consistent
+solar_reflectance,shaded,0.459684,-1,0.441666,False,consistent
+solar_reflectance,standing,0.3,-1,0.441666,False,consistent
+solar_reflectance,reference,0.582544,-1,0.441666,False,consistent
+infrared_emissivity,canyon,0.500042,1,8.6e-05,True,mixed
+infrared_emissivity,legacy,0.50001,-1,8.6e-05,True,mixed
+infrared_emissivity,shaded,0.500011,-1,8.6e-05,True,mixed
+infrared_emissivity,standing,0.5,-1,8.6e-05,True,mixed
+infrared_emissivity,reference,0.500021,-1,8.6e-05,True,mixed

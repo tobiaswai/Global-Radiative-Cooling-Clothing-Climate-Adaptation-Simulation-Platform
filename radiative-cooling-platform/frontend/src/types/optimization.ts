@@ -223,6 +223,8 @@ export type OptimizationJob = {
   cancel_requested_at: string | null;
   control_material_version_id?: string | null;
   base_material_version_id?: string | null;
+  robustness_study_id?: string | null;
+  variant_key?: string | null;
 };
 
 export type OptimizationJobDetail = OptimizationJob & {

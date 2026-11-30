@@ -8,7 +8,8 @@ celery_app = Celery(
     "radiative_cooling_worker",
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
-    include=["app.worker.tasks", "app.worker.optimization_tasks", "app.worker.surrogate_tasks"],
+    include=["app.worker.tasks", "app.worker.optimization_tasks",
+             "app.worker.surrogate_tasks", "app.worker.robustness_tasks"],
 )
 
 celery_app.conf.update(
@@ -33,6 +34,7 @@ celery_app.conf.update(
         "global_batch.run_city": {"queue": "global_standard"},
         "optimization.run": {"queue": "optimization"},
         "surrogate.*": {"queue": "surrogate"},
+        "robustness.*": {"queue": "default"},
     },
 )
 
@@ -56,6 +58,11 @@ celery_app.conf.beat_schedule = {
         "reap-stuck-surrogate-work": {
         "task": "surrogate.reap_stuck",
         "schedule": settings.SURROGATE_REAPER_INTERVAL_SECONDS,
+        "options": {"queue": "default"},
+    },
+    "advance-robustness-studies": {
+        "task": "robustness.advance_all",
+        "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
 }

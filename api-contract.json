@@ -192,6 +192,39 @@
           "title": "ActivityPreset",
           "type": "object"
         },
+        "AssumptionVariant": {
+          "properties": {
+            "environment_overrides": {
+              "additionalProperties": true,
+              "title": "Environment Overrides",
+              "type": "object"
+            },
+            "key": {
+              "maxLength": 40,
+              "minLength": 1,
+              "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+              "title": "Key",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "person_overrides": {
+              "additionalProperties": true,
+              "title": "Person Overrides",
+              "type": "object"
+            }
+          },
+          "required": [
+            "key",
+            "label"
+          ],
+          "title": "AssumptionVariant",
+          "type": "object"
+        },
         "BatchComparisonMember": {
           "properties": {
             "completed_city_count": {
@@ -973,6 +1006,200 @@
             "mean_delta"
           ],
           "title": "ComparisonSummary",
+          "type": "object"
+        },
+        "CrossEvaluation": {
+          "properties": {
+            "cells": {
+              "items": {
+                "$ref": "#/components/schemas/CrossEvaluationCell"
+              },
+              "title": "Cells",
+              "type": "array"
+            },
+            "design_parameters": {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              "title": "Design Parameters",
+              "type": "object"
+            },
+            "designs": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Designs",
+              "type": "array"
+            },
+            "feasible_everywhere": {
+              "additionalProperties": {
+                "type": "boolean"
+              },
+              "title": "Feasible Everywhere",
+              "type": "object"
+            },
+            "max_regret": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Max Regret",
+              "type": "object"
+            },
+            "objective_metric": {
+              "title": "Objective Metric",
+              "type": "string"
+            },
+            "objective_scale": {
+              "title": "Objective Scale",
+              "type": "number"
+            },
+            "robust_basis": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "feasible_everywhere",
+                    "least_violation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Robust Basis"
+            },
+            "robust_design": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Robust Design"
+            },
+            "simulation_count": {
+              "default": 0,
+              "title": "Simulation Count",
+              "type": "integer"
+            },
+            "variants": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Variants",
+              "type": "array"
+            },
+            "worst_violation": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Worst Violation",
+              "type": "object"
+            }
+          },
+          "required": [
+            "objective_metric",
+            "objective_scale",
+            "designs",
+            "variants",
+            "design_parameters",
+            "cells",
+            "max_regret",
+            "feasible_everywhere",
+            "worst_violation",
+            "robust_design",
+            "robust_basis"
+          ],
+          "title": "CrossEvaluation",
+          "type": "object"
+        },
+        "CrossEvaluationCell": {
+          "properties": {
+            "constraint_violation": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Constraint Violation"
+            },
+            "design": {
+              "title": "Design",
+              "type": "string"
+            },
+            "feasible": {
+              "title": "Feasible",
+              "type": "boolean"
+            },
+            "metrics": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EvaluationMetrics"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "objective_value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Objective Value"
+            },
+            "regret": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Regret"
+            },
+            "variant": {
+              "title": "Variant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "design",
+            "variant",
+            "feasible",
+            "objective_value",
+            "regret",
+            "constraint_violation",
+            "metrics"
+          ],
+          "title": "CrossEvaluationCell",
           "type": "object"
         },
         "DailyAdaptationResult": {
@@ -5227,18 +5454,6 @@
               "title": "Id",
               "type": "string"
             },
-            "initialization": {
-              "anyOf": [
-                {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Initialization"
-            },
             "last_heartbeat_at": {
               "anyOf": [
                 {
@@ -5305,6 +5520,17 @@
                 }
               ]
             },
+            "robustness_study_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Robustness Study Id"
+            },
             "stage": {
               "title": "Stage",
               "type": "string"
@@ -5337,6 +5563,17 @@
               "format": "date-time",
               "title": "Updated At",
               "type": "string"
+            },
+            "variant_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Key"
             }
           },
           "required": [
@@ -5536,6 +5773,17 @@
               "title": "Progress",
               "type": "integer"
             },
+            "robustness_study_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Robustness Study Id"
+            },
             "stage": {
               "title": "Stage",
               "type": "string"
@@ -5568,6 +5816,17 @@
               "format": "date-time",
               "title": "Updated At",
               "type": "string"
+            },
+            "variant_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Key"
             }
           },
           "required": [
@@ -5900,6 +6159,80 @@
           "title": "ParameterSource",
           "type": "object"
         },
+        "ParameterStability": {
+          "properties": {
+            "direction": {
+              "enum": [
+                "consistent",
+                "mixed",
+                "flat"
+              ],
+              "title": "Direction",
+              "type": "string"
+            },
+            "effect_metric": {
+              "title": "Effect Metric",
+              "type": "string"
+            },
+            "effect_signs": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "title": "Effect Signs",
+              "type": "object"
+            },
+            "lower": {
+              "title": "Lower",
+              "type": "number"
+            },
+            "maximum": {
+              "title": "Maximum",
+              "type": "number"
+            },
+            "minimum": {
+              "title": "Minimum",
+              "type": "number"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "relative_spread": {
+              "title": "Relative Spread",
+              "type": "number"
+            },
+            "stable": {
+              "title": "Stable",
+              "type": "boolean"
+            },
+            "upper": {
+              "title": "Upper",
+              "type": "number"
+            },
+            "values": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Values",
+              "type": "object"
+            }
+          },
+          "required": [
+            "name",
+            "lower",
+            "upper",
+            "values",
+            "minimum",
+            "maximum",
+            "relative_spread",
+            "stable",
+            "effect_metric",
+            "effect_signs",
+            "direction"
+          ],
+          "title": "ParameterStability",
+          "type": "object"
+        },
         "PersonInput": {
           "properties": {
             "body_mass_kg": {
@@ -6150,6 +6483,72 @@
             "feasible"
           ],
           "title": "RequirementCell",
+          "type": "object"
+        },
+        "RequirementEnvelope": {
+          "properties": {
+            "axis": {
+              "enum": [
+                "x",
+                "y"
+              ],
+              "title": "Axis",
+              "type": "string"
+            },
+            "demand_direction": {
+              "enum": [
+                "increasing",
+                "decreasing"
+              ],
+              "title": "Demand Direction",
+              "type": "string"
+            },
+            "envelope": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Envelope"
+            },
+            "per_variant": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Per Variant",
+              "type": "object"
+            },
+            "unreachable_in": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Unreachable In",
+              "type": "array"
+            },
+            "variable": {
+              "title": "Variable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "axis",
+            "variable",
+            "demand_direction",
+            "per_variant",
+            "envelope",
+            "unreachable_in"
+          ],
+          "title": "RequirementEnvelope",
           "type": "object"
         },
         "RequirementMapResult": {
@@ -6416,6 +6815,514 @@
             }
           },
           "title": "RequirementMapSpec",
+          "type": "object"
+        },
+        "RobustnessChild": {
+          "properties": {
+            "evaluation_count": {
+              "title": "Evaluation Count",
+              "type": "integer"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "optimization_id": {
+              "title": "Optimization Id",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "variant_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Key"
+            },
+            "verdict": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verdict"
+            }
+          },
+          "required": [
+            "optimization_id",
+            "variant_key",
+            "label",
+            "status",
+            "stage",
+            "progress",
+            "evaluation_count",
+            "verdict"
+          ],
+          "title": "RobustnessChild",
+          "type": "object"
+        },
+        "RobustnessEstimate": {
+          "properties": {
+            "cross_evaluation_simulations": {
+              "title": "Cross Evaluation Simulations",
+              "type": "integer"
+            },
+            "optimizer_simulation_budget": {
+              "title": "Optimizer Simulation Budget",
+              "type": "integer"
+            },
+            "total_simulation_budget": {
+              "title": "Total Simulation Budget",
+              "type": "integer"
+            },
+            "variant_count": {
+              "title": "Variant Count",
+              "type": "integer"
+            },
+            "weather_requests": {
+              "title": "Weather Requests",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "variant_count",
+            "optimizer_simulation_budget",
+            "cross_evaluation_simulations",
+            "total_simulation_budget",
+            "weather_requests"
+          ],
+          "title": "RobustnessEstimate",
+          "type": "object"
+        },
+        "RobustnessResult": {
+          "properties": {
+            "completed_variant_count": {
+              "title": "Completed Variant Count",
+              "type": "integer"
+            },
+            "conclusions": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Conclusions",
+              "type": "array"
+            },
+            "cross_evaluation": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CrossEvaluation"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "elapsed_seconds": {
+              "title": "Elapsed Seconds",
+              "type": "number"
+            },
+            "model_version": {
+              "title": "Model Version",
+              "type": "string"
+            },
+            "objective_metric": {
+              "title": "Objective Metric",
+              "type": "string"
+            },
+            "objective_sense": {
+              "title": "Objective Sense",
+              "type": "string"
+            },
+            "outcomes": {
+              "items": {
+                "$ref": "#/components/schemas/VariantOutcome"
+              },
+              "title": "Outcomes",
+              "type": "array"
+            },
+            "parameters": {
+              "items": {
+                "$ref": "#/components/schemas/ParameterStability"
+              },
+              "title": "Parameters",
+              "type": "array"
+            },
+            "requirements": {
+              "items": {
+                "$ref": "#/components/schemas/RequirementEnvelope"
+              },
+              "title": "Requirements",
+              "type": "array"
+            },
+            "verdict_consistent": {
+              "title": "Verdict Consistent",
+              "type": "boolean"
+            },
+            "verdicts": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Verdicts",
+              "type": "object"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "objective_metric",
+            "objective_sense",
+            "outcomes",
+            "completed_variant_count",
+            "verdicts",
+            "verdict_consistent",
+            "parameters",
+            "requirements",
+            "cross_evaluation",
+            "conclusions",
+            "warnings",
+            "model_version",
+            "elapsed_seconds"
+          ],
+          "title": "RobustnessResult",
+          "type": "object"
+        },
+        "RobustnessStudyCreate": {
+          "properties": {
+            "base": {
+              "$ref": "#/components/schemas/OptimizationCreate"
+            },
+            "cross_evaluate": {
+              "default": true,
+              "title": "Cross Evaluate",
+              "type": "boolean"
+            },
+            "name": {
+              "default": "Assumption robustness study",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "stability_tolerance_fraction": {
+              "default": 0.1,
+              "description": "A best parameter is 'stable' when its spread across variants is at most this fraction of its search range",
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "title": "Stability Tolerance Fraction",
+              "type": "number"
+            },
+            "variants": {
+              "items": {
+                "$ref": "#/components/schemas/AssumptionVariant"
+              },
+              "maxItems": 8,
+              "minItems": 2,
+              "title": "Variants",
+              "type": "array"
+            }
+          },
+          "required": [
+            "base",
+            "variants"
+          ],
+          "title": "RobustnessStudyCreate",
+          "type": "object"
+        },
+        "RobustnessStudyDetail": {
+          "properties": {
+            "cancel_requested_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cancel Requested At"
+            },
+            "children": {
+              "items": {
+                "$ref": "#/components/schemas/RobustnessChild"
+              },
+              "title": "Children",
+              "type": "array"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Message"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "request": {
+              "$ref": "#/components/schemas/RobustnessStudyCreate"
+            },
+            "result": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RobustnessResult"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At"
+            },
+            "status": {
+              "enum": [
+                "running",
+                "cancelling",
+                "finalizing",
+                "completed",
+                "partial_completed",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "title": "Updated At",
+              "type": "string"
+            },
+            "variant_count": {
+              "title": "Variant Count",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "status",
+            "stage",
+            "progress",
+            "variant_count",
+            "error_message",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "completed_at",
+            "cancel_requested_at",
+            "request",
+            "children",
+            "result"
+          ],
+          "title": "RobustnessStudyDetail",
+          "type": "object"
+        },
+        "RobustnessStudyListResponse": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/RobustnessStudyResponse"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "limit": {
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "title": "Offset",
+              "type": "integer"
+            },
+            "total": {
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "total",
+            "limit",
+            "offset"
+          ],
+          "title": "RobustnessStudyListResponse",
+          "type": "object"
+        },
+        "RobustnessStudyResponse": {
+          "properties": {
+            "cancel_requested_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cancel Requested At"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Message"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At"
+            },
+            "status": {
+              "enum": [
+                "running",
+                "cancelling",
+                "finalizing",
+                "completed",
+                "partial_completed",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "title": "Updated At",
+              "type": "string"
+            },
+            "variant_count": {
+              "title": "Variant Count",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "status",
+            "stage",
+            "progress",
+            "variant_count",
+            "error_message",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "completed_at",
+            "cancel_requested_at"
+          ],
+          "title": "RobustnessStudyResponse",
           "type": "object"
         },
         "ScenarioResult": {
@@ -9799,6 +10706,162 @@
           "title": "ValidationReport",
           "type": "object"
         },
+        "VariantOutcome": {
+          "properties": {
+            "best_feasible": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Best Feasible"
+            },
+            "best_material_demand": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Best Material Demand"
+            },
+            "best_metrics": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EvaluationMetrics"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "best_objective": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Best Objective"
+            },
+            "best_parameters": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Best Parameters",
+              "type": "object"
+            },
+            "environment_label": {
+              "title": "Environment Label",
+              "type": "string"
+            },
+            "key": {
+              "title": "Key",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "optimization_id": {
+              "title": "Optimization Id",
+              "type": "string"
+            },
+            "parameter_fingerprint": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parameter Fingerprint"
+            },
+            "required_x": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Required X"
+            },
+            "required_y": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Required Y"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "verdict": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Verdict"
+            },
+            "warning_count": {
+              "default": 0,
+              "title": "Warning Count",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "key",
+            "label",
+            "optimization_id",
+            "status",
+            "environment_label"
+          ],
+          "title": "VariantOutcome",
+          "type": "object"
+        },
+        "VariantPresetCatalog": {
+          "properties": {
+            "default_keys": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Default Keys",
+              "type": "array"
+            },
+            "presets": {
+              "items": {
+                "$ref": "#/components/schemas/AssumptionVariant"
+              },
+              "title": "Presets",
+              "type": "array"
+            }
+          },
+          "required": [
+            "presets",
+            "default_keys"
+          ],
+          "title": "VariantPresetCatalog",
+          "type": "object"
+        },
         "WeatherGap": {
           "description": "A break in the hourly timeline between two consecutive points.",
           "properties": {
@@ -11917,6 +12980,287 @@
           "summary": "Export Optimization",
           "tags": [
             "optimizations"
+          ]
+        }
+      },
+      "/api/v1/robustness-studies": {
+        "get": {
+          "operationId": "list_studies_api_v1_robustness_studies_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "default": 20,
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "required": false,
+              "schema": {
+                "default": 0,
+                "minimum": 0,
+                "title": "Offset",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RobustnessStudyListResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Studies",
+          "tags": [
+            "robustness"
+          ]
+        },
+        "post": {
+          "operationId": "create_study_api_v1_robustness_studies_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RobustnessStudyCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RobustnessStudyResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Study",
+          "tags": [
+            "robustness"
+          ]
+        }
+      },
+      "/api/v1/robustness-studies/estimate": {
+        "post": {
+          "operationId": "estimate_api_v1_robustness_studies_estimate_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RobustnessStudyCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RobustnessEstimate"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Estimate",
+          "tags": [
+            "robustness"
+          ]
+        }
+      },
+      "/api/v1/robustness-studies/variant-presets": {
+        "get": {
+          "operationId": "variant_presets_api_v1_robustness_studies_variant_presets_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/VariantPresetCatalog"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Variant Presets",
+          "tags": [
+            "robustness"
+          ]
+        }
+      },
+      "/api/v1/robustness-studies/{study_id}": {
+        "get": {
+          "operationId": "get_study_api_v1_robustness_studies__study_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "study_id",
+              "required": true,
+              "schema": {
+                "title": "Study Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RobustnessStudyDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Study",
+          "tags": [
+            "robustness"
+          ]
+        }
+      },
+      "/api/v1/robustness-studies/{study_id}/cancel": {
+        "post": {
+          "operationId": "cancel_study_api_v1_robustness_studies__study_id__cancel_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "study_id",
+              "required": true,
+              "schema": {
+                "title": "Study Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/RobustnessStudyResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cancel Study",
+          "tags": [
+            "robustness"
+          ]
+        }
+      },
+      "/api/v1/robustness-studies/{study_id}/export": {
+        "get": {
+          "operationId": "export_study_api_v1_robustness_studies__study_id__export_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "study_id",
+              "required": true,
+              "schema": {
+                "title": "Study Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Study",
+          "tags": [
+            "robustness"
           ]
         }
       },

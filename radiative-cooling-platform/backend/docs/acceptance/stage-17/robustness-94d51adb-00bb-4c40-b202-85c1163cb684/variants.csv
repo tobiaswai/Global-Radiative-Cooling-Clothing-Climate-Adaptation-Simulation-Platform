@@ -1,0 +1,6 @@
+variant,label,optimization_id,status,verdict,best_objective,best_feasible,material_demand,required_x,required_y,environment,solar_reflectance,infrared_emissivity_window,infrared_emissivity_outside_window
+reference,As requested (reference),534c0685-80a9-4a36-b62f-07c2fa94fe5b,completed,infeasible,4.038676,False,0.666667,,,"ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.5,0.05
+legacy,"Legacy Stage 1 proxies (sun counted twice, ADR 0008)",f1177f95-35d0-45c0-899c-508bf8db73ae,completed,infeasible,3.786867,False,1.0,,,"air_plus_solar_linear / humidity_offset, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.99,0.05
+shaded,Shaded surroundings (T_surround = T_air),c92f8356-aa7c-4077-96ce-3bcad7c40f3b,completed,infeasible,3.636373,False,1.0,,,"equal_to_air / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.99,0.05
+soil-k5,Weak ground-soil coupling (K = 5 W/(m²K)),6607bab1-a23e-4b66-8200-433c57906fa5,completed,infeasible,4.099111,False,0.666667,,,"ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.5,0.05
+soil-k40,Strong ground-soil coupling (K = 40 W/(m²K)),76d88980-0016-46d1-8658-12fdf8518c64,completed,infeasible,3.935037,False,1.0,,,"ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",0.98,0.99,0.05

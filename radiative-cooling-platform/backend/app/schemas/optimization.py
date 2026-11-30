@@ -364,13 +364,14 @@ class OptimizationJobResponse(BaseModel):
     cancel_requested_at: datetime | None = None
     control_material_version_id: str | None = None
     base_material_version_id: str | None = None
+    robustness_study_id: str | None = None
+    variant_key: str | None = None
 
 
 class OptimizationJobDetail(OptimizationJobResponse):
     request: OptimizationCreate
     history: list[GenerationRecord]
     result: OptimizationResult | None
-    initialization: dict | None = None  # Stage 15 warm-start report
 
 class OptimizationJobListResponse(BaseModel):
     items: list[OptimizationJobResponse]

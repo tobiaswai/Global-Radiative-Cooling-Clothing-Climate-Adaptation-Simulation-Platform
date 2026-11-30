@@ -22,6 +22,7 @@ backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_inform
 backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.md
 backend/docs/acceptance/stage-15/validation-report-M3-base.md
 backend/docs/acceptance/stage-15/validation-report-M3-pi.md
+backend/docs/acceptance/stage-16/README.md
 backend/docs/acceptance/stage-2/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
@@ -48,6 +49,7 @@ backend/docs/decisions/0012-walking-relative-air-speed.md
 backend/docs/decisions/0013-heat-stress-outcomes-and-comparison.md
 backend/docs/decisions/0014-anchored-residual-surrogate.md
 backend/docs/decisions/0015-surrogate-screening-and-warm-start.md
+backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 backend/tests/__init__.py
@@ -109,6 +111,9 @@ backend/tests/test_stage15_anchors.py
 backend/tests/test_stage15_api.py
 backend/tests/test_stage15_screening.py
 backend/tests/test_stage15_warm_start.py
+backend/tests/test_stage16_acceptance.py
+backend/tests/test_stage16_domain.py
+backend/tests/test_stage16_fixes.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
 backend/tests/test_stage_4_2_sampling.py
@@ -18378,6 +18383,28 @@ Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
 
 ```
 
+### File: `backend/docs/acceptance/stage-16/README.md`
+```markdown
+# Stage 16 acceptance: domain-aware, use-specific surrogate acceptance (ADR 0016)
+
+Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record commands and values.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| T0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; M3 models show "prediction"/"rejected" per old status | |
+| T1 | Re-run one Stage 15 W1 surrogate seed | `/optimizations/{id}` result has `initialization.strategy == surrogate`; UI panel filled | |
+| T2 | `run_stage16_experiments.py --train <D1>`; save both report.md | LOCO in-domain share per group recorded; Lhasa share < others; accepted_uses recorded | |
+| T3 | Compare all-row vs in-domain LOCO/LOSO MAE vs M3 | in-domain MAE of each target; record whether prediction is accepted (not required) | |
+| T4 | `evaluate_surrogate.py <M4> <D2>` | in-domain share (box + context) >= 0.7; ranking median Spearman >= 0.8 for objective metrics | |
+| T5 (= Q4) | `run_stage15_experiments.py --screen <M4>` with M4 accepted for ranking | S1: top1_confirmed, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold, physics <= 5 % of full | |
+| T6 (= Q5) | `run_stage15_experiments.py --warm-start <M4>`; `summarize_warm_start.py` | median eval ratio <= 0.7; strategy == surrogate in every surrogate run | |
+| T7 | Drills: (a) sweep a city/date far from training -> context distance > radius, source physics; (b) ranking-only model: /predict source never "surrogate", screening allowed; (c) optional `--quantile-sweep`: record accepted_uses and in-domain shares for q = 0.9 / 0.95 / 0.99 | as stated | |
+
+If T2 rejects ranking: read the ranking table. If the regret fails only for
+peak_core_temperature_c (small within-day spread), record it; the ranking objective in
+S1 is skin_excess_degree_hours. Do not raise regret_factor without recording why in ADR 0016.
+```
+
 ### File: `backend/docs/acceptance/stage-2/golden-refresh.md`
 ```markdown
 # Stage 2 golden refresh (Dubai 2023-07-15 12:00, 2 h)
@@ -19728,6 +19755,10 @@ Inference
 - Automatic model selection (`/predict` without `model_id`) excludes models of another
   MODEL_VERSION.
 - Surrogate uses beyond sweeps (screening, DE warm start) are specified in ADR 0015.
+
+## Amendment (Stage 16)
+Acceptance is judged on in-domain rows of each fold and split into prediction and
+ranking uses (ADR 0016). The domain check adds a joint context-distance test (bundle format 4).
 ```
 
 ### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
@@ -19887,6 +19918,58 @@ Warm start (`OptimizationCreate.initialization = surrogate`)
   Q5 measures it.
 - The surrogate is not used inside the DE loop (no surrogate-only generations); this would
   be the next step if Q5 shows the warm start is reliable.
+```
+
+### File: `backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md`
+```markdown
+# ADR 0016: domain-aware cross-validation and use-specific surrogate acceptance
+
+## Context
+Stage 15 M3 models passed the 2022 temporal hold-out (Q3) but were REJECTED by
+leave-one-city: mean_skin_cooling_c MAE 0.103-0.107 (limit 0.05), dominated by Lhasa
+(0.80-0.82; other cities 0.04-0.09). Rejected models cannot be used for screening or
+warm start, so Q4/Q5 were blocked. Two flaws:
+1. Acceptance counted rows that production would never serve: in production, rows
+   outside the training domain go to physics (ADR 0011); cross-validation ignored that.
+2. One criterion (absolute MAE) was applied to two different uses. Screening and warm
+   start only need the within-day order of materials, and their results are always
+   physics-verified (ADR 0015).
+The per-feature box also misses joint extrapolation (ADR 0011 limitation).
+
+## Decision
+- Context domain: nearest-neighbour distance in a robustly scaled space (median/IQR) of
+  day-level context (weather features; anchors for anchored models). Radius = q-quantile
+  (default 0.95) of training days' distance to the nearest day of another city. Used with
+  the box in /predict, screening and warm start. Stored in bundle format 4.
+- Cross-validation: for leave-one-city and leave-one-season, each fold marks test rows
+  inside the fold's own training domain. Reports all-row and in-domain metrics, the
+  in-domain share overall and per held-out group, and within-day ranking metrics.
+- Uses, each with its own checks per acceptance split and target:
+  - prediction (trusted interactive values): in-domain MAE <= unchanged threshold,
+    coverage >= 0.75, in-domain share >= 0.5.
+  - ranking (screening, warm start): in-domain mean top-1 regret <= regret_factor x MAE
+    threshold (default 1.0), median within-day Spearman >= 0.8, coverage >= 0.75,
+    in-domain share >= 0.5.
+- `accepted` == accepted for prediction (backward compatible). New `accepted_uses`.
+  Screening and warm start require ranking (prediction implies ranking). /predict trusts
+  only prediction. Models trained before Stage 16 are backfilled as ["prediction"] or [].
+- Thresholds of ADR 0011 are not lowered. `acceptance_basis = "all"` reproduces the
+  Stage 15 rule.
+
+## Consequences
+- No physics change; MODEL_VERSION and the golden fixture unchanged.
+- An accepted model can serve fewer weather windows than before (joint check); those
+  windows go to physics, which is reported as context_distance.
+- Extreme climates absent from training (e.g. Lhasa when held out) are excluded rather
+  than accepted with large error; the per-group in-domain share makes this visible.
+
+## Limitations
+- The radius is relative to training-city spacing; with few cities it is coarse.
+- In-domain acceptance shifts the burden to physics fallback; a model can pass while
+  serving only part of the space. The share gate bounds this; the share is reported.
+- Ranking metrics are per sample day; aggregated multi-day ranking (screening) is
+  verified by physics, not by these metrics.
+- Top-1 regret uses the training material distribution, not the screening one.
 ```
 
 ### File: `backend/docs/environment-assumptions.md`
@@ -25245,6 +25328,7 @@ def anchored_bundle(person, control_material, rc_material, targets=("mean_skin_c
     outcome = train_and_validate(frame, spec, training, anchors=anchors)
     bundle = build_bundle(outcome, spec=spec, training=training, model_id="anchored", dataset_id="d")
     bundle["feature_ranges"] = {name: (-1e9, 1e9) for name in bundle["feature_ranges"]}
+    bundle["context_domain"] = None
     return bundle
 
 
@@ -25582,6 +25666,7 @@ def absolute_bundle(person, control_material, rc_material):
     outcome = train_and_validate(frame, spec, training)
     bundle = build_bundle(outcome, spec=spec, training=training, model_id="m", dataset_id="d")
     bundle["feature_ranges"] = {name: (-1e9, 1e9) for name in bundle["feature_ranges"]}
+    bundle["context_domain"] = None
     return bundle
 
 
@@ -25664,6 +25749,241 @@ def test_warm_start_falls_back_when_out_of_domain(prepared_sample, absolute_bund
     assert warm.population is None
     assert warm.report["strategy"] == "latinhypercube"
     assert "fell back" in warm.report["warnings"][0]
+```
+
+### File: `backend/tests/test_stage16_acceptance.py`
+```python
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from app.schemas.surrogate import RankingMetrics, SplitReport, SurrogateTrainingCreate, TargetMetrics
+from app.services.surrogate.context import current_fingerprint
+from app.services.surrogate.jobs import model_accepted_uses, model_is_usable
+from app.services.surrogate.training import acceptance_checks, accepted_uses, ranking_metrics, train_and_validate
+from app.services.two_node import MODEL_VERSION
+from tests.test_surrogate_core import fast_training, make_spec, synthetic_frame
+
+TARGET = "mean_skin_cooling_c"
+
+
+def metric(mae: float, coverage: float = 0.85) -> TargetMetrics:
+    return TargetMetrics(target=TARGET, count=10, mae=mae, rmse=mae, r2=None,
+                         interval_coverage=coverage, mean_interval_width=0.1)
+
+
+def split(**overrides) -> SplitReport:
+    values = dict(split="leave_one_city", fold_count=4, metrics=[metric(0.3)], group_mae={},
+                  in_domain_share=0.8, in_domain_metrics=[metric(0.04)],
+                  ranking=[RankingMetrics(target=TARGET, day_count=10, median_spearman=0.95,
+                                          mean_top1_regret=0.02, p90_top1_regret=0.04)])
+    values.update(overrides)
+    return SplitReport(**values)
+
+
+TRAINING = SurrogateTrainingCreate(dataset_id="d", targets=[TARGET])
+
+
+@pytest.mark.unit
+def test_ranking_metrics_perfect_and_reversed():
+    days = np.array(["d1"] * 10 + ["d2"] * 10 + ["flat"] * 10)
+    y = np.concatenate([np.arange(10.0), np.arange(10.0), np.zeros(10)])
+    perfect = ranking_metrics(TARGET, days, y, y)
+    reversed_ = ranking_metrics(TARGET, days, y, -y)
+    assert perfect.day_count == 2  # the constant day is skipped
+    assert perfect.median_spearman == pytest.approx(1.0) and perfect.mean_top1_regret == 0.0
+    assert reversed_.median_spearman == pytest.approx(-1.0) and reversed_.mean_top1_regret == pytest.approx(9.0)
+    assert ranking_metrics("peak_core_temperature_c", days, y, -y).mean_top1_regret == pytest.approx(9.0)
+
+
+@pytest.mark.unit
+def test_in_domain_basis_accepts_what_all_rows_reject():
+    assert accepted_uses(acceptance_checks([split()], TRAINING)) == ["prediction", "ranking"]
+    all_rows = TRAINING.model_copy(update={"acceptance_basis": "all"})
+    assert accepted_uses(acceptance_checks([split()], all_rows)) == ["ranking"]
+
+
+@pytest.mark.unit
+def test_low_in_domain_share_rejects_every_use():
+    assert accepted_uses(acceptance_checks([split(in_domain_share=0.3)], TRAINING)) == []
+
+
+@pytest.mark.unit
+def test_ranking_needs_small_regret_and_coverage():
+    bad_regret = split(ranking=[RankingMetrics(target=TARGET, day_count=10, median_spearman=0.95,
+                                               mean_top1_regret=0.2, p90_top1_regret=0.3)])
+    assert "ranking" not in accepted_uses(acceptance_checks([bad_regret], TRAINING))
+    low_coverage = split(in_domain_metrics=[metric(0.04, coverage=0.5)])
+    assert accepted_uses(acceptance_checks([low_coverage], TRAINING)) == []
+
+
+@pytest.mark.unit
+def test_training_reports_domain_and_ranking(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    outcome = train_and_validate(synthetic_frame(), spec, fast_training(validation_splits=["leave_one_city"]))
+    report = outcome.report.splits[0]
+    assert report.in_domain_share is not None and 0.0 < report.in_domain_share <= 1.0
+    assert set(report.group_in_domain_share) == {"a", "b", "c", "d"}
+    assert report.ranking and report.ranking[0].median_spearman > 0.9
+    assert "ranking" in outcome.report.accepted_uses
+    assert outcome.context_domain is not None
+
+
+@pytest.mark.unit
+def test_model_uses(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+
+    def model(**overrides):
+        values = dict(status="completed", accepted=False, accepted_uses=None, bundle_format=4,
+                      model_version=MODEL_VERSION, parameter_fingerprint=current_fingerprint(spec),
+                      spec_json=spec.model_dump(mode="json"))
+        values.update(overrides)
+        return SimpleNamespace(**values)
+
+    assert model_accepted_uses(model(accepted=True)) == ["prediction"]
+    ranking_only = model(accepted_uses=["ranking"])
+    assert model_is_usable(ranking_only, "ranking") and not model_is_usable(ranking_only, "prediction")
+    assert model_is_usable(model(accepted=True), "ranking")
+    assert not model_is_usable(model(accepted_uses=["ranking"], model_version="0.0.0"))
+```
+
+### File: `backend/tests/test_stage16_domain.py`
+```python
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.schemas.surrogate import SurrogatePredictRequest
+from app.services.surrogate.domain import (
+    ContextDomain, box_mask, bundle_context_domain, day_table, fit_context_domain,
+)
+from app.services.surrogate.features import WEATHER_FEATURES
+from app.services.surrogate.inference import CONTEXT_DISTANCE, predict_from_weather, sample_domain_violations
+from app.services.surrogate.training import build_bundle, train_and_validate
+from tests.test_surrogate_core import fast_training, make_spec, synthetic_frame
+
+
+def diagonal_days(count: int = 80) -> pd.DataFrame:
+    t = np.linspace(0.0, 1.0, count)
+    return pd.DataFrame({"city_id": [f"c{i % 4}" for i in range(count)],
+                         "sample_date": [f"d{i}" for i in range(count)], "a": t, "b": t})
+
+
+@pytest.mark.unit
+def test_joint_check_rejects_combination_that_the_box_accepts():
+    days = diagonal_days()
+    domain = fit_context_domain(days, ["a", "b"])
+    query = pd.DataFrame({"a": [1.0], "b": [0.0]})
+    assert box_mask(query, {"a": (0.0, 1.0), "b": (0.0, 1.0)}).all()
+    assert domain.distance_of({"a": 1.0, "b": 0.0}) > domain.threshold
+    assert domain.distance_of({"a": 0.5, "b": 0.5}) <= domain.threshold
+
+
+@pytest.mark.unit
+def test_threshold_is_calibrated_across_groups():
+    rng = np.random.default_rng(0)
+    rows = [{"city_id": f"c{g}", "sample_date": f"d{i}", "a": cx + rng.normal(0, 0.05), "b": cy + rng.normal(0, 0.05)}
+            for g, (cx, cy) in enumerate([(0, 0), (1, 0), (0, 1)]) for i in range(20)]
+    domain = fit_context_domain(pd.DataFrame(rows), ["a", "b"])
+    assert domain.distance_of({"a": 0.0, "b": 0.0}) <= domain.threshold
+    assert domain.distance_of({"a": 5.0, "b": 5.0}) > domain.threshold
+
+
+@pytest.mark.unit
+def test_single_group_and_too_few_days():
+    days = diagonal_days().assign(city_id="only")
+    assert fit_context_domain(days, ["a", "b"]).threshold > 0
+    assert fit_context_domain(days.head(3), ["a", "b"]) is None
+    assert fit_context_domain(days, ["missing"]) is None
+
+
+@pytest.mark.unit
+def test_round_trip_and_row_mask():
+    days = diagonal_days()
+    domain = fit_context_domain(days, ["a", "b"])
+    restored = ContextDomain.from_dict(domain.to_dict())
+    rows = pd.concat([days, days]).reset_index(drop=True)  # repeated days, as in a crossed dataset
+    assert restored.row_mask(rows).all()
+    assert restored.distance_of({"a": 0.3, "b": None}) >= 0.0  # missing -> median, no crash
+
+
+@pytest.mark.unit
+def test_bundle_domain_is_memoised():
+    bundle = {"context_domain": fit_context_domain(diagonal_days(), ["a", "b"]).to_dict()}
+    assert bundle_context_domain(bundle) is bundle_context_domain(bundle)
+    assert bundle_context_domain({"context_domain": None}) is None
+
+
+@pytest.fixture
+def domain_bundle(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    training = fast_training(validation_splits=[])
+    outcome = train_and_validate(synthetic_frame(), spec, training)
+    bundle = build_bundle(outcome, spec=spec, training=training, model_id="m", dataset_id="d")
+    bundle["feature_ranges"].update({name: (-1e9, 1e9) for name in WEATHER_FEATURES})
+    return bundle
+
+
+@pytest.mark.unit
+def test_bundle_carries_context_domain(domain_bundle):
+    assert domain_bundle["format"] == 4
+    assert set(domain_bundle["context_domain"]["columns"]) <= set(WEATHER_FEATURES)
+
+
+@pytest.mark.unit
+def test_far_weather_window_falls_back_to_physics(domain_bundle, hourly_weather):
+    request = SurrogatePredictRequest(city_id="dubai", sample_date=date(2023, 7, 15),
+                                      materials=[{"solar_reflectance": 0.9, "infrared_emissivity": 0.9}])
+    response = predict_from_weather(bundle=domain_bundle, model_id="m", model_name="t", accepted=True,
+                                    request=request, weather=hourly_weather)
+    prediction = response.predictions[0]
+    assert CONTEXT_DISTANCE in prediction.out_of_domain_features
+    assert prediction.source == "physics"
+    assert response.context_distance > response.context_distance_threshold
+
+
+@pytest.mark.unit
+def test_sample_domain_violations_combines_box_and_distance(domain_bundle):
+    domain = bundle_context_domain(domain_bundle)
+    inside = dict(zip(domain.columns, domain.center))
+    assert sample_domain_violations(domain_bundle, inside) == []
+    far = {**inside, "ghi_mean_w_m2": 900.0}
+    assert CONTEXT_DISTANCE in sample_domain_violations(domain_bundle, far)
+```
+
+### File: `backend/tests/test_stage16_fixes.py`
+```python
+import pytest
+
+from app.schemas.optimization import OptimizationResult
+from app.services.two_node import simulate_material_with_weather
+from tests.helpers.environment import legacy
+from tests.test_optimization_export import detail  # noqa: F401  (fixture)
+from tests.test_parameter_participation import ASSUMPTION_PERTURBATIONS, THRESHOLD_C
+
+
+@pytest.mark.unit
+def test_initialization_report_survives_validation(detail):  # noqa: F811
+    payload = detail.result.model_dump(mode="json")
+    payload["initialization"] = {"strategy": "surrogate", "requested": "surrogate",
+                                 "model_id": "m", "warnings": [], "surrogate_members": 4}
+    restored = OptimizationResult.model_validate(payload)
+    assert restored.initialization["strategy"] == "surrogate"
+    assert restored.model_dump()["initialization"]["surrogate_members"] == 4
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("baseline_update", "perturbed_update"), ASSUMPTION_PERTURBATIONS)
+def test_every_legacy_assumption_participates(hourly_weather, person, rc_material,
+                                              baseline_update, perturbed_update):
+    baseline = simulate_material_with_weather(120, 10, hourly_weather, person, rc_material,
+                                              assumptions=legacy(**baseline_update))
+    perturbed = simulate_material_with_weather(120, 10, hourly_weather, person, rc_material,
+                                               assumptions=legacy(**perturbed_update))
+    assert abs(perturbed.final_skin_temperature_c - baseline.final_skin_temperature_c) > THRESHOLD_C, perturbed_update
 ```
 
 ### File: `backend/tests/test_stage_4_2_export.py`
@@ -27389,7 +27709,7 @@ def synthetic_frame(seed: int = 0) -> pd.DataFrame:
 
 def fast_training(**overrides) -> SurrogateTrainingCreate:
     payload = dict(dataset_id="d", targets=["mean_skin_cooling_c"], max_iter=60, min_samples_leaf=10,
-                   mae_thresholds={"mean_skin_cooling_c": 0.2})
+                   mae_thresholds={"mean_skin_cooling_c": 0.2}, minimum_in_domain_share=0.0)
     payload.update(overrides)
     return SurrogateTrainingCreate(**payload)
 
@@ -27414,6 +27734,7 @@ def bundle(person, control_material, rc_material):
     outcome = train_and_validate(synthetic_frame(), spec, fast_training(validation_splits=[]))
     result = build_bundle(outcome, spec=spec, training=fast_training(), model_id="m", dataset_id="d")
     result["feature_ranges"].update({name: (-1e9, 1e9) for name in WEATHER_FEATURES})
+    result["context_domain"] = None
     return result
 
 

@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     SURROGATE_CHUNK_MAX_ATTEMPTS: int = 4
     SURROGATE_TRAINING_TIMEOUT_SECONDS: int = 6 * 3600
     SURROGATE_REAPER_INTERVAL_SECONDS: int = 600
+    # Stage 17: a study stuck in "finalizing" longer than this is retried by the beat task
+    ROBUSTNESS_FINALIZE_TIMEOUT_SECONDS: int = 1800
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

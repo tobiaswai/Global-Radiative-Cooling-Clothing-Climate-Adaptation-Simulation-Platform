@@ -25,6 +25,7 @@ backend/alembic/versions/df85b07c9163_add_stage_4_4_checkpoint_and_analytics_.py
 backend/alembic/versions/e3b8c1d5f702_stage12_ground_facing_emissivity.py
 backend/alembic/versions/e4ee64441802_add_stage_4_2_exposure_and_retry_fields.py
 backend/alembic/versions/f0a1b2c3d4e5_stage9_job_leases_and_checkpoint_provenance.py
+backend/alembic/versions/f1c3a5e7b9d2_stage16_model_uses.py
 backend/app/__init__.py
 backend/app/api/__init__.py
 backend/app/api/benchmarks.py
@@ -117,6 +118,7 @@ backend/app/services/surrogate/__init__.py
 backend/app/services/surrogate/anchors.py
 backend/app/services/surrogate/context.py
 backend/app/services/surrogate/dataset_io.py
+backend/app/services/surrogate/domain.py
 backend/app/services/surrogate/features.py
 backend/app/services/surrogate/generation.py
 backend/app/services/surrogate/inference.py
@@ -150,6 +152,7 @@ backend/scripts/run_stage12_experiments.py
 backend/scripts/run_stage13_experiments.py
 backend/scripts/run_stage14_experiments.py
 backend/scripts/run_stage15_experiments.py
+backend/scripts/run_stage16_experiments.py
 backend/scripts/summarize_optimizations.py
 backend/scripts/summarize_warm_start.py
 ```
@@ -1544,6 +1547,41 @@ def downgrade() -> None:
     op.drop_column("simulation_jobs", "lease_expires_at")
     op.drop_column("simulation_jobs", "lease_owner")
     op.drop_column("simulation_jobs", "attempt")
+```
+
+### File: `backend/alembic/versions/f1c3a5e7b9d2_stage16_model_uses.py`
+```python
+"""Stage 16: use-specific surrogate acceptance (ADR 0016).
+
+Revision ID: f1c3a5e7b9d2
+Revises: d9e2f6a4b7c1
+"""
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+revision = "f1c3a5e7b9d2"
+down_revision = "d9e2f6a4b7c1"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+    op.add_column(
+        "surrogate_models",
+        sa.Column("accepted_uses", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+    )
+    # Models trained before Stage 16 were only validated for prediction.
+    op.execute(
+        "UPDATE surrogate_models SET accepted_uses = "
+        "CASE WHEN accepted THEN '[\"prediction\"]'::jsonb ELSE '[]'::jsonb END "
+        "WHERE status = 'completed'"
+    )
+
+
+def downgrade() -> None:
+    op.drop_column("surrogate_models", "accepted_uses")
 ```
 
 ### File: `backend/app/__init__.py`
@@ -3422,7 +3460,7 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
     if not model_is_usable(model):
-        raise HTTPException(status_code=409, detail="surrogate initialization requires an accepted, current model")
+        raise HTTPException(status_code=409, detail="screening requires a current model accepted for ranking")
     issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
                                   list(model.targets_json), request)
     if issues:
@@ -4256,7 +4294,7 @@ async def predict(request: SurrogatePredictRequest, session: Session = Depends(g
 def _screening_model(session: Session, request: ScreeningCreate) -> tuple[SurrogateModel, SurrogateDatasetCreate]:
     model = _model_or_404(session, request.model_id)
     if not model_is_usable(model):
-        raise HTTPException(status_code=409, detail="screening requires an accepted, current surrogate model")
+        raise HTTPException(status_code=409, detail="screening requires a current model accepted for ranking")
     spec = SurrogateDatasetCreate.model_validate(model.spec_json)
     try:
         for city_id in request.city_ids:
@@ -6285,7 +6323,8 @@ class SurrogateModel(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     bundle_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
+    # Stage 16 (ADR 0016): uses the validation accepted, e.g. ["prediction", "ranking"].
+    accepted_uses: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
 class SurrogateScreening(Base):
     """Surrogate ranking of a material space followed by physics verification (Stage 15)."""
@@ -7920,7 +7959,9 @@ class OptimizationResult(BaseModel):
     sensitivities: list[ParameterSensitivity] = Field(default_factory=list)
     objective_reference: float | None = None
     objective_scale: float | None = None
-
+    # Stage 16 fix: execute_optimization passed this but the field did not exist,
+    # so Pydantic silently dropped it (ADR 0015 report never reached clients).
+    initialization: dict | None = None
 
 class OptimizationJobResponse(BaseModel):
     id: str
@@ -8596,10 +8637,14 @@ TargetMode = Literal["absolute", "anchored_residual"]
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
 CandidateRole = Literal["top", "audit", "base"]
+# Stage 16 (ADR 0016)
+ModelUse = Literal["prediction", "ranking"]
+MODEL_USES: tuple[str, ...] = ("prediction", "ranking")
+AcceptanceBasis = Literal["all", "in_domain"]
 
-# Format 2 = Stage 14 (conformal margins, feature_set). Format 3 = Stage 15 (target_mode).
-CURRENT_BUNDLE_FORMAT = 3
-SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3})
+# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode), 4 = Stage 16 (context domain).
+CURRENT_BUNDLE_FORMAT = 4
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4})
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -8768,7 +8813,13 @@ class SurrogateTrainingCreate(BaseModel):
     feature_set: FeatureSet = "physics_informed"
     # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
     target_mode: TargetMode = "absolute"
-
+    # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
+    acceptance_basis: AcceptanceBasis = "in_domain"
+    minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    domain_quantile: float = Field(default=0.95, gt=0.5, le=1.0)
+    minimum_rank_spearman: float = Field(default=0.8, ge=-1.0, le=1.0)
+    regret_factor: float = Field(default=1.0, gt=0.0, le=10.0)
+    
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
         if len(set(self.targets)) != len(self.targets):
@@ -8791,21 +8842,41 @@ class TargetMetrics(BaseModel):
     interval_coverage: float
     mean_interval_width: float
 
-
+class RankingMetrics(BaseModel):
+    """Within-day ordering of materials (the only thing screening and warm start use)."""
+    target: str
+    day_count: int
+    median_spearman: float
+    mean_top1_regret: float
+    p90_top1_regret: float
+    
 class SplitReport(BaseModel):
     split: str
     fold_count: int
     metrics: list[TargetMetrics]
     group_mae: dict[str, dict[str, float]]
+    # Stage 16: rows inside the domain of the fold's training data
+    in_domain_share: float | None = None
+    group_in_domain_share: dict[str, float] = Field(default_factory=dict)
+    in_domain_metrics: list[TargetMetrics] = Field(default_factory=list)
+    ranking: list[RankingMetrics] = Field(default_factory=list)
 
 
 class AcceptanceCheck(BaseModel):
     split: str
     target: str
-    mae: float
-    mae_threshold: float
-    interval_coverage: float
-    minimum_coverage: float
+    use: ModelUse = "prediction"
+    basis: AcceptanceBasis = "all"
+    mae: float | None = None
+    mae_threshold: float | None = None
+    interval_coverage: float | None = None
+    minimum_coverage: float | None = None
+    in_domain_share: float | None = None
+    minimum_in_domain_share: float | None = None
+    median_spearman: float | None = None
+    minimum_spearman: float | None = None
+    mean_top1_regret: float | None = None
+    regret_threshold: float | None = None
     passed: bool
 
 
@@ -8816,7 +8887,7 @@ class ValidationReport(BaseModel):
     training_cities: list[str]
     splits: list[SplitReport]
     acceptance: list[AcceptanceCheck]
-    passed: bool
+    passed: bool                     # == "prediction" in accepted_uses (backward compatible)
     nominal_interval_coverage: float
     training_seconds: float
     prediction_microseconds_per_row: float
@@ -8825,6 +8896,11 @@ class ValidationReport(BaseModel):
     feature_set: str = "base"
     conformal_margins: dict[str, float] = Field(default_factory=dict)
     target_mode: str = "absolute"
+    # Stage 16
+    accepted_uses: list[ModelUse] = Field(default_factory=list)
+    acceptance_basis: str = "all"
+    context_domain_columns: list[str] = Field(default_factory=list)
+    context_domain_threshold: float | None = None
 
 
 class SurrogateModelResponse(BaseModel):
@@ -8847,7 +8923,7 @@ class SurrogateModelResponse(BaseModel):
     bundle_format: int | None = None
     outdated: bool = False
     target_mode: str = "absolute"
-
+    accepted_uses: list[str] = Field(default_factory=list)
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -8918,7 +8994,8 @@ class SurrogatePredictResponse(BaseModel):
     # Stage 15
     target_mode: str = "absolute"
     context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
-
+    context_distance: float | None = None
+    context_distance_threshold: float | None = None
 
 # --------------------------------------------------------------------------
 # Stage 15: screening (ADR 0015)
@@ -16679,7 +16756,7 @@ from app.services.optimization.variables import variable_value
 from app.services.surrogate.anchors import anchor_material, anchor_values
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
-from app.services.surrogate.inference import domain_violations
+from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import is_anchored, predict_table, with_features
 from app.services.surrogate.screening import Accumulator, required_metrics
 
@@ -16807,7 +16884,7 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
         if anchored:
             values.update(anchor_values(evaluate_material(sample, anchor, spec)))
             anchor_runs += 1
-        if domain_violations(values, bundle["feature_ranges"]):
+        if sample_domain_violations(bundle, values):
             out_of_domain += 1
             continue
         in_domain += 1
@@ -18159,6 +18236,166 @@ def load_optional_frame(paths: Iterable[str], columns: Iterable[str]) -> pd.Data
     return pd.concat(frames, ignore_index=True)
 ```
 
+### File: `backend/app/services/surrogate/domain.py`
+```python
+"""Joint domain check over the day-level context of a surrogate (Stage 16, ADR 0016).
+
+The per-feature box of ADR 0011 accepts combinations of weather features that
+never occurred together in training. The context domain adds a nearest-neighbour
+test in a robustly scaled space of the day-level context (weather features and,
+for anchored models, the physics anchors).
+
+The acceptance radius is calibrated on the training days themselves: the
+q-quantile of each training day's distance to the nearest day of a *different*
+city. A new day that is closer than that to some training day is as close as
+training cities typically are to each other.
+
+Self-contained (numpy / pandas / scipy) so training, inference, screening and
+warm start can all import it without cycles.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from scipy.spatial import cKDTree
+
+DAY_KEYS: tuple[str, str] = ("city_id", "sample_date")
+DEFAULT_DOMAIN_QUANTILE = 0.95
+MIN_DOMAIN_DAYS = 8
+BOX_TOLERANCE = 1e-9
+SCALE_FLOOR = 1e-12
+THRESHOLD_FLOOR = 1e-9
+BUNDLE_CACHE_KEY = "_context_domain"
+
+
+def box_mask(frame: pd.DataFrame, ranges: Mapping[str, tuple[float, float]]) -> np.ndarray:
+    """Per-feature box check (ADR 0011). Missing values pass."""
+    mask = np.ones(len(frame), dtype=bool)
+    for name, (low, high) in ranges.items():
+        if name not in frame.columns:
+            continue
+        values = frame[name].to_numpy(dtype=float)
+        margin = BOX_TOLERANCE * max(1.0, abs(low), abs(high))
+        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
+    return mask
+
+
+def day_keys(frame: pd.DataFrame) -> np.ndarray:
+    return (frame["city_id"].astype(str) + "|" + frame["sample_date"].astype(str)).to_numpy()
+
+
+def day_table(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    """One row per (city, sample day) with the requested context columns."""
+    present = [c for c in columns if c in frame.columns]
+    return frame.drop_duplicates(subset=list(DAY_KEYS))[[*DAY_KEYS, *present]].reset_index(drop=True)
+
+
+def _scaled(raw: np.ndarray, center: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    z = (raw - center) / scale
+    return np.where(np.isfinite(z), z, 0.0)  # missing feature -> training median
+
+
+def _reference_distances(points: np.ndarray, groups: np.ndarray) -> np.ndarray:
+    unique = np.unique(groups)
+    if len(unique) < 2:
+        if len(points) < 2:
+            return np.zeros(len(points))
+        distance, _ = cKDTree(points).query(points, k=2)
+        return distance[:, 1]  # leave-one-out within the only group
+    out = np.empty(len(points))
+    for group in unique:
+        inside = groups == group
+        distance, _ = cKDTree(points[~inside]).query(points[inside], k=1)
+        out[inside] = distance
+    return out
+
+
+@dataclass
+class ContextDomain:
+    columns: list[str]
+    center: np.ndarray
+    scale: np.ndarray
+    points: np.ndarray
+    threshold: float
+    quantile: float
+    _tree: Any = field(default=None, repr=False, compare=False)
+
+    def _index(self) -> cKDTree:
+        if self._tree is None:
+            self._tree = cKDTree(self.points)
+        return self._tree
+
+    def distances(self, values: Any) -> np.ndarray:
+        raw = np.atleast_2d(np.asarray(values, dtype=float))
+        distance, _ = self._index().query(_scaled(raw, self.center, self.scale), k=1)
+        return np.atleast_1d(np.asarray(distance, dtype=float))
+
+    def distance_of(self, features: Mapping[str, float | None]) -> float:
+        row = [np.nan if features.get(c) is None else float(features[c]) for c in self.columns]
+        return float(self.distances(row)[0])
+
+    def row_mask(self, frame: pd.DataFrame) -> np.ndarray:
+        """In-domain flag per row; distances are computed once per sample day."""
+        days = day_table(frame, self.columns)
+        inside = self.distances(days[self.columns].to_numpy(dtype=float)) <= self.threshold
+        lookup = dict(zip(day_keys(days), inside))
+        return np.asarray([lookup[key] for key in day_keys(frame)], dtype=bool)
+
+    def to_dict(self) -> dict:
+        return {
+            "columns": list(self.columns), "center": self.center.tolist(), "scale": self.scale.tolist(),
+            "points": self.points.tolist(), "threshold": self.threshold, "quantile": self.quantile,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> "ContextDomain":
+        return cls(
+            columns=list(payload["columns"]),
+            center=np.asarray(payload["center"], dtype=float),
+            scale=np.asarray(payload["scale"], dtype=float),
+            points=np.asarray(payload["points"], dtype=float),
+            threshold=float(payload["threshold"]),
+            quantile=float(payload["quantile"]),
+        )
+
+
+def fit_context_domain(
+    days: pd.DataFrame,
+    columns: Sequence[str],
+    *,
+    quantile: float = DEFAULT_DOMAIN_QUANTILE,
+    group_column: str = "city_id",
+) -> ContextDomain | None:
+    """None when there are too few days or no usable column (box check only)."""
+    usable = [c for c in columns if c in days.columns and days[c].notna().any()]
+    if not usable or len(days) < MIN_DOMAIN_DAYS:
+        return None
+    raw = days[usable].to_numpy(dtype=float)
+    center = np.nanmedian(raw, axis=0)
+    q75, q25 = np.nanpercentile(raw, [75, 25], axis=0)
+    spread = q75 - q25
+    std = np.nanstd(raw, axis=0)
+    scale = np.where(spread > SCALE_FLOOR, spread, np.where(std > SCALE_FLOOR, std, 1.0))
+    points = _scaled(raw, center, scale)
+    reference = _reference_distances(points, days[group_column].astype(str).to_numpy())
+    threshold = max(float(np.quantile(reference, quantile)), THRESHOLD_FLOOR)
+    return ContextDomain(usable, center, scale, points, threshold, quantile)
+
+
+def bundle_context_domain(bundle: dict) -> ContextDomain | None:
+    """Context domain of a bundle (format >= 4); memoised inside the cached bundle."""
+    cached = bundle.get(BUNDLE_CACHE_KEY)
+    if cached is None and bundle.get("context_domain"):
+        cached = ContextDomain.from_dict(bundle["context_domain"])
+        bundle[BUNDLE_CACHE_KEY] = cached
+    return cached
+```
+
 ### File: `backend/app/services/surrogate/features.py`
 ```python
 """Feature extraction for surrogate models (ADR 0011).
@@ -18534,6 +18771,7 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
+from app.services.surrogate.domain import box_mask, bundle_context_domain
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
@@ -18541,6 +18779,8 @@ from app.services.weather_interpolation import WeatherInterpolator
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
 CONTEXT_CACHE_SIZE = 64
+CONTEXT_DISTANCE = "context_distance"
+
 
 
 class SurrogateModelNotFoundError(LookupError):
@@ -18591,14 +18831,16 @@ def domain_violations(features: dict[str, float], ranges: dict[str, tuple[float,
 
 
 def in_domain_mask(frame: pd.DataFrame, ranges: dict[str, tuple[float, float]]) -> np.ndarray:
-    mask = np.ones(len(frame), dtype=bool)
-    for name, (low, high) in ranges.items():
-        if name not in frame.columns:
-            continue
-        values = frame[name].to_numpy(dtype=float)
-        margin = DOMAIN_TOLERANCE * max(1.0, abs(low), abs(high))
-        mask &= ~np.isfinite(values) | ((values >= low - margin) & (values <= high + margin))
-    return mask
+    return box_mask(frame, ranges)
+
+
+def sample_domain_violations(bundle: dict, values: dict[str, float]) -> list[str]:
+    """Box (ADR 0011) plus joint context distance (ADR 0016) for one sample day."""
+    violations = domain_violations(values, bundle["feature_ranges"])
+    domain = bundle_context_domain(bundle)
+    if domain is not None and domain.distance_of(values) > domain.threshold:
+        violations.append(CONTEXT_DISTANCE)
+    return violations
 
 
 def _first_error(error: ValueError) -> str:
@@ -18741,7 +18983,20 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         context_runs += _ensure_anchors(context, spec, weather)
     context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
 
+    domain = bundle_context_domain(bundle) if wants_surrogate else None
+    context_distance = None if domain is None else domain.distance_of(context_values)
+    context_outside = context_distance is not None and context_distance > domain.threshold
+    if context_outside:
+        warnings.append(
+            f"weather window lies {context_distance:.2f} from the nearest training day "
+            f"(limit {domain.threshold:.2f}); surrogate not trusted for this window"
+        )
+
     entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"])
+    if context_outside:
+        for entry in entries:
+            if entry.material is not None:
+                entry.violations.append(CONTEXT_DISTANCE)
     valid = [e for e in entries if e.material is not None]
 
     def trusted(entry: _Entry) -> bool:
@@ -18805,6 +19060,8 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         physics_limit=PHYSICS_LIMIT_PER_REQUEST,
         elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
         target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
+        context_distance=None if context_distance is None else round(context_distance, 4),
+        context_distance_threshold=None if domain is None else round(domain.threshold, 4),
     )
 
 
@@ -18889,9 +19146,22 @@ def model_is_stale(m: SurrogateModel) -> bool:
     return m.parameter_fingerprint != current_fingerprint(SurrogateDatasetCreate.model_validate(m.spec_json))
 
 
-def model_is_usable(m: SurrogateModel) -> bool:
-    """Accepted, current physics and a loadable bundle format."""
-    return (m.status == "completed" and m.accepted and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
+def model_accepted_uses(m: SurrogateModel) -> list[str]:
+    uses = getattr(m, "accepted_uses", None)
+    if uses is not None:
+        return list(uses)
+    return ["prediction"] if m.accepted else []
+
+
+def model_is_usable(m: SurrogateModel, use: str = "ranking") -> bool:
+    """Accepted for ``use``, current physics and a loadable bundle format.
+
+    A model accepted for prediction is also usable for ranking (ADR 0015 behaviour);
+    a model accepted only for ranking is never served as a trusted prediction.
+    """
+    uses = model_accepted_uses(m)
+    allowed = use in uses or (use == "ranking" and "prediction" in uses)
+    return (m.status == "completed" and allowed and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
             and not model_is_stale(m))
 
 
@@ -18916,6 +19186,7 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         bundle_format=m.bundle_format,
         outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
         target_mode=model_target_mode(m),
+        accepted_uses=model_accepted_uses(m),
     )
 
 
@@ -19060,49 +19331,79 @@ def load_bundle(path: str, sha256: str) -> dict:
 
 ### File: `backend/app/services/surrogate/report.py`
 ```python
-"""Markdown rendering of a validation report."""
+"""Markdown rendering of a validation report (Stage 16: uses, domain, ranking)."""
 
 from __future__ import annotations
 
-from app.schemas.surrogate import SurrogateTrainingCreate, TargetMetrics, ValidationReport
+from app.schemas.surrogate import RankingMetrics, SurrogateTrainingCreate, TargetMetrics, ValidationReport
+
+GROUP_SPLITS = ("leave_one_city", "leave_one_season")
+
+
+def _f(value: float | None, spec: str = ".4f") -> str:
+    return "—" if value is None else format(value, spec)
 
 
 def _metrics_table(metrics: list[TargetMetrics]) -> list[str]:
     lines = ["| target | n | MAE | RMSE | R² | coverage | mean width |", "|---|---|---|---|---|---|---|"]
     for m in metrics:
-        r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
-        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {m.rmse:.4f} | {r2} | "
+        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {m.rmse:.4f} | {_f(m.r2)} | "
                      f"{m.interval_coverage:.3f} | {m.mean_interval_width:.4f} |")
+    return lines
+
+
+def _ranking_table(rows: list[RankingMetrics]) -> list[str]:
+    lines = ["| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |", "|---|---|---|---|---|"]
+    for r in rows:
+        lines.append(f"| {r.target} | {r.day_count} | {r.median_spearman:.3f} | "
+                     f"{r.mean_top1_regret:.4f} | {r.p90_top1_regret:.4f} |")
     return lines
 
 
 def render_validation_report(*, name: str, model_id: str, dataset_id: str | None,
                              report: ValidationReport, training: SurrogateTrainingCreate) -> str:
+    uses = ", ".join(report.accepted_uses) or "none"
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
         f"(nominal coverage {report.nominal_interval_coverage:.0%})",
-        f"- Verdict: **{'ACCEPTED' if report.passed else 'REJECTED'}**", "",
+        f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
+        f"{training.minimum_in_domain_share:g}; context radius {_f(report.context_domain_threshold, '.3f')} "
+        f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features)",
+        f"- Accepted for: **{uses}** (prediction = trusted interactive values; ranking = screening and "
+        "warm start, always followed by physics)",
+        f"- Verdict (prediction): **{'ACCEPTED' if report.passed else 'REJECTED'}**", "",
         "## Acceptance checks", "",
-        "| split | target | MAE | threshold | coverage | minimum | passed |",
-        "|---|---|---|---|---|---|---|",
+        "| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | "
+        "top-1 regret | regret limit | passed |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for c in report.acceptance:
-        lines.append(f"| {c.split} | {c.target} | {c.mae:.4f} | {c.mae_threshold:g} | "
-                     f"{c.interval_coverage:.3f} | {c.minimum_coverage:g} | {'yes' if c.passed else 'NO'} |")
+        lines.append(
+            f"| {c.use} | {c.split} | {c.target} | {c.basis} | {_f(c.in_domain_share, '.2f')} | {_f(c.mae)} | "
+            f"{_f(c.mae_threshold, 'g')} | {_f(c.interval_coverage, '.3f')} | {_f(c.median_spearman, '.3f')} | "
+            f"{_f(c.mean_top1_regret)} | {_f(c.regret_threshold, 'g')} | {'yes' if c.passed else 'NO'} |"
+        )
     if not report.acceptance:
-        lines.append("| — | no acceptance split could be evaluated | | | | | NO |")
+        lines.append("| — | — | no acceptance split could be evaluated | | | | | | | | | NO |")
 
     for split in report.splits:
-        lines += ["", f"## {split.split} ({split.fold_count} folds)", "", *_metrics_table(split.metrics)]
-        if split.split in ("leave_one_city", "leave_one_season"):
+        lines += ["", f"## {split.split} ({split.fold_count} folds)", "", "All rows:", "",
+                  *_metrics_table(split.metrics)]
+        if split.in_domain_metrics:
+            lines += ["", f"In-domain rows ({split.in_domain_share:.1%} of all):", "",
+                      *_metrics_table(split.in_domain_metrics)]
+        if split.ranking:
+            lines += ["", "Within-day ranking:", "", *_ranking_table(split.ranking)]
+        if split.split in GROUP_SPLITS:
             targets = [m.target for m in split.metrics]
-            lines += ["", "| held-out group | " + " | ".join(targets) + " |",
-                      "|---|" + "---|" * len(targets)]
+            lines += ["", "| held-out group | in-domain share | " + " | ".join(targets) + " |",
+                      "|---|---|" + "---|" * len(targets)]
             for group, values in sorted(split.group_mae.items()):
-                lines.append(f"| {group} | " + " | ".join(f"{values[t]:.4f}" for t in targets) + " |")
+                share = _f(split.group_in_domain_share.get(group), ".2f")
+                lines.append(f"| {group} | {share} | " + " | ".join(f"{values[t]:.4f}" for t in targets) + " |")
 
     lines += ["", "## Cost", "",
               f"- Surrogate: {report.prediction_microseconds_per_row:.1f} µs per material (all targets)"]
@@ -19213,7 +19514,7 @@ from app.services.optimization.objective import FEASIBILITY_TOLERANCE, constrain
 from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
-from app.services.surrogate.inference import domain_violations
+from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.sampling import sample_materials
 
@@ -19446,7 +19747,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         if anchored:
             values.update(anchor_values(evaluate_material(sample, anchor, spec)))
             context_runs += 1
-        violations = domain_violations(values, bundle["feature_ranges"])
+        violations = sample_domain_violations(bundle, values)
         if violations:
             skipped.append({
                 "city_id": city_id, "sample_date_local": sample.start_time_local.isoformat(),
@@ -19594,7 +19895,11 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
 
 ### File: `backend/app/services/surrogate/training.py`
 ```python
-"""Training and validation of surrogate models (Stage 13, ADR 0011; Stage 14 fixes; Stage 15 anchors, ADR 0014)."""
+"""Training and validation of surrogate models.
+
+Stage 13 (ADR 0011), Stage 14 calibration fix, Stage 15 anchored residuals (ADR 0014),
+Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016).
+"""
 
 from __future__ import annotations
 
@@ -19604,6 +19909,7 @@ from time import perf_counter
 import numpy as np
 import pandas as pd
 import sklearn
+from scipy.stats import spearmanr
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroupOut
@@ -19612,7 +19918,9 @@ from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
     CURRENT_BUNDLE_FORMAT,
     DEFAULT_MAE_THRESHOLDS,
+    MODEL_USES,
     AcceptanceCheck,
+    RankingMetrics,
     SplitReport,
     SurrogateDatasetCreate,
     SurrogateTrainingCreate,
@@ -19621,6 +19929,7 @@ from app.schemas.surrogate import (
 )
 from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_column
 from app.services.surrogate.context import context_sha256, current_fingerprint
+from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
     MATERIAL_QUANTITIES,
@@ -19636,6 +19945,7 @@ GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
 MIN_CALIBRATION_GROUPS = 3
+MIN_RANKING_MATERIALS = 8
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
@@ -19647,6 +19957,16 @@ def season_label(month: int, latitude: float) -> str:
     """Northern-hemisphere-equivalent meteorological season."""
     equivalent = month if latitude >= 0 else (month + 5) % 12 + 1
     return SEASON_BY_MONTH[equivalent]
+
+
+def context_columns(target_mode: str = "absolute") -> list[str]:
+    """Day-level context: what the domain box and the context domain cover."""
+    return list(WEATHER_FEATURES) + (list(ANCHOR_COLUMNS) if target_mode == ANCHORED else [])
+
+
+def target_maximized(target: str) -> bool:
+    """Same convention as the frontend defaultSense: cooling metrics are maximised."""
+    return "cooling" in target
 
 
 def feature_columns_for(
@@ -19671,11 +19991,6 @@ def add_feature_set(
     feature_set: str,
     quantities: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Append derived features.
-
-    ``quantities`` maps material_index -> MATERIAL_QUANTITIES. When omitted the
-    Sobol materials of ``spec`` are used (training on a generated dataset).
-    """
     if feature_set == "base":
         return frame
     quantities = material_quantity_frame(spec) if quantities is None else quantities
@@ -19691,7 +20006,6 @@ def add_feature_set(
 
 
 def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None) -> pd.DataFrame:
-    """Join the anchor metrics of each (city, sample day) onto the material rows."""
     if anchors is None or anchors.empty:
         raise ValueError(
             "dataset has no anchor rows; run POST /api/v1/surrogate/datasets/{id}/backfill-anchors first"
@@ -19717,7 +20031,7 @@ class TargetEstimator:
     point: HistGradientBoostingRegressor
     lower: HistGradientBoostingRegressor
     upper: HistGradientBoostingRegressor
-    margin: float = 0.0  # conformal widening (CQR), native units
+    margin: float = 0.0
 
     def predict(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         point = self.point.predict(features)
@@ -19748,7 +20062,7 @@ def conformal_margin(y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha:
 
 def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
     if split == "grouped_kfold":
-        return (frame["city_id"].astype(str) + "|" + frame["sample_date"].astype(str)).to_numpy()
+        return day_keys(frame)
     if split == "leave_one_city":
         return frame["city_id"].astype(str).to_numpy()
     if split == "leave_one_season":
@@ -19808,10 +20122,58 @@ def target_metrics(target: str, y: np.ndarray, point: np.ndarray,
     )
 
 
+def ranking_metrics(target: str, days: np.ndarray, y: np.ndarray, point: np.ndarray) -> RankingMetrics | None:
+    """Spearman and top-1 regret of the material ordering within each sample day.
+
+    Days with fewer than MIN_RANKING_MATERIALS rows or without spread in the true
+    metric carry no ranking information and are skipped.
+    """
+    if len(y) == 0:
+        return None
+    maximize = target_maximized(target)
+    table = pd.DataFrame({"day": days, "y": y, "p": point})
+    rhos: list[float] = []
+    regrets: list[float] = []
+    for _, group in table.groupby("day", sort=False):
+        truth = group["y"].to_numpy(dtype=float)
+        guess = group["p"].to_numpy(dtype=float)
+        if len(truth) < MIN_RANKING_MATERIALS or np.ptp(truth) <= 0:
+            continue
+        rho = 0.0 if np.ptp(guess) <= 0 else float(spearmanr(truth, guess).statistic)
+        rhos.append(0.0 if np.isnan(rho) else rho)
+        pick = int(np.argmax(guess) if maximize else np.argmin(guess))
+        best = truth.max() if maximize else truth.min()
+        regrets.append(abs(float(best - truth[pick])))
+    if not rhos:
+        return None
+    return RankingMetrics(
+        target=target, day_count=len(rhos),
+        median_spearman=round(float(np.median(rhos)), 4),
+        mean_top1_regret=round(float(np.mean(regrets)), 6),
+        p90_top1_regret=round(float(np.quantile(regrets, 0.9)), 6),
+    )
+
+
+def fold_domain_mask(train: pd.DataFrame, test: pd.DataFrame, columns: list[str], quantile: float) -> np.ndarray:
+    """Rows of ``test`` the surrogate would serve if only ``train`` had been seen."""
+    ranges: dict[str, tuple[float, float]] = {}
+    for column in columns:
+        if column in train.columns:
+            values = train[column].dropna()
+            if len(values):
+                ranges[column] = (float(values.min()), float(values.max()))
+    mask = box_mask(test, ranges)
+    domain = fit_context_domain(day_table(train, columns), columns, quantile=quantile)
+    if domain is not None:
+        mask &= domain.row_mask(test)
+    return mask
+
+
 def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
                    training: SurrogateTrainingCreate, split: str,
-                   offsets: dict[str, np.ndarray] | None = None) -> SplitReport | None:
-    """Metrics are always reported on the absolute metric (offset added back)."""
+                   offsets: dict[str, np.ndarray] | None = None,
+                   domain_columns: list[str] | None = None) -> SplitReport | None:
+    """Metrics on the absolute metric (anchor added back); domain-aware for acceptance splits."""
     groups = _groups(frame, split)
     folds = _folds(groups, split)
     if not folds:
@@ -19820,12 +20182,19 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
     offsets = offsets or {t: np.zeros(len(frame)) for t in targets}
     observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
     out_of_fold = {t: np.full((3, len(frame)), np.nan) for t in targets}
+    check_domain = split in ACCEPTANCE_SPLITS and bool(domain_columns)
+    in_domain = np.ones(len(frame), dtype=bool)
+
     for train_index, test_index in folds:
         fold_groups = calibration_groups(frame.iloc[train_index])
         for t in targets:
             residual = observed[t] - offsets[t]
             estimator = fit_target(features[train_index], residual[train_index], training, fold_groups)
             out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index])) + offsets[t][test_index]
+        if check_domain:
+            in_domain[test_index] = fold_domain_mask(
+                frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+            )
 
     group_mae = {
         str(group): {
@@ -19834,36 +20203,98 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
         }
         for group in np.unique(groups)
     }
-    return SplitReport(
+    report = dict(
         split=split, fold_count=len(folds),
         metrics=[target_metrics(t, observed[t], *out_of_fold[t]) for t in targets],
         group_mae=group_mae,
     )
+    if check_domain:
+        report["in_domain_share"] = round(float(in_domain.mean()), 6)
+        report["group_in_domain_share"] = {
+            str(g): round(float(in_domain[groups == g].mean()), 6) for g in np.unique(groups)
+        }
+        if in_domain.any():
+            report["in_domain_metrics"] = [
+                target_metrics(t, observed[t][in_domain], *(a[in_domain] for a in out_of_fold[t]))
+                for t in targets
+            ]
+    if split in ACCEPTANCE_SPLITS:
+        rank_mask = in_domain if training.acceptance_basis == "in_domain" else np.ones(len(frame), dtype=bool)
+        keys = day_keys(frame)[rank_mask]
+        report["ranking"] = [
+            r for t in targets
+            if (r := ranking_metrics(t, keys, observed[t][rank_mask], out_of_fold[t][0][rank_mask])) is not None
+        ]
+    return SplitReport(**report)
+
+
+def _mae_threshold(training: SurrogateTrainingCreate, target: str) -> float:
+    return training.mae_thresholds.get(target, DEFAULT_MAE_THRESHOLDS[target])
 
 
 def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCreate) -> list[AcceptanceCheck]:
+    """Prediction and ranking checks per acceptance split and target (ADR 0016).
+
+    MAE thresholds are unchanged. With basis "in_domain" they are judged on the rows the
+    surrogate would serve, and the share of such rows is gated separately.
+    """
     checks: list[AcceptanceCheck] = []
     for report in splits:
         if report.split not in ACCEPTANCE_SPLITS:
             continue
-        for metric in report.metrics:
-            threshold = training.mae_thresholds.get(metric.target, DEFAULT_MAE_THRESHOLDS[metric.target])
-            checks.append(AcceptanceCheck(
-                split=report.split, target=metric.target, mae=metric.mae, mae_threshold=threshold,
-                interval_coverage=metric.interval_coverage,
+        domain_basis = training.acceptance_basis == "in_domain" and report.in_domain_share is not None
+        basis = "in_domain" if domain_basis else "all"
+        share = report.in_domain_share if domain_basis else 1.0
+        share_ok = share >= training.minimum_in_domain_share
+        metrics = {m.target: m for m in (report.in_domain_metrics if domain_basis else report.metrics)}
+        ranking = {r.target: r for r in report.ranking}
+
+        for target in training.targets:
+            threshold = _mae_threshold(training, target)
+            metric = metrics.get(target)
+            coverage_ok = metric is not None and metric.interval_coverage >= training.minimum_interval_coverage
+            common = dict(
+                split=report.split, target=target, basis=basis,
+                in_domain_share=share, minimum_in_domain_share=training.minimum_in_domain_share,
+                interval_coverage=None if metric is None else metric.interval_coverage,
                 minimum_coverage=training.minimum_interval_coverage,
-                passed=metric.mae <= threshold
-                and metric.interval_coverage >= training.minimum_interval_coverage,
+            )
+            checks.append(AcceptanceCheck(
+                use="prediction", mae=None if metric is None else metric.mae, mae_threshold=threshold,
+                passed=bool(share_ok and coverage_ok and metric.mae <= threshold), **common,
+            ))
+
+            rank = ranking.get(target)
+            regret_threshold = training.regret_factor * threshold
+            if rank is None:  # no day with within-day spread: nothing to rank
+                rank_ok = True
+            else:
+                rank_ok = (rank.mean_top1_regret <= regret_threshold
+                           and rank.median_spearman >= training.minimum_rank_spearman)
+            checks.append(AcceptanceCheck(
+                use="ranking",
+                median_spearman=None if rank is None else rank.median_spearman,
+                minimum_spearman=training.minimum_rank_spearman,
+                mean_top1_regret=None if rank is None else rank.mean_top1_regret,
+                regret_threshold=regret_threshold,
+                passed=bool(share_ok and coverage_ok and rank_ok), **common,
             ))
     return checks
 
 
+def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
+    uses = []
+    for use in MODEL_USES:
+        relevant = [c for c in checks if c.use == use]
+        if relevant and all(c.passed for c in relevant):
+            uses.append(use)
+    return uses
+
+
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                    target_mode: str = "absolute") -> dict[str, tuple[float, float]]:
-    """Domain box: weather features, anchors (anchored mode) and variable bounds."""
     ranges: dict[str, tuple[float, float]] = {}
-    columns = list(WEATHER_FEATURES) + (list(ANCHOR_COLUMNS) if target_mode == ANCHORED else [])
-    for column in columns:
+    for column in context_columns(target_mode):
         values = frame[column].dropna()
         if len(values):
             ranges[column] = (float(values.min()), float(values.max()))
@@ -19879,6 +20310,7 @@ class TrainingOutcome:
     feature_columns: list[str]
     feature_ranges: dict[str, tuple[float, float]]
     target_mode: str = "absolute"
+    context_domain: ContextDomain | None = None
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -19903,13 +20335,14 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         frame = attach_anchors(frame, anchors)
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
     columns = feature_columns_for(spec, training.feature_set, training.target_mode)
+    domain_columns = context_columns(training.target_mode)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
     offsets = target_offsets(frame, targets, training.target_mode)
 
     splits = [
         report for split in training.validation_splits
-        if (report := cross_validate(frame, features, targets, training, split, offsets)) is not None
+        if (report := cross_validate(frame, features, targets, training, split, offsets, domain_columns)) is not None
     ]
 
     groups = calibration_groups(frame)
@@ -19923,7 +20356,10 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         estimator.predict(timing)
     per_row = (perf_counter() - timer) / max(1, len(timing)) * 1e6
 
+    context_domain = fit_context_domain(day_table(frame, domain_columns), domain_columns,
+                                        quantile=training.domain_quantile)
     checks = acceptance_checks(splits, training)
+    uses = accepted_uses(checks)
     report = ValidationReport(
         row_count=len(frame),
         feature_columns=columns,
@@ -19931,7 +20367,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         training_cities=sorted(frame["city_id"].astype(str).unique().tolist()),
         splits=splits,
         acceptance=checks,
-        passed=bool(checks) and all(c.passed for c in checks),
+        passed="prediction" in uses,
         nominal_interval_coverage=round(training.nominal_coverage, 6),
         training_seconds=round(perf_counter() - started, 3),
         prediction_microseconds_per_row=round(per_row, 3),
@@ -19940,14 +20376,17 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         feature_set=training.feature_set,
         conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
         target_mode=training.target_mode,
+        accepted_uses=uses,
+        acceptance_basis=training.acceptance_basis,
+        context_domain_columns=[] if context_domain is None else context_domain.columns,
+        context_domain_threshold=None if context_domain is None else round(context_domain.threshold, 6),
     )
-    return TrainingOutcome(report, estimators, columns,
-                           feature_ranges(frame, spec, training.target_mode), training.target_mode)
+    return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec, training.target_mode),
+                           training.target_mode, context_domain)
 
 
 def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
                         frame: pd.DataFrame, target_mode: str = "absolute") -> list[TargetMetrics]:
-    """Metrics on an independent, already feature-augmented (and anchored) dataset."""
     features = frame[columns].to_numpy(dtype=float)
     results = []
     for target, estimator in estimators.items():
@@ -19973,6 +20412,8 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "estimators": outcome.estimators,
         "feature_columns": outcome.feature_columns,
         "feature_ranges": outcome.feature_ranges,
+        "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
+        "accepted_uses": list(outcome.report.accepted_uses),
         "training_cities": outcome.report.training_cities,
         "context_sha256": context_sha256(spec),
         "model_version": MODEL_VERSION,
@@ -22149,6 +22590,7 @@ from app.services.stored_requests import load_stored_request
 
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.surrogate.jobs import model_is_usable
 from app.services.optimization.warm_start import build_warm_start, compatibility_issues
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
@@ -22349,8 +22791,8 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
     try:
         with SessionLocal() as session:
             model = session.get(SurrogateModel, request.surrogate_model_id)
-            if model is None or model.status != "completed" or not model.artifact_path:
-                raise ValueError("surrogate model unavailable")
+            if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
+                raise ValueError("surrogate model is missing, stale or not accepted for ranking")
             path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
         bundle = load_bundle(path, sha)
         spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
@@ -22680,7 +23122,9 @@ def train_surrogate_task(self, model_id: str) -> dict:
 
     with SessionLocal() as session:
         session.execute(update(SurrogateModel).where(SurrogateModel.id == model_id).values(
-            status="completed", accepted=outcome.report.passed, bundle_format=CURRENT_BUNDLE_FORMAT,
+            status="completed", accepted=outcome.report.passed,
+            accepted_uses=list(outcome.report.accepted_uses),
+            bundle_format=CURRENT_BUNDLE_FORMAT,
             report_json=outcome.report.model_dump(mode="json"),
             artifact_path=str(path), artifact_sha256=sha, completed_at=func.now(), error_message=None,
         ))
@@ -23555,7 +23999,7 @@ In production, rows outside the training box are routed to physics, so the
 in-domain numbers are the acceptance basis (P2 / Q3).
 
 Usage (from backend/):
-    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-15]
+    python scripts/evaluate_surrogate.py <model_id> <dataset_id> [--out docs/acceptance/stage-16]
 """
 
 from __future__ import annotations
@@ -23575,30 +24019,43 @@ from app.db.session import SessionLocal  # noqa: E402
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel  # noqa: E402
 from app.schemas.surrogate import SurrogateDatasetCreate  # noqa: E402
 from app.services.surrogate.dataset_io import load_frame, load_optional_frame  # noqa: E402
+from app.services.surrogate.domain import bundle_context_domain, day_keys  # noqa: E402
 from app.services.surrogate.generation import ANCHOR_FRAME_COLUMNS  # noqa: E402
 from app.services.surrogate.inference import in_domain_mask  # noqa: E402
 from app.services.surrogate.predictor import (  # noqa: E402
-    bundle_feature_set, bundle_target_mode, evaluate_bundle, is_anchored,
+    bundle_feature_set,
+    bundle_target_mode,
+    evaluate_bundle,
+    is_anchored,
+    predict_table,
 )
 from app.services.surrogate.registry import load_bundle  # noqa: E402
-from app.services.surrogate.training import add_feature_set, attach_anchors  # noqa: E402
+from app.services.surrogate.training import add_feature_set, attach_anchors, ranking_metrics  # noqa: E402
 
 MAE_FACTOR = 1.5
 MINIMUM_COVERAGE = 0.70
 
 
 def table(metrics, thresholds) -> tuple[list[str], bool]:
-    lines = ["| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     all_pass = True
     for m in metrics:
         limit = thresholds.get(m.target)
-        ok = limit is not None and m.mae <= MAE_FACTOR * limit and m.interval_coverage >= MINIMUM_COVERAGE
+        ok = (
+            limit is not None
+            and m.mae <= MAE_FACTOR * limit
+            and m.interval_coverage >= MINIMUM_COVERAGE
+        )
         all_pass &= ok
         r2 = "—" if m.r2 is None else f"{m.r2:.4f}"
         bound = f"{MAE_FACTOR * limit:.4f}" if limit else "—"
-        lines.append(f"| {m.target} | {m.count} | {m.mae:.4f} | {bound} | {m.rmse:.4f} | {r2} | "
-                     f"{m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |")
+        lines.append(
+            f"| {m.target} | {m.count} | {m.mae:.4f} | {bound} | {m.rmse:.4f} | {r2} | "
+            f"{m.interval_coverage:.3f} | {'yes' if ok else 'NO'} |"
+        )
     return lines, all_pass
 
 
@@ -23606,7 +24063,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model_id")
     parser.add_argument("dataset_id")
-    parser.add_argument("--out", default="docs/acceptance/stage-15")
+    parser.add_argument("--out", default="docs/acceptance/stage-16")
     args = parser.parse_args()
 
     with SessionLocal() as session:
@@ -23615,11 +24072,16 @@ def main() -> None:
         if model is None or dataset is None:
             raise SystemExit("model or dataset not found")
         if model.context_sha256 != dataset.context_sha256:
-            raise SystemExit("context differs: the hold-out set must use the model's context")
-        chunks = session.scalars(select(SurrogateDatasetChunk).where(
-            SurrogateDatasetChunk.dataset_id == args.dataset_id,
-            SurrogateDatasetChunk.status == "completed",
-            SurrogateDatasetChunk.file_path.is_not(None))).all()
+            raise SystemExit(
+                "context differs: the hold-out set must use the model's context"
+            )
+        chunks = session.scalars(
+            select(SurrogateDatasetChunk).where(
+                SurrogateDatasetChunk.dataset_id == args.dataset_id,
+                SurrogateDatasetChunk.status == "completed",
+                SurrogateDatasetChunk.file_path.is_not(None),
+            )
+        ).all()
         files = [c.file_path for c in chunks]
         anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
         holdout_spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
@@ -23629,28 +24091,82 @@ def main() -> None:
     frame = load_frame(files)
     if is_anchored(bundle):
         if len(anchor_files) < len(files):
-            raise SystemExit(f"{len(files) - len(anchor_files)} hold-out chunk(s) lack anchors; "
-                             f"POST /api/v1/surrogate/datasets/{args.dataset_id}/backfill-anchors first")
-        frame = attach_anchors(frame, load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS))
+            raise SystemExit(
+                f"{len(files) - len(anchor_files)} hold-out chunk(s) lack anchors; "
+                f"POST /api/v1/surrogate/datasets/{args.dataset_id}/backfill-anchors first"
+            )
+        frame = attach_anchors(
+            frame, load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS)
+        )
     frame = add_feature_set(frame, holdout_spec, bundle_feature_set(bundle))
 
     ranges = bundle["feature_ranges"]
-    mask = in_domain_mask(frame, ranges)
+    box = in_domain_mask(frame, ranges)
+    domain = bundle_context_domain(bundle)
+    context = (
+        domain.row_mask(frame)
+        if domain is not None
+        else np.ones(len(frame), dtype=bool)
+    )
+    mask = box & context
     thresholds = bundle["training"]["mae_thresholds"]
 
     all_lines, _ = table(evaluate_bundle(bundle, frame), thresholds)
-    lines = [f"# Temporal hold-out – {name} on {holdout_spec.year}", "",
-             f"Model `{args.model_id}` (feature set `{bundle_feature_set(bundle)}`, target mode "
-             f"`{bundle_target_mode(bundle)}`), dataset `{args.dataset_id}`, {len(frame)} rows, "
-             f"{int(mask.sum())} in-domain ({mask.mean():.1%}).", "",
-             f"Acceptance (P2/Q3): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.", "",
-             "## All rows", "", *all_lines]
+    lines = [
+        f"# Temporal hold-out – {name} on {holdout_spec.year}",
+        "",
+        f"Model `{args.model_id}` (feature set `{bundle_feature_set(bundle)}`, target mode "
+        f"`{bundle_target_mode(bundle)}`), dataset `{args.dataset_id}`, {len(frame)} rows, "
+        f"{int(mask.sum())} in-domain ({mask.mean():.1%}).",
+        "",
+        f"Acceptance (P2/Q3): in-domain MAE <= {MAE_FACTOR} x threshold and coverage >= {MINIMUM_COVERAGE}.",
+        "",
+        "## All rows",
+        "",
+        *all_lines,
+    ]
     verdict = False
     if mask.any():
         in_lines, verdict = table(evaluate_bundle(bundle, frame[mask]), thresholds)
-        lines += ["", "## In-domain rows (served by the surrogate)", "", *in_lines]
-    lines += ["", f"**Verdict: {'PASSED' if verdict else 'FAILED'}**", "",
-              "## Out-of-domain share per feature", "", "| feature | share outside |", "|---|---|"]
+        lines += [
+            "",
+            "## In-domain rows (served by the surrogate)",
+            "",
+            *in_lines,
+        ]
+
+    if mask.any():
+        subset = frame[mask].reset_index(drop=True)
+        keys = day_keys(subset)
+        lines += [
+            "",
+            "## Within-day ranking (in-domain rows)",
+            "",
+            "| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |",
+            "|---|---|---|---|---|",
+        ]
+        for target, (point, _, _) in predict_table(bundle, subset).items():
+            r = ranking_metrics(
+                target,
+                keys,
+                subset[target].to_numpy(dtype=float),
+                point,
+            )
+            if r is not None:
+                lines.append(
+                    f"| {target} | {r.day_count} | {r.median_spearman:.3f} | "
+                    f"{r.mean_top1_regret:.4f} | {r.p90_top1_regret:.4f} |"
+                )
+
+    lines += [
+        "",
+        f"**Verdict: {'PASSED' if verdict else 'FAILED'}**",
+        "",
+        "## Out-of-domain share per feature",
+        "",
+        "| feature | share outside |",
+        "|---|---|",
+    ]
     shares = {}
     for feature, bounds in sorted(ranges.items()):
         share = float(np.mean(~in_domain_mask(frame, {feature: bounds})))
@@ -23658,13 +24174,29 @@ def main() -> None:
             shares[feature] = share
             lines.append(f"| {feature} | {share:.2%} |")
 
+    if domain is not None:
+        shares["context_distance"] = float(np.mean(~context))
+        lines.append(
+            f"| context_distance (joint, radius {domain.threshold:.3f}) | "
+            f"{shares['context_distance']:.2%} |"
+        )
+
     out = Path(args.out) / f"temporal-holdout-{name.replace(' ', '_')}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    out.with_suffix(".json").write_text(json.dumps({
-        "model_id": args.model_id, "dataset_id": args.dataset_id, "passed": verdict,
-        "in_domain_share": float(mask.mean()), "out_of_domain_share": shares,
-    }, indent=2), encoding="utf-8")
+    out.with_suffix(".json").write_text(
+        json.dumps(
+            {
+                "model_id": args.model_id,
+                "dataset_id": args.dataset_id,
+                "passed": verdict,
+                "in_domain_share": float(mask.mean()),
+                "out_of_domain_share": shares,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     print("\n".join(lines))
 
 
@@ -24370,6 +24902,57 @@ def main() -> None:
                                     json=optimization_body(context.json(), strategy, seed, args.warm_start))
                     r.raise_for_status()
                     print(f"W1 {strategy:15s} seed {seed}: {r.json()['id']}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### File: `backend/scripts/run_stage16_experiments.py`
+```python
+"""Stage 16 experiments (ADR 0016).
+
+Usage (from backend/, API and a surrogate worker running):
+    python scripts/run_stage16_experiments.py --train <D1> [--max-rows 400000]
+    python scripts/run_stage16_experiments.py --quantile-sweep <D1>     # optional R7
+Then: evaluate_surrogate.py <M4> <D2> --out docs/acceptance/stage-16
+      run_stage15_experiments.py --screen <M4>   and   --warm-start <M4>
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import httpx
+
+
+def body(dataset_id: str, feature_set: str, max_rows: int | None, **extra) -> dict:
+    suffix = "".join(f"-{k[:1]}{v}" for k, v in extra.items())
+    return {"name": f"S16-M4-anchored-{feature_set}{suffix}", "dataset_id": dataset_id,
+            "feature_set": feature_set, "target_mode": "anchored_residual",
+            "acceptance_basis": "in_domain", "max_rows": max_rows, **extra}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://localhost:8000")
+    parser.add_argument("--train", default="")
+    parser.add_argument("--quantile-sweep", default="")
+    parser.add_argument("--max-rows", type=int, default=400_000)
+    args = parser.parse_args()
+
+    requests: list[dict] = []
+    if args.train:
+        requests += [body(args.train, fs, args.max_rows) for fs in ("physics_informed", "base")]
+    if args.quantile_sweep:
+        requests += [body(args.quantile_sweep, "physics_informed", args.max_rows, domain_quantile=q)
+                     for q in (0.9, 0.99)]
+
+    with httpx.Client(base_url=args.base_url, timeout=120) as client:
+        for payload in requests:
+            r = client.post("/api/v1/surrogate/models", json=payload)
+            r.raise_for_status()
+            print(f"model {payload['name']:48s} {r.json()['id']}")
 
 
 if __name__ == "__main__":

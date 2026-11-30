@@ -11,6 +11,8 @@ from app.models.optimization_job import OptimizationJob
 
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 
+from app.models.robustness import RobustnessStudy
+
 __all__ = [
     "GlobalBatchJob",
     "GlobalCityResult",
@@ -24,4 +26,5 @@ __all__ = [
     "SurrogateDatasetChunk",
     "SurrogateModel",
     "SurrogateScreening",
+    "RobustnessStudy",
 ]

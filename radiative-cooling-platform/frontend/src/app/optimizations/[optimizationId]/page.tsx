@@ -129,6 +129,22 @@ export default function OptimizationDetailPage() {
                 lastHeartbeatAt={job.last_heartbeat_at}
                 leaseExpiresAt={job.lease_expires_at}
               />
+              {terminal && !job.robustness_study_id && (
+                <Link
+                  href={`/robustness/new?from=${job.id}`}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:bg-slate-800"
+                >
+                  Robustness study
+                </Link>
+              )}
+              {job.robustness_study_id && (
+                <Link
+                  href={`/robustness/${job.robustness_study_id}`}
+                  className="rounded-lg border border-violet-800 px-4 py-2 text-violet-300"
+                >
+                  Variant {job.variant_key} of a study
+                </Link>
+              )}
               {result && (
                 <a
                   href={getOptimizationExportUrl(job.id)}

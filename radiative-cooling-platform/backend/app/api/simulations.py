@@ -93,26 +93,6 @@ def run_simulation(
             detail=str(error),
         ) from error
 
-    final_skin_improvement = (
-        control_result.final_skin_temperature_c
-        - rc_result.final_skin_temperature_c
-    )
-
-    final_core_improvement = (
-        control_result.final_core_temperature_c
-        - rc_result.final_core_temperature_c
-    )
-
-    control_skin_average = sum(
-        point.skin_temperature_c
-        for point in control_result.time_series
-    ) / len(control_result.time_series)
-
-    rc_skin_average = sum(
-        point.skin_temperature_c
-        for point in rc_result.time_series
-    ) / len(rc_result.time_series)
-
     return SimulationResponse(
         model_name="RC transient two-node prototype",
         model_version=MODEL_VERSION,

@@ -1,5 +1,5 @@
 from datetime import datetime
-
+from app.core.time import utc_now
 from app.models.optimization_job import OptimizationJob
 from app.schemas.optimization import (
     GenerationRecord,
@@ -10,6 +10,8 @@ from app.schemas.optimization import (
 )
 from app.services.leases import derive_lease_state
 from app.services.stored_requests import load_stored_request
+
+TERMINAL_OPTIMIZATION = frozenset({"completed", "failed", "cancelled"})
 
 def optimization_to_response(job: OptimizationJob, *, now: datetime | None = None) -> OptimizationJobResponse:
     return OptimizationJobResponse(
@@ -24,6 +26,7 @@ def optimization_to_response(job: OptimizationJob, *, now: datetime | None = Non
         cancel_requested_at=job.cancel_requested_at,
         control_material_version_id=job.control_material_version_id,
         base_material_version_id=job.base_material_version_id,
+        robustness_study_id=job.robustness_study_id, variant_key=job.variant_key,
     )
 
 
@@ -34,3 +37,15 @@ def optimization_to_detail(job: OptimizationJob, *, now: datetime | None = None)
         history=[GenerationRecord.model_validate(r) for r in (job.history_json or [])],
         result=None if job.result_json is None else OptimizationResult.model_validate(job.result_json),
     )
+    
+def request_optimization_cancel(job: OptimizationJob, now: datetime | None = None) -> bool:
+    """Shared by the optimization and robustness cancel endpoints. False = already terminal."""
+    if job.status in TERMINAL_OPTIMIZATION:
+        return False
+    now = now or utc_now()
+    job.cancel_requested_at = job.cancel_requested_at or now
+    if job.status == "queued":
+        job.status, job.stage, job.completed_at = "cancelled", "cancelled", now
+    else:
+        job.status, job.stage = "cancelling", "waiting_for_cooperative_cancel"
+    return True

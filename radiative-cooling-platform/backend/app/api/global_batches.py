@@ -498,7 +498,8 @@ def cancel_global_batch(
         )
 
     now = utc_now()
-
+    assert_batch_transition(batch.status, BatchStatus.CANCELLING)
+    batch.status = BatchStatus.CANCELLING
     batch.status = "cancelling"
     batch.stage = (
         "waiting_for_cooperative_cancel"

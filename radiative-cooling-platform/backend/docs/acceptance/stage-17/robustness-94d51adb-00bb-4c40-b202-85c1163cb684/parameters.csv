@@ -1,0 +1,16 @@
+variable,variant,best_value,effect_sign,relative_spread,stable,direction
+solar_reflectance,legacy,0.98,-1,0.0,True,consistent
+solar_reflectance,shaded,0.98,-1,0.0,True,consistent
+solar_reflectance,soil-k5,0.98,-1,0.0,True,consistent
+solar_reflectance,soil-k40,0.98,-1,0.0,True,consistent
+solar_reflectance,reference,0.98,-1,0.0,True,consistent
+infrared_emissivity_window,legacy,0.99,-1,1.0,False,mixed
+infrared_emissivity_window,shaded,0.99,-1,1.0,False,mixed
+infrared_emissivity_window,soil-k5,0.5,1,1.0,False,mixed
+infrared_emissivity_window,soil-k40,0.99,-1,1.0,False,mixed
+infrared_emissivity_window,reference,0.5,1,1.0,False,mixed
+infrared_emissivity_outside_window,legacy,0.05,1,0.0,True,consistent
+infrared_emissivity_outside_window,shaded,0.05,1,0.0,True,consistent
+infrared_emissivity_outside_window,soil-k5,0.05,1,0.0,True,consistent
+infrared_emissivity_outside_window,soil-k40,0.05,1,0.0,True,consistent
+infrared_emissivity_outside_window,reference,0.05,1,0.0,True,consistent

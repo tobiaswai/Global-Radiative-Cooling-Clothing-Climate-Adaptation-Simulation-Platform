@@ -1,0 +1,1226 @@
+{
+  "id": "94d51adb-00bb-4c40-b202-85c1163cb684",
+  "name": "S17-U2 Dubai Jul selective",
+  "status": "completed",
+  "stage": "completed",
+  "progress": 100,
+  "variant_count": 5,
+  "error_message": null,
+  "created_at": "2026-11-30T05:23:52.649203Z",
+  "updated_at": "2026-11-30T05:44:04.647477Z",
+  "started_at": "2026-11-30T05:23:52.645702Z",
+  "completed_at": "2026-11-30T05:44:04.647477Z",
+  "cancel_requested_at": null,
+  "request": {
+    "name": "S17-U2 Dubai Jul selective",
+    "base": {
+      "name": "S17-U2 Dubai Jul selective",
+      "city_id": "dubai",
+      "year": 2023,
+      "months": [
+        7
+      ],
+      "sample_days_per_month": 3,
+      "local_start_hour": 12,
+      "duration_minutes": 120,
+      "output_interval_minutes": 5,
+      "skin_threshold_c": 35.0,
+      "core_threshold_c": 38.0,
+      "person": {
+        "met": 2.6,
+        "body_surface_area_m2": 1.8,
+        "body_mass_kg": 70.0,
+        "initial_core_temperature_c": 36.8,
+        "initial_skin_temperature_c": 33.7,
+        "position": "standing",
+        "walking_speed_m_s": 0.0
+      },
+      "control_material": {
+        "name": "Conventional clothing",
+        "clothing_insulation_clo": 0.5,
+        "evaporative_resistance_m2pa_w": null,
+        "clothing_area_factor": null,
+        "solar_reflectance": 0.3,
+        "solar_transmittance": 0.0,
+        "infrared_emissivity": 0.9,
+        "infrared_emissivity_window": null,
+        "infrared_emissivity_ground_facing": null,
+        "infrared_transmittance": 0.0,
+        "projected_solar_area_factor": 0.25,
+        "absorbed_solar_to_body_fraction": 0.35,
+        "material_version_id": null,
+        "source_type": null,
+        "source_reference": null,
+        "parameter_sources": null
+      },
+      "base_material": {
+        "name": "RC candidate",
+        "clothing_insulation_clo": 0.4,
+        "evaporative_resistance_m2pa_w": null,
+        "clothing_area_factor": null,
+        "solar_reflectance": 0.9,
+        "solar_transmittance": 0.0,
+        "infrared_emissivity": 0.95,
+        "infrared_emissivity_window": null,
+        "infrared_emissivity_ground_facing": null,
+        "infrared_transmittance": 0.0,
+        "projected_solar_area_factor": 0.25,
+        "absorbed_solar_to_body_fraction": 0.35,
+        "material_version_id": null,
+        "source_type": null,
+        "source_reference": null,
+        "parameter_sources": null
+      },
+      "environment_assumptions": {
+        "mean_radiant_temperature_method": "ground_energy_balance",
+        "solar_mrt_gain_k_per_w_m2": 0.012,
+        "solar_mrt_gain_cap_k": 15.0,
+        "sky_temperature_method": "brutsaert_cloud",
+        "sky_offset_base_k": 5.0,
+        "sky_offset_humidity_range_k": 10.0,
+        "fixed_sky_offset_k": 15.0,
+        "sky_view_factor": 0.5,
+        "wind_speed_scaling_factor": 1.0,
+        "ground_albedo": 0.2,
+        "radiation_time_convention": "instantaneous_linear",
+        "ground_emissivity": 0.95,
+        "ground_soil_conductance_w_m2k": 15.0,
+        "zone_view_separation": 0.5
+      },
+      "variables": [
+        {
+          "name": "solar_reflectance",
+          "lower": 0.3,
+          "upper": 0.98,
+          "demand_direction": null,
+          "demand_weight": 1.0
+        },
+        {
+          "name": "infrared_emissivity_window",
+          "lower": 0.5,
+          "upper": 0.99,
+          "demand_direction": null,
+          "demand_weight": 1.0
+        },
+        {
+          "name": "infrared_emissivity_outside_window",
+          "lower": 0.05,
+          "upper": 0.99,
+          "demand_direction": null,
+          "demand_weight": 1.0
+        }
+      ],
+      "objective": {
+        "metric": "skin_excess_degree_hours",
+        "sense": "minimize"
+      },
+      "constraints": [
+        {
+          "metric": "peak_core_temperature_c",
+          "operator": "<=",
+          "threshold": 38.0,
+          "scale": null
+        }
+      ],
+      "algorithm": "differential_evolution",
+      "population_multiplier": 10,
+      "max_generations": 30,
+      "seed": 42,
+      "secondary_demand_weight": 0.001,
+      "convergence_tolerance": 0.0001,
+      "requirement_map": {
+        "x_variable": "infrared_emissivity_window",
+        "y_variable": "infrared_emissivity_outside_window",
+        "resolution": 11
+      },
+      "initialization": "latinhypercube",
+      "surrogate_model_id": null,
+      "surrogate_candidate_count": 1024,
+      "surrogate_init_fraction": 0.5
+    },
+    "variants": [
+      {
+        "key": "reference",
+        "label": "As requested (reference)",
+        "environment_overrides": {},
+        "person_overrides": {}
+      },
+      {
+        "key": "legacy",
+        "label": "Legacy Stage 1 proxies (sun counted twice, ADR 0008)",
+        "environment_overrides": {
+          "sky_temperature_method": "humidity_offset",
+          "mean_radiant_temperature_method": "air_plus_solar_linear"
+        },
+        "person_overrides": {}
+      },
+      {
+        "key": "shaded",
+        "label": "Shaded surroundings (T_surround = T_air)",
+        "environment_overrides": {
+          "mean_radiant_temperature_method": "equal_to_air"
+        },
+        "person_overrides": {}
+      },
+      {
+        "key": "soil-k5",
+        "label": "Weak ground-soil coupling (K = 5 W/(m²K))",
+        "environment_overrides": {
+          "ground_soil_conductance_w_m2k": 5.0
+        },
+        "person_overrides": {}
+      },
+      {
+        "key": "soil-k40",
+        "label": "Strong ground-soil coupling (K = 40 W/(m²K))",
+        "environment_overrides": {
+          "ground_soil_conductance_w_m2k": 40.0
+        },
+        "person_overrides": {}
+      }
+    ],
+    "stability_tolerance_fraction": 0.1,
+    "cross_evaluate": true
+  },
+  "children": [
+    {
+      "optimization_id": "534c0685-80a9-4a36-b62f-07c2fa94fe5b",
+      "variant_key": "reference",
+      "label": "As requested (reference)",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 1059,
+      "verdict": "infeasible"
+    },
+    {
+      "optimization_id": "f1177f95-35d0-45c0-899c-508bf8db73ae",
+      "variant_key": "legacy",
+      "label": "Legacy Stage 1 proxies (sun counted twice, ADR 0008)",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 1059,
+      "verdict": "infeasible"
+    },
+    {
+      "optimization_id": "c92f8356-aa7c-4077-96ce-3bcad7c40f3b",
+      "variant_key": "shaded",
+      "label": "Shaded surroundings (T_surround = T_air)",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 1059,
+      "verdict": "infeasible"
+    },
+    {
+      "optimization_id": "6607bab1-a23e-4b66-8200-433c57906fa5",
+      "variant_key": "soil-k5",
+      "label": "Weak ground-soil coupling (K = 5 W/(m²K))",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 1057,
+      "verdict": "infeasible"
+    },
+    {
+      "optimization_id": "76d88980-0016-46d1-8658-12fdf8518c64",
+      "variant_key": "soil-k40",
+      "label": "Strong ground-soil coupling (K = 40 W/(m²K))",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 1058,
+      "verdict": "infeasible"
+    }
+  ],
+  "result": {
+    "objective_metric": "skin_excess_degree_hours",
+    "objective_sense": "minimize",
+    "outcomes": [
+      {
+        "key": "reference",
+        "label": "As requested (reference)",
+        "optimization_id": "534c0685-80a9-4a36-b62f-07c2fa94fe5b",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.5,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "best_objective": 4.038676,
+        "best_feasible": false,
+        "best_material_demand": 0.666667,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 36.99933,
+          "peak_skin_temperature_c": 38.1659,
+          "peak_core_temperature_c": 39.2582,
+          "skin_exceedance_fraction": 0.969219,
+          "core_exceedance_fraction": 0.590498,
+          "mean_skin_cooling_c": 1.9629,
+          "mean_core_cooling_c": 1.49177,
+          "skin_excess_degree_hours": 4.038676,
+          "core_excess_degree_hours": 0.617344
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 5,
+        "environment_label": "ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",
+        "parameter_fingerprint": "38ef6d3a2f68eb94b7596c80af61020156ae0b15ec9d6485bde6cefdfd8d4796"
+      },
+      {
+        "key": "legacy",
+        "label": "Legacy Stage 1 proxies (sun counted twice, ADR 0008)",
+        "optimization_id": "f1177f95-35d0-45c0-899c-508bf8db73ae",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.99,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "best_objective": 3.786867,
+        "best_feasible": false,
+        "best_material_demand": 1.0,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 36.87235,
+          "peak_skin_temperature_c": 37.9421,
+          "peak_core_temperature_c": 39.0543,
+          "skin_exceedance_fraction": 0.967561,
+          "core_exceedance_fraction": 0.533573,
+          "mean_skin_cooling_c": 1.8633,
+          "mean_core_cooling_c": 1.40984,
+          "skin_excess_degree_hours": 3.786867,
+          "core_excess_degree_hours": 0.469625
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 5,
+        "environment_label": "air_plus_solar_linear / humidity_offset, F_sky 0.5; 2.6 met, 0 m/s",
+        "parameter_fingerprint": "11af93da5f589d89b6bb51fe23d7ecdae3caf3c8bba0c262b92089ade126795b"
+      },
+      {
+        "key": "shaded",
+        "label": "Shaded surroundings (T_surround = T_air)",
+        "optimization_id": "c92f8356-aa7c-4077-96ce-3bcad7c40f3b",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.99,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "best_objective": 3.636373,
+        "best_feasible": false,
+        "best_material_demand": 1.0,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 36.79638,
+          "peak_skin_temperature_c": 37.8471,
+          "peak_core_temperature_c": 38.9652,
+          "skin_exceedance_fraction": 0.966444,
+          "core_exceedance_fraction": 0.489014,
+          "mean_skin_cooling_c": 1.75472,
+          "mean_core_cooling_c": 1.32293,
+          "skin_excess_degree_hours": 3.636373,
+          "core_excess_degree_hours": 0.386768
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 3,
+        "environment_label": "equal_to_air / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",
+        "parameter_fingerprint": "d5d8245d80c8e463a8112a95821e607296bca8647ab935c1a9f0cb30a7c9fd58"
+      },
+      {
+        "key": "soil-k5",
+        "label": "Weak ground-soil coupling (K = 5 W/(m²K))",
+        "optimization_id": "6607bab1-a23e-4b66-8200-433c57906fa5",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.5,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "best_objective": 4.099111,
+        "best_feasible": false,
+        "best_material_demand": 0.666667,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 37.02984,
+          "peak_skin_temperature_c": 38.2143,
+          "peak_core_temperature_c": 39.3048,
+          "skin_exceedance_fraction": 0.969663,
+          "core_exceedance_fraction": 0.602296,
+          "mean_skin_cooling_c": 2.04065,
+          "mean_core_cooling_c": 1.55409,
+          "skin_excess_degree_hours": 4.099111,
+          "core_excess_degree_hours": 0.654277
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 5,
+        "environment_label": "ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",
+        "parameter_fingerprint": "63527a269ce7c4973d0cf38a91c8d2ffa5bd2011dc35ada0e9633ca737038f0e"
+      },
+      {
+        "key": "soil-k40",
+        "label": "Strong ground-soil coupling (K = 40 W/(m²K))",
+        "optimization_id": "76d88980-0016-46d1-8658-12fdf8518c64",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.99,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "best_objective": 3.935037,
+        "best_feasible": false,
+        "best_material_demand": 1.0,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 36.94709,
+          "peak_skin_temperature_c": 38.1038,
+          "peak_core_temperature_c": 39.1978,
+          "skin_exceedance_fraction": 0.968569,
+          "core_exceedance_fraction": 0.57061,
+          "mean_skin_cooling_c": 1.90071,
+          "mean_core_cooling_c": 1.44106,
+          "skin_excess_degree_hours": 3.935037,
+          "core_excess_degree_hours": 0.553542
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 3,
+        "environment_label": "ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.6 met, 0 m/s",
+        "parameter_fingerprint": "1c0d1d5b6b70e8fa9151bf9628aff13e8e621aafc7e686577a415eae1905496e"
+      }
+    ],
+    "completed_variant_count": 5,
+    "verdicts": {
+      "legacy": "infeasible",
+      "shaded": "infeasible",
+      "soil-k5": "infeasible",
+      "soil-k40": "infeasible",
+      "reference": "infeasible"
+    },
+    "verdict_consistent": true,
+    "parameters": [
+      {
+        "name": "solar_reflectance",
+        "lower": 0.3,
+        "upper": 0.98,
+        "values": {
+          "legacy": 0.98,
+          "shaded": 0.98,
+          "soil-k5": 0.98,
+          "soil-k40": 0.98,
+          "reference": 0.98
+        },
+        "minimum": 0.98,
+        "maximum": 0.98,
+        "relative_spread": 0.0,
+        "stable": true,
+        "effect_metric": "skin_excess_degree_hours",
+        "effect_signs": {
+          "legacy": -1,
+          "shaded": -1,
+          "soil-k5": -1,
+          "soil-k40": -1,
+          "reference": -1
+        },
+        "direction": "consistent"
+      },
+      {
+        "name": "infrared_emissivity_window",
+        "lower": 0.5,
+        "upper": 0.99,
+        "values": {
+          "legacy": 0.99,
+          "shaded": 0.99,
+          "soil-k5": 0.5,
+          "soil-k40": 0.99,
+          "reference": 0.5
+        },
+        "minimum": 0.5,
+        "maximum": 0.99,
+        "relative_spread": 1.0,
+        "stable": false,
+        "effect_metric": "skin_excess_degree_hours",
+        "effect_signs": {
+          "legacy": -1,
+          "shaded": -1,
+          "soil-k5": 1,
+          "soil-k40": -1,
+          "reference": 1
+        },
+        "direction": "mixed"
+      },
+      {
+        "name": "infrared_emissivity_outside_window",
+        "lower": 0.05,
+        "upper": 0.99,
+        "values": {
+          "legacy": 0.05,
+          "shaded": 0.05,
+          "soil-k5": 0.05,
+          "soil-k40": 0.05,
+          "reference": 0.05
+        },
+        "minimum": 0.05,
+        "maximum": 0.05,
+        "relative_spread": 0.0,
+        "stable": true,
+        "effect_metric": "skin_excess_degree_hours",
+        "effect_signs": {
+          "legacy": 1,
+          "shaded": 1,
+          "soil-k5": 1,
+          "soil-k40": 1,
+          "reference": 1
+        },
+        "direction": "consistent"
+      }
+    ],
+    "requirements": [
+      {
+        "axis": "x",
+        "variable": "infrared_emissivity_window",
+        "demand_direction": "increasing",
+        "per_variant": {
+          "legacy": null,
+          "shaded": null,
+          "soil-k5": null,
+          "soil-k40": null,
+          "reference": null
+        },
+        "envelope": null,
+        "unreachable_in": [
+          "legacy",
+          "reference",
+          "shaded",
+          "soil-k40",
+          "soil-k5"
+        ]
+      },
+      {
+        "axis": "y",
+        "variable": "infrared_emissivity_outside_window",
+        "demand_direction": "decreasing",
+        "per_variant": {
+          "legacy": null,
+          "shaded": null,
+          "soil-k5": null,
+          "soil-k40": null,
+          "reference": null
+        },
+        "envelope": null,
+        "unreachable_in": [
+          "legacy",
+          "reference",
+          "shaded",
+          "soil-k40",
+          "soil-k5"
+        ]
+      }
+    ],
+    "cross_evaluation": {
+      "objective_metric": "skin_excess_degree_hours",
+      "objective_scale": 0.5,
+      "designs": [
+        "baseline",
+        "reference",
+        "legacy",
+        "shaded",
+        "soil-k5",
+        "soil-k40"
+      ],
+      "variants": [
+        "reference",
+        "legacy",
+        "shaded",
+        "soil-k5",
+        "soil-k40"
+      ],
+      "design_parameters": {
+        "legacy": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.99,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "shaded": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.99,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "soil-k5": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.5,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "baseline": {
+          "solar_reflectance": 0.9,
+          "infrared_emissivity_window": 0.95,
+          "infrared_emissivity_outside_window": 0.95
+        },
+        "soil-k40": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.99,
+          "infrared_emissivity_outside_window": 0.05
+        },
+        "reference": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity_window": 0.5,
+          "infrared_emissivity_outside_window": 0.05
+        }
+      },
+      "cells": [
+        {
+          "design": "baseline",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 5.025621,
+          "regret": 1.97389,
+          "constraint_violation": 2.0118,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.49621,
+            "peak_skin_temperature_c": 38.98,
+            "peak_core_temperature_c": 40.0118,
+            "skin_exceedance_fraction": 0.974464,
+            "core_exceedance_fraction": 0.708879,
+            "mean_skin_cooling_c": 1.46602,
+            "mean_core_cooling_c": 1.11984,
+            "skin_excess_degree_hours": 5.025621,
+            "core_excess_degree_hours": 1.273435
+          }
+        },
+        {
+          "design": "baseline",
+          "variant": "legacy",
+          "feasible": false,
+          "objective_value": 4.521082,
+          "regret": 1.46843,
+          "constraint_violation": 1.591,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.2424,
+            "peak_skin_temperature_c": 38.5221,
+            "peak_core_temperature_c": 39.591,
+            "skin_exceedance_fraction": 0.972095,
+            "core_exceedance_fraction": 0.658573,
+            "mean_skin_cooling_c": 1.49325,
+            "mean_core_cooling_c": 1.13556,
+            "skin_excess_degree_hours": 4.521082,
+            "core_excess_degree_hours": 0.930853
+          }
+        },
+        {
+          "design": "baseline",
+          "variant": "shaded",
+          "feasible": false,
+          "objective_value": 4.115166,
+          "regret": 0.957586,
+          "constraint_violation": 1.3181,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.038,
+            "peak_skin_temperature_c": 38.2288,
+            "peak_core_temperature_c": 39.3181,
+            "skin_exceedance_fraction": 0.969874,
+            "core_exceedance_fraction": 0.600365,
+            "mean_skin_cooling_c": 1.5131,
+            "mean_core_cooling_c": 1.14577,
+            "skin_excess_degree_hours": 4.115166,
+            "core_excess_degree_hours": 0.667605
+          }
+        },
+        {
+          "design": "baseline",
+          "variant": "soil-k5",
+          "feasible": false,
+          "objective_value": 5.266515,
+          "regret": 2.334808,
+          "constraint_violation": 2.1941,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.61735,
+            "peak_skin_temperature_c": 39.1678,
+            "peak_core_temperature_c": 40.1941,
+            "skin_exceedance_fraction": 0.975534,
+            "core_exceedance_fraction": 0.727808,
+            "mean_skin_cooling_c": 1.45313,
+            "mean_core_cooling_c": 1.11182,
+            "skin_excess_degree_hours": 5.266515,
+            "core_excess_degree_hours": 1.44417
+          }
+        },
+        {
+          "design": "baseline",
+          "variant": "soil-k40",
+          "feasible": false,
+          "objective_value": 4.77169,
+          "regret": 1.673306,
+          "constraint_violation": 1.8217,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.36845,
+            "peak_skin_temperature_c": 38.7828,
+            "peak_core_temperature_c": 39.8217,
+            "skin_exceedance_fraction": 0.973237,
+            "core_exceedance_fraction": 0.685279,
+            "mean_skin_cooling_c": 1.47935,
+            "mean_core_cooling_c": 1.12766,
+            "skin_excess_degree_hours": 4.77169,
+            "core_excess_degree_hours": 1.097276
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 4.038676,
+          "regret": 0.0,
+          "constraint_violation": 1.2582,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.99933,
+            "peak_skin_temperature_c": 38.1659,
+            "peak_core_temperature_c": 39.2582,
+            "skin_exceedance_fraction": 0.969219,
+            "core_exceedance_fraction": 0.590498,
+            "mean_skin_cooling_c": 1.9629,
+            "mean_core_cooling_c": 1.49177,
+            "skin_excess_degree_hours": 4.038676,
+            "core_excess_degree_hours": 0.617344
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "legacy",
+          "feasible": false,
+          "objective_value": 3.893408,
+          "regret": 0.213082,
+          "constraint_violation": 1.1311,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.92604,
+            "peak_skin_temperature_c": 38.0267,
+            "peak_core_temperature_c": 39.1311,
+            "skin_exceedance_fraction": 0.968213,
+            "core_exceedance_fraction": 0.558806,
+            "mean_skin_cooling_c": 1.80961,
+            "mean_core_cooling_c": 1.37059,
+            "skin_excess_degree_hours": 3.893408,
+            "core_excess_degree_hours": 0.531694
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "shaded",
+          "feasible": false,
+          "objective_value": 3.806305,
+          "regret": 0.339864,
+          "constraint_violation": 1.0784,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.8821,
+            "peak_skin_temperature_c": 37.9705,
+            "peak_core_temperature_c": 39.0784,
+            "skin_exceedance_fraction": 0.967614,
+            "core_exceedance_fraction": 0.53806,
+            "mean_skin_cooling_c": 1.669,
+            "mean_core_cooling_c": 1.2605,
+            "skin_excess_degree_hours": 3.806305,
+            "core_excess_degree_hours": 0.480897
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "soil-k5",
+          "feasible": false,
+          "objective_value": 4.099111,
+          "regret": 0.0,
+          "constraint_violation": 1.3048,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.02984,
+            "peak_skin_temperature_c": 38.2143,
+            "peak_core_temperature_c": 39.3048,
+            "skin_exceedance_fraction": 0.969663,
+            "core_exceedance_fraction": 0.602296,
+            "mean_skin_cooling_c": 2.04065,
+            "mean_core_cooling_c": 1.55409,
+            "skin_excess_degree_hours": 4.099111,
+            "core_excess_degree_hours": 0.654277
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "soil-k40",
+          "feasible": false,
+          "objective_value": 3.974562,
+          "regret": 0.07905,
+          "constraint_violation": 1.2093,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.96697,
+            "peak_skin_temperature_c": 38.1149,
+            "peak_core_temperature_c": 39.2093,
+            "skin_exceedance_fraction": 0.968749,
+            "core_exceedance_fraction": 0.577258,
+            "mean_skin_cooling_c": 1.88083,
+            "mean_core_cooling_c": 1.42622,
+            "skin_excess_degree_hours": 3.974562,
+            "core_excess_degree_hours": 0.57869
+          }
+        },
+        {
+          "design": "legacy",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 4.048989,
+          "regret": 0.020626,
+          "constraint_violation": 1.2845,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.00461,
+            "peak_skin_temperature_c": 38.1942,
+            "peak_core_temperature_c": 39.2845,
+            "skin_exceedance_fraction": 0.969403,
+            "core_exceedance_fraction": 0.59396,
+            "mean_skin_cooling_c": 1.95763,
+            "mean_core_cooling_c": 1.48794,
+            "skin_excess_degree_hours": 4.048989,
+            "core_excess_degree_hours": 0.622348
+          }
+        },
+        {
+          "design": "legacy",
+          "variant": "legacy",
+          "feasible": false,
+          "objective_value": 3.786867,
+          "regret": 0.0,
+          "constraint_violation": 1.0543,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.87235,
+            "peak_skin_temperature_c": 37.9421,
+            "peak_core_temperature_c": 39.0543,
+            "skin_exceedance_fraction": 0.967561,
+            "core_exceedance_fraction": 0.533573,
+            "mean_skin_cooling_c": 1.8633,
+            "mean_core_cooling_c": 1.40984,
+            "skin_excess_degree_hours": 3.786867,
+            "core_excess_degree_hours": 0.469625
+          }
+        },
+        {
+          "design": "legacy",
+          "variant": "shaded",
+          "feasible": false,
+          "objective_value": 3.636373,
+          "regret": 0.0,
+          "constraint_violation": 0.9652,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.79638,
+            "peak_skin_temperature_c": 37.8471,
+            "peak_core_temperature_c": 38.9652,
+            "skin_exceedance_fraction": 0.966444,
+            "core_exceedance_fraction": 0.489014,
+            "mean_skin_cooling_c": 1.75472,
+            "mean_core_cooling_c": 1.32293,
+            "skin_excess_degree_hours": 3.636373,
+            "core_excess_degree_hours": 0.386768
+          }
+        },
+        {
+          "design": "legacy",
+          "variant": "soil-k5",
+          "feasible": false,
+          "objective_value": 4.156351,
+          "regret": 0.11448,
+          "constraint_violation": 1.3672,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.05878,
+            "peak_skin_temperature_c": 38.2799,
+            "peak_core_temperature_c": 39.3672,
+            "skin_exceedance_fraction": 0.970163,
+            "core_exceedance_fraction": 0.613584,
+            "mean_skin_cooling_c": 2.0117,
+            "mean_core_cooling_c": 1.53252,
+            "skin_excess_degree_hours": 4.156351,
+            "core_excess_degree_hours": 0.689002
+          }
+        },
+        {
+          "design": "legacy",
+          "variant": "soil-k40",
+          "feasible": false,
+          "objective_value": 3.935037,
+          "regret": 0.0,
+          "constraint_violation": 1.1978,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.94709,
+            "peak_skin_temperature_c": 38.1038,
+            "peak_core_temperature_c": 39.1978,
+            "skin_exceedance_fraction": 0.968569,
+            "core_exceedance_fraction": 0.57061,
+            "mean_skin_cooling_c": 1.90071,
+            "mean_core_cooling_c": 1.44106,
+            "skin_excess_degree_hours": 3.935037,
+            "core_excess_degree_hours": 0.553542
+          }
+        },
+        {
+          "design": "shaded",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 4.048989,
+          "regret": 0.020626,
+          "constraint_violation": 1.2845,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.00461,
+            "peak_skin_temperature_c": 38.1942,
+            "peak_core_temperature_c": 39.2845,
+            "skin_exceedance_fraction": 0.969403,
+            "core_exceedance_fraction": 0.59396,
+            "mean_skin_cooling_c": 1.95763,
+            "mean_core_cooling_c": 1.48794,
+            "skin_excess_degree_hours": 4.048989,
+            "core_excess_degree_hours": 0.622348
+          }
+        },
+        {
+          "design": "shaded",
+          "variant": "legacy",
+          "feasible": false,
+          "objective_value": 3.786867,
+          "regret": 0.0,
+          "constraint_violation": 1.0543,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.87235,
+            "peak_skin_temperature_c": 37.9421,
+            "peak_core_temperature_c": 39.0543,
+            "skin_exceedance_fraction": 0.967561,
+            "core_exceedance_fraction": 0.533573,
+            "mean_skin_cooling_c": 1.8633,
+            "mean_core_cooling_c": 1.40984,
+            "skin_excess_degree_hours": 3.786867,
+            "core_excess_degree_hours": 0.469625
+          }
+        },
+        {
+          "design": "shaded",
+          "variant": "shaded",
+          "feasible": false,
+          "objective_value": 3.636373,
+          "regret": 0.0,
+          "constraint_violation": 0.9652,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.79638,
+            "peak_skin_temperature_c": 37.8471,
+            "peak_core_temperature_c": 38.9652,
+            "skin_exceedance_fraction": 0.966444,
+            "core_exceedance_fraction": 0.489014,
+            "mean_skin_cooling_c": 1.75472,
+            "mean_core_cooling_c": 1.32293,
+            "skin_excess_degree_hours": 3.636373,
+            "core_excess_degree_hours": 0.386768
+          }
+        },
+        {
+          "design": "shaded",
+          "variant": "soil-k5",
+          "feasible": false,
+          "objective_value": 4.156351,
+          "regret": 0.11448,
+          "constraint_violation": 1.3672,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.05878,
+            "peak_skin_temperature_c": 38.2799,
+            "peak_core_temperature_c": 39.3672,
+            "skin_exceedance_fraction": 0.970163,
+            "core_exceedance_fraction": 0.613584,
+            "mean_skin_cooling_c": 2.0117,
+            "mean_core_cooling_c": 1.53252,
+            "skin_excess_degree_hours": 4.156351,
+            "core_excess_degree_hours": 0.689002
+          }
+        },
+        {
+          "design": "shaded",
+          "variant": "soil-k40",
+          "feasible": false,
+          "objective_value": 3.935037,
+          "regret": 0.0,
+          "constraint_violation": 1.1978,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.94709,
+            "peak_skin_temperature_c": 38.1038,
+            "peak_core_temperature_c": 39.1978,
+            "skin_exceedance_fraction": 0.968569,
+            "core_exceedance_fraction": 0.57061,
+            "mean_skin_cooling_c": 1.90071,
+            "mean_core_cooling_c": 1.44106,
+            "skin_excess_degree_hours": 3.935037,
+            "core_excess_degree_hours": 0.553542
+          }
+        },
+        {
+          "design": "soil-k5",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 4.038676,
+          "regret": 0.0,
+          "constraint_violation": 1.2582,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.99933,
+            "peak_skin_temperature_c": 38.1659,
+            "peak_core_temperature_c": 39.2582,
+            "skin_exceedance_fraction": 0.969219,
+            "core_exceedance_fraction": 0.590498,
+            "mean_skin_cooling_c": 1.9629,
+            "mean_core_cooling_c": 1.49177,
+            "skin_excess_degree_hours": 4.038676,
+            "core_excess_degree_hours": 0.617344
+          }
+        },
+        {
+          "design": "soil-k5",
+          "variant": "legacy",
+          "feasible": false,
+          "objective_value": 3.893408,
+          "regret": 0.213082,
+          "constraint_violation": 1.1311,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.92604,
+            "peak_skin_temperature_c": 38.0267,
+            "peak_core_temperature_c": 39.1311,
+            "skin_exceedance_fraction": 0.968213,
+            "core_exceedance_fraction": 0.558806,
+            "mean_skin_cooling_c": 1.80961,
+            "mean_core_cooling_c": 1.37059,
+            "skin_excess_degree_hours": 3.893408,
+            "core_excess_degree_hours": 0.531694
+          }
+        },
+        {
+          "design": "soil-k5",
+          "variant": "shaded",
+          "feasible": false,
+          "objective_value": 3.806305,
+          "regret": 0.339864,
+          "constraint_violation": 1.0784,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.8821,
+            "peak_skin_temperature_c": 37.9705,
+            "peak_core_temperature_c": 39.0784,
+            "skin_exceedance_fraction": 0.967614,
+            "core_exceedance_fraction": 0.53806,
+            "mean_skin_cooling_c": 1.669,
+            "mean_core_cooling_c": 1.2605,
+            "skin_excess_degree_hours": 3.806305,
+            "core_excess_degree_hours": 0.480897
+          }
+        },
+        {
+          "design": "soil-k5",
+          "variant": "soil-k5",
+          "feasible": false,
+          "objective_value": 4.099111,
+          "regret": 0.0,
+          "constraint_violation": 1.3048,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.02984,
+            "peak_skin_temperature_c": 38.2143,
+            "peak_core_temperature_c": 39.3048,
+            "skin_exceedance_fraction": 0.969663,
+            "core_exceedance_fraction": 0.602296,
+            "mean_skin_cooling_c": 2.04065,
+            "mean_core_cooling_c": 1.55409,
+            "skin_excess_degree_hours": 4.099111,
+            "core_excess_degree_hours": 0.654277
+          }
+        },
+        {
+          "design": "soil-k5",
+          "variant": "soil-k40",
+          "feasible": false,
+          "objective_value": 3.974562,
+          "regret": 0.07905,
+          "constraint_violation": 1.2093,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.96697,
+            "peak_skin_temperature_c": 38.1149,
+            "peak_core_temperature_c": 39.2093,
+            "skin_exceedance_fraction": 0.968749,
+            "core_exceedance_fraction": 0.577258,
+            "mean_skin_cooling_c": 1.88083,
+            "mean_core_cooling_c": 1.42622,
+            "skin_excess_degree_hours": 3.974562,
+            "core_excess_degree_hours": 0.57869
+          }
+        },
+        {
+          "design": "soil-k40",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 4.048989,
+          "regret": 0.020626,
+          "constraint_violation": 1.2845,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.00461,
+            "peak_skin_temperature_c": 38.1942,
+            "peak_core_temperature_c": 39.2845,
+            "skin_exceedance_fraction": 0.969403,
+            "core_exceedance_fraction": 0.59396,
+            "mean_skin_cooling_c": 1.95763,
+            "mean_core_cooling_c": 1.48794,
+            "skin_excess_degree_hours": 4.048989,
+            "core_excess_degree_hours": 0.622348
+          }
+        },
+        {
+          "design": "soil-k40",
+          "variant": "legacy",
+          "feasible": false,
+          "objective_value": 3.786867,
+          "regret": 0.0,
+          "constraint_violation": 1.0543,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.87235,
+            "peak_skin_temperature_c": 37.9421,
+            "peak_core_temperature_c": 39.0543,
+            "skin_exceedance_fraction": 0.967561,
+            "core_exceedance_fraction": 0.533573,
+            "mean_skin_cooling_c": 1.8633,
+            "mean_core_cooling_c": 1.40984,
+            "skin_excess_degree_hours": 3.786867,
+            "core_excess_degree_hours": 0.469625
+          }
+        },
+        {
+          "design": "soil-k40",
+          "variant": "shaded",
+          "feasible": false,
+          "objective_value": 3.636373,
+          "regret": 0.0,
+          "constraint_violation": 0.9652,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.79638,
+            "peak_skin_temperature_c": 37.8471,
+            "peak_core_temperature_c": 38.9652,
+            "skin_exceedance_fraction": 0.966444,
+            "core_exceedance_fraction": 0.489014,
+            "mean_skin_cooling_c": 1.75472,
+            "mean_core_cooling_c": 1.32293,
+            "skin_excess_degree_hours": 3.636373,
+            "core_excess_degree_hours": 0.386768
+          }
+        },
+        {
+          "design": "soil-k40",
+          "variant": "soil-k5",
+          "feasible": false,
+          "objective_value": 4.156351,
+          "regret": 0.11448,
+          "constraint_violation": 1.3672,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 37.05878,
+            "peak_skin_temperature_c": 38.2799,
+            "peak_core_temperature_c": 39.3672,
+            "skin_exceedance_fraction": 0.970163,
+            "core_exceedance_fraction": 0.613584,
+            "mean_skin_cooling_c": 2.0117,
+            "mean_core_cooling_c": 1.53252,
+            "skin_excess_degree_hours": 4.156351,
+            "core_excess_degree_hours": 0.689002
+          }
+        },
+        {
+          "design": "soil-k40",
+          "variant": "soil-k40",
+          "feasible": false,
+          "objective_value": 3.935037,
+          "regret": 0.0,
+          "constraint_violation": 1.1978,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.94709,
+            "peak_skin_temperature_c": 38.1038,
+            "peak_core_temperature_c": 39.1978,
+            "skin_exceedance_fraction": 0.968569,
+            "core_exceedance_fraction": 0.57061,
+            "mean_skin_cooling_c": 1.90071,
+            "mean_core_cooling_c": 1.44106,
+            "skin_excess_degree_hours": 3.935037,
+            "core_excess_degree_hours": 0.553542
+          }
+        }
+      ],
+      "max_regret": {
+        "legacy": 0.11448,
+        "shaded": 0.11448,
+        "soil-k5": 0.339864,
+        "baseline": 2.334808,
+        "soil-k40": 0.11448,
+        "reference": 0.339864
+      },
+      "feasible_everywhere": {
+        "legacy": false,
+        "shaded": false,
+        "soil-k5": false,
+        "baseline": false,
+        "soil-k40": false,
+        "reference": false
+      },
+      "worst_violation": {
+        "legacy": 1.3672,
+        "shaded": 1.3672,
+        "soil-k5": 1.3048,
+        "baseline": 2.1941,
+        "soil-k40": 1.3672,
+        "reference": 1.3048
+      },
+      "robust_design": "reference",
+      "robust_basis": "least_violation",
+      "simulation_count": 60
+    },
+    "conclusions": [
+      "Verdict 'infeasible' in all 5 completed variants.",
+      "Best solar_reflectance is stable across variants: 0.980–0.980 (0% of its search range).",
+      "Best infrared_emissivity_window depends on the assumptions: 0.500 (reference) to 0.990 (legacy), 100% of its search range.",
+      "Increasing infrared_emissivity_window raises skin_excess_degree_hours in reference, soil-k5 but lowers it in legacy, shaded, soil-k40: the direction of the material recommendation for infrared_emissivity_window is assumption-dependent.",
+      "Best infrared_emissivity_outside_window is stable across variants: 0.050–0.050 (0% of its search range).",
+      "No variant reaches a feasible infrared_emissivity_window on its requirement map.",
+      "No variant reaches a feasible infrared_emissivity_outside_window on its requirement map.",
+      "No candidate design is feasible in every variant; 'reference' (solar_reflectance = 0.980, infrared_emissivity_window = 0.500, infrared_emissivity_outside_window = 0.050) has the smallest worst-case constraint violation (1.3)."
+    ],
+    "warnings": [
+      "requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors"
+    ],
+    "model_version": "0.11.0",
+    "elapsed_seconds": 6.183
+  }
+}

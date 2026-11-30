@@ -2,7 +2,7 @@
 
 set -Eeuo pipefail
 
-#   MAIN_WORKERS=2 SURROGATE_WORKERS=4 ./start-all.sh
+#   MAIN_WORKERS=3 SURROGATE_WORKERS=4 ./start-all.sh
 
 # ============================================================
 # Radiative Cooling Platform Startup Script
@@ -30,7 +30,7 @@ BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 
 # Celery settings
-CELERY_APP="${CELERY_APP:-app.worker.celery_app:celery_app}"
+CELERY_APP="${CELERY_APP:-app.worker.celery_app}"
 CELERY_CONCURRENCY="${CELERY_CONCURRENCY:-4}"
 # Main worker: every queue except the long-running surrogate chunks.
 # IMPORTANT: optimization queue must be included, otherwise optimization tasks stay in "queued"
@@ -39,8 +39,8 @@ CELERY_QUEUES="${CELERY_QUEUES:-default,global_standard,global_large,optimizatio
 # Stage 13: dedicated workers for the surrogate queue (0 = disabled).
 # Windows: number of separate solo processes for the main queues.
 # Linux/macOS: ignored (one prefork worker with CELERY_CONCURRENCY is used).
-SURROGATE_WORKERS="${SURROGATE_WORKERS:-2}"
-MAIN_WORKERS="${MAIN_WORKERS:-3}"
+SURROGATE_WORKERS="${SURROGATE_WORKERS:-6}"
+MAIN_WORKERS="${MAIN_WORKERS:-2}"
 SURROGATE_QUEUE="surrogate"
 
 # Redis settings

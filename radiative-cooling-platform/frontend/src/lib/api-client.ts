@@ -903,3 +903,30 @@ export function getComparisonExportUrl(
 export function getOptimizationExportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`;
 }
+
+import type {
+  RobustnessEstimate, RobustnessStudy, RobustnessStudyCreate, RobustnessStudyDetail,
+  RobustnessStudyList, VariantPresetCatalog,
+} from "@/types/robustness";
+
+export const getVariantPresets = () =>
+  getJson<VariantPresetCatalog>("/api/v1/robustness-studies/variant-presets", "Unable to load variant presets");
+
+export const estimateRobustnessStudy = (body: RobustnessStudyCreate) =>
+  postJson<RobustnessEstimate>("/api/v1/robustness-studies/estimate", body, "Unable to estimate study");
+
+export const createRobustnessStudy = (body: RobustnessStudyCreate) =>
+  postJson<RobustnessStudy>("/api/v1/robustness-studies", body, "Unable to create study");
+
+export const listRobustnessStudies = () =>
+  getJson<RobustnessStudyList>("/api/v1/robustness-studies?limit=50", "Unable to load studies");
+
+export const getRobustnessStudy = (id: string) =>
+  getJson<RobustnessStudyDetail>(`/api/v1/robustness-studies/${encodeURIComponent(id)}`, "Unable to load study");
+
+export const cancelRobustnessStudy = (id: string) =>
+  postJson<RobustnessStudy>(`/api/v1/robustness-studies/${encodeURIComponent(id)}/cancel`, {}, "Unable to cancel study");
+
+export function getRobustnessExportUrl(id: string): string {
+  return `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`;
+}
