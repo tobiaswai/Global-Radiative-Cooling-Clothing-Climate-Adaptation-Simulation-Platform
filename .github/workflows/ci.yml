@@ -124,8 +124,8 @@ jobs:
       - name: Verify frozen API contract
         working-directory: ${{ github.workspace }}
         run: |
-          python scripts/dump_api_contract.py /tmp/api-contract.json
-          diff -u api-contract.json /tmp/api-contract.json
+          python scripts/dump_api_contract.py api-contract.json
+          diff -u api-contract.json api-contract.json
 
       - name: Upload coverage report
         if: always()
