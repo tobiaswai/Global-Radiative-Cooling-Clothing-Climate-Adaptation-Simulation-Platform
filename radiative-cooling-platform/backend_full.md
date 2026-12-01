@@ -16,6 +16,7 @@ backend/alembic/versions/9e0b460c56c3_add_global_batch_analysis_tables.py
 backend/alembic/versions/a1f4c2d9e7b3_stage4_material_library_links.py
 backend/alembic/versions/a7c4e2f9b1d3_stage13_surrogate.py
 backend/alembic/versions/b4d8e2a6c1f3_stage_inverse_optimization_jobs.py
+backend/alembic/versions/b7d1e3f5a9c2_stage17_robustness_studies.py
 backend/alembic/versions/b83aed15c819_add_material_version_and_spectrum_tables.py
 backend/alembic/versions/c3f5a8d1e924_stage14_surrogate_bundle_format.py
 backend/alembic/versions/c7d2e9f4a1b8_stage3_material_version_clothing_area_factor.py
@@ -36,6 +37,7 @@ backend/app/api/materials.py
 backend/app/api/model.py
 backend/app/api/ops.py
 backend/app/api/optimizations.py
+backend/app/api/robustness.py
 backend/app/api/router.py
 backend/app/api/simulations.py
 backend/app/api/surrogates.py
@@ -54,6 +56,7 @@ backend/app/models/__init__.py
 backend/app/models/global_batch.py
 backend/app/models/material.py
 backend/app/models/optimization_job.py
+backend/app/models/robustness.py
 backend/app/models/simulation_job.py
 backend/app/models/surrogate.py
 backend/app/schemas/__init__.py
@@ -65,6 +68,7 @@ backend/app/schemas/material.py
 backend/app/schemas/ops.py
 backend/app/schemas/optimization.py
 backend/app/schemas/provenance.py
+backend/app/schemas/robustness.py
 backend/app/schemas/simulation.py
 backend/app/schemas/surrogate.py
 backend/app/schemas/weather.py
@@ -99,6 +103,9 @@ backend/app/services/optimization/jobs.py
 backend/app/services/optimization/metrics.py
 backend/app/services/optimization/objective.py
 backend/app/services/optimization/requirement_map.py
+backend/app/services/optimization/robustness.py
+backend/app/services/optimization/robustness_export.py
+backend/app/services/optimization/robustness_jobs.py
 backend/app/services/optimization/runner.py
 backend/app/services/optimization/search_space.py
 backend/app/services/optimization/service.py
@@ -138,6 +145,7 @@ backend/app/utils/date_defaults.py
 backend/app/worker/__init__.py
 backend/app/worker/celery_app.py
 backend/app/worker/optimization_tasks.py
+backend/app/worker/robustness_tasks.py
 backend/app/worker/surrogate_tasks.py
 backend/app/worker/tasks.py
 backend/scripts/capture_weather_fixture.py
@@ -153,6 +161,7 @@ backend/scripts/run_stage13_experiments.py
 backend/scripts/run_stage14_experiments.py
 backend/scripts/run_stage15_experiments.py
 backend/scripts/run_stage16_experiments.py
+backend/scripts/run_stage17_experiments.py
 backend/scripts/summarize_optimizations.py
 backend/scripts/summarize_warm_start.py
 ```
@@ -1071,6 +1080,63 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("optimization_jobs")
+```
+
+### File: `backend/alembic/versions/b7d1e3f5a9c2_stage17_robustness_studies.py`
+```python
+"""Stage 17: assumption-robustness studies for inverse design (ADR 0017).
+
+Revision ID: b7d1e3f5a9c2
+Revises: f1c3a5e7b9d2
+"""
+
+import sqlalchemy as sa
+from alembic import op
+from sqlalchemy.dialects import postgresql
+
+revision = "b7d1e3f5a9c2"
+down_revision = "f1c3a5e7b9d2"
+branch_labels = None
+depends_on = None
+
+JSONB = postgresql.JSONB(astext_type=sa.Text())
+
+
+def upgrade() -> None:
+    op.create_table(
+        "robustness_studies",
+        sa.Column("id", sa.String(36), primary_key=True),
+        sa.Column("name", sa.String(200), nullable=False),
+        sa.Column("status", sa.String(30), nullable=False),
+        sa.Column("stage", sa.String(100), nullable=False),
+        sa.Column("progress", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("request_json", JSONB, nullable=False),
+        sa.Column("result_json", JSONB, nullable=True),
+        sa.Column("error_message", sa.Text(), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("cancel_requested_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("finalize_started_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.create_index("ix_robustness_studies_status", "robustness_studies", ["status"])
+
+    op.add_column("optimization_jobs", sa.Column("robustness_study_id", sa.String(36), nullable=True))
+    op.add_column("optimization_jobs", sa.Column("variant_key", sa.String(40), nullable=True))
+    op.create_foreign_key(
+        "fk_optimization_jobs_robustness_study_id", "optimization_jobs", "robustness_studies",
+        ["robustness_study_id"], ["id"], ondelete="SET NULL",
+    )
+    op.create_index("ix_optimization_jobs_robustness_study_id", "optimization_jobs", ["robustness_study_id"])
+
+
+def downgrade() -> None:
+    op.drop_index("ix_optimization_jobs_robustness_study_id", table_name="optimization_jobs")
+    op.drop_constraint("fk_optimization_jobs_robustness_study_id", "optimization_jobs", type_="foreignkey")
+    op.drop_column("optimization_jobs", "variant_key")
+    op.drop_column("optimization_jobs", "robustness_study_id")
+    op.drop_table("robustness_studies")
 ```
 
 ### File: `backend/alembic/versions/b83aed15c819_add_material_version_and_spectrum_tables.py`
@@ -2209,7 +2275,8 @@ def cancel_global_batch(
         )
 
     now = utc_now()
-
+    assert_batch_transition(batch.status, BatchStatus.CANCELLING)
+    batch.status = BatchStatus.CANCELLING
     batch.status = "cancelling"
     batch.stage = (
         "waiting_for_cooperative_cancel"
@@ -3337,7 +3404,7 @@ from app.services.optimization.service import estimate_optimization
 from app.services.optimization.export import build_optimization_export_zip
 from app.worker.celery_app import celery_app
 from app.worker.optimization_tasks import run_optimization_task
-
+from app.services.optimization.jobs import request_optimization_cancel
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.optimization.warm_start import compatibility_issues
@@ -3425,19 +3492,10 @@ def cancel_optimization(job_id: str, session: Session = Depends(get_db)) -> Opti
     job = session.get(OptimizationJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Optimization job not found")
-    if job.status in TERMINAL:
+    if not request_optimization_cancel(job):
         raise HTTPException(status_code=409, detail="Optimization job in terminal state cannot be cancelled")
-
-    now = utc_now()
-    job.cancel_requested_at = job.cancel_requested_at or now
-    if job.status == "queued":
-        job.status, job.stage, job.completed_at = "cancelled", "cancelled", now
-    else:
-        job.status, job.stage = "cancelling", "waiting_for_cooperative_cancel"
-
     if job.celery_task_id:
         celery_app.control.revoke(job.celery_task_id, terminate=False)
-
     session.commit()
     session.refresh(job)
     return optimization_to_response(job, now=db_now(session))
@@ -3459,8 +3517,11 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
     model = session.get(SurrogateModel, request.surrogate_model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
-    if not model_is_usable(model):
-        raise HTTPException(status_code=409, detail="screening requires a current model accepted for ranking")
+    if not model_is_usable(model, "ranking"):
+        raise HTTPException(
+            status_code=409,
+            detail="surrogate warm start requires a current model accepted for ranking (ADR 0016)",
+        )
     issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
                                   list(model.targets_json), request)
     if issues:
@@ -3471,6 +3532,167 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
         })
 ```
 
+### File: `backend/app/api/robustness.py`
+```python
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.cities import get_city
+from app.core.time import utc_now
+from app.db.session import get_db
+from app.models.optimization_job import OptimizationJob
+from app.models.robustness import RobustnessStudy
+from app.schemas.robustness import (
+    DEFAULT_PRESET_KEYS,
+    VARIANT_PRESETS,
+    RobustnessEstimate,
+    RobustnessStudyCreate,
+    RobustnessStudyDetail,
+    RobustnessStudyListResponse,
+    RobustnessStudyResponse,
+    VariantPresetCatalog,
+)
+from app.services.material_resolution import resolve_request_materials
+from app.services.optimization.jobs import request_optimization_cancel
+from app.services.optimization.robustness_export import build_robustness_export_zip
+from app.services.optimization.robustness_jobs import study_children, study_to_detail, study_to_response
+from app.services.optimization.search_space import build_search_space
+from app.services.optimization.service import estimate_optimization
+from app.worker.celery_app import celery_app
+from app.worker.optimization_tasks import run_optimization_task
+from app.worker.robustness_tasks import advance_robustness_study_task
+
+router = APIRouter(prefix="/api/v1/robustness-studies", tags=["robustness"])
+MATERIAL_FIELDS = ("control_material", "base_material")
+
+
+def _prepare(session: Session, request: RobustnessStudyCreate) -> RobustnessStudyCreate:
+    base = resolve_request_materials(session, request.base, fields=MATERIAL_FIELDS)
+    try:
+        get_city(base.city_id)
+        build_search_space(base)  # independent of the variants
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    return request if base is request.base else request.model_copy(update={"base": base})
+
+
+def _study_or_404(session: Session, study_id: str) -> RobustnessStudy:
+    study = session.get(RobustnessStudy, study_id)
+    if study is None:
+        raise HTTPException(status_code=404, detail="Robustness study not found")
+    return study
+
+
+@router.get("/variant-presets", response_model=VariantPresetCatalog)
+def variant_presets() -> VariantPresetCatalog:
+    return VariantPresetCatalog(presets=list(VARIANT_PRESETS.values()), default_keys=list(DEFAULT_PRESET_KEYS))
+
+
+@router.post("/estimate", response_model=RobustnessEstimate)
+def estimate(request: RobustnessStudyCreate, session: Session = Depends(get_db)) -> RobustnessEstimate:
+    request = _prepare(session, request)
+    estimates = [estimate_optimization(request.variant_request(v)) for v in request.variants]
+    k, samples = len(estimates), estimates[0].sample_count
+    cross = (k * samples + k * (k + 1) * samples) if request.cross_evaluate else 0
+    optimizer = sum(e.thermal_simulation_budget for e in estimates)
+    return RobustnessEstimate(
+        variant_count=k, optimizer_simulation_budget=optimizer, cross_evaluation_simulations=cross,
+        total_simulation_budget=optimizer + cross, weather_requests=sum(e.weather_requests for e in estimates),
+    )
+
+
+@router.post("", response_model=RobustnessStudyResponse, status_code=status.HTTP_202_ACCEPTED)
+def create_study(request: RobustnessStudyCreate, session: Session = Depends(get_db)) -> RobustnessStudyResponse:
+    request = _prepare(session, request)
+    study = RobustnessStudy(name=request.name, status="running", stage="submitting", progress=0,
+                            request_json=request.model_dump(mode="json"), started_at=utc_now())
+    session.add(study)
+    session.flush()
+
+    jobs: list[OptimizationJob] = []
+    for variant in request.variants:
+        child = request.variant_request(variant)
+        job = OptimizationJob(
+            name=child.name, city_id=child.city_id, status="queued", stage="queued", progress=0,
+            request_json=child.model_dump(mode="json"),
+            control_material_version_id=child.control_material.material_version_id,
+            base_material_version_id=child.base_material.material_version_id,
+            robustness_study_id=study.id, variant_key=variant.key,
+        )
+        session.add(job)
+        jobs.append(job)
+    session.commit()
+
+    try:
+        for job in jobs:
+            job.celery_task_id = run_optimization_task.delay(job.id).id
+        study.stage = "optimizing"
+        session.commit()
+    except Exception as error:  # noqa: BLE001
+        now = utc_now()
+        for job in jobs:
+            if job.celery_task_id is None:
+                job.status, job.stage, job.completed_at = "failed", "queue_submission_failed", now
+                job.error_message = str(error)[:4000]
+            else:
+                request_optimization_cancel(job, now)
+        study.status, study.stage, study.completed_at = "failed", "queue_submission_failed", now
+        study.error_message = str(error)[:4000]
+        session.commit()
+        raise HTTPException(status_code=503, detail=f"Unable to submit variant optimizations: {error}") from error
+
+    session.refresh(study)
+    return study_to_response(study)
+
+
+@router.get("", response_model=RobustnessStudyListResponse)
+def list_studies(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                 session: Session = Depends(get_db)) -> RobustnessStudyListResponse:
+    total = session.scalar(select(func.count()).select_from(RobustnessStudy)) or 0
+    studies = session.scalars(select(RobustnessStudy).order_by(RobustnessStudy.created_at.desc())
+                              .offset(offset).limit(limit)).all()
+    return RobustnessStudyListResponse(items=[study_to_response(s) for s in studies],
+                                       total=total, limit=limit, offset=offset)
+
+
+@router.get("/{study_id}", response_model=RobustnessStudyDetail)
+def get_study(study_id: str, session: Session = Depends(get_db)) -> RobustnessStudyDetail:
+    study = _study_or_404(session, study_id)
+    return study_to_detail(study, study_children(session, study_id))
+
+
+@router.post("/{study_id}/cancel", response_model=RobustnessStudyResponse)
+def cancel_study(study_id: str, session: Session = Depends(get_db)) -> RobustnessStudyResponse:
+    study = _study_or_404(session, study_id)
+    if study.status != "running":
+        raise HTTPException(status_code=409, detail=f"study is {study.status}")
+    now = utc_now()
+    study.cancel_requested_at = now
+    study.status, study.stage = "cancelling", "cancelling_variants"
+    for job in study_children(session, study_id):
+        if request_optimization_cancel(job, now) and job.celery_task_id:
+            celery_app.control.revoke(job.celery_task_id, terminate=False)
+    session.commit()
+    try:
+        advance_robustness_study_task.delay(study_id)
+    except Exception:  # noqa: BLE001 - the beat task advances it anyway
+        pass
+    session.refresh(study)
+    return study_to_response(study)
+
+
+@router.get("/{study_id}/export")
+def export_study(study_id: str, session: Session = Depends(get_db)) -> Response:
+    study = _study_or_404(session, study_id)
+    if study.result_json is None:
+        raise HTTPException(status_code=409, detail=f"study has no result (status {study.status})")
+    content = build_robustness_export_zip(study_to_detail(study, study_children(session, study_id)))
+    return Response(content=content, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="robustness-{study_id}.zip"'})
+```
+
 ### File: `backend/app/api/router.py`
 ```python
 # app/api/router.py
@@ -3478,8 +3700,8 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
 
 from fastapi import APIRouter
 
-from app.api import (benchmarks, global_batches, materials, model, ops, optimizations,
-                     simulations, surrogates, weather, comparisons)
+from app.api import (benchmarks, comparisons, global_batches, materials, model, ops, optimizations,
+                     robustness, simulations, surrogates, weather)
 
 api_router = APIRouter()
 
@@ -3494,6 +3716,7 @@ for router in (
     optimizations.router,
     surrogates.router,
     comparisons.router,
+    robustness.router,
 ):
     api_router.include_router(router)
 ```
@@ -3594,26 +3817,6 @@ def run_simulation(
             status_code=500,
             detail=str(error),
         ) from error
-
-    final_skin_improvement = (
-        control_result.final_skin_temperature_c
-        - rc_result.final_skin_temperature_c
-    )
-
-    final_core_improvement = (
-        control_result.final_core_temperature_c
-        - rc_result.final_core_temperature_c
-    )
-
-    control_skin_average = sum(
-        point.skin_temperature_c
-        for point in control_result.time_series
-    ) / len(control_result.time_series)
-
-    rc_skin_average = sum(
-        point.skin_temperature_c
-        for point in rc_result.time_series
-    ) / len(rc_result.time_series)
 
     return SimulationResponse(
         model_name="RC transient two-node prototype",
@@ -4769,6 +4972,8 @@ class Settings(BaseSettings):
     SURROGATE_CHUNK_MAX_ATTEMPTS: int = 4
     SURROGATE_TRAINING_TIMEOUT_SECONDS: int = 6 * 3600
     SURROGATE_REAPER_INTERVAL_SECONDS: int = 600
+    # Stage 17: a study stuck in "finalizing" longer than this is retried by the beat task
+    ROBUSTNESS_FINALIZE_TIMEOUT_SECONDS: int = 1800
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
@@ -5156,6 +5361,8 @@ from app.models.optimization_job import OptimizationJob
 
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 
+from app.models.robustness import RobustnessStudy
+
 __all__ = [
     "GlobalBatchJob",
     "GlobalCityResult",
@@ -5169,6 +5376,7 @@ __all__ = [
     "SurrogateDatasetChunk",
     "SurrogateModel",
     "SurrogateScreening",
+    "RobustnessStudy",
 ]
 ```
 
@@ -6077,6 +6285,46 @@ class OptimizationJob(Base):
     base_material_version_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("material_versions.id", ondelete="SET NULL"), nullable=True, index=True
     )
+# Stage 17 (ADR 0017): child of a robustness study.
+    robustness_study_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("robustness_studies.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    variant_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
+```
+
+### File: `backend/app/models/robustness.py`
+```python
+"""Parent row of an assumption-robustness study (Stage 17, ADR 0017)."""
+
+from datetime import datetime
+from uuid import uuid4
+
+from sqlalchemy import DateTime, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+class RobustnessStudy(Base):
+    __tablename__ = "robustness_studies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="running", index=True)
+    stage: Mapped[str] = mapped_column(String(100), nullable=False, default="submitting")
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    request_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    result_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finalize_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 ```
 
 ### File: `backend/app/models/simulation_job.py`
@@ -7985,13 +8233,14 @@ class OptimizationJobResponse(BaseModel):
     cancel_requested_at: datetime | None = None
     control_material_version_id: str | None = None
     base_material_version_id: str | None = None
+    robustness_study_id: str | None = None
+    variant_key: str | None = None
 
 
 class OptimizationJobDetail(OptimizationJobResponse):
     request: OptimizationCreate
     history: list[GenerationRecord]
     result: OptimizationResult | None
-    initialization: dict | None = None  # Stage 15 warm-start report
 
 class OptimizationJobListResponse(BaseModel):
     items: list[OptimizationJobResponse]
@@ -8120,6 +8369,275 @@ class MaterialFieldDescriptor(BaseModel):
 class MaterialFieldManifest(ModelMetadata):
     source_types: list[SourceType]
     fields: list[MaterialFieldDescriptor]
+```
+
+### File: `backend/app/schemas/robustness.py`
+```python
+"""Assumption-robustness studies for inverse design (Stage 17, ADR 0017).
+
+A study runs one OptimizationCreate under several variants. A variant changes
+only environment assumptions and/or the person (activity); city, months,
+garments, variables, objective and constraints are shared, so the variants
+answer exactly one question: does the material conclusion depend on how the
+environment and the wearer are modelled?
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError, model_validator
+
+from app.schemas.activity import ACTIVITY_PRESETS
+from app.schemas.environment import ENVIRONMENT_PRESETS, LEGACY_PRESET, EnvironmentAssumptions
+from app.schemas.optimization import DemandDirection, EvaluationMetrics, OptimizationCreate
+from app.schemas.simulation import PersonInput
+
+RobustnessStatus = Literal[
+    "running", "cancelling", "finalizing", "completed", "partial_completed", "failed", "cancelled",
+]
+EffectDirection = Literal["consistent", "mixed", "flat"]
+RobustBasis = Literal["feasible_everywhere", "least_violation"]
+
+MIN_VARIANTS = 2
+MAX_VARIANTS = 8
+VARIANT_KEY_PATTERN = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+RESERVED_KEYS = frozenset({"baseline"})  # design key used by the cross-evaluation
+
+
+class AssumptionVariant(BaseModel):
+    key: str = Field(min_length=1, max_length=40, pattern=VARIANT_KEY_PATTERN)
+    label: str = Field(min_length=1, max_length=120)
+    environment_overrides: dict[str, Any] = Field(default_factory=dict)
+    person_overrides: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def is_reference(self) -> bool:
+        return not self.environment_overrides and not self.person_overrides
+
+
+def apply_variant(base: OptimizationCreate, variant: AssumptionVariant) -> OptimizationCreate:
+    """Validated child request. Raises ValueError for unknown or invalid overrides."""
+    unknown = sorted(set(variant.person_overrides) - set(PersonInput.model_fields))
+    if unknown:
+        raise ValueError(f"variant {variant.key}: unknown person fields {unknown}")
+    try:
+        environment = EnvironmentAssumptions(
+            **{**base.environment_assumptions.model_dump(), **variant.environment_overrides}
+        )
+        person = PersonInput(**{**base.person.model_dump(), **variant.person_overrides})
+        payload = base.model_dump(mode="json")
+        payload.update(
+            name=f"{base.name} [{variant.key}]"[:200],
+            environment_assumptions=environment.model_dump(mode="json"),
+            person=person.model_dump(mode="json"),
+        )
+        return OptimizationCreate.model_validate(payload)
+    except ValidationError as error:
+        first = error.errors()[0]
+        location = ".".join(str(part) for part in first["loc"])
+        raise ValueError(f"variant {variant.key}: {location}: {first['msg']}") from error
+
+
+class RobustnessStudyCreate(BaseModel):
+    name: str = Field(default="Assumption robustness study", min_length=1, max_length=200)
+    base: OptimizationCreate
+    variants: list[AssumptionVariant] = Field(min_length=MIN_VARIANTS, max_length=MAX_VARIANTS)
+    stability_tolerance_fraction: float = Field(
+        default=0.1, gt=0.0, le=1.0,
+        description="A best parameter is 'stable' when its spread across variants is at most "
+                    "this fraction of its search range",
+    )
+    cross_evaluate: bool = True
+
+    @model_validator(mode="after")
+    def validate_study(self) -> "RobustnessStudyCreate":
+        keys = [v.key for v in self.variants]
+        if len(set(keys)) != len(keys):
+            raise ValueError("variant keys must be unique")
+        reserved = sorted(set(keys) & RESERVED_KEYS)
+        if reserved:
+            raise ValueError(f"variant keys {reserved} are reserved")
+        if self.base.initialization != "latinhypercube":
+            raise ValueError(
+                "robustness studies use Latin hypercube initialization: a surrogate model is only "
+                "valid in its own environment context (ADR 0015), which the variants change"
+            )
+        for variant in self.variants:
+            apply_variant(self.base, variant)
+        return self
+
+    def variant_request(self, variant: AssumptionVariant) -> OptimizationCreate:
+        return apply_variant(self.base, variant)
+
+
+def _activity(name: str) -> dict[str, float]:
+    preset = ACTIVITY_PRESETS[name]
+    return {"met": preset.met, "walking_speed_m_s": preset.walking_speed_m_s}
+
+
+VARIANT_PRESETS: dict[str, AssumptionVariant] = {
+    variant.key: variant
+    for variant in (
+        AssumptionVariant(key="reference", label="As requested (reference)"),
+        AssumptionVariant(key="legacy", label="Legacy Stage 1 proxies (sun counted twice, ADR 0008)",
+                          environment_overrides=dict(ENVIRONMENT_PRESETS[LEGACY_PRESET])),
+        AssumptionVariant(key="shaded", label="Shaded surroundings (T_surround = T_air)",
+                          environment_overrides={"mean_radiant_temperature_method": "equal_to_air"}),
+        AssumptionVariant(key="canyon", label="Street-canyon proxy (sky view factor 0.3)",
+                          environment_overrides={"sky_view_factor": 0.3}),
+        AssumptionVariant(key="clear-sky", label="Clear-sky Swinbank sky temperature",
+                          environment_overrides={"sky_temperature_method": "swinbank"}),
+        AssumptionVariant(key="soil-k5", label="Weak ground-soil coupling (K = 5 W/(m²K))",
+                          environment_overrides={"ground_soil_conductance_w_m2k": 5.0}),
+        AssumptionVariant(key="soil-k40", label="Strong ground-soil coupling (K = 40 W/(m²K))",
+                          environment_overrides={"ground_soil_conductance_w_m2k": 40.0}),
+        AssumptionVariant(key="standing", label="Standing still (ISO 8996 light activity)",
+                          person_overrides=_activity("standing")),
+        AssumptionVariant(key="brisk-walk", label="Brisk walk, 5 km/h",
+                          person_overrides=_activity("brisk_walk")),
+    )
+}
+DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")
+
+
+class VariantPresetCatalog(BaseModel):
+    presets: list[AssumptionVariant]
+    default_keys: list[str]
+
+
+# --- result ------------------------------------------------------------------
+
+class VariantOutcome(BaseModel):
+    key: str
+    label: str
+    optimization_id: str
+    status: str
+    verdict: str | None = None
+    best_parameters: dict[str, float] = Field(default_factory=dict)
+    best_objective: float | None = None
+    best_feasible: bool | None = None
+    best_material_demand: float | None = None
+    best_metrics: EvaluationMetrics | None = None
+    required_x: float | None = None
+    required_y: float | None = None
+    warning_count: int = 0
+    environment_label: str
+    parameter_fingerprint: str | None = None
+
+
+class ParameterStability(BaseModel):
+    name: str
+    lower: float
+    upper: float
+    values: dict[str, float]
+    minimum: float
+    maximum: float
+    relative_spread: float
+    stable: bool
+    effect_metric: str
+    effect_signs: dict[str, int]  # sign of d(metric)/d(x) at each variant's optimum; 0 = flat
+    direction: EffectDirection
+
+
+class RequirementEnvelope(BaseModel):
+    axis: Literal["x", "y"]
+    variable: str
+    demand_direction: DemandDirection
+    per_variant: dict[str, float | None]
+    envelope: float | None
+    unreachable_in: list[str]
+
+
+class CrossEvaluationCell(BaseModel):
+    design: str
+    variant: str
+    feasible: bool
+    objective_value: float | None
+    regret: float | None  # (objective - best feasible objective under the variant) / metric scale
+    constraint_violation: float | None
+    metrics: EvaluationMetrics | None
+
+
+class CrossEvaluation(BaseModel):
+    objective_metric: str
+    objective_scale: float
+    designs: list[str]
+    variants: list[str]
+    design_parameters: dict[str, dict[str, float]]
+    cells: list[CrossEvaluationCell]
+    max_regret: dict[str, float | None]
+    feasible_everywhere: dict[str, bool]
+    worst_violation: dict[str, float | None]
+    robust_design: str | None
+    robust_basis: RobustBasis | None
+    simulation_count: int = 0
+
+
+class RobustnessResult(BaseModel):
+    objective_metric: str
+    objective_sense: str
+    outcomes: list[VariantOutcome]
+    completed_variant_count: int
+    verdicts: dict[str, str]
+    verdict_consistent: bool
+    parameters: list[ParameterStability]
+    requirements: list[RequirementEnvelope]
+    cross_evaluation: CrossEvaluation | None
+    conclusions: list[str]
+    warnings: list[str]
+    model_version: str
+    elapsed_seconds: float
+
+
+# --- API ---------------------------------------------------------------------
+
+class RobustnessEstimate(BaseModel):
+    variant_count: int
+    optimizer_simulation_budget: int
+    cross_evaluation_simulations: int
+    total_simulation_budget: int
+    weather_requests: int
+
+
+class RobustnessChild(BaseModel):
+    optimization_id: str
+    variant_key: str | None
+    label: str
+    status: str
+    stage: str
+    progress: int
+    evaluation_count: int
+    verdict: str | None
+
+
+class RobustnessStudyResponse(BaseModel):
+    id: str
+    name: str
+    status: RobustnessStatus
+    stage: str
+    progress: int
+    variant_count: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    cancel_requested_at: datetime | None
+
+
+class RobustnessStudyDetail(RobustnessStudyResponse):
+    request: RobustnessStudyCreate
+    children: list[RobustnessChild]
+    result: RobustnessResult | None
+
+
+class RobustnessStudyListResponse(BaseModel):
+    items: list[RobustnessStudyResponse]
+    total: int
+    limit: int
+    offset: int
 ```
 
 ### File: `backend/app/schemas/simulation.py`
@@ -15509,7 +16027,7 @@ def build_optimization_export_zip(detail: OptimizationJobDetail) -> bytes:
 ### File: `backend/app/services/optimization/jobs.py`
 ```python
 from datetime import datetime
-
+from app.core.time import utc_now
 from app.models.optimization_job import OptimizationJob
 from app.schemas.optimization import (
     GenerationRecord,
@@ -15520,6 +16038,8 @@ from app.schemas.optimization import (
 )
 from app.services.leases import derive_lease_state
 from app.services.stored_requests import load_stored_request
+
+TERMINAL_OPTIMIZATION = frozenset({"completed", "failed", "cancelled"})
 
 def optimization_to_response(job: OptimizationJob, *, now: datetime | None = None) -> OptimizationJobResponse:
     return OptimizationJobResponse(
@@ -15534,6 +16054,7 @@ def optimization_to_response(job: OptimizationJob, *, now: datetime | None = Non
         cancel_requested_at=job.cancel_requested_at,
         control_material_version_id=job.control_material_version_id,
         base_material_version_id=job.base_material_version_id,
+        robustness_study_id=job.robustness_study_id, variant_key=job.variant_key,
     )
 
 
@@ -15544,6 +16065,18 @@ def optimization_to_detail(job: OptimizationJob, *, now: datetime | None = None)
         history=[GenerationRecord.model_validate(r) for r in (job.history_json or [])],
         result=None if job.result_json is None else OptimizationResult.model_validate(job.result_json),
     )
+    
+def request_optimization_cancel(job: OptimizationJob, now: datetime | None = None) -> bool:
+    """Shared by the optimization and robustness cancel endpoints. False = already terminal."""
+    if job.status in TERMINAL_OPTIMIZATION:
+        return False
+    now = now or utc_now()
+    job.cancel_requested_at = job.cancel_requested_at or now
+    if job.status == "queued":
+        job.status, job.stage, job.completed_at = "cancelled", "cancelled", now
+    else:
+        job.status, job.stage = "cancelling", "waiting_for_cooperative_cancel"
+    return True
 ```
 
 ### File: `backend/app/services/optimization/metrics.py`
@@ -15919,6 +16452,542 @@ def build_requirement_map(
         plateau_fraction=plateau,
         metric_min=metric_min,
         metric_max=metric_max,
+    )
+```
+
+### File: `backend/app/services/optimization/robustness.py`
+```python
+"""Aggregation of an inverse-design study over modelling assumptions (Stage 17, ADR 0017).
+
+Pure functions except run_cross_evaluation, which runs physics. Every number in
+the result comes from physics: the per-variant optima from the child
+optimization jobs, the regret matrix from re-simulating each design under each
+variant.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from time import perf_counter
+
+from app.schemas.optimization import CandidateEvaluation, OptimizationCreate, OptimizationResult
+from app.schemas.robustness import (
+    AssumptionVariant,
+    CrossEvaluation,
+    CrossEvaluationCell,
+    ParameterStability,
+    RequirementEnvelope,
+    RobustnessResult,
+    RobustnessStudyCreate,
+    VariantOutcome,
+)
+from app.services.optimization.evaluator import MaterialEvaluator, prepare_samples
+from app.services.optimization.objective import METRIC_SCALES
+from app.services.optimization.requirement_map import map_metric
+from app.services.optimization.service import candidate_from
+from app.services.optimization.variables import demand_direction
+from app.services.reproducibility import canonical_json
+from app.services.two_node import MODEL_VERSION
+
+BASELINE_DESIGN = "baseline"
+FLAT_EFFECT_FRACTION = 0.01          # |effect| below this fraction of the metric scale counts as flat
+REPRODUCTION_TOLERANCE = 1e-6        # diagonal of the cross-evaluation vs the child optimum
+ROUND = 6
+
+Evaluate = Callable[[str, str], CandidateEvaluation]
+
+
+@dataclass
+class VariantRun:
+    variant: AssumptionVariant
+    request: OptimizationCreate
+    optimization_id: str
+    status: str
+    result: OptimizationResult | None
+
+    @property
+    def key(self) -> str:
+        return self.variant.key
+
+
+def completed_runs(runs: Sequence[VariantRun]) -> list[VariantRun]:
+    return [r for r in runs if r.result is not None]
+
+
+def environment_label(request: OptimizationCreate) -> str:
+    a, p = request.environment_assumptions, request.person
+    return (f"{a.mean_radiant_temperature_method} / {a.sky_temperature_method}, F_sky {a.sky_view_factor:g}; "
+            f"{p.met:g} met, {p.walking_speed_m_s:g} m/s")
+
+
+def setup_signature(request: OptimizationCreate) -> str:
+    return canonical_json({
+        "environment": request.environment_assumptions.model_dump(mode="json"),
+        "person": request.person.model_dump(mode="json"),
+    })
+
+
+# --------------------------------------------------------------------------
+# Per-variant summaries
+# --------------------------------------------------------------------------
+
+def summarize_outcomes(runs: Sequence[VariantRun]) -> list[VariantOutcome]:
+    outcomes = []
+    for run in runs:
+        result = run.result
+        grid = result.requirement_map if result else None
+        outcomes.append(VariantOutcome(
+            key=run.key, label=run.variant.label, optimization_id=run.optimization_id, status=run.status,
+            verdict=result.verdict if result else None,
+            best_parameters=dict(result.best.parameters) if result else {},
+            best_objective=result.best.objective_value if result else None,
+            best_feasible=result.best.feasible if result else None,
+            best_material_demand=result.best.material_demand if result else None,
+            best_metrics=result.best.metrics if result else None,
+            required_x=grid.required_x_at_best_y if grid else None,
+            required_y=grid.required_y_at_best_x if grid else None,
+            warning_count=len(result.warnings) if result else 0,
+            environment_label=environment_label(run.request),
+            parameter_fingerprint=result.parameter_fingerprint if result else None,
+        ))
+    return outcomes
+
+
+def _effect_sign(result: OptimizationResult, variable: str, metric: str, scale: float) -> int:
+    sensitivity = next((s for s in result.sensitivities if s.name == variable), None)
+    effect = None if sensitivity is None else sensitivity.full_range_effects.get(metric)
+    if effect is None or abs(effect) <= FLAT_EFFECT_FRACTION * scale:
+        return 0
+    return 1 if effect > 0 else -1
+
+
+def parameter_stability(
+    base: OptimizationCreate, runs: Sequence[VariantRun], tolerance: float
+) -> list[ParameterStability]:
+    done = completed_runs(runs)
+    if not done:
+        return []
+    metric, _ = map_metric(base)
+    scale = METRIC_SCALES[metric]
+
+    out: list[ParameterStability] = []
+    for variable in base.variables:
+        values = {r.key: float(r.result.best.parameters[variable.name])
+                  for r in done if variable.name in r.result.best.parameters}
+        if not values:
+            continue
+        low, high = min(values.values()), max(values.values())
+        spread = (high - low) / (variable.upper - variable.lower)
+        signs = {r.key: _effect_sign(r.result, variable.name, metric, scale) for r in done}
+        nonzero = {s for s in signs.values() if s}
+        direction = "flat" if not nonzero else ("consistent" if len(nonzero) == 1 else "mixed")
+        out.append(ParameterStability(
+            name=variable.name, lower=variable.lower, upper=variable.upper,
+            values={k: round(v, ROUND) for k, v in values.items()},
+            minimum=round(low, ROUND), maximum=round(high, ROUND), relative_spread=round(spread, ROUND),
+            stable=spread <= tolerance + 1e-12, effect_metric=metric, effect_signs=signs, direction=direction,
+        ))
+    return out
+
+
+def requirement_envelopes(base: OptimizationCreate, runs: Sequence[VariantRun]) -> list[RequirementEnvelope]:
+    spec = base.requirement_map
+    done = [r for r in completed_runs(runs) if r.result.requirement_map is not None]
+    if spec is None or not done:
+        return []
+    variables = {v.name: v for v in base.variables}
+
+    out: list[RequirementEnvelope] = []
+    for axis, name, attribute in (("x", spec.x_variable, "required_x_at_best_y"),
+                                  ("y", spec.y_variable, "required_y_at_best_x")):
+        direction = demand_direction(variables[name])
+        per_variant = {r.key: getattr(r.result.requirement_map, attribute) for r in done}
+        reachable = [v for v in per_variant.values() if v is not None]
+        envelope = None if not reachable else (max(reachable) if direction == "increasing" else min(reachable))
+        out.append(RequirementEnvelope(
+            axis=axis, variable=name, demand_direction=direction, per_variant=per_variant,
+            envelope=envelope, unreachable_in=sorted(k for k, v in per_variant.items() if v is None),
+        ))
+    return out
+
+
+# --------------------------------------------------------------------------
+# Cross-evaluation
+# --------------------------------------------------------------------------
+
+def _objective_sign(base: OptimizationCreate) -> float:
+    maximize = base.objective.sense == "maximize" and base.objective.metric != "material_demand"
+    return -1.0 if maximize else 1.0
+
+
+def build_cross_evaluation(
+    base: OptimizationCreate,
+    designs: Mapping[str, dict[str, float]],
+    variants: Sequence[str],
+    evaluate: Evaluate,
+    simulation_count: int = 0,
+) -> CrossEvaluation:
+    metric = base.objective.metric
+    scale = METRIC_SCALES[metric]
+    sign = _objective_sign(base)
+    grid = {(d, v): evaluate(d, v) for d in designs for v in variants}
+
+    references: dict[str, float | None] = {}
+    for v in variants:
+        scored = [(c.feasible, sign * c.objective_value)
+                  for d in designs if (c := grid[d, v]).objective_value is not None]
+        pool = [s for feasible, s in scored if feasible] or [s for _, s in scored]
+        references[v] = min(pool) if pool else None
+
+    cells: list[CrossEvaluationCell] = []
+    max_regret: dict[str, float | None] = {}
+    everywhere: dict[str, bool] = {}
+    worst: dict[str, float | None] = {}
+    for d in designs:
+        regrets: list[float | None] = []
+        violations: list[float | None] = []
+        feasible_all = True
+        for v in variants:
+            c = grid[d, v]
+            regret = (None if c.objective_value is None or references[v] is None
+                      else round((sign * c.objective_value - references[v]) / scale, ROUND))
+            regrets.append(regret)
+            violations.append(c.constraint_violation)
+            feasible_all &= c.feasible
+            cells.append(CrossEvaluationCell(
+                design=d, variant=v, feasible=c.feasible, objective_value=c.objective_value, regret=regret,
+                constraint_violation=c.constraint_violation, metrics=c.metrics,
+            ))
+        max_regret[d] = None if any(r is None for r in regrets) else max(regrets)
+        everywhere[d] = feasible_all
+        worst[d] = None if any(x is None for x in violations) else max(violations)
+
+    demand = {d: grid[d, variants[0]].material_demand or 0.0 for d in designs}
+    robust, basis = None, None
+    feasible = [d for d in designs if everywhere[d] and max_regret[d] is not None]
+    if feasible:
+        robust = min(feasible, key=lambda d: (max_regret[d], demand[d]))
+        basis = "feasible_everywhere"
+    else:
+        candidates = [d for d in designs if worst[d] is not None]
+        if candidates:
+            robust = min(candidates, key=lambda d: (worst[d], max_regret[d] if max_regret[d] is not None else math.inf))
+            basis = "least_violation"
+
+    return CrossEvaluation(
+        objective_metric=metric, objective_scale=scale, designs=list(designs), variants=list(variants),
+        design_parameters={d: {k: round(float(x), ROUND) for k, x in p.items()} for d, p in designs.items()},
+        cells=cells, max_regret=max_regret, feasible_everywhere=everywhere, worst_violation=worst,
+        robust_design=robust, robust_basis=basis, simulation_count=simulation_count,
+    )
+
+
+async def run_cross_evaluation(base: OptimizationCreate, runs: Sequence[VariantRun]) -> CrossEvaluation:
+    """Re-simulate every variant's optimum and the baseline garment under every variant."""
+    done = completed_runs(runs)
+    designs: dict[str, dict[str, float]] = {BASELINE_DESIGN: dict(done[0].result.baseline.parameters)}
+    for run in done:
+        designs[run.key] = dict(run.result.best.parameters)
+
+    evaluators: dict[str, MaterialEvaluator] = {}
+    control_runs = 0
+    for run in done:
+        preparation = await prepare_samples(run.request)
+        evaluators[run.key] = MaterialEvaluator(run.request, preparation.samples)
+        control_runs += len(preparation.samples)
+
+    def evaluate(design: str, variant: str) -> CandidateEvaluation:
+        evaluator = evaluators[variant]
+        parameters = designs[design]
+        return candidate_from(parameters, evaluator.evaluate(evaluator.vector(parameters)), evaluator.request)
+
+    cross = build_cross_evaluation(base, designs, [r.key for r in done], evaluate)
+    return cross.model_copy(update={
+        "simulation_count": control_runs + sum(e.simulation_count for e in evaluators.values())
+    })
+
+
+# --------------------------------------------------------------------------
+# Conclusions and warnings
+# --------------------------------------------------------------------------
+
+def _format_parameters(parameters: Mapping[str, float]) -> str:
+    return ", ".join(f"{k} = {v:.3f}" for k, v in parameters.items())
+
+
+def build_conclusions(
+    outcomes: Sequence[VariantOutcome],
+    parameters: Sequence[ParameterStability],
+    requirements: Sequence[RequirementEnvelope],
+    cross: CrossEvaluation | None,
+) -> list[str]:
+    lines: list[str] = []
+    verdicts = {o.key: o.verdict for o in outcomes if o.verdict}
+    distinct = sorted(set(verdicts.values()))
+    if len(distinct) == 1:
+        lines.append(f"Verdict '{distinct[0]}' in all {len(verdicts)} completed variants.")
+    elif distinct:
+        groups = "; ".join(
+            f"{v} in {', '.join(k for k, x in verdicts.items() if x == v)}" for v in distinct
+        )
+        lines.append(f"The verdict depends on the assumptions: {groups}.")
+
+    for p in parameters:
+        if p.stable:
+            lines.append(f"Best {p.name} is stable across variants: {p.minimum:.3f}–{p.maximum:.3f} "
+                         f"({p.relative_spread:.0%} of its search range).")
+        else:
+            low_key = min(p.values, key=p.values.get)
+            high_key = max(p.values, key=p.values.get)
+            lines.append(f"Best {p.name} depends on the assumptions: {p.minimum:.3f} ({low_key}) to "
+                         f"{p.maximum:.3f} ({high_key}), {p.relative_spread:.0%} of its search range.")
+        if p.direction == "mixed":
+            up = ", ".join(k for k, s in p.effect_signs.items() if s > 0)
+            down = ", ".join(k for k, s in p.effect_signs.items() if s < 0)
+            lines.append(f"Increasing {p.name} raises {p.effect_metric} in {up} but lowers it in {down}: "
+                         f"the direction of the material recommendation for {p.name} is assumption-dependent.")
+
+    for e in requirements:
+        symbol = "≥" if e.demand_direction == "increasing" else "≤"
+        if e.envelope is None:
+            lines.append(f"No variant reaches a feasible {e.variable} on its requirement map.")
+        elif e.unreachable_in:
+            lines.append(f"{e.variable} {symbol} {e.envelope:.3f} meets the map constraints in every variant "
+                         f"where they are reachable; not reachable in {', '.join(e.unreachable_in)}.")
+        else:
+            lines.append(f"{e.variable} {symbol} {e.envelope:.3f} meets the map constraints in all variants "
+                         "(most demanding of the per-variant readings).")
+
+    if cross is not None and cross.robust_design is not None:
+        design = cross.robust_design
+        parameters_text = _format_parameters(cross.design_parameters[design])
+        if cross.robust_basis == "feasible_everywhere":
+            lines.append(f"Robust design: '{design}' ({parameters_text}) is feasible in every variant with the "
+                         f"smallest worst-case regret ({cross.max_regret[design]:.3g} objective-scale units).")
+        else:
+            lines.append(f"No candidate design is feasible in every variant; '{design}' ({parameters_text}) has "
+                         f"the smallest worst-case constraint violation ({cross.worst_violation[design]:.3g}).")
+    return lines
+
+
+def build_warnings(
+    base: OptimizationCreate,
+    runs: Sequence[VariantRun],
+    outcomes: Sequence[VariantOutcome],
+    cross: CrossEvaluation | None,
+) -> list[str]:
+    warnings: list[str] = []
+    missing = [r.key for r in runs if r.result is None]
+    if missing:
+        warnings.append(f"variants without a result are excluded: {', '.join(missing)}")
+
+    by_signature: dict[str, list[str]] = {}
+    for run in runs:
+        by_signature.setdefault(setup_signature(run.request), []).append(run.key)
+    for keys in by_signature.values():
+        if len(keys) > 1:
+            warnings.append(f"variants {', '.join(keys)} have identical environment and person; "
+                            "they add no information")
+
+    for run in runs:
+        if ("ground_soil_conductance_w_m2k" in run.variant.environment_overrides
+                and run.request.environment_assumptions.mean_radiant_temperature_method != "ground_energy_balance"):
+            warnings.append(f"variant {run.key} changes the soil conductance, which only ground_energy_balance uses")
+
+    if base.requirement_map is not None:
+        warnings.append("requirement maps fix the other variables at each variant's own optimum; the envelope "
+                        "combines maps with different anchors")
+    if base.objective.metric == "material_demand":
+        warnings.append("objective is material_demand: regret compares material demand only; "
+                        "the physics enters through feasibility")
+
+    versions = {r.result.model_version for r in completed_runs(runs)}
+    if len(versions) > 1:
+        warnings.append(f"variants were computed with different model versions: {sorted(versions)}")
+
+    if cross is not None:
+        cells = {(c.design, c.variant): c for c in cross.cells}
+        for outcome in outcomes:
+            cell = cells.get((outcome.key, outcome.key))
+            if cell is None or cell.objective_value is None or outcome.best_objective is None:
+                continue
+            if abs(cell.objective_value - outcome.best_objective) > REPRODUCTION_TOLERANCE * max(1.0, abs(outcome.best_objective)):
+                warnings.append(f"cross-evaluation does not reproduce the optimum of {outcome.key} "
+                                f"({cell.objective_value:.6g} vs {outcome.best_objective:.6g}); check weather cache")
+    return warnings
+
+
+def build_robustness_result(
+    study: RobustnessStudyCreate,
+    runs: Sequence[VariantRun],
+    cross: CrossEvaluation | None,
+    started: float | None = None,
+) -> RobustnessResult:
+    base = study.base
+    outcomes = summarize_outcomes(runs)
+    parameters = parameter_stability(base, runs, study.stability_tolerance_fraction)
+    requirements = requirement_envelopes(base, runs)
+    verdicts = {o.key: o.verdict for o in outcomes if o.verdict}
+    return RobustnessResult(
+        objective_metric=base.objective.metric,
+        objective_sense=base.objective.sense,
+        outcomes=outcomes,
+        completed_variant_count=len(completed_runs(runs)),
+        verdicts=verdicts,
+        verdict_consistent=len(set(verdicts.values())) <= 1,
+        parameters=parameters,
+        requirements=requirements,
+        cross_evaluation=cross,
+        conclusions=build_conclusions(outcomes, parameters, requirements, cross),
+        warnings=build_warnings(base, runs, outcomes, cross),
+        model_version=MODEL_VERSION,
+        elapsed_seconds=round(perf_counter() - started, 3) if started is not None else 0.0,
+    )
+```
+
+### File: `backend/app/services/optimization/robustness_export.py`
+```python
+"""ZIP export of a robustness study (Stage 17)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import zipfile
+from typing import Any
+
+from app.schemas.robustness import RobustnessStudyDetail
+
+
+def _csv(header: list[str], rows: list[list[Any]]) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(header)
+    writer.writerows(rows)
+    return output.getvalue()
+
+
+def variants_csv(detail: RobustnessStudyDetail) -> str:
+    result = detail.result
+    names = [v.name for v in detail.request.base.variables]
+    rows = [[o.key, o.label, o.optimization_id, o.status, o.verdict, o.best_objective, o.best_feasible,
+             o.best_material_demand, o.required_x, o.required_y, o.environment_label,
+             *[o.best_parameters.get(n) for n in names]] for o in result.outcomes]
+    return _csv(["variant", "label", "optimization_id", "status", "verdict", "best_objective", "best_feasible",
+                 "material_demand", "required_x", "required_y", "environment", *names], rows)
+
+
+def parameters_csv(detail: RobustnessStudyDetail) -> str:
+    rows = [[p.name, variant, value, p.effect_signs.get(variant), p.relative_spread, p.stable, p.direction]
+            for p in detail.result.parameters for variant, value in p.values.items()]
+    return _csv(["variable", "variant", "best_value", "effect_sign", "relative_spread", "stable", "direction"], rows)
+
+
+def cross_csv(detail: RobustnessStudyDetail) -> str | None:
+    cross = detail.result.cross_evaluation
+    if cross is None:
+        return None
+    rows = [[c.design, c.variant, c.feasible, c.objective_value, c.regret, c.constraint_violation]
+            for c in cross.cells]
+    return _csv(["design", "variant", "feasible", "objective_value", "regret", "constraint_violation"], rows)
+
+
+def readme(detail: RobustnessStudyDetail) -> str:
+    result = detail.result
+    base = detail.request.base
+    lines = [
+        f"# {detail.name}", "",
+        f"- Study `{detail.id}`, status {detail.status}, model {result.model_version}",
+        f"- City {base.city_id}, year {base.year}, months {base.months}",
+        f"- Objective: {result.objective_sense} `{result.objective_metric}`",
+        f"- Variants: {', '.join(v.key for v in detail.request.variants)}", "",
+        "## Conclusions", "", *[f"- {c}" for c in result.conclusions], "",
+        "## Warnings", "", *([f"- {w}" for w in result.warnings] or ["- none"]), "",
+        "Files: variants.csv, parameters.csv, cross-evaluation.csv (if run), result.json.",
+        "Every number is a physics result; variants differ only in environment assumptions and person.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def build_robustness_export_zip(detail: RobustnessStudyDetail) -> bytes:
+    if detail.result is None:
+        raise ValueError("robustness study has no result")
+    memory = io.BytesIO()
+    with zipfile.ZipFile(memory, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("README.md", readme(detail))
+        archive.writestr("variants.csv", variants_csv(detail))
+        archive.writestr("parameters.csv", parameters_csv(detail))
+        cross = cross_csv(detail)
+        if cross is not None:
+            archive.writestr("cross-evaluation.csv", cross)
+        archive.writestr("result.json", json.dumps(detail.model_dump(mode="json"), indent=2, ensure_ascii=False))
+    return memory.getvalue()
+```
+
+### File: `backend/app/services/optimization/robustness_jobs.py`
+```python
+"""ORM -> response conversion for robustness studies."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.optimization_job import OptimizationJob
+from app.models.robustness import RobustnessStudy
+from app.schemas.robustness import (
+    RobustnessChild,
+    RobustnessResult,
+    RobustnessStudyCreate,
+    RobustnessStudyDetail,
+    RobustnessStudyResponse,
+)
+
+TERMINAL_STUDY = frozenset({"completed", "partial_completed", "failed", "cancelled"})
+
+
+def study_children(session: Session, study_id: str) -> list[OptimizationJob]:
+    return list(session.scalars(
+        select(OptimizationJob)
+        .where(OptimizationJob.robustness_study_id == study_id)
+        .order_by(OptimizationJob.created_at, OptimizationJob.id)
+    ).all())
+
+
+def study_to_response(study: RobustnessStudy) -> RobustnessStudyResponse:
+    return RobustnessStudyResponse(
+        id=study.id, name=study.name, status=study.status, stage=study.stage, progress=study.progress,
+        variant_count=len((study.request_json or {}).get("variants", [])),
+        error_message=study.error_message, created_at=study.created_at, updated_at=study.updated_at,
+        started_at=study.started_at, completed_at=study.completed_at,
+        cancel_requested_at=study.cancel_requested_at,
+    )
+
+
+def study_to_detail(study: RobustnessStudy, children: list[OptimizationJob]) -> RobustnessStudyDetail:
+    request = RobustnessStudyCreate.model_validate(study.request_json)
+    labels = {v.key: v.label for v in request.variants}
+    # Children are inserted in one transaction, so created_at is identical (PostgreSQL now() is the
+    # transaction start) and the uuid tie-break is random. Order by the request instead.
+    order = {v.key: i for i, v in enumerate(request.variants)}
+    ordered = sorted(children, key=lambda job: (order.get(job.variant_key or "", len(order)), job.id))
+    return RobustnessStudyDetail(
+        **study_to_response(study).model_dump(),
+        request=request,
+        children=[
+            RobustnessChild(
+                optimization_id=job.id, variant_key=job.variant_key,
+                label=labels.get(job.variant_key or "", job.variant_key or "?"),
+                status=job.status, stage=job.stage, progress=job.progress,
+                evaluation_count=job.evaluation_count or 0,
+                verdict=(job.result_json or {}).get("verdict"),
+            )
+            for job in ordered
+        ],
+        result=None if study.result_json is None else RobustnessResult.model_validate(study.result_json),
     )
 ```
 
@@ -22499,7 +23568,8 @@ celery_app = Celery(
     "radiative_cooling_worker",
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
-    include=["app.worker.tasks", "app.worker.optimization_tasks", "app.worker.surrogate_tasks"],
+    include=["app.worker.tasks", "app.worker.optimization_tasks",
+             "app.worker.surrogate_tasks", "app.worker.robustness_tasks"],
 )
 
 celery_app.conf.update(
@@ -22524,6 +23594,7 @@ celery_app.conf.update(
         "global_batch.run_city": {"queue": "global_standard"},
         "optimization.run": {"queue": "optimization"},
         "surrogate.*": {"queue": "surrogate"},
+        "robustness.*": {"queue": "default"},
     },
 )
 
@@ -22547,6 +23618,11 @@ celery_app.conf.beat_schedule = {
         "reap-stuck-surrogate-work": {
         "task": "surrogate.reap_stuck",
         "schedule": settings.SURROGATE_REAPER_INTERVAL_SECONDS,
+        "options": {"queue": "default"},
+    },
+    "advance-robustness-studies": {
+        "task": "robustness.advance_all",
+        "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
 }
@@ -22745,6 +23821,7 @@ def run_optimization_task(self: Task, job_id: str) -> dict:
         if not lease_lost:
             with SessionLocal() as session:
                 release_optimization_lease(session, job_id, owner)
+        _notify_robustness_study(job_id)
 
 
 @celery_app.task(name="optimization.reap_expired_leases")
@@ -22809,6 +23886,165 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
             "model_id": request.surrogate_model_id,
             "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
         }
+        
+def _notify_robustness_study(job_id: str) -> None:
+    """Advance the parent study, if any. Never fails the optimization task."""
+    try:
+        with SessionLocal() as session:
+            study_id = session.scalar(
+                select(OptimizationJob.robustness_study_id).where(OptimizationJob.id == job_id)
+            )
+        if study_id:
+            celery_app.send_task("robustness.advance", args=[study_id], queue="default")
+    except Exception as error:  # noqa: BLE001
+        logger.warning("could not notify robustness study for %s: %s", job_id, error)
+```
+
+### File: `backend/app/worker/robustness_tasks.py`
+```python
+"""Robustness study coordination (Stage 17, ADR 0017).
+
+Children are ordinary optimization jobs with the usual lease contract. This
+module only advances the parent: it waits until every child is terminal, then
+claims the study (running -> finalizing) and aggregates. A child that finishes
+triggers robustness.advance; the beat task robustness.advance_all is the safety
+net (queued children cancelled by the API, reaped children, lost messages).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import timedelta
+from time import perf_counter
+
+from sqlalchemy import func, select, update
+
+from app.core.config import settings
+from app.core.time import utc_now
+from app.db.session import SessionLocal
+from app.models.optimization_job import OptimizationJob
+from app.models.robustness import RobustnessStudy
+from app.schemas.optimization import OptimizationCreate, OptimizationResult
+from app.schemas.robustness import MIN_VARIANTS, RobustnessStudyCreate
+from app.services.optimization.robustness import VariantRun, build_robustness_result, run_cross_evaluation
+from app.services.stored_requests import load_stored_request
+from app.worker.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
+
+ROBUSTNESS_QUEUE = "default"
+TERMINAL_CHILD = frozenset({"completed", "failed", "cancelled"})
+ACTIVE_STUDY = ("running", "cancelling")
+PROGRESS_SHARE_OF_CHILDREN = 0.9
+
+
+def build_runs(request: RobustnessStudyCreate, children: list[OptimizationJob]) -> list[VariantRun]:
+    variants = {v.key: v for v in request.variants}
+    order = {v.key: i for i, v in enumerate(request.variants)}
+    runs: list[VariantRun] = []
+    for job in children:
+        variant = variants.get(job.variant_key or "")
+        if variant is None:
+            continue
+        result = (OptimizationResult.model_validate(job.result_json)
+                  if job.status == "completed" and job.result_json else None)
+        runs.append(VariantRun(variant, load_stored_request(OptimizationCreate, job.request_json),
+                               job.id, job.status, result))
+    return sorted(runs, key=lambda r: order[r.key])
+
+
+def _finish(study_id: str, **values) -> None:
+    with SessionLocal() as session:
+        session.execute(
+            update(RobustnessStudy)
+            .where(RobustnessStudy.id == study_id, RobustnessStudy.status == "finalizing")
+            .values(completed_at=func.now(), **values)
+        )
+        session.commit()
+
+
+def advance_study(study_id: str) -> dict:
+    with SessionLocal() as session:
+        study = session.get(RobustnessStudy, study_id, with_for_update=True)
+        if study is None:
+            return {"study_id": study_id, "status": "missing"}
+        if study.status not in ACTIVE_STUDY:
+            session.commit()
+            return {"study_id": study_id, "status": study.status}
+
+        children = list(session.scalars(
+            select(OptimizationJob).where(OptimizationJob.robustness_study_id == study_id)
+        ).all())
+        if not children:
+            study.status, study.stage, study.completed_at = "failed", "failed", utc_now()
+            study.error_message = "study has no child optimization jobs"
+            session.commit()
+            return {"study_id": study_id, "status": "failed"}
+
+        finished = [c for c in children if c.status in TERMINAL_CHILD]
+        study.progress = min(90, round(
+            sum(100 if c.status in TERMINAL_CHILD else c.progress for c in children)
+            / len(children) * PROGRESS_SHARE_OF_CHILDREN
+        ))
+        if len(finished) < len(children):
+            study.stage = f"optimizing ({len(finished)}/{len(children)} variants finished)"
+            session.commit()
+            return {"study_id": study_id, "status": "waiting"}
+
+        if study.cancel_requested_at is not None:
+            study.status, study.stage, study.completed_at = "cancelled", "cancelled", utc_now()
+            session.commit()
+            return {"study_id": study_id, "status": "cancelled"}
+
+        request = RobustnessStudyCreate.model_validate(study.request_json)
+        runs = build_runs(request, children)
+        study.status = "finalizing"
+        study.stage = "cross_evaluating" if request.cross_evaluate else "aggregating"
+        study.finalize_started_at = utc_now()
+        session.commit()
+
+    started = perf_counter()
+    completed = [r for r in runs if r.result is not None]
+    if len(completed) < MIN_VARIANTS:
+        _finish(study_id, status="failed", stage="failed",
+                error_message=f"only {len(completed)} variant(s) completed; at least {MIN_VARIANTS} are needed")
+        return {"study_id": study_id, "status": "failed"}
+
+    try:
+        cross = asyncio.run(run_cross_evaluation(request.base, runs)) if request.cross_evaluate else None
+        result = build_robustness_result(request, runs, cross, started)
+    except Exception as error:  # noqa: BLE001
+        logger.exception("robustness study %s failed during finalization", study_id)
+        _finish(study_id, status="failed", stage="failed", error_message=str(error)[:4000])
+        return {"study_id": study_id, "status": "failed"}
+
+    status = "completed" if len(completed) == len(runs) else "partial_completed"
+    _finish(study_id, status=status, stage=status, progress=100,
+            result_json=result.model_dump(mode="json"), error_message=None)
+    return {"study_id": study_id, "status": status}
+
+
+@celery_app.task(name="robustness.advance", acks_late=True, reject_on_worker_lost=True)
+def advance_robustness_study_task(study_id: str) -> dict:
+    return advance_study(study_id)
+
+
+@celery_app.task(name="robustness.advance_all")
+def advance_all_robustness_studies() -> dict:
+    cutoff = utc_now() - timedelta(seconds=settings.ROBUSTNESS_FINALIZE_TIMEOUT_SECONDS)
+    with SessionLocal() as session:
+        retried = session.scalars(
+            update(RobustnessStudy)
+            .where(RobustnessStudy.status == "finalizing", RobustnessStudy.finalize_started_at < cutoff)
+            .values(status="running", stage="finalize_retry")
+            .returning(RobustnessStudy.id)
+        ).all()
+        active = session.scalars(select(RobustnessStudy.id).where(RobustnessStudy.status.in_(ACTIVE_STUDY))).all()
+        session.commit()
+    for study_id in active:
+        advance_robustness_study_task.apply_async(args=[study_id], queue=ROBUSTNESS_QUEUE)
+    return {"advanced": list(active), "finalize_retried": list(retried)}
 ```
 
 ### File: `backend/app/worker/surrogate_tasks.py`
@@ -24953,6 +26189,64 @@ def main() -> None:
             r = client.post("/api/v1/surrogate/models", json=payload)
             r.raise_for_status()
             print(f"model {payload['name']:48s} {r.json()['id']}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### File: `backend/scripts/run_stage17_experiments.py`
+```python
+"""Stage 17 robustness studies (ADR 0017).
+
+Usage (from backend/, API and optimization worker running):
+    python scripts/run_stage17_experiments.py [--only U1,U2,U3]
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import httpx
+
+from run_stage10_experiments import EPS, EPS_N, EPS_W, RHO, c, request
+
+CORE = [c("peak_core_temperature_c", "<=", 38)]
+DEFAULT_KEYS = ["reference", "legacy", "shaded", "canyon", "standing"]
+
+BASES = {
+    "U1": (request("S17-U1 Guangzhou Aug degree-hours", "guangzhou", [8], [RHO, EPS],
+                   ("skin_excess_degree_hours", "minimize"), CORE,
+                   map_axes=("solar_reflectance", "infrared_emissivity")), DEFAULT_KEYS),
+    "U2": (request("S17-U2 Dubai Jul selective", "dubai", [7], [RHO, EPS_W, EPS_N],
+                   ("skin_excess_degree_hours", "minimize"), CORE,
+                   map_axes=("infrared_emissivity_window", "infrared_emissivity_outside_window")),
+           ["reference", "legacy", "shaded", "soil-k5", "soil-k40"]),
+    "U3": (request("S17-U3 Lhasa Jul material demand", "lhasa", [7], [RHO, EPS],
+                   ("material_demand", "minimize"),
+                   [c("skin_excess_degree_hours", "<=", 0.5), c("peak_core_temperature_c", "<=", 38)],
+                   map_axes=("solar_reflectance", "infrared_emissivity")), DEFAULT_KEYS),
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://localhost:8000")
+    parser.add_argument("--only", default="")
+    args = parser.parse_args()
+
+    with httpx.Client(base_url=args.base_url, timeout=120) as client:
+        presets = {p["key"]: p for p in client.get("/api/v1/robustness-studies/variant-presets").json()["presets"]}
+        for key, (base, variant_keys) in BASES.items():
+            if args.only and key not in args.only.split(","):
+                continue
+            body = {"name": base["name"], "base": base, "variants": [presets[k] for k in variant_keys],
+                    "stability_tolerance_fraction": 0.1, "cross_evaluate": True}
+            estimate = client.post("/api/v1/robustness-studies/estimate", json=body)
+            estimate.raise_for_status()
+            r = client.post("/api/v1/robustness-studies", json=body)
+            r.raise_for_status()
+            print(f"{key} study {r.json()['id']}  simulations<= {estimate.json()['total_simulation_budget']:,}")
 
 
 if __name__ == "__main__":

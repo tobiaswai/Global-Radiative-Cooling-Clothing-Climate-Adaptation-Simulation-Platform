@@ -225,6 +225,1294 @@
           "title": "AssumptionVariant",
           "type": "object"
         },
+        "AtlasCityContext": {
+          "properties": {
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "eligible_weighted_days": {
+              "title": "Eligible Weighted Days",
+              "type": "integer"
+            },
+            "in_domain_share": {
+              "title": "In Domain Share",
+              "type": "number"
+            },
+            "in_domain_weighted_days": {
+              "title": "In Domain Weighted Days",
+              "type": "integer"
+            },
+            "in_training": {
+              "title": "In Training",
+              "type": "boolean"
+            },
+            "latitude": {
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "title": "Longitude",
+              "type": "number"
+            },
+            "sample_count": {
+              "title": "Sample Count",
+              "type": "integer"
+            },
+            "skipped_sample_count": {
+              "title": "Skipped Sample Count",
+              "type": "integer"
+            },
+            "weighted_days": {
+              "title": "Weighted Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "city_id",
+            "city_name",
+            "country",
+            "latitude",
+            "longitude",
+            "in_training",
+            "sample_count",
+            "skipped_sample_count",
+            "weighted_days",
+            "in_domain_weighted_days",
+            "eligible_weighted_days",
+            "in_domain_share"
+          ],
+          "title": "AtlasCityContext",
+          "type": "object"
+        },
+        "AtlasCityPrediction": {
+          "properties": {
+            "adaptation_rate_lower_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Adaptation Rate Lower Percent"
+            },
+            "adaptation_rate_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Adaptation Rate Percent"
+            },
+            "adaptation_rate_upper_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Adaptation Rate Upper Percent"
+            },
+            "annual_mean_core_cooling_c": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "annual_mean_skin_cooling_c": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "degree_hours_extrapolated": {
+              "default": false,
+              "title": "Degree Hours Extrapolated",
+              "type": "boolean"
+            },
+            "eligible_weighted_days": {
+              "title": "Eligible Weighted Days",
+              "type": "integer"
+            },
+            "in_domain_share": {
+              "title": "In Domain Share",
+              "type": "number"
+            },
+            "latitude": {
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "title": "Longitude",
+              "type": "number"
+            },
+            "rank": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rank"
+            },
+            "skin_excess_degree_hours_avoided": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "source": {
+              "enum": [
+                "surrogate",
+                "physics_required"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "weighted_days": {
+              "title": "Weighted Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "city_id",
+            "city_name",
+            "country",
+            "latitude",
+            "longitude",
+            "source",
+            "in_domain_share",
+            "weighted_days",
+            "eligible_weighted_days"
+          ],
+          "title": "AtlasCityPrediction",
+          "type": "object"
+        },
+        "AtlasComparisonRow": {
+          "properties": {
+            "atlas": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Atlas"
+            },
+            "atlas_lower": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Atlas Lower"
+            },
+            "atlas_upper": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Atlas Upper"
+            },
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "compared": {
+              "title": "Compared",
+              "type": "boolean"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "inside_interval": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Inside Interval"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "physics": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reason"
+            }
+          },
+          "required": [
+            "city_id",
+            "city_name",
+            "metric",
+            "atlas",
+            "atlas_lower",
+            "atlas_upper",
+            "physics",
+            "error",
+            "inside_interval",
+            "compared"
+          ],
+          "title": "AtlasComparisonRow",
+          "type": "object"
+        },
+        "AtlasContextSummary": {
+          "properties": {
+            "cities": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasCityContext"
+              },
+              "title": "Cities",
+              "type": "array"
+            },
+            "context_simulations": {
+              "title": "Context Simulations",
+              "type": "integer"
+            },
+            "elapsed_seconds": {
+              "title": "Elapsed Seconds",
+              "type": "number"
+            },
+            "in_domain_sample_count": {
+              "title": "In Domain Sample Count",
+              "type": "integer"
+            },
+            "sample_count": {
+              "title": "Sample Count",
+              "type": "integer"
+            },
+            "skipped_sample_count": {
+              "title": "Skipped Sample Count",
+              "type": "integer"
+            },
+            "skipped_samples": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "title": "Skipped Samples",
+              "type": "array"
+            },
+            "target_mode": {
+              "title": "Target Mode",
+              "type": "string"
+            },
+            "untrained_city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Untrained City Ids",
+              "type": "array"
+            },
+            "weather_payload_sha256": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Weather Payload Sha256",
+              "type": "object"
+            }
+          },
+          "required": [
+            "target_mode",
+            "sample_count",
+            "in_domain_sample_count",
+            "skipped_sample_count",
+            "context_simulations",
+            "cities",
+            "untrained_city_ids",
+            "elapsed_seconds"
+          ],
+          "title": "AtlasContextSummary",
+          "type": "object"
+        },
+        "AtlasCreate": {
+          "properties": {
+            "city_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Ids"
+            },
+            "end_month": {
+              "default": 12,
+              "maximum": 12.0,
+              "minimum": 1.0,
+              "title": "End Month",
+              "type": "integer"
+            },
+            "exposure_match_mode": {
+              "default": "all",
+              "enum": [
+                "all",
+                "any"
+              ],
+              "title": "Exposure Match Mode",
+              "type": "string"
+            },
+            "minimum_air_temperature_c": {
+              "anyOf": [
+                {
+                  "maximum": 70.0,
+                  "minimum": -50.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 30.0,
+              "title": "Minimum Air Temperature C"
+            },
+            "minimum_in_domain_share": {
+              "default": 0.8,
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "title": "Minimum In Domain Share",
+              "type": "number"
+            },
+            "minimum_skin_improvement_c": {
+              "default": 0.2,
+              "maximum": 10.0,
+              "minimum": -5.0,
+              "title": "Minimum Skin Improvement C",
+              "type": "number"
+            },
+            "minimum_solar_radiation_w_m2": {
+              "anyOf": [
+                {
+                  "maximum": 1500.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 300.0,
+              "title": "Minimum Solar Radiation W M2"
+            },
+            "model_id": {
+              "title": "Model Id",
+              "type": "string"
+            },
+            "name": {
+              "default": "Climate atlas",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "sample_days_per_month": {
+              "default": 3,
+              "maximum": 7.0,
+              "minimum": 1.0,
+              "title": "Sample Days Per Month",
+              "type": "integer"
+            },
+            "start_month": {
+              "default": 1,
+              "maximum": 12.0,
+              "minimum": 1.0,
+              "title": "Start Month",
+              "type": "integer"
+            },
+            "year": {
+              "default": 2023,
+              "maximum": 2100.0,
+              "minimum": 1940.0,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "model_id"
+          ],
+          "title": "AtlasCreate",
+          "type": "object"
+        },
+        "AtlasDetail": {
+          "properties": {
+            "cancel_requested_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cancel Requested At"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Message"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "model_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            },
+            "model_version": {
+              "title": "Model Version",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "request": {
+              "$ref": "#/components/schemas/AtlasCreate"
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AtlasContextSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updated_at": {
+              "format": "date-time",
+              "title": "Updated At",
+              "type": "string"
+            },
+            "verifications": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasVerificationRecord"
+              },
+              "title": "Verifications",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "model_id",
+            "status",
+            "stage",
+            "progress",
+            "model_version",
+            "error_message",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "completed_at",
+            "cancel_requested_at",
+            "request",
+            "summary",
+            "verifications"
+          ],
+          "title": "AtlasDetail",
+          "type": "object"
+        },
+        "AtlasEstimate": {
+          "properties": {
+            "anchored": {
+              "title": "Anchored",
+              "type": "boolean"
+            },
+            "city_count": {
+              "title": "City Count",
+              "type": "integer"
+            },
+            "context_simulations": {
+              "title": "Context Simulations",
+              "type": "integer"
+            },
+            "sample_count": {
+              "title": "Sample Count",
+              "type": "integer"
+            },
+            "untrained_city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Untrained City Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "city_count",
+            "sample_count",
+            "anchored",
+            "context_simulations",
+            "untrained_city_ids"
+          ],
+          "title": "AtlasEstimate",
+          "type": "object"
+        },
+        "AtlasListResponse": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasResponse"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "limit": {
+              "title": "Limit",
+              "type": "integer"
+            },
+            "offset": {
+              "title": "Offset",
+              "type": "integer"
+            },
+            "total": {
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "total",
+            "limit",
+            "offset"
+          ],
+          "title": "AtlasListResponse",
+          "type": "object"
+        },
+        "AtlasMaterial": {
+          "properties": {
+            "label": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Parameters",
+              "type": "object"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "title": "AtlasMaterial",
+          "type": "object"
+        },
+        "AtlasMaterialResult": {
+          "properties": {
+            "cities": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasCityPrediction"
+              },
+              "title": "Cities",
+              "type": "array"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Message"
+            },
+            "out_of_range_variables": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Out Of Range Variables",
+              "type": "array"
+            },
+            "parameters": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AtlasMaterialSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "valid": {
+              "title": "Valid",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "label",
+            "parameters",
+            "valid"
+          ],
+          "title": "AtlasMaterialResult",
+          "type": "object"
+        },
+        "AtlasMaterialSummary": {
+          "properties": {
+            "best_city_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Best City Id"
+            },
+            "mean_annual_skin_cooling_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Annual Skin Cooling C"
+            },
+            "physics_required_city_count": {
+              "title": "Physics Required City Count",
+              "type": "integer"
+            },
+            "surrogate_city_count": {
+              "title": "Surrogate City Count",
+              "type": "integer"
+            },
+            "worst_city_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Worst City Id"
+            }
+          },
+          "required": [
+            "surrogate_city_count",
+            "physics_required_city_count",
+            "mean_annual_skin_cooling_c",
+            "best_city_id",
+            "worst_city_id"
+          ],
+          "title": "AtlasMaterialSummary",
+          "type": "object"
+        },
+        "AtlasMetricSummary": {
+          "properties": {
+            "bias": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bias"
+            },
+            "count": {
+              "title": "Count",
+              "type": "integer"
+            },
+            "interval_coverage": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Interval Coverage"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            },
+            "mae": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mae"
+            },
+            "max_abs_error": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Abs Error"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "passed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Passed"
+            },
+            "spearman": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Spearman"
+            }
+          },
+          "required": [
+            "metric",
+            "count",
+            "mae",
+            "bias",
+            "max_abs_error",
+            "interval_coverage",
+            "spearman",
+            "limit",
+            "passed"
+          ],
+          "title": "AtlasMetricSummary",
+          "type": "object"
+        },
+        "AtlasQueryRequest": {
+          "properties": {
+            "materials": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasMaterial"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "title": "Materials",
+              "type": "array"
+            }
+          },
+          "required": [
+            "materials"
+          ],
+          "title": "AtlasQueryRequest",
+          "type": "object"
+        },
+        "AtlasQueryResponse": {
+          "properties": {
+            "accepted_uses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Accepted Uses",
+              "type": "array"
+            },
+            "atlas_id": {
+              "title": "Atlas Id",
+              "type": "string"
+            },
+            "elapsed_ms": {
+              "title": "Elapsed Ms",
+              "type": "number"
+            },
+            "materials": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasMaterialResult"
+              },
+              "title": "Materials",
+              "type": "array"
+            },
+            "minimum_in_domain_share": {
+              "title": "Minimum In Domain Share",
+              "type": "number"
+            },
+            "model_id": {
+              "title": "Model Id",
+              "type": "string"
+            },
+            "prediction_rows": {
+              "title": "Prediction Rows",
+              "type": "integer"
+            },
+            "target_mode": {
+              "title": "Target Mode",
+              "type": "string"
+            },
+            "values_trusted": {
+              "title": "Values Trusted",
+              "type": "boolean"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "atlas_id",
+            "model_id",
+            "target_mode",
+            "values_trusted",
+            "accepted_uses",
+            "minimum_in_domain_share",
+            "materials",
+            "prediction_rows",
+            "elapsed_ms",
+            "warnings"
+          ],
+          "title": "AtlasQueryResponse",
+          "type": "object"
+        },
+        "AtlasResponse": {
+          "properties": {
+            "cancel_requested_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cancel Requested At"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "error_message": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Message"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "model_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            },
+            "model_version": {
+              "title": "Model Version",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "stage": {
+              "title": "Stage",
+              "type": "string"
+            },
+            "started_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Started At"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "completed",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "title": "Updated At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "model_id",
+            "status",
+            "stage",
+            "progress",
+            "model_version",
+            "error_message",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "completed_at",
+            "cancel_requested_at"
+          ],
+          "title": "AtlasResponse",
+          "type": "object"
+        },
+        "AtlasVerificationComparison": {
+          "properties": {
+            "atlas_id": {
+              "title": "Atlas Id",
+              "type": "string"
+            },
+            "batch_id": {
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "batch_status": {
+              "title": "Batch Status",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "metrics": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasMetricSummary"
+              },
+              "title": "Metrics",
+              "type": "array"
+            },
+            "parameters": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "passed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Passed"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/components/schemas/AtlasComparisonRow"
+              },
+              "title": "Rows",
+              "type": "array"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "atlas_id",
+            "batch_id",
+            "batch_status",
+            "label",
+            "parameters",
+            "rows",
+            "metrics",
+            "passed",
+            "warnings"
+          ],
+          "title": "AtlasVerificationComparison",
+          "type": "object"
+        },
+        "AtlasVerificationCreate": {
+          "properties": {
+            "city_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Ids"
+            },
+            "material": {
+              "$ref": "#/components/schemas/AtlasMaterial"
+            }
+          },
+          "required": [
+            "material"
+          ],
+          "title": "AtlasVerificationCreate",
+          "type": "object"
+        },
+        "AtlasVerificationRecord": {
+          "properties": {
+            "batch_id": {
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "parameters": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Parameters",
+              "type": "object"
+            }
+          },
+          "required": [
+            "batch_id",
+            "label",
+            "parameters",
+            "created_at"
+          ],
+          "title": "AtlasVerificationRecord",
+          "type": "object"
+        },
         "BatchComparisonMember": {
           "properties": {
             "completed_city_count": {
@@ -13673,6 +14961,431 @@
           "summary": "Run Weather Simulation",
           "tags": [
             "simulations"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases": {
+        "get": {
+          "operationId": "list_atlases_api_v1_surrogate_atlases_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "default": 20,
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "required": false,
+              "schema": {
+                "default": 0,
+                "minimum": 0,
+                "title": "Offset",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasListResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Atlases",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        },
+        "post": {
+          "operationId": "create_atlas_api_v1_surrogate_atlases_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Atlas",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/estimate": {
+        "post": {
+          "operationId": "estimate_atlas_api_v1_surrogate_atlases_estimate_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasEstimate"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Estimate Atlas",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/{atlas_id}": {
+        "get": {
+          "operationId": "get_atlas_api_v1_surrogate_atlases__atlas_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "atlas_id",
+              "required": true,
+              "schema": {
+                "title": "Atlas Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Atlas",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/{atlas_id}/cancel": {
+        "post": {
+          "operationId": "cancel_atlas_api_v1_surrogate_atlases__atlas_id__cancel_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "atlas_id",
+              "required": true,
+              "schema": {
+                "title": "Atlas Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Cancel Atlas",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/{atlas_id}/query": {
+        "post": {
+          "operationId": "query_api_v1_surrogate_atlases__atlas_id__query_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "atlas_id",
+              "required": true,
+              "schema": {
+                "title": "Atlas Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasQueryRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasQueryResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Query",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/{atlas_id}/query/export": {
+        "post": {
+          "operationId": "export_query_api_v1_surrogate_atlases__atlas_id__query_export_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "atlas_id",
+              "required": true,
+              "schema": {
+                "title": "Atlas Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasQueryRequest"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Query",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/{atlas_id}/verifications/{batch_id}": {
+        "get": {
+          "operationId": "compare_verification_api_v1_surrogate_atlases__atlas_id__verifications__batch_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "atlas_id",
+              "required": true,
+              "schema": {
+                "title": "Atlas Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "batch_id",
+              "required": true,
+              "schema": {
+                "title": "Batch Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasVerificationComparison"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Compare Verification",
+          "tags": [
+            "surrogate-atlas"
+          ]
+        }
+      },
+      "/api/v1/surrogate/atlases/{atlas_id}/verify": {
+        "post": {
+          "operationId": "verify_api_v1_surrogate_atlases__atlas_id__verify_post",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "atlas_id",
+              "required": true,
+              "schema": {
+                "title": "Atlas Id",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AtlasVerificationCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/AtlasVerificationRecord"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Verify",
+          "tags": [
+            "surrogate-atlas"
           ]
         }
       },

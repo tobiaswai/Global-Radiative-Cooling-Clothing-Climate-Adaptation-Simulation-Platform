@@ -4,14 +4,16 @@ Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record raw comman
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| U0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged | |
-| U1 | `run_stage17_experiments.py --only U1` (Guangzhou Aug, ρ x ε, degree-hours, 5 default variants) | ρ stable at its upper bound in every variant; record ε direction (expect "mixed": legacy favours low ε, physical env per S11-F3) | |
-| U2 | `--only U2` (Dubai Jul selective ρ, ε_W, ε_N; reference/legacy/shaded/soil-k5/soil-k40) | record direction of ε_N and the robust design; soil variants flagged only when not ground balance | |
-| U3 | `--only U3` (Lhasa Jul material demand) | requirement envelope for ρ reported; verdict feasible in every variant | |
-| U4 | Any study: diagonal of the cross-evaluation vs child best objective | no "does not reproduce" warning | |
-| U5 | Cancel a running study | children queued -> cancelled, running -> cancelling -> cancelled; study cancelled within one beat interval | |
-| U6 | `kill -9` the optimization worker during one child | child re-queued by the reaper (attempt 2); study completes; result lists all variants | |
-| U7 | Export ZIP | README conclusions equal the detail page; CSVs open | |
+| U0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged | green after the child-ordering fix (study_to_detail orders children by request; regression test added) |
+| U1 | `--only U1` Guangzhou Aug ρ × ε | ρ stable at upper bound; ε direction recorded | study aa4b4892: ρ = 0.980 in all 5 variants (spread 0 %). ε **mixed**: raises skin DH in reference, canyon, standing; lowers it in legacy, shaded. Verdict **assumption-dependent**: feasible in legacy/shaded/standing, infeasible in reference (peak core 38.34 C) and canyon (38.49 C). Robust design = reference (ρ 0.98, ε 0.50) by least worst-case violation 0.493 K |
+| U2 | `--only U2` Dubai Jul selective | ε_N direction, robust design, soil flag | study 94d51adb: ρ = 0.98 and ε_N = 0.05 stable, ε_N direction **consistent** (raising ε_N always raises skin DH). ε_W **mixed** (0.50 in reference/soil-k5, 0.99 in legacy/shaded/soil-k40). Infeasible in all variants; robust = reference by least violation 1.305. No soil warning (reference uses ground_energy_balance) |
+| U3 | `--only U3` Lhasa material demand | ρ envelope; feasible everywhere | study a2686b22: feasible in all 5. Envelope ρ ≥ 0.640 (canyon), ε ≥ 0.500 (all at lower bound). Robust design = canyon (ρ 0.600, ε 0.500), feasible everywhere, worst-case regret 2.21 |
+| U4 | diagonal vs child optimum | no "does not reproduce" warning | none in U1, U2, U3 (diagonal equals child best_objective to 1e-6) |
+| U5 | cancel a running study | cancelling -> cancelled | (record drill) |
+| U6 | kill -9 during one child | child re-queued, study completes | (record drill) |
+| U7 | export ZIP | README = detail page | (record drill) |
 
-If U1 shows ε stable and "consistent", record it: the Stage 10-11 disagreement came from the
-legacy proxy, and the study then shows that the physical variants agree.
+Finding recorded for ADR 0009: in U2 the optimum ε_W flips between soil-k5 (0.50) and soil-k40 (0.99).
+The full-range ε_W effect is only ~0.01 K·h (S11-H3), about 2x the "flat" threshold, so ε_W is
+weakly identified under the physical environment; the earlier K4 statement "material conclusions do
+not depend on K" holds for ρ and ε_N, not for ε_W.

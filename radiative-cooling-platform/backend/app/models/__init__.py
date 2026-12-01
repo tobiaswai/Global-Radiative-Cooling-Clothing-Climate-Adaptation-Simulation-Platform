@@ -9,8 +9,9 @@ from app.models.global_batch import GlobalBatchJob, GlobalCityCheckpoint, Global
 
 from app.models.optimization_job import OptimizationJob
 
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
-
+from app.models.surrogate import (
+    SurrogateAtlas, SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening,
+)
 from app.models.robustness import RobustnessStudy
 
 __all__ = [
@@ -26,5 +27,6 @@ __all__ = [
     "SurrogateDatasetChunk",
     "SurrogateModel",
     "SurrogateScreening",
+    "SurrogateAtlas",
     "RobustnessStudy",
 ]

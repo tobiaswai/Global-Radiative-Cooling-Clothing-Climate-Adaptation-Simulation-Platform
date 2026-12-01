@@ -18,7 +18,7 @@ from sqlalchemy import func, select, update
 from app.core.config import settings
 from app.core.time import utc_now
 from app.db.session import SessionLocal
-from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
+from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening, SurrogateAtlas
 from app.schemas.surrogate import (
     CURRENT_BUNDLE_FORMAT,
     ScreeningCreate,
@@ -421,6 +421,14 @@ def reap_stuck_surrogate_work() -> dict:
                                   "or its worker died; resubmit")
             .returning(SurrogateModel.id)
         ).all()
+        failed_atlases = session.scalars(
+            update(SurrogateAtlas)
+            .where(SurrogateAtlas.status == "running", SurrogateAtlas.started_at < long_cutoff)
+            .values(status="failed", stage="failed", completed_at=func.now(),
+                    error_message="atlas build exceeded SURROGATE_TRAINING_TIMEOUT_SECONDS "
+                                  "or its worker died; resubmit")
+            .returning(SurrogateAtlas.id)
+        ).all()
         failed_screenings = session.scalars(
             update(SurrogateScreening)
             .where(SurrogateScreening.status == "running", SurrogateScreening.started_at < long_cutoff)
@@ -436,4 +444,4 @@ def reap_stuck_surrogate_work() -> dict:
     for dataset_id in exhausted:
         finalize_dataset(dataset_id)
     return {"requeued_chunks": requeued, "failed_models": list(failed_models),
-            "failed_screenings": list(failed_screenings), "finalized_datasets": sorted(exhausted)}
+            "failed_atlases": list(failed_atlases), "failed_screenings": list(failed_screenings), "finalized_datasets": sorted(exhausted)}

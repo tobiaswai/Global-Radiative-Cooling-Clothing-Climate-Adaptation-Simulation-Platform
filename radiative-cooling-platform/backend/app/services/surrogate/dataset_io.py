@@ -72,3 +72,6 @@ def load_optional_frame(paths: Iterable[str], columns: Iterable[str]) -> pd.Data
     if not frames:
         return pd.DataFrame(columns=list(columns))
     return pd.concat(frames, ignore_index=True)
+
+def atlas_path(atlas_id: str) -> Path:
+    return surrogate_root() / "atlases" / f"{atlas_id}.parquet"

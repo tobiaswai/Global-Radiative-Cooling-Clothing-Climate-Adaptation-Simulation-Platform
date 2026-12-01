@@ -3,12 +3,13 @@
 
 from fastapi import APIRouter
 
-from app.api import (benchmarks, comparisons, global_batches, materials, model, ops, optimizations,
+from app.api import (atlases, benchmarks, comparisons, global_batches, materials, model, ops, optimizations,
                      robustness, simulations, surrogates, weather)
 
 api_router = APIRouter()
 
 for router in (
+    atlases.router,
     simulations.router,
     benchmarks.router,
     weather.router,

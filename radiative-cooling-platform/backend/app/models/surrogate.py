@@ -123,3 +123,32 @@ class SurrogateScreening(Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    
+class SurrogateAtlas(Base):
+    """Precomputed day context for global surrogate queries (Stage 18, ADR 0018)."""
+
+    __tablename__ = "surrogate_atlases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    model_id: Mapped[str | None] = mapped_column(
+        ForeignKey("surrogate_models.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued", index=True)
+    stage: Mapped[str] = mapped_column(String(100), nullable=False, default="queued")
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    request_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    context_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    context_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    summary_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    verifications_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    model_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    parameter_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

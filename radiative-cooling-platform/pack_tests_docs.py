@@ -1,10 +1,10 @@
 import os
 
-# 要打包的目標目錄（可同時打多個）
-TARGET_DIRS = [
-    "backend/tests",
-    "backend/docs",
-]
+# 要打包的目標目錄（各自獨立輸出）
+TARGETS = {
+    "backend/tests": "tests_full.md",
+    "backend/docs": "docs_full.md",
+}
 
 # 1. 忽略的子目錄名稱
 IGNORE_DIRS = {
@@ -28,50 +28,45 @@ IGNORE_FILES = {
     '.coverage', 'coverage.xml',
 }
 
-OUTPUT_FILE = "tests_docs_full.md"
-
 # 單一檔案大小上限；設為 None 可關閉
 MAX_FILE_SIZE = 300 * 1024  # 300 KB
 
 
-def collect_files():
+def collect_files(target: str):
+    """收集指定目錄下的可打包檔案"""
     files_to_pack = []
-    missing = []
 
-    for target in TARGET_DIRS:
-        if not os.path.exists(target):
-            missing.append(target)
-            continue
+    if not os.path.exists(target):
+        print(f"⚠️ 找不到目錄：{target}")
+        return []
 
-        print(f"🔍 掃描 `{target}` ...")
+    print(f"🔍 掃描 `{target}` ...")
 
-        for root, dirs, files in os.walk(target):
-            dirs[:] = [d for d in dirs if d not in IGNORE_DIRS and not d.startswith('.')]
+    for root, dirs, files in os.walk(target):
+        # 過濾不需要的子目錄
+        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS and not d.startswith('.')]
 
-            for file in files:
-                if file in IGNORE_FILES or file.startswith('.'):
-                    continue
+        for file in files:
+            if file in IGNORE_FILES or file.startswith('.'):
+                continue
 
-                _, ext = os.path.splitext(file)
-                if ext.lower() in IGNORE_EXTS:
-                    continue
+            _, ext = os.path.splitext(file)
+            if ext.lower() in IGNORE_EXTS:
+                continue
 
-                full_path = os.path.join(root, file)
+            full_path = os.path.join(root, file)
 
-                if MAX_FILE_SIZE is not None:
-                    try:
-                        size = os.path.getsize(full_path)
-                        if size > MAX_FILE_SIZE:
-                            print(f"  ⏭ 跳過過大檔案: {full_path} ({size / 1024:.1f} KB)")
-                            continue
-                    except OSError:
+            if MAX_FILE_SIZE is not None:
+                try:
+                    size = os.path.getsize(full_path)
+                    if size > MAX_FILE_SIZE:
+                        print(f"  ⏭ 跳過過大檔案: {full_path} ({size / 1024:.1f} KB)")
                         continue
+                except OSError:
+                    continue
 
-                rel_path = os.path.relpath(full_path, '.').replace('\\', '/')
-                files_to_pack.append(rel_path)
-
-    if missing:
-        print(f"⚠️ 找不到目錄：{', '.join(missing)}")
+            rel_path = os.path.relpath(full_path, '.').replace('\\', '/')
+            files_to_pack.append(rel_path)
 
     return sorted(files_to_pack)
 
@@ -95,18 +90,18 @@ def detect_lang(ext: str) -> str:
     return mapping.get(ext.lower(), '')
 
 
-def main():
-    matched_files = collect_files()
+def pack_one(target: str, output_file: str):
+    """打包單一目錄到指定輸出檔案"""
+    matched_files = collect_files(target)
 
     if not matched_files:
-        print("⚠️ 未找到可打包的檔案。")
+        print(f"⚠️ `{target}` 未找到可打包的檔案。")
         return
 
-    print(f"📦 找到 {len(matched_files)} 個檔案，開始打包成 Markdown...")
+    print(f"📦 找到 {len(matched_files)} 個檔案，開始打包成 `{output_file}` ...")
 
-    with open(OUTPUT_FILE, 'w', encoding='utf-8') as out_f:
-        targets = ", ".join(f"`{t}/`" for t in TARGET_DIRS)
-        out_f.write(f"# Tests & Docs Source ({targets})\n\n")
+    with open(output_file, 'w', encoding='utf-8') as out_f:
+        out_f.write(f"# Source from `{target}/`\n\n")
 
         out_f.write("## Directory Structure\n```text\n")
         for file_path in matched_files:
@@ -126,8 +121,13 @@ def main():
                 out_f.write(f"// Unable to read file: {e}\n")
             out_f.write("\n```\n\n")
 
-    print(f"✅ 打包成功！內容已寫入：{OUTPUT_FILE}")
-    print(f"   共打包 {len(matched_files)} 個檔案")
+    print(f"✅ 打包成功！內容已寫入：{output_file}")
+    print(f"   共打包 {len(matched_files)} 個檔案\n")
+
+
+def main():
+    for target, output_file in TARGETS.items():
+        pack_one(target, output_file)
 
 
 if __name__ == '__main__':

@@ -6,36 +6,19 @@
 - Local:         http://localhost:3000
 - Network:       http://192.168.240.17:3000
 - Environments: .env.local
-✓ Ready in 902ms
-✓ Running next.config.ts took 54ms
+✓ Ready in 1150ms
+✓ Running next.config.ts took 164ms
 
- GET /ops 200 in 892ms (next.js: 358ms, application-code: 534ms)
- GET /ops 200 in 94ms (next.js: 16ms, application-code: 78ms)
- GET /robustness 200 in 631ms (next.js: 598ms, application-code: 33ms)
- GET /robustness 200 in 55ms (next.js: 8ms, application-code: 47ms)
- GET /robustness 200 in 44ms (next.js: 8ms, application-code: 36ms)
- GET /surrogate 200 in 63ms (next.js: 38ms, application-code: 26ms)
- GET /optimizations 200 in 65ms (next.js: 37ms, application-code: 28ms)
- GET /optimizations 200 in 55ms (next.js: 10ms, application-code: 46ms)
- GET /optimizations 200 in 61ms (next.js: 8ms, application-code: 53ms)
- GET /robustness 200 in 40ms (next.js: 11ms, application-code: 29ms)
- GET /robustness 200 in 50ms (next.js: 7ms, application-code: 42ms)
- GET /robustness 200 in 50ms (next.js: 8ms, application-code: 42ms)
- GET /robustness 200 in 70ms (next.js: 10ms, application-code: 60ms)
- GET /robustness 200 in 61ms (next.js: 10ms, application-code: 51ms)
- GET /robustness/a2686b22-0b11-4465-bc83-8d5e8be7fbc6 200 in 1071ms (next.js: 1043ms, application-code: 27ms)
- GET /robustness/a2686b22-0b11-4465-bc83-8d5e8be7fbc6 200 in 89ms (next.js: 20ms, application-code: 69ms)
- GET /simulations/new 200 in 73ms (next.js: 47ms, application-code: 26ms)
- GET /robustness 200 in 31ms (next.js: 9ms, application-code: 21ms)
- GET /robustness/aa4b4892-a712-4ee3-b4fd-11029c691eb1 200 in 69ms (next.js: 35ms, application-code: 34ms)
- GET /robustness/94d51adb-00bb-4c40-b202-85c1163cb684 200 in 49ms (next.js: 20ms, application-code: 29ms)
-[browser] Uncaught NotFoundError: Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.
- GET /robustness/94d51adb-00bb-4c40-b202-85c1163cb684? 200 in 93ms (next.js: 33ms, application-code: 60ms)
- GET /robustness/94d51adb-00bb-4c40-b202-85c1163cb684 200 in 69ms (next.js: 22ms, application-code: 47ms)
- GET /simulations/new 200 in 84ms (next.js: 15ms, application-code: 69ms)
- GET /robustness 200 in 37ms (next.js: 16ms, application-code: 21ms)
- GET /robustness/a2686b22-0b11-4465-bc83-8d5e8be7fbc6 200 in 46ms (next.js: 19ms, application-code: 27ms)
- GET /robustness 200 in 42ms (next.js: 12ms, application-code: 29ms)
- GET /robustness/aa4b4892-a712-4ee3-b4fd-11029c691eb1 200 in 41ms (next.js: 17ms, application-code: 24ms)
- GET /robustness/94d51adb-00bb-4c40-b202-85c1163cb684 200 in 44ms (next.js: 18ms, application-code: 26ms)
- GET /robustness/a2686b22-0b11-4465-bc83-8d5e8be7fbc6 200 in 46ms (next.js: 22ms, application-code: 24ms)
+ GET /simulations/weather 200 in 980ms (next.js: 663ms, application-code: 317ms)
+ GET /robustness 200 in 99ms (next.js: 67ms, application-code: 32ms)
+ GET /ops 200 in 91ms (next.js: 65ms, application-code: 26ms)
+ GET /simulations 200 in 89ms (next.js: 62ms, application-code: 27ms)
+ GET /robustness 200 in 39ms (next.js: 9ms, application-code: 30ms)
+ GET /ops 200 in 36ms (next.js: 10ms, application-code: 26ms)
+ GET /robustness 200 in 32ms (next.js: 9ms, application-code: 23ms)
+ GET /surrogate 200 in 121ms (next.js: 96ms, application-code: 25ms)
+ GET /surrogate 200 in 33ms (next.js: 10ms, application-code: 23ms)
+ GET /surrogate 200 in 132ms (next.js: 16ms, application-code: 115ms)
+ GET /surrogate 200 in 54ms (next.js: 7ms, application-code: 47ms)
+ GET /surrogate/atlases 200 in 693ms (next.js: 660ms, application-code: 33ms)
+ GET /surrogate/atlases 200 in 109ms (next.js: 48ms, application-code: 61ms)

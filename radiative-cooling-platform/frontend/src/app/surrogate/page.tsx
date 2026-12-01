@@ -14,6 +14,7 @@ import {
 } from "@/lib/api-client";
 import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { isAtlasCapable } from "@/lib/atlas";
 import { acceptedUses, isUsableModel } from "@/lib/screening";
 import type { MetricName } from "@/types/optimization";
 import type {
@@ -132,6 +133,12 @@ export default function SurrogatePage() {
             </p>
           </div>
           <div className="flex gap-3">
+            <Link
+              href="/surrogate/atlases"
+              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
+            >
+              Climate atlases
+            </Link>
             <Link
               href="/surrogate/screenings"
               className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
@@ -376,6 +383,14 @@ export default function SurrogatePage() {
                         className="text-cyan-300 underline"
                       >
                         Screen
+                      </Link>
+                    )}
+                    {isAtlasCapable(m) && (
+                      <Link
+                        href={`/surrogate/atlases/new?model=${m.id}`}
+                        className="text-cyan-300 underline"
+                      >
+                        Atlas
                       </Link>
                     )}
                   </td>

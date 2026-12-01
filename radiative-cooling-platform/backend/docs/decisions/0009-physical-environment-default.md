@@ -21,3 +21,8 @@ The legacy rule counts the sun twice (ADR 0008) and has no remaining advantage.
   skipped as WEATHER_MISSING_VARIABLE.
 - Tests on synthetic weather must pin legacy_stage1 or provide the variables.
 - API clients that omit environment_assumptions get different results.
+
+## Amendment (Stage 17)
+U2 shows that the window emissivity optimum flips with the soil conductance (K = 5 vs 40). Its
+full-range effect is about twice the robustness "flat" threshold, so the conclusion of K4 is restricted
+to ρ and ε_N. ε_W recommendations under the physical environment must be reported with the soil sweep.

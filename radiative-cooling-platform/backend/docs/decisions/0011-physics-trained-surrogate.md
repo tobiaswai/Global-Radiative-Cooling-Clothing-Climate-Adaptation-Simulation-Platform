@@ -73,3 +73,7 @@ Inference
 ## Amendment (Stage 16)
 Acceptance is judged on in-domain rows of each fold and split into prediction and
 ranking uses (ADR 0016). The domain check adds a joint context-distance test (bundle format 4).
+
+## Amendment (Stage 18)
+Global quick-look queries use a precomputed atlas context (ADR 0018); its city values are trusted only
+under the prediction acceptance of ADR 0016 and are verified against global batches by physics.

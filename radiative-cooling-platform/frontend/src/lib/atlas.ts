@@ -1,0 +1,124 @@
+import type * as GeoJSON from "geojson";
+
+import { acceptedUses, isUsableModel } from "./screening";
+import type { AtlasCityPrediction, AtlasMaterial } from "@/types/atlas";
+import type { MetricName } from "@/types/optimization";
+import type { SurrogateModel, TargetPrediction } from "@/types/surrogate";
+
+export const MAX_ATLAS_MATERIALS = 8;
+export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
+export const TERMINAL_ATLAS = new Set<string>(["completed", "failed", "cancelled"]);
+
+export const ATLAS_METRIC_LABELS: Record<string, string> = {
+  annual_mean_skin_cooling_c: "Annual mean skin cooling (°C)",
+  adaptation_rate_percent: "Adaptation rate (%)",
+  skin_excess_degree_hours_avoided: "Skin °C·h avoided",
+};
+
+type ModelLike = Pick<
+  SurrogateModel,
+  "status" | "accepted" | "accepted_uses" | "stale" | "outdated" | "targets"
+>;
+
+/** Same rule as the backend: usable for ranking (or prediction) and predicts skin cooling. */
+export function isAtlasCapable(model: ModelLike): boolean {
+  return isUsableModel(model, "ranking") && model.targets.includes(ATLAS_REQUIRED_TARGET);
+}
+
+/** Ranking-only models give indicative values; every city is reported as physics required. */
+export function predictsValues(model: Pick<SurrogateModel, "accepted" | "accepted_uses">): boolean {
+  return acceptedUses(model).includes("prediction");
+}
+
+/** Colour domain over non-negative, trusted values. Negative cooling is coloured separately. */
+export function coolingDomain(values: Array<number | null | undefined>): [number, number] {
+  const finite = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0);
+  if (finite.length === 0) return [0, 1];
+  const low = Math.min(...finite);
+  const high = Math.max(...finite);
+  return high - low < 1e-9 ? [low, low + 1] : [low, high];
+}
+
+export function coolingDomainFor(cities: AtlasCityPrediction[]): [number, number] {
+  return coolingDomain(
+    cities.filter((c) => c.source === "surrogate").map((c) => c.annual_mean_skin_cooling_c?.value),
+  );
+}
+
+export const COOLING_LOW_RGB = [254, 240, 138] as const;
+export const COOLING_HIGH_RGB = [30, 64, 175] as const;
+export const NEGATIVE_COLOR = "#ef4444";
+export const MISSING_COLOR = "#64748b";
+
+export function coolingColor(value: number | null | undefined, domain: [number, number]): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return MISSING_COLOR;
+  if (value < 0) return NEGATIVE_COLOR;
+  const [low, high] = domain;
+  const t = Math.min(1, Math.max(0, (value - low) / (high - low || 1)));
+  const rgb = COOLING_LOW_RGB.map((c, i) => Math.round(c + t * (COOLING_HIGH_RGB[i] - c)));
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+export function formatInterval(p: TargetPrediction | null | undefined, digits = 2): string {
+  if (!p) return "—";
+  return `${p.value.toFixed(digits)} [${p.lower.toFixed(digits)}, ${p.upper.toFixed(digits)}]`;
+}
+
+export function uniqueLabel(existing: string[], stem: string): string {
+  if (!existing.includes(stem)) return stem;
+  let n = 2;
+  while (existing.includes(`${stem} ${n}`)) n += 1;
+  return `${stem} ${n}`;
+}
+
+export function duplicateLabels(materials: AtlasMaterial[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { label } of materials) {
+    const key = label.trim();
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return [...duplicates];
+}
+
+/** GeoJSON for MapLibre. Styling is precomputed per feature so the layer needs no domain-dependent expressions. */
+export function toFeatureCollection(cities: AtlasCityPrediction[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const domain = coolingDomainFor(cities);
+  return {
+    type: "FeatureCollection",
+    features: cities.map((city) => {
+      const trusted = city.source === "surrogate";
+      const skin = city.annual_mean_skin_cooling_c;
+      return {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [city.longitude, city.latitude] },
+        properties: {
+          city_id: city.city_id,
+          city_name: city.city_name,
+          country: city.country,
+          source: city.source,
+          value: skin?.value ?? null,
+          lower: skin?.lower ?? null,
+          upper: skin?.upper ?? null,
+          adaptation_rate_percent: city.adaptation_rate_percent,
+          in_domain_share: city.in_domain_share,
+          rank: city.rank,
+          color: trusted ? coolingColor(skin?.value, domain) : "#ffffff",
+          opacity: trusted ? 0.9 : 0,
+          stroke: trusted ? "#ffffff" : "#f59e0b",
+          stroke_width: trusted ? 1 : 2.5,
+        },
+      };
+    }),
+  };
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

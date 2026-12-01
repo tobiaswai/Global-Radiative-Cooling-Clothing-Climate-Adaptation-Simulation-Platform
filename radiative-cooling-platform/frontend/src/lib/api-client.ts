@@ -930,3 +930,59 @@ export const cancelRobustnessStudy = (id: string) =>
 export function getRobustnessExportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`;
 }
+
+import type {
+  Atlas,
+  AtlasCreate,
+  AtlasDetail,
+  AtlasEstimate,
+  AtlasMaterial,
+  AtlasQueryResponse,
+  AtlasVerificationComparison,
+  AtlasVerificationRecord,
+} from "@/types/atlas";
+
+const ATLASES = "/api/v1/surrogate/atlases";
+const atlasPath = (id: string, suffix = "") => `${ATLASES}/${encodeURIComponent(id)}${suffix}`;
+
+export const listAtlases = (limit = 50, offset = 0) =>
+  getJson<Paged<Atlas>>(`${ATLASES}?limit=${limit}&offset=${offset}`, "Unable to load atlases");
+
+export const getAtlas = (id: string) =>
+  getJson<AtlasDetail>(atlasPath(id), "Unable to load atlas");
+
+export const estimateAtlas = (body: AtlasCreate) =>
+  postJson<AtlasEstimate>(`${ATLASES}/estimate`, body, "Unable to estimate atlas");
+
+export const createAtlas = (body: AtlasCreate) =>
+  postJson<Atlas>(ATLASES, body, "Unable to create atlas");
+
+export const cancelAtlas = (id: string) =>
+  postJson<Atlas>(atlasPath(id, "/cancel"), {}, "Unable to cancel atlas");
+
+export const queryAtlas = (id: string, materials: AtlasMaterial[]) =>
+  postJson<AtlasQueryResponse>(atlasPath(id, "/query"), { materials }, "Atlas query failed");
+
+/** POST, so it cannot be a plain href like the other exports. */
+export async function exportAtlasQuery(id: string, materials: AtlasMaterial[]): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}${atlasPath(id, "/query/export")}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ materials }),
+  });
+  await ensureOk(response, "Atlas export failed");
+  return response.blob();
+}
+
+export const verifyAtlasMaterial = (id: string, material: AtlasMaterial, cityIds?: string[]) =>
+  postJson<AtlasVerificationRecord>(
+    atlasPath(id, "/verify"),
+    { material, city_ids: cityIds ?? null },
+    "Unable to start physics verification",
+  );
+
+export const getAtlasVerification = (id: string, batchId: string) =>
+  getJson<AtlasVerificationComparison>(
+    atlasPath(id, `/verifications/${encodeURIComponent(batchId)}`),
+    "Unable to load verification",
+  );
