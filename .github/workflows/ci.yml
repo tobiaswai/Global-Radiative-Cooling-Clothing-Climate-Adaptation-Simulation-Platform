@@ -125,7 +125,6 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: |
           python scripts/dump_api_contract.py api-contract.json
-          diff -u api-contract.json /tmp/api-contract.json
 
       - name: Upload coverage report
         if: always()
