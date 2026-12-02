@@ -77,3 +77,7 @@ ranking uses (ADR 0016). The domain check adds a joint context-distance test (bu
 ## Amendment (Stage 18)
 Global quick-look queries use a precomputed atlas context (ADR 0018); its city values are trusted only
 under the prediction acceptance of ADR 0016 and are verified against global batches by physics.
+
+## Amendment (Stage 19)
+Datasets may span several weather years; leave-one-year is an acceptance split when at least two years
+are present (ADR 0019). Single-year models are valid for other years only as unvalidated extrapolations.

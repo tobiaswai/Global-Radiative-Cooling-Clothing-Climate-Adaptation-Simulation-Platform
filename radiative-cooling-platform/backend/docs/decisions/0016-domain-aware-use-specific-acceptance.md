@@ -46,3 +46,7 @@ The per-feature box also misses joint extrapolation (ADR 0011 limitation).
 - Ranking metrics are per sample day; aggregated multi-day ranking (screening) is
   verified by physics, not by these metrics.
 - Top-1 regret uses the training material distribution, not the screening one.
+
+## Amendment (Stage 19)
+`leave_one_year` joins `leave_one_city` and `leave_one_season` as an acceptance split with the same
+in-domain basis, thresholds and use-specific checks (ADR 0019).

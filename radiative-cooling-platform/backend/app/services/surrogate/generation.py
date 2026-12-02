@@ -56,9 +56,9 @@ def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
     return [*CONTEXT_COLUMNS, *WEATHER_FEATURES, *spec.variable_names, *LABEL_COLUMNS]
 
 
-def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int) -> SampleWindowSpec:
+def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year: int | None = None) -> SampleWindowSpec:
     return SampleWindowSpec(
-        city_id=city_id, year=spec.year, months=(month,),
+        city_id=city_id, year=spec.year if year is None else year, months=(month,),
         sample_days_per_month=spec.sample_days_per_month,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
         output_interval_minutes=spec.output_interval_minutes, person=spec.person,
@@ -97,9 +97,10 @@ async def generate_chunk(
     city_id: str,
     month: int,
     *,
+    year: int | None = None,
     should_cancel: Callable[[], bool] = lambda: False,
 ) -> ChunkOutput:
-    preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
+    preparation = await prepare_samples(window_spec(spec, city_id, month, year=year), require_samples=False)
     materials, rejected = sample_materials(spec)
     city = get_city(city_id)
     anchor = anchor_material(spec)
@@ -138,9 +139,9 @@ async def generate_chunk(
     )
 
 
-async def generate_anchor_chunk(spec: SurrogateDatasetCreate, city_id: str, month: int) -> AnchorOutput:
+async def generate_anchor_chunk(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year: int | None = None) -> AnchorOutput:
     """Anchors only (backfill of Stage 13/14 datasets). Same samples as generate_chunk."""
-    preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
+    preparation = await prepare_samples(window_spec(spec, city_id, month, year=year), require_samples=False)
     city = get_city(city_id)
     anchor = anchor_material(spec)
     records = [anchor_record(sample, city.id, anchor, spec) for sample in preparation.samples]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    MODEL_USES,
     SUPPORTED_BUNDLE_FORMATS,
     ScreeningCreate,
     ScreeningDetail,
@@ -21,6 +22,7 @@ from app.schemas.surrogate import (
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
 from app.services.two_node import MODEL_VERSION
+from app.services.surrogate.temporal import report_training_years, temporal_validation_passed
 
 
 def dataset_to_response(d: SurrogateDataset) -> SurrogateDatasetResponse:
@@ -32,12 +34,13 @@ def dataset_to_response(d: SurrogateDataset) -> SurrogateDatasetResponse:
         parameter_fingerprint=d.parameter_fingerprint, context_sha256=d.context_sha256,
         error_message=d.error_message, created_at=d.created_at, updated_at=d.updated_at,
         completed_at=d.completed_at,
+        years=report_training_years(None, d.spec_json),
     )
 
 
 def chunk_to_response(c: SurrogateDatasetChunk) -> SurrogateDatasetChunkResponse:
     return SurrogateDatasetChunkResponse(
-        id=c.id, city_id=c.city_id, month=c.month, status=c.status, attempt=c.attempt,
+        id=c.id, city_id=c.city_id, year=c.year, month=c.month, status=c.status, attempt=c.attempt,
         row_count=c.row_count, skipped_sample_count=len(c.skipped_json or []),
         elapsed_seconds=c.elapsed_seconds, error_message=c.error_message,
         has_anchors=c.anchor_file_path is not None,
@@ -48,7 +51,7 @@ def dataset_to_detail(d: SurrogateDataset, chunks: list[SurrogateDatasetChunk]) 
     return SurrogateDatasetDetail(
         **dataset_to_response(d).model_dump(),
         spec=SurrogateDatasetCreate.model_validate(d.spec_json),
-        chunks=[chunk_to_response(c) for c in sorted(chunks, key=lambda c: (c.city_id, c.month))],
+        chunks=[chunk_to_response(c) for c in sorted(chunks, key=lambda c: (c.city_id, c.year or 0, c.month))],
     )
 
 
@@ -84,6 +87,14 @@ def headline_mae(report_json: dict | None) -> dict[str, float]:
     return {}
 
 
+def temporal_mae(report_json: dict | None) -> dict[str, float]:
+    for split in (report_json or {}).get("splits", []):
+        if split["split"] == "leave_one_year":
+            metrics = split.get("in_domain_metrics") or split["metrics"]
+            return {m["target"]: m["mae"] for m in metrics}
+    return {}
+
+
 def model_target_mode(m: SurrogateModel) -> str:
     return (m.training_spec_json or {}).get("target_mode", "absolute")
 
@@ -99,6 +110,9 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
         target_mode=model_target_mode(m),
         accepted_uses=model_accepted_uses(m),
+        training_years=report_training_years(m.report_json, m.spec_json),
+        temporal_validated_uses=[u for u in MODEL_USES if temporal_validation_passed(m.report_json, u)],
+        temporal_mae=temporal_mae(m.report_json),
     )
 
 
@@ -112,7 +126,7 @@ def model_to_detail(m: SurrogateModel) -> SurrogateModelDetail:
         variables=spec.variables,
         base_parameters={n: variable_value(spec.base_material, n) for n in spec.variable_names},
         training_cities=report.training_cities if report else list(spec.city_ids),
-        year=spec.year, months=spec.months,
+        year=spec.year, years=list(spec.all_years), months=spec.months,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
     )
 

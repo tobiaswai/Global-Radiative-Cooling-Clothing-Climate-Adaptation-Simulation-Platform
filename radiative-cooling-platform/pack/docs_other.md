@@ -1,0 +1,803 @@
+# Docs – Other (decisions + root docs)
+
+來源：`backend/docs/`
+
+## Directory Structure
+```text
+backend/docs/decisions/0001-body-surface-area.md
+backend/docs/decisions/0002-gagge-controllers.md
+backend/docs/decisions/0003-clothing-surface-balance.md
+backend/docs/decisions/0004-material-library-provenance.md
+backend/docs/decisions/0005-solar-on-clothing-surface.md
+backend/docs/decisions/0006-shortwave-geometry-and-posture.md
+backend/docs/decisions/0007-two-band-longwave-and-requirement-search.md
+backend/docs/decisions/0008-physical-radiant-environment.md
+backend/docs/decisions/0009-physical-environment-default.md
+backend/docs/decisions/0010-two-zone-garment-longwave.md
+backend/docs/decisions/0011-physics-trained-surrogate.md
+backend/docs/decisions/0012-walking-relative-air-speed.md
+backend/docs/decisions/0013-heat-stress-outcomes-and-comparison.md
+backend/docs/decisions/0014-anchored-residual-surrogate.md
+backend/docs/decisions/0015-surrogate-screening-and-warm-start.md
+backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md
+backend/docs/decisions/0017-assumption-robustness-studies.md
+backend/docs/decisions/0018-surrogate-climate-atlas.md
+backend/docs/environment-assumptions.md
+backend/docs/model-parameters.md
+```
+
+---
+
+## Source Code
+
+### File: `backend/docs/decisions/0001-body-surface-area.md`
+```markdown
+# ADR 0001: body_surface_area_m2 is currently informational — RESOLVED (Stage 3)
+
+Finding (Stage 2): heat capacities were fixed per m^2 (245 + 35 kJ/(m^2 K)), so
+`PersonInput.body_surface_area_m2` had no effect and the lumped value was
+about 2x the Gagge two-node value for 70 kg / 1.8 m^2.
+
+Resolution (Stage 3, PR-1): `PersonInput.body_mass_kg` (default 70) added.
+C_core = m c_p (1 - alpha) / A_D, C_skin = m c_p alpha / A_D with
+c_p = 3490 J/(kg K) and alpha = 0.1 (Gagge 1986). Default person gives
+135.7 kJ/(m^2 K), matching the reference model. alpha is kept constant
+(Gagge varies it with skin blood flow) so node capacities are state-independent
+and the energy diagnostics stay exact. `test_body_surface_area_participates`
+xfail removed; both fields are now covered by test_parameter_participation.
+```
+
+### File: `backend/docs/decisions/0002-gagge-controllers.md`
+```markdown
+# ADR 0002: adopt the Gagge (1986) thermoregulatory controllers
+
+Context: the prototype used separate linear gains for sweating and skin blood
+flow (170/200 g/(h m^2 K), 75/20 kg/(h m^2 K)) marked `assumed`. A transient
+comparison with the reference cannot separate controller differences from
+clothing/radiation differences while these remain arbitrary.
+
+Decision: use the controllers of Gagge, Fobelets & Berglund (1986) as
+implemented in the ASHRAE 55 SET reference procedure:
+- m_rsw = 170 * WSIG_body * exp(WSIG_sk / 10.7), <= 500 g/(h m^2)
+- SKBF  = (6.3 + 120 * WSIG_cr) / (1 + 0.5 * CSIG_sk), clamped [0.5, 90]
+- w     = min(0.06 + 0.94 E_rsw / E_max, w_max), w_max = 0.59 v^-0.08 (clothed)
+- M_shiv = 19.4 * CSIG_sk * CSIG_cr
+All constants are `literature`. The platform's contribution is the clothing
+optical/radiative model, not thermoregulation.
+
+Known difference kept: when w is capped, the reference sets
+E_skin = (0.06 + w_max) E_max; the prototype uses E_skin = w_max E_max.
+```
+
+### File: `backend/docs/decisions/0003-clothing-surface-balance.md`
+```markdown
+# ADR 0003: explicit clothing surface temperature; solar stays on the skin node
+
+Decision: solve (T_sk - T_cl)/R_cl = f_cl [h_c (T_cl - T_a) + eps sigma (T_cl^4 - T_env^4)]
+each evaluation (Newton, monotone). f_cl = material value or 1 + 0.15 clo, and
+also enters Re,a = 1/(LR f_cl h_c). The `assumed` linearised h_r is removed.
+T_cl is exported (`clothing_surface_temperature_c`) because it governs the net
+sky radiation of a radiative-cooling garment.
+
+Kept simplification: absorbed solar is still deposited on the skin via
+`absorbed_solar_to_body_fraction` and does not enter the surface balance.
+Moving it to the surface would remove a MaterialInput field and a DB column
+and requires spectral data; scheduled for Stage 4. Recorded in
+`assumptions_applied` of every result.
+
+Effective radiation area (added after the first Stage 3 benchmark run): the
+surface balance and both longwave terms are scaled by A_r/A_D = 0.73
+(Fanger 1970, standing). Without it the prototype exchanged ~37 % more
+longwave radiation than the reference, which appeared as a +0.30 K core bias
+after 60 min in the default benchmark scenario (T_mrt = 45 C > T_cl).
+```
+
+### File: `backend/docs/decisions/0004-material-library-provenance.md`
+```markdown
+# ADR 0004: material library references are resolved server-side and verified
+
+Context: `MaterialInput.material_version_id` existed since Stage 2 but had no
+effect; any client could claim a version while sending different numbers.
+
+Decision (Stage 4, PR-4):
+- Resolution happens once at the API boundary (`services/material_resolution`).
+  Omitted physical fields are hydrated from the immutable version; supplied
+  fields must match (rel/abs 1e-9) or the request fails with
+  `MATERIAL_PARAMETER_CONFLICT`. Provenance fields are hydrated when omitted.
+- The resolved request is what is persisted; workers never touch the library.
+- `simulation_jobs` / `global_batch_jobs` record the version ids (FK, SET NULL)
+  so a material version can list the simulations that used it.
+- Every stored version must be a valid `MaterialInput`: write bounds and DB
+  CHECK constraints now mirror the input schema.
+
+Not changed: physics, `MODEL_PARAMETER_SET_VERSION` (3.0.0), golden fixture.
+```
+
+### File: `backend/docs/decisions/0005-solar-on-clothing-surface.md`
+```markdown
+# ADR 0005: absorbed solar enters the clothing surface balance
+
+Context: since Stage 0 the solar radiation absorbed by the textile was
+deposited on the skin node scaled by `absorbed_solar_to_body_fraction` (0.35,
+`assumed`). ADR 0003 deferred moving it to the surface to Stage 4; Stage 4
+did not do it.
+
+Decision (Stage 5):
+- The surface balance gains a source term:
+  (T_sk - T_cl)/R_cl + S_abs = f_cl [h_c (T_cl - T_a) + (A_r/A_D) eps sigma (T_cl^4 - T_env^4)],
+  S_abs = alpha_sol * I_body per unit A_D. The residual stays strictly
+  decreasing and concave, so the Newton solver is unchanged.
+- Solar transmitted through the textile (tau_sol * I_body) is deposited on
+  the skin node (skin shortwave reflectance neglected; first-order).
+- `TimeSeriesPoint.absorbed_solar_w_m2` now means "solar entering the
+  clothing-body system" (= S_abs + S_trans). The skin storage equation keeps
+  its form, so the energy diagnostics are unchanged.
+- `absorbed_solar_to_body_fraction` is DEPRECATED: kept in MaterialInput,
+  MaterialVersionCreate and the DB column so stored requests and versions
+  keep loading; removed from MATERIAL_PHYSICAL_FIELD_ORDER, the field
+  manifest, the participation test and library-conflict verification.
+  Provenance keys naming it are still accepted.
+
+Consequence: the share of absorbed solar that reaches the skin is now an
+outcome (higher with low wind and dark textiles, lower with high wind), not a
+fixed 35 %. Removes one `assumed` model input.
+```
+
+### File: `backend/docs/decisions/0006-shortwave-geometry-and-posture.md`
+```markdown
+# ADR 0006: beam/diffuse split for body-incident shortwave; posture
+
+Context: ERA5 supplies GHI, DNI, DHI. Stages 0-4 used GHI only and applied
+the projected area factor f_p (a beam quantity) to it, which is geometrically
+inconsistent. A_r/A_D was fixed at the standing value.
+
+Decision (Stage 5):
+- I_body = f_p * DNI + 0.5 f_eff F_sky DHI + 0.5 f_eff rho_g GHI
+  (ASHRAE 55-2020 Appendix C geometry; measured DHI instead of 0.2 I_dir;
+  sky view factor limits the sky-diffuse term; f_bes = 1).
+- Fallback without DNI/DHI: I_body = f_p * GHI (legacy). Recorded in
+  `assumptions_applied`. `EnvironmentInput` rejects a partial split.
+- `EnvironmentAssumptions.ground_albedo` (0.2, assumed) feeds the reflected term.
+- `PersonInput.position` in {standing, sitting} selects
+  `effective_radiation_area_ratio_{standing,sitting}` (0.73 / 0.70) for both
+  longwave exchange and the diffuse shortwave terms. The Gagge reference and
+  library receive the same posture.
+
+Not done (Stage 6): f_p as a function of solar altitude and posture
+(ASHRAE 55 Table C-1; requires solar position from lat/lon/time, which the
+weather series already carries); f_bes < 1 for partial shade; spectral
+weighting of rho_sol / eps_IR from uploaded spectra.
+
+MODEL_PARAMETER_SET_VERSION 3.0.0 -> 4.0.0; MODEL_VERSION 0.5.0 -> 0.6.0.
+```
+
+### File: `backend/docs/decisions/0007-two-band-longwave-and-requirement-search.md`
+```markdown
+# ADR 0007: two-band longwave exchange; feasibility-first requirement search
+
+## Context
+Stage 9 acceptance runs (docs/acceptance/stage-optimization):
+1. Dubai July: the optimum sat at eps = 0.5 (lower bound); with eps in
+   [0.05, 0.99], eps = 0.05 lowered peak core by ~0.1 K. A single broadband
+   eps cannot represent a selective emitter, and the default
+   T_mrt = T_air + min(15, 0.012 GHI) makes the non-sky hemisphere hotter
+   than the clothing surface.
+2. Guangzhou August: skin_exceedance_fraction stayed 0.93-0.97 over the
+   whole design space; the time-fraction metric has no gradient there.
+3. Lhasa: 41 % of map cells tied at 0; the reported "best" was the baseline.
+4. A 39.5 C objective with tol = 1e-3 converged after one generation.
+
+## Decision
+Physics
+- MaterialInput.infrared_emissivity is the broadband value Planck-weighted at
+  emissivity_reference_temperature (305 K). Optional infrared_emissivity_window
+  is eps_W in 8-13 um; eps_N follows from
+  F_W eps_W + (1 - F_W) eps_N = eps.
+- Selective path: emission and absorption are split into window and
+  out-of-window bands. Outside the window the sky is opaque at T_air; inside
+  it eps_sky,W is chosen so the broadband sky radiance equals sigma T_sky^4 of
+  the configured sky method. Surroundings (1 - F_sky) are blackbodies at T_mrt.
+- Gray materials keep the Stage 6 code path: trajectories unchanged.
+- Skin emission through tau_IR stays gray (first order).
+Search
+- New metrics skin/core_excess_degree_hours (exact integral of
+  max(0, T - threshold)).
+- Constraints normalised by per-metric scales; feasible points always rank
+  above infeasible ones; objective normalised against the baseline; DE uses
+  tol = 0, atol = convergence_tolerance.
+- material_demand objective and tie-breaker; per-variable demand_direction.
+- Requirement readings are least-demanding feasible values (no monotonicity
+  assumption); backend emits warnings and a sensitivity table.
+
+## Consequences
+- MODEL_PARAMETER_SET_VERSION 4.0.0 -> 5.0.0 (four constants);
+  MODEL_VERSION 0.7.0 -> 0.8.0. Fingerprint changes; gray trajectories do not.
+- Stage 9 checkpoints become non-resumable (model_version differs).
+- Results that favour low eps or low eps_N under air_plus_solar_linear must be
+  repeated with equal_to_air before being reported (experiment G).
+
+## Not done
+Solar spectral weighting (needs ASTM G173), angle-dependent f_p,
+sky emissivity from cloud cover, multi-objective search.
+```
+
+### File: `backend/docs/decisions/0008-physical-radiant-environment.md`
+```markdown
+# ADR 0008: physical sky and ground temperatures
+
+## Context
+Since Stage 5 the body-incident shortwave (beam, sky diffuse, ground reflected)
+is computed explicitly. The legacy rule T_mrt = T_air + min(15 K, 0.012 GHI)
+still raises the longwave temperature of the non-sky view with GHI, so the
+sun is counted twice and the surroundings act as a hot longwave source.
+Stage 10 experiment G was designed to expose the consequence: optimizers
+favour low (out-of-window) emissivity in Dubai.
+
+## Decision
+New, opt-in methods using ERA5 variables available from Open-Meteo:
+- sky_temperature_method = brutsaert_cloud:
+  eps = c + (1 - c) 1.24 (e_a[hPa]/T_a[K])^(1/7), T_sky = eps^(1/4) T_a,
+  c = ERA5 total cloud cover. Consistent with ADR 0007: overcast -> T_sky = T_air.
+- mean_radiant_temperature_method = ground_energy_balance: the non-sky view is
+  the ground surface at the root of
+  (1 - rho_g) GHI + eps_g sigma T_sky^4 = eps_g sigma T_g^4 + h_g (T_g - T_a) + K (T_g - T_soil),
+  h_g = 2.8 + 3.0 v (Watmuff 1977), T_soil = ERA5 0-7 cm layer.
+- Extra Open-Meteo variables are requested only when these methods are active;
+  default requests, caches and payload hashes are byte-identical.
+- Time series record the sky and surroundings temperatures used.
+
+## Consequences
+- MODEL_PARAMETER_SET_VERSION 6.0.0 (4 constants), MODEL_VERSION 0.9.0.
+  Default trajectories unchanged; fingerprints and checkpoint request hashes change.
+- Defaults are NOT switched. Switching is a Stage 12 decision gated by experiment K.
+
+## Limitations
+- Steady ground balance: no thermal inertia beyond the 0-7 cm layer, so the
+  afternoon peak is reached too early and the evening ground is too cool.
+- K (surface-soil conductance) is assumed; experiment K4 quantifies its effect.
+- Horizontal open ground only; walls, shading and urban canyons are not modelled.
+- Using ERA5 total cloud cover as the Crawford-Duchon cloud fraction is an approximation.
+```
+
+### File: `backend/docs/decisions/0009-physical-environment-default.md`
+```markdown
+# ADR 0009: physical radiant environment becomes the default
+
+## Context
+Stage 11 (ADR 0008) added opt-in physical sky and ground temperatures and gated a
+default switch on experiment K. K1 passed in all three cities; K4 showed the
+material conclusions do not depend on the unmeasured surface-soil conductance;
+K5 showed annual skin improvement changes by ~0.03 C in Dubai and Guangzhou.
+The legacy rule counts the sun twice (ADR 0008) and has no remaining advantage.
+
+## Decision
+- EnvironmentAssumptions() defaults to ground_energy_balance + brutsaert_cloud.
+- Named presets: open_ground_physical (= default) and legacy_stage1.
+- Stored request_json without environment_assumptions (pre-Stage 2) is loaded
+  with legacy_stage1 through services.stored_requests; payloads with explicit
+  assumptions (Stage 2+) keep them.
+- Golden fixture pinned to legacy_stage1; its temperatures must not change.
+
+## Consequences
+- Default requests fetch cloud_cover and soil_temperature_0_to_7cm: new cache
+  entries and payload hashes for default runs; samples with missing values are
+  skipped as WEATHER_MISSING_VARIABLE.
+- Tests on synthetic weather must pin legacy_stage1 or provide the variables.
+- API clients that omit environment_assumptions get different results.
+
+## Amendment (Stage 17)
+U2 shows that the window emissivity optimum flips with the soil conductance (K = 5 vs 40). Its
+full-range effect is about twice the robustness "flat" threshold, so the conclusion of K4 is restricted
+to ρ and ε_N. ε_W recommendations under the physical environment must be reported with the soil sweep.
+```
+
+### File: `backend/docs/decisions/0010-two-zone-garment-longwave.md`
+```markdown
+# ADR 0010: sky-facing and ground-facing garment zones
+
+## Context
+Under the physical environment the ground can be 10-20 K warmer than the air
+(K1), and optimisers choose low emissivity (K2-K4) even though high emissivity
+is what radiates to the sky. A uniform garment must compromise (K3: eps_W 0.5).
+
+## Decision
+- Optional MaterialInput.infrared_emissivity_ground_facing (gray). None -> the
+  Stage 11 code path, bit-identical.
+- Zone areas F and 1 - F (F = sky view factor); sky views F + s(1 - F) and
+  F(1 - s), s = zone_view_separation in [0, 1], default 0.5 (assumed).
+  The area-weighted sky view equals F for every s.
+- Sky-facing zone: existing gray or selective optics. Ground-facing zone: gray.
+- One clothing surface temperature shared by both zones; skin emission
+  transmitted through the textile sees the body-average field.
+- Optimisation variable infrared_emissivity_ground_facing (demand: decreasing).
+
+## Consequences
+- MODEL_VERSION 0.10.0; parameter registry unchanged (6.0.0).
+- s = 0 makes the two zones indistinguishable (area-weighted emissivity only).
+
+## Limitations
+- Shared surface temperature: in reality the ground-facing zone can be warmer
+  than the sky-facing one; the benefit of a low eps_g is therefore uncertain
+  in both directions and should be read as a first-order estimate.
+- Zone areas tied to F is an idealisation of an open site and a standing person.
+- s is not measured; results are reported as a sweep (experiment L2).
+- The ground-facing zone has the same solar optics as the rest of the garment.
+```
+
+### File: `backend/docs/decisions/0011-physics-trained-surrogate.md`
+```markdown
+# ADR 0011: physics-trained surrogate models
+
+## Context
+Brief section 4.5: global multi-city x multi-material evaluation is too slow for
+interactive sweeps (~0.05-0.1 s per 2 h simulation). The physics engine stays the
+source of truth; a surrogate only accelerates exploration.
+
+## Decision
+Dataset
+- Unit: (city, sample day, exposure window, material). Weather days come from the
+  same weighted sampling as optimization (3 days/month default); materials are a
+  scrambled Sobol sample (power of two) over declared decision-variable ranges,
+  shared across all weather samples (crossed design). Impossible garments are dropped.
+- Fixed per dataset ("context", hashed as context_sha256): start hour, duration,
+  output interval, thresholds, person, control garment, fixed fields of the base
+  garment, environment assumptions, variable ranges. A model is only valid in its context.
+- Features: exposure-window means/maxima of the *derived* environment (air T, RH,
+  vapour pressure, body-height wind, GHI, DNI, DHI, modelled T_sky and T_surround)
+  plus the material variables. No city id or latitude: the model must generalise
+  through weather, which leave-one-city validation tests.
+- Labels: the nine EvaluationMetrics of the candidate vs the control (compute_metrics).
+- Generation is chunked by (city, month), written as Parquet with SHA-256, and
+  stamped with MODEL_VERSION and parameter_fingerprint.
+
+Model
+- scikit-learn HistGradientBoostingRegressor per target: squared-error point model
+  plus quantile models (default 0.1 / 0.9), widened by split-conformal calibration
+  (CQR) on ~25 % held-out training cities; lower <= point <= upper enforced.
+- Validation: grouped k-fold by (city, day), leave-one-city, leave-one-season
+  (hemisphere-adjusted). Acceptance requires, for leave-one-city and leave-one-season,
+  MAE <= per-target threshold and interval coverage >= 0.75 (nominal 0.80).
+- Artifacts: joblib bundle with checksum, feature ranges, context and provenance.
+
+Inference
+- Surrogate output is used ("source = surrogate") only if the model is accepted,
+  not stale (same MODEL_VERSION and parameter_fingerprint) and every feature lies
+  inside the training range. Otherwise the request falls back to physics
+  (bounded per request) or reports "none".
+
+## Consequences
+- Any physics change invalidates datasets and models automatically (stale flag).
+- Reported conclusions and final material recommendations use physics results.
+
+## Limitations
+- Domain check is a per-feature box, not a density estimate; joint extrapolation
+  inside the box is possible and is quantified only by the validation splits.
+- Conformal calibration assumes held-out cities are exchangeable with new cities;
+  coverage for cities far outside the training climate is not guaranteed.
+- Chunk tasks rely on Celery redelivery (acks_late), not leases; a chunk running longer
+  than the broker visibility timeout can be computed twice (results are identical).
+- joblib artifacts are pickles: only load artifacts produced by this server.
+
+## Amendment (Stage 14)
+- Bug fix: Stage 13 refitted the deployed estimators without calibration groups, so
+  every bundle had a conformal margin of 0 while CV reports were calibrated. Fixed;
+  bundle format 2; format-1 models are marked not accepted by migration c3f5a8d1e924.
+- Feature sets: `base` (Stage 13) and `physics_informed` (default), which adds incident
+  and absorbed solar proxies and sky / ground longwave exchange proxies computed from
+  window means and per-material quantities. The domain box still covers weather
+  features and variable bounds only.
+- Temporal hold-out is judged on in-domain rows (out-of-domain rows go to physics);
+  the out-of-domain share per feature is reported.
+- Stuck chunks (running > SURROGATE_CHUNK_TIMEOUT_SECONDS) are re-queued up to
+  SURROGATE_CHUNK_MAX_ATTEMPTS; stuck training runs are failed by surrogate.reap_stuck.
+
+## Amendment (Stage 15)
+- Anchored-residual targets (ADR 0014) are the recommended mode; absolute models remain
+  supported. Bundle format 3; formats 2 and 3 are loadable.
+- Automatic model selection (`/predict` without `model_id`) excludes models of another
+  MODEL_VERSION.
+- Surrogate uses beyond sweeps (screening, DE warm start) are specified in ADR 0015.
+
+## Amendment (Stage 16)
+Acceptance is judged on in-domain rows of each fold and split into prediction and
+ranking uses (ADR 0016). The domain check adds a joint context-distance test (bundle format 4).
+
+## Amendment (Stage 18)
+Global quick-look queries use a precomputed atlas context (ADR 0018); its city values are trusted only
+under the prediction acceptance of ADR 0016 and are verified against global batches by physics.
+```
+
+### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
+```markdown
+# ADR 0012: walking speed enters the relative air speed
+
+## Context
+The project brief asks for street-walking scenarios (e.g. two hours in Dubai).
+Until Stage 12 only `met` described activity; the body saw the ambient wind only,
+although walking at 1.1 m/s in still air roughly triples h_c relative to 3.1 W/(m^2 K).
+
+## Decision
+- `PersonInput.walking_speed_m_s` (default 0, <= 2.5 m/s).
+- Relative air speed v_rel = sqrt(v_wind^2 + v_walk^2): the RMS relative speed for a
+  walking direction uniformly distributed against the wind. It replaces the wind in
+  h_c, Re,a (through h_c) and w_max. The ground balance keeps the ambient wind.
+- Activity presets (standing, slow/moderate/brisk walk) set met and walking speed
+  together; values from ISO 8996:2004 Annex B (to be verified against the standard).
+- Zero walking returns the wind speed exactly, so existing results are bit-identical.
+
+## Consequences
+- MODEL_VERSION 0.11.0; parameter registry unchanged (6.0.0 after the Stage 13 version fix).
+- Checkpoints of earlier versions are not resumable (model_version differs).
+- Must precede the surrogate dataset (ADR 0011).
+
+## Limitations
+- Clothing pumping (reduced insulation and evaporative resistance when walking),
+  body-segment swing and solar-geometry changes with heading are not modelled.
+- A fixed heading against the wind would give |v_wind - v_walk|; the RMS form is a
+  direction-averaged approximation.
+```
+
+### File: `backend/docs/decisions/0013-heat-stress-outcomes-and-comparison.md`
+```markdown
+# ADR 0013: heat-stress outcomes in global batches; batch comparison
+
+## Context
+The adaptation rate is the share of exposure-eligible days on which mean skin cooling
+exceeds a threshold. It says nothing about how much heat stress remains with or without
+the garment, and Stage 12 showed that conclusions depend on environment assumptions
+that are not measured. Readers need (a) a dose-like outcome and (b) a way to see how
+city-level results move when one assumption changes.
+
+## Decision
+- Per sample, for control and RC garments: skin and core excess degree-hours above
+  `skin_threshold_c` / `core_threshold_c` (exact piecewise-linear integral, same as the
+  optimization metrics) and peak core temperature.
+- Month: weight-day sums; city: totals, avoided = control - RC, reduction percent and
+  weighted days with peak core above the threshold.
+- All sampled days count, not only exposure-eligible ones: heat stress is an outcome.
+- Thresholds are request fields (defaults 35 C / 38 C) and part of the checkpoint request hash.
+- Comparison of 2-6 batches: common completed cities, deltas against a baseline,
+  Spearman rank agreement of cities per metric, and the list of request fields that differ.
+- "Duplicate & edit" clones a stored request so a single assumption can be varied.
+
+## Consequences
+- Physics unchanged; MODEL_VERSION unchanged; golden fixture unchanged.
+- Checkpoints written before Stage 14 are not resumable (request hash differs) and
+  results stored before Stage 14 have no heat_stress block.
+
+## Limitations
+- Thresholds are not clinical or occupational limits.
+- Degree-hours refer to one configured daily exposure, not to a real person's year.
+- Representative-day weights spread one sample over up to ~10 days; daily resolution
+  is needed for event-level statements.
+- Spearman with fewer than ~8 common cities is noisy; it is shown, not used for decisions.
+```
+
+### File: `backend/docs/decisions/0014-anchored-residual-surrogate.md`
+```markdown
+# ADR 0014: anchored-residual surrogate targets
+
+## Context
+Stage 14 P2 failed on the 2022 hold-out: `mean_skin_cooling_c` in-domain MAE 0.087
+(limit 0.075) for both feature sets; physics-informed features made coverage of
+`skin_excess_degree_hours` and MAE of `peak_core_temperature_c` worse. The error is
+in the absolute level of each sample day: window means of the weather cannot describe
+the 2 h transient, the initial state and the timing within the window. Adding
+material x weather interaction features does not address that.
+
+## Decision
+- For every weather sample day the physics engine simulates the base garment (every
+  decision variable at its base value) in addition to the control. Its nine metrics
+  are the day's "anchor" (`anchor_<metric>`), stored per chunk in
+  `anchors-<city>-<month>.parquet` (SHA-256 in the chunk row).
+- `target_mode = anchored_residual`: models learn y(material) - y(anchor) with the
+  anchors as extra features; predictions add the anchor back. Validation and
+  acceptance are always reported on the absolute metric.
+- The domain box includes the anchors. Inference computes control and anchor once per
+  (model, weather window) and caches them (LRU, 64 entries).
+- Existing datasets are backfilled (`POST /surrogate/datasets/{id}/backfill-anchors`);
+  backfill refuses chunks whose weather payload hash changed since generation.
+- Bundle format 3 (adds `target_mode`); format 2 bundles remain loadable.
+- `target_mode = absolute` keeps the Stage 13/14 behaviour.
+
+## Consequences
+- Physics, MODEL_VERSION and the golden fixture are unchanged.
+- Dataset cost: + 1 simulation per sample day (< 0.2 % for 512 materials).
+- Each anchored prediction for a new weather window costs 2 physics simulations
+  (~0.1-0.2 s) before the surrogate answers; repeated sweeps of the same window are cached.
+
+## Limitations
+- The surrogate is no longer physics-free at inference time; this is intended (brief 4.5:
+  the surrogate does not replace physics).
+- The residual still has to generalise across materials far from the base garment; large
+  material distances keep their error.
+- The anchor fixes the base garment of the model context; models are not transferable to
+  a different base garment.
+```
+
+### File: `backend/docs/decisions/0015-surrogate-screening-and-warm-start.md`
+```markdown
+# ADR 0015: surrogate screening with physics verification; surrogate warm start
+
+## Context
+Brief 4.5 names two uses beyond interactive sweeps: coarse ranking of large material
+spaces with physics refinement of the candidates, and a low-cost evaluator in the
+optimizer with physics near the optimum. Both must keep physics as the source of
+reported results.
+
+## Decision
+Screening (`surrogate_screenings`, `POST /surrogate/screenings`)
+- Requires an accepted, current model; cities, months, year, Sobol material count
+  (power of two) and narrower variable ranges are chosen per screening.
+- Days outside the training box are excluded from ranking and verification
+  (`SURROGATE_OUT_OF_DOMAIN`). Aggregation: weighted mean over days, max for peaks
+  (same rule as `compute_metrics`).
+- Ranking is feasibility-first with normalised violations; `pessimistic` uses the
+  unfavourable bound of each interval, `point` the point prediction.
+- Physics verifies the top-k, a seeded random audit set (to measure error outside the
+  top-k) and the base garment. The recommendation is physics rank 1 among verified
+  candidates. Reported: top-k Spearman, top-1 confirmation, audit MAE and coverage,
+  and physics simulations used vs the full-physics equivalent.
+
+Warm start (`OptimizationCreate.initialization = surrogate`)
+- The model context must equal the optimization request (person, garments, window,
+  thresholds, environment, variable ranges inside the model's, metrics are targets);
+  otherwise 422 `SURROGATE_CONTEXT_MISMATCH`.
+- `surrogate_candidate_count` Sobol points are ranked with the same scalarisation as DE;
+  the best `surrogate_init_fraction` of the population is taken from them, the rest is
+  Latin hypercube. Model variables the optimization does not vary take the value of the
+  actual candidate garment.
+- DE evaluates every member with physics; the result records the initialization and the
+  physics value of the surrogate's predicted best. Any failure falls back to Latin
+  hypercube with a warning.
+
+## Consequences
+- No physics change. Optimization results stay physics results; only search efficiency
+  changes. Screening recommendations are physics results of verified candidates.
+
+## Limitations
+- Aggregated intervals are weighted means of per-day intervals, not calibrated intervals
+  of the aggregate.
+- A material that the surrogate ranks far below the top-k is never verified; the audit
+  set bounds, but does not eliminate, that risk.
+- Warm start helps only when the surrogate's optimum region overlaps the physics optimum;
+  Q5 measures it.
+- The surrogate is not used inside the DE loop (no surrogate-only generations); this would
+  be the next step if Q5 shows the warm start is reliable.
+```
+
+### File: `backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md`
+```markdown
+# ADR 0016: domain-aware cross-validation and use-specific surrogate acceptance
+
+## Context
+Stage 15 M3 models passed the 2022 temporal hold-out (Q3) but were REJECTED by
+leave-one-city: mean_skin_cooling_c MAE 0.103-0.107 (limit 0.05), dominated by Lhasa
+(0.80-0.82; other cities 0.04-0.09). Rejected models cannot be used for screening or
+warm start, so Q4/Q5 were blocked. Two flaws:
+1. Acceptance counted rows that production would never serve: in production, rows
+   outside the training domain go to physics (ADR 0011); cross-validation ignored that.
+2. One criterion (absolute MAE) was applied to two different uses. Screening and warm
+   start only need the within-day order of materials, and their results are always
+   physics-verified (ADR 0015).
+The per-feature box also misses joint extrapolation (ADR 0011 limitation).
+
+## Decision
+- Context domain: nearest-neighbour distance in a robustly scaled space (median/IQR) of
+  day-level context (weather features; anchors for anchored models). Radius = q-quantile
+  (default 0.95) of training days' distance to the nearest day of another city. Used with
+  the box in /predict, screening and warm start. Stored in bundle format 4.
+- Cross-validation: for leave-one-city and leave-one-season, each fold marks test rows
+  inside the fold's own training domain. Reports all-row and in-domain metrics, the
+  in-domain share overall and per held-out group, and within-day ranking metrics.
+- Uses, each with its own checks per acceptance split and target:
+  - prediction (trusted interactive values): in-domain MAE <= unchanged threshold,
+    coverage >= 0.75, in-domain share >= 0.5.
+  - ranking (screening, warm start): in-domain mean top-1 regret <= regret_factor x MAE
+    threshold (default 1.0), median within-day Spearman >= 0.8, coverage >= 0.75,
+    in-domain share >= 0.5.
+- `accepted` == accepted for prediction (backward compatible). New `accepted_uses`.
+  Screening and warm start require ranking (prediction implies ranking). /predict trusts
+  only prediction. Models trained before Stage 16 are backfilled as ["prediction"] or [].
+- Thresholds of ADR 0011 are not lowered. `acceptance_basis = "all"` reproduces the
+  Stage 15 rule.
+
+## Consequences
+- No physics change; MODEL_VERSION and the golden fixture unchanged.
+- An accepted model can serve fewer weather windows than before (joint check); those
+  windows go to physics, which is reported as context_distance.
+- Extreme climates absent from training (e.g. Lhasa when held out) are excluded rather
+  than accepted with large error; the per-group in-domain share makes this visible.
+
+## Limitations
+- The radius is relative to training-city spacing; with few cities it is coarse.
+- In-domain acceptance shifts the burden to physics fallback; a model can pass while
+  serving only part of the space. The share gate bounds this; the share is reported.
+- Ranking metrics are per sample day; aggregated multi-day ranking (screening) is
+  verified by physics, not by these metrics.
+- Top-1 regret uses the training material distribution, not the screening one.
+```
+
+### File: `backend/docs/decisions/0017-assumption-robustness-studies.md`
+```markdown
+# ADR 0017: robustness of inverse-design conclusions to modelling assumptions
+
+## Context
+Brief 4.2 and 4.4 require that optimisation conclusions are checked against the
+environment model. Stage 10-12 showed they can flip: under the legacy MRT proxy a
+low infrared emissivity is favoured (ADR 0008), under the physical environment the
+effect of ε depends on the ground temperature (S11-F3 "worsens"). Stage 14 compares
+global batches, but optimizations under different assumptions were only compared by
+hand from optimization-summary.md.
+
+## Decision
+- A robustness study = one OptimizationCreate (base) + 2-8 variants. A variant only
+  overrides EnvironmentAssumptions fields and/or PersonInput fields; everything else is
+  shared. Each variant is an ordinary optimization job (lease, cancel, reaper unchanged),
+  linked by robustness_study_id / variant_key.
+- Initialization must be Latin hypercube: a surrogate is valid only in its own context
+  (ADR 0015) and the variants change that context.
+- Aggregation when all children are terminal (robustness.advance, beat safety net):
+  * verdict agreement;
+  * best parameters per variant; stable if spread <= tolerance x search range (default 0.1);
+  * effect direction: sign of the sensitivity of the map metric to each variable at each
+    variant's optimum (|effect| < 1 % of the metric scale = flat); "mixed" means the
+    material recommendation for that variable reverses with the assumptions;
+  * requirement envelope: most demanding of the per-variant least-demanding feasible readings;
+  * cross-evaluation (physics): every variant's optimum and the baseline garment are simulated
+    under every variant. Regret = (objective - best feasible objective under the variant) /
+    metric scale. Robust design: feasible in every variant with minimal worst-case regret
+    (ties -> lower material demand); otherwise minimal worst-case violation.
+- The diagonal of the cross-evaluation must reproduce each child's optimum (determinism check).
+
+## Consequences
+- No physics change; MODEL_VERSION, parameter set and golden fixture unchanged.
+- Cost = sum of the child optimizations + K (K + 1) x samples cross-evaluation simulations.
+
+## Limitations
+- Variants are a designed set, not a probability distribution; "robust" means robust
+  across the listed variants only.
+- Robust design candidates are limited to the K optima and the baseline; a better
+  compromise design may exist between them (min-max optimisation is not run).
+- Requirement maps are anchored at each variant's own optimum, so the envelope mixes
+  maps with different fixed parameters (reported as a warning).
+- City, months and garments are not varied; climate robustness is covered by global batches.
+```
+
+### File: `backend/docs/decisions/0018-surrogate-climate-atlas.md`
+```markdown
+# ADR 0018: surrogate climate atlas
+
+## Context
+Brief 4.5 promises near-real-time prediction of a garment's performance across global climates.
+/predict serves one city and day; screening returns a recommended material, not a map; global
+batches are pure physics (minutes to hours). Anchored models (ADR 0014) need two physics runs per
+weather day before answering, which makes naive global queries slow. Those runs depend only on the
+model context and the weather day, never on the queried material.
+
+## Decision
+- An atlas = one surrogate model + cities + contiguous months of one year + sampling and exposure
+  rules. Building it runs, per sample day, the control garment, the anchor (anchored models), the
+  weather features, the domain check (box + context distance, ADR 0016), the exposure statistics
+  (identical to global batches) and the control skin excess degree-hours. Stored as Parquet + SHA-256.
+- A query (1-8 materials) is surrogate-only: rows = in-domain days x materials. Aggregation is the
+  global-batch rule: weight-day mean of mean skin cooling over exposure-eligible days, adaptation rate
+  = eligible weight with cooling >= minimum / eligible weight, skin DH avoided = sum over all days of
+  weight x (control - RC). Out-of-domain days are excluded; the DH sum is scaled to all days and
+  flagged "extrapolated".
+- City source: "surrogate" only if the model is accepted for prediction, not stale, and the in-domain
+  weight share >= minimum_in_domain_share (default 0.8); otherwise "physics_required". Models accepted
+  only for ranking may build atlases; their values are indicative and only within-city ranks of
+  materials are meaningful.
+- Verification: one click creates a global batch with exactly the atlas context. Comparison per
+  city; acceptance: annual mean skin cooling MAE <= 1.5 x the model's MAE threshold and city Spearman
+  >= 0.8 (>= 3 cities), adaptation-rate MAE <= 10 percentage points. DH avoided is reported, not gated.
+
+## Consequences
+- No physics change; MODEL_VERSION, parameter set and golden fixture unchanged.
+- Build cost = (1 or 2) x sample days physics simulations; query cost is pure inference.
+- An atlas is bound to its model and MODEL_VERSION; a stale atlas refuses queries (409).
+
+## Limitations
+- Aggregated intervals are weighted means of per-day intervals, not calibrated intervals.
+- Representative-day sampling (3 days/month) as in global batches; no event-level statements.
+- Cities with low in-domain share (e.g. Lhasa) are reported as physics_required, not predicted.
+- Equality with global batches holds for the same year, months, sampling and exposure rules only.
+```
+
+### File: `backend/docs/environment-assumptions.md`
+```markdown
+# Environment assumptions (Stage 12 defaults, ADR 0009)
+
+ERA5 via Open-Meteo supplies air temperature, RH, 10 m wind, GHI, DNI, DHI and,
+for the default physical environment, total cloud cover and 0-7 cm soil temperature.
+`app/services/environment_model.py` derives the remaining boundary conditions from
+`EnvironmentAssumptions`, which is stored with every request and echoed in every result.
+
+| field | default | controls | status |
+|---|---|---|---|
+| mean_radiant_temperature_method | ground_energy_balance | non-sky longwave temperature = ground surface balance | ADR 0008 |
+| sky_temperature_method | brutsaert_cloud | T_sky from Brutsaert + ERA5 cloud cover | ADR 0008 |
+| ground_emissivity | 0.95 | ground longwave emissivity | assumed |
+| ground_soil_conductance_w_m2k | 15 | surface - 0-7 cm soil coupling | assumed |
+| ground_albedo | 0.2 | reflected shortwave on body and ground absorption | assumed |
+| sky_view_factor | 0.5 | sky share of the view; zone areas of two-zone garments | assumed |
+| zone_view_separation | 0.5 | hemisphere separation of two-zone garments | assumed (ADR 0010) |
+| wind_speed_scaling_factor | 1.0 | 10 m wind -> body height | assumed |
+| radiation_time_convention | instantaneous_linear | hourly irradiance interpolation | approximation |
+
+Presets: `open_ground_physical` (default) and `legacy_stage1`
+(air_plus_solar_linear + humidity_offset). Requests stored without
+`environment_assumptions` are loaded as `legacy_stage1`.
+
+Walking (Stage 13, ADR 0012) changes the relative air speed at the body only;
+the ground balance keeps using the ambient wind.
+
+Not represented: urban canyons and shading, ground thermal inertia below 0-7 cm,
+measured downwelling longwave, angle-dependent projected area factor.
+```
+
+### File: `backend/docs/model-parameters.md`
+```markdown
+# Model parameters
+
+Parameter set version: `6.0.0`  
+SHA-256: `4e08b169ffe11abb73de5a6b130c0cca4a5880cd848c2f6f9f3e42c189ab524c`
+
+Generated by `scripts/render_model_parameters_doc.py`. Do not edit by hand.
+
+| name | value | unit | source type | reference | note |
+|---|---|---|---|---|---|
+| `stefan_boltzmann_constant` | 5.67037e-08 | W/(m^2 K^4) | standard | CODATA 2018 |  |
+| `magnus_a` | 0.61078 | kPa | literature | Murray (1967) J. Appl. Meteorol. 6:203-204 |  |
+| `magnus_b` | 17.2694 | - | literature | Murray (1967) J. Appl. Meteorol. 6:203-204 |  |
+| `magnus_c` | 237.3 | C | literature | Murray (1967) J. Appl. Meteorol. 6:203-204 |  |
+| `body_specific_heat` | 3490 | J/(kg K) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `skin_mass_fraction` | 0.1 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 | Gagge lets alpha vary with skin blood flow (alpha = 0.0418 + 0.745/(SKBF + 0.585)). Kept constant here so the node heat capacities are state-independent. |
+| `natural_convection_minimum_coefficient` | 3.1 | W/(m^2 K) | literature | ASHRAE Handbook - Fundamentals (2017), Chapter 9: Thermal Comfort, Table 6 (seated, v < 0.2 m/s) |  |
+| `forced_convection_coefficient` | 8.3 | W/(m^2 K (m/s)^-0.5) | literature | ASHRAE Handbook - Fundamentals (2017), Chapter 9: Thermal Comfort, Table 6 (Mitchell 1974: 8.3 v^0.6) | Exponent simplified from 0.6 to 0.5 in this prototype. |
+| `effective_radiation_area_ratio_standing` | 0.73 | - | literature | Fanger (1970) Thermal Comfort, McGraw-Hill; ASHRAE Handbook - Fundamentals (2017), Chapter 9: Thermal Comfort (0.73 standing); ASHRAE Standard 55-2020, Normative Appendix D (SET reference procedure); reference implementations: pythermalcomfort.two_nodes_gagge, comf::calc2Node |  |
+| `effective_radiation_area_ratio_sitting` | 0.7 | - | literature | Fanger (1970) Thermal Comfort, McGraw-Hill; ASHRAE Handbook - Fundamentals (2017), Chapter 9: Thermal Comfort (0.70 seated); ASHRAE Standard 55-2020, Normative Appendix D (SET reference procedure); reference implementations: pythermalcomfort.two_nodes_gagge, comf::calc2Node |  |
+| `diffuse_hemisphere_fraction` | 0.5 | - | standard | ASHRAE Standard 55-2020, Normative Appendix C (Arens et al. 2015): ERF = [0.5 f_eff f_svv (I_diff + I_TH R_floor) + f_p f_bes I_dir] alpha_SW / alpha_LW |  |
+| `second_radiation_constant` | 14387.8 | um K | standard | CODATA 2018 |  |
+| `atmospheric_window_lower_um` | 8 | um | literature | Granqvist & Hjortsberg (1981) J. Appl. Phys. 52:4205-4220 |  |
+| `atmospheric_window_upper_um` | 13 | um | literature | Granqvist & Hjortsberg (1981) J. Appl. Phys. 52:4205-4220 |  |
+| `emissivity_reference_temperature` | 305 | K | assumed | Project prototype value (radiative-cooling-platform, Stage 0-1) | Typical clothing surface temperature outdoors; affects only the split of selective materials, never gray ones. |
+| `clo_to_si` | 0.155 | m^2 K/(W clo) | standard | ISO 9920:2007 |  |
+| `clothing_area_factor_slope` | 0.15 | 1/clo | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731; ASHRAE Standard 55-2020, Normative Appendix D (SET reference procedure); reference implementations: pythermalcomfort.two_nodes_gagge, comf::calc2Node | ASHRAE Fundamentals Ch. 9 quotes 1 + 0.3 clo (McCullough & Jones 1984). 0.15 is retained for parity with the reference model. |
+| `lewis_relation` | 16.5 | K/kPa | standard | ASHRAE Handbook - Fundamentals (2017), Chapter 9: Thermal Comfort |  |
+| `clothing_vapor_permeation_efficiency` | 0.45 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731; ASHRAE 55 SET procedure |  |
+| `skin_emissivity` | 0.95 | - | literature | Steketee (1973) Phys. Med. Biol. 18:686-694 |  |
+| `core_setpoint_temperature` | 36.8 | C | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `skin_setpoint_temperature` | 33.7 | C | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `sweating_gain_body` | 170 | g/(h m^2 K) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `sweating_skin_signal_scale` | 10.7 | K | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `maximum_sweat_rate` | 500 | g/(h m^2) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `latent_heat_of_sweat` | 0.68 | W h/g | standard | ASHRAE Handbook - Fundamentals (2017), Chapter 9: Thermal Comfort |  |
+| `skin_diffusion_fraction` | 0.06 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `maximum_wettedness_clothed_coefficient` | 0.59 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `maximum_wettedness_clothed_exponent` | -0.08 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `maximum_wettedness_nude_coefficient` | 0.38 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `maximum_wettedness_nude_exponent` | -0.29 | - | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `skin_blood_flow_basal` | 6.3 | kg/(h m^2) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `vasodilation_gain` | 120 | kg/(h m^2 K) | literature | ASHRAE Standard 55-2020, Normative Appendix D (SET reference procedure); reference implementations: pythermalcomfort.two_nodes_gagge, comf::calc2Node | ASHRAE Fundamentals Ch. 9 prints 200; 120 is the value of the SET reference code and is kept for benchmark parity. |
+| `vasoconstriction_gain` | 0.5 | 1/K | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `skin_blood_flow_minimum` | 0.5 | kg/(h m^2) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `skin_blood_flow_maximum` | 90 | kg/(h m^2) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `core_skin_conductance_basal` | 5.28 | W/(m^2 K) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `blood_heat_capacity_per_flow` | 1.163 | W h/(kg K) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `shivering_coefficient` | 19.4 | W/(m^2 K^2) | literature | Gagge, Fobelets & Berglund (1986). A standard predictive index of human response to the thermal environment. ASHRAE Trans. 92(2B):709-731 |  |
+| `metabolic_rate_per_met` | 58.15 | W/m^2 | standard | ISO 7730:2005 (58.2 W/m^2); ASHRAE 55 (58.15) |  |
+| `respiratory_latent_coefficient` | 1.7e-05 | 1/Pa | standard | ISO 7730:2005, Annex D (Fanger 1970 respiratory heat loss) | ISO 7730 uses 1.72e-5. |
+| `respiratory_reference_vapor_pressure` | 5867 | Pa | standard | ISO 7730:2005, Annex D (Fanger 1970 respiratory heat loss) |  |
+| `respiratory_sensible_coefficient` | 0.0014 | 1/K | standard | ISO 7730:2005, Annex D (Fanger 1970 respiratory heat loss) |  |
+| `exhaled_air_temperature` | 34 | C | standard | ISO 7730:2005, Annex D (Fanger 1970 respiratory heat loss) |  |
+| `fallback_sky_temperature_offset` | 15 | K | assumed | Project prototype value (radiative-cooling-platform, Stage 0-1) |  |
+| `swinbank_coefficient` | 0.0552 | K^-0.5 | literature | Swinbank (1963) Q. J. R. Meteorol. Soc. 89:339-348 |  |
+| `brutsaert_coefficient` | 1.24 | (K/hPa)^(1/7) | literature | Brutsaert (1975) Water Resour. Res. 11:742-744 |  |
+| `brutsaert_exponent` | 0.142857 | - | literature | Brutsaert (1975) Water Resour. Res. 11:742-744 |  |
+| `ground_convection_still_air_coefficient` | 2.8 | W/(m^2 K) | literature | Watmuff, Charters & Proctor (1977) COMPLES 2:56 |  |
+| `ground_convection_wind_coefficient` | 3 | W/(m^2 K (m/s)) | literature | Watmuff, Charters & Proctor (1977) COMPLES 2:56 | Evaluated with the body-height wind; a 2 m wind would be slightly lower. |
+
+```
+

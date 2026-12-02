@@ -11,6 +11,7 @@ import {
 } from "@/lib/api-client";
 import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import type { DecisionVariable, MetricConstraint, MetricName, ObjectiveName, Sense } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -203,7 +204,7 @@ function NewScreeningContent() {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
             </label>
             <NumberField label="Weather year" value={request.year} min={1940} max={2100}
-              hint={request.year === detail.year ? "Training year" : `Model trained on ${detail.year}; temporal extrapolation`}
+              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year, "ranking")]} · trained on ${formatYears(detail.training_years)}`}
               onChange={(v) => update("year", v)} />
             <NumberField label="Sample days / month" value={request.sample_days_per_month} min={1} max={10}
               onChange={(v) => update("sample_days_per_month", v)} />

@@ -25,11 +25,18 @@ frontend/src/app/simulations/[jobId]/page.tsx
 frontend/src/app/simulations/new/page.tsx
 frontend/src/app/simulations/page.tsx
 frontend/src/app/simulations/weather/page.tsx
+frontend/src/app/surrogate/atlases/[atlasId]/page.tsx
+frontend/src/app/surrogate/atlases/new/page.tsx
+frontend/src/app/surrogate/atlases/page.tsx
 frontend/src/app/surrogate/page.tsx
 frontend/src/app/surrogate/screenings/[screeningId]/page.tsx
 frontend/src/app/surrogate/screenings/new/page.tsx
 frontend/src/app/surrogate/screenings/page.tsx
 frontend/src/app/surrogate/sweep/page.tsx
+frontend/src/components/atlas/atlas-map.tsx
+frontend/src/components/atlas/atlas-material-editor.tsx
+frontend/src/components/atlas/atlas-results-table.tsx
+frontend/src/components/atlas/atlas-verification-panel.tsx
 frontend/src/components/global-adaptation-map.tsx
 frontend/src/components/global/batch-reliability-panel.tsx
 frontend/src/components/global/checkpoint-timeline.tsx
@@ -8407,6 +8414,742 @@ export default function WeatherSimulationPage() {
 }
 ```
 
+### File: `frontend/src/app/surrogate/atlases/[atlasId]/page.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { AtlasMaterialEditor } from "@/components/atlas/atlas-material-editor";
+import { AtlasResultsTable } from "@/components/atlas/atlas-results-table";
+import { AtlasVerificationPanel } from "@/components/atlas/atlas-verification-panel";
+import {
+  cancelAtlas,
+  exportAtlasQuery,
+  getAtlas,
+  getSurrogateModel,
+  queryAtlas,
+  verifyAtlasMaterial,
+} from "@/lib/api-client";
+import { TERMINAL_ATLAS, downloadBlob, duplicateLabels } from "@/lib/atlas";
+import { formatNumber } from "@/lib/format";
+import type { AtlasDetail, AtlasMaterial, AtlasQueryResponse } from "@/types/atlas";
+import type { SurrogateModelDetail } from "@/types/surrogate";
+
+const AtlasMap = dynamic(() => import("@/components/atlas/atlas-map"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[32rem] items-center justify-center rounded-2xl bg-slate-950 text-slate-400">
+      Loading map…
+    </div>
+  ),
+});
+
+export default function AtlasDetailPage() {
+  const { atlasId } = useParams<{ atlasId: string }>();
+  const [detail, setDetail] = useState<AtlasDetail | null>(null);
+  const [model, setModel] = useState<SurrogateModelDetail | null>(null);
+  const [materials, setMaterials] = useState<AtlasMaterial[]>([]);
+  const [result, setResult] = useState<AtlasQueryResponse | null>(null);
+  const [shown, setShown] = useState(0);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+    async function load() {
+      try {
+        const d = await getAtlas(atlasId);
+        if (disposed) return;
+        setDetail(d);
+        if (!TERMINAL_ATLAS.has(d.status)) timer = window.setTimeout(load, 3000);
+      } catch (caught) {
+        if (disposed) return;
+        setError(caught instanceof Error ? caught.message : "Unable to load atlas");
+        timer = window.setTimeout(load, 5000);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [atlasId, revision]);
+
+  const modelId = detail?.model_id ?? null;
+  useEffect(() => {
+    if (!modelId) return;
+    let disposed = false;
+    getSurrogateModel(modelId)
+      .then((d) => {
+        if (disposed) return;
+        setModel(d);
+        setMaterials((current) =>
+          current.length > 0 ? current : [{ label: "Base garment", parameters: { ...d.base_parameters } }],
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load model");
+      });
+    return () => { disposed = true; };
+  }, [modelId]);
+
+  async function run(key: string, action: () => Promise<void>) {
+    setBusy(key);
+    setError("");
+    try {
+      await action();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Request failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function checkLabels(): boolean {
+    const duplicates = duplicateLabels(materials);
+    if (duplicates.length > 0) {
+      setError(`Material labels must be unique: ${duplicates.join(", ")}`);
+      return false;
+    }
+    return true;
+  }
+
+  const runQuery = () => checkLabels() && run("query", async () => {
+    setResult(await queryAtlas(atlasId, materials));
+    setShown(0);
+  });
+  const runExport = () => checkLabels() && run("export", async () => {
+    downloadBlob(await exportAtlasQuery(atlasId, materials), `atlas-${atlasId.slice(0, 8)}.csv`);
+  });
+  const runVerify = (material: AtlasMaterial) => run(`verify:${material.label}`, async () => {
+    await verifyAtlasMaterial(atlasId, material);
+    setRevision((r) => r + 1);
+  });
+  const runCancel = () => run("cancel", async () => {
+    await cancelAtlas(atlasId);
+    setRevision((r) => r + 1);
+  });
+
+  if (!detail) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        {error ? <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+               : <p className="text-slate-400">Loading…</p>}
+      </main>
+    );
+  }
+
+  const terminal = TERMINAL_ATLAS.has(detail.status);
+  const ready = detail.status === "completed";
+  const current = result?.materials[Math.min(shown, result.materials.length - 1)] ?? null;
+  const cityName = (id: string | null) => current?.cities.find((c) => c.city_id === id)?.city_name ?? id ?? "—";
+  const minimumShare = detail.request.minimum_in_domain_share;
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-[95rem] space-y-8 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/surrogate/atlases" className="hover:text-white">Climate atlases</Link> /{" "}
+          <span className="text-slate-200">{detail.name}</span>
+        </nav>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold">{detail.name}</h1>
+              <p className="mt-1 text-sm text-slate-400">
+                {detail.request.year} · months {detail.request.start_month}–{detail.request.end_month} ·{" "}
+                {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
+                <span className="font-mono">{detail.model_version}</span>
+              </p>
+            </div>
+            {!terminal && (
+              <button type="button" onClick={runCancel}
+                disabled={busy !== null || Boolean(detail.cancel_requested_at)}
+                className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50">
+                {detail.cancel_requested_at ? "Cancel requested…" : "Cancel"}
+              </button>
+            )}
+          </div>
+          <div className="mt-5 h-3 overflow-hidden rounded-full bg-slate-800">
+            <div className="h-full bg-cyan-400 transition-all" style={{ width: `${detail.progress}%` }} />
+          </div>
+          <p className="mt-2 text-sm text-slate-400">{detail.status} · {detail.stage} · {detail.progress}%</p>
+          {detail.error_message && <p className="mt-3 text-sm text-red-300">{detail.error_message}</p>}
+          {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
+        </section>
+
+        {detail.summary && (
+          <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <h2 className="text-xl font-semibold">Domain coverage</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              {detail.summary.sample_count} sample days, {detail.summary.in_domain_sample_count} inside the training domain,{" "}
+              {detail.summary.skipped_sample_count} skipped · {detail.summary.context_simulations.toLocaleString()} physics
+              simulations in {formatNumber(detail.summary.elapsed_seconds, 0)} s · target {detail.summary.target_mode}.
+              Cities below {(minimumShare * 100).toFixed(0)} % in-domain weight are reported as physics required.
+            </p>
+            <table className="mt-4 w-full min-w-[48rem] text-left text-sm">
+              <thead className="border-b border-slate-700 text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">City</th><th className="px-3 py-2">Training</th>
+                  <th className="px-3 py-2">Samples</th><th className="px-3 py-2">Skipped</th>
+                  <th className="px-3 py-2">In-domain weight</th><th className="px-3 py-2">Eligible days</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.summary.cities.map((c) => (
+                  <tr key={c.city_id} className="border-b border-slate-800">
+                    <td className="px-3 py-2">{c.city_name}<span className="ml-2 text-xs text-slate-500">{c.country}</span></td>
+                    <td className={`px-3 py-2 ${c.in_training ? "text-emerald-300" : "text-amber-300"}`}>
+                      {c.in_training ? "trained" : "extrapolated"}
+                    </td>
+                    <td className="px-3 py-2">{c.sample_count}</td>
+                    <td className={`px-3 py-2 ${c.skipped_sample_count ? "text-amber-300" : ""}`}>{c.skipped_sample_count}</td>
+                    <td className={`px-3 py-2 ${c.in_domain_share < minimumShare ? "text-amber-300" : ""}`}>
+                      {(c.in_domain_share * 100).toFixed(0)} %
+                    </td>
+                    <td className="px-3 py-2">{formatNumber(c.eligible_weighted_days, 0)} / {formatNumber(c.weighted_days, 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {ready && !detail.model_id && (
+          <p className="text-sm text-amber-300">The model of this atlas has been deleted; it can no longer be queried.</p>
+        )}
+
+        {ready && model && (
+          <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <h2 className="mb-5 text-xl font-semibold">Materials</h2>
+            <AtlasMaterialEditor variables={model.variables} base={model.base_parameters}
+              materials={materials} disabled={busy !== null} onChange={setMaterials} />
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button type="button" onClick={runQuery} disabled={busy !== null || materials.length === 0}
+                className="rounded-xl bg-cyan-400 px-6 py-2.5 font-semibold text-slate-950 disabled:opacity-50">
+                {busy === "query" ? "Querying…" : "Query atlas"}
+              </button>
+              <button type="button" onClick={runExport} disabled={busy !== null || materials.length === 0}
+                className="rounded-xl border border-cyan-700 px-6 py-2.5 text-cyan-300 disabled:opacity-50">
+                {busy === "export" ? "Exporting…" : "Export CSV"}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {result && (
+          <>
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}>
+                {result.values_trusted ? "values trusted (prediction use)" : "values indicative (ranking use)"}
+              </span>
+              <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
+              <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                {result.prediction_rows.toLocaleString()} surrogate rows
+              </span>
+              <span className="text-slate-500">{result.elapsed_ms.toFixed(0)} ms</span>
+            </div>
+            {result.warnings.map((w) => (
+              <div key={w} className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">{w}</div>
+            ))}
+
+            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <div className="mb-5 flex flex-wrap gap-2">
+                {result.materials.map((m, i) => (
+                  <button key={m.label} type="button" aria-pressed={m === current} onClick={() => setShown(i)}
+                    className={`rounded-lg border px-3 py-1.5 text-sm ${
+                      m === current ? "border-cyan-400 bg-cyan-950 text-cyan-200" : "border-slate-700 text-slate-400"}`}>
+                    {m.label}{!m.valid && " ✗"}
+                  </button>
+                ))}
+              </div>
+
+              {current && current.cities.length === 0 && (
+                <p className="text-sm text-red-300">
+                  {current.message ?? "No prediction for this material."}
+                  {current.out_of_range_variables.length > 0 && ` Out of range: ${current.out_of_range_variables.join(", ")}.`}
+                </p>
+              )}
+
+              {current && current.cities.length > 0 && (
+                <>
+                  {current.message && <p className="mb-3 text-sm text-amber-300">{current.message}</p>}
+                  <AtlasMap cities={current.cities} />
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+                    {current.summary && (
+                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                        <Stat label="Cities predicted" value={String(current.summary.surrogate_city_count)} />
+                        <Stat label="Physics required" value={String(current.summary.physics_required_city_count)} />
+                        <Stat label="Mean skin cooling" value={formatNumber(current.summary.mean_annual_skin_cooling_c, 2, " °C")} />
+                        <Stat label="Best / worst"
+                          value={`${cityName(current.summary.best_city_id)} / ${cityName(current.summary.worst_city_id)}`} />
+                      </dl>
+                    )}
+                    <button type="button" disabled={busy !== null}
+                      onClick={() => runVerify({ label: current.label, parameters: current.parameters })}
+                      className="rounded-lg border border-emerald-700 px-4 py-2 text-emerald-300 disabled:opacity-50">
+                      {busy === `verify:${current.label}` ? "Submitting…" : `Verify "${current.label}" with physics`}
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+
+            <AtlasResultsTable materials={result.materials} />
+          </>
+        )}
+
+        {detail.verifications.length > 0 && (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-xl font-semibold">Physics verification</h2>
+              <p className="mt-1 max-w-4xl text-sm text-slate-400">
+                Each verification is a global batch with exactly the atlas context (same days, thresholds, person,
+                garments and environment). The verdict combines the gated metrics; metrics with limit
+                &quot;reported&quot; are informative only (ADR 0018).
+              </p>
+            </div>
+            {[...detail.verifications].reverse().map((v) => (
+              <AtlasVerificationPanel key={v.batch_id} atlasId={detail.id} record={v} />
+            ))}
+          </section>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-2 break-words text-lg font-semibold text-cyan-300">{value}</dd>
+    </div>
+  );
+}
+```
+
+### File: `frontend/src/app/surrogate/atlases/new/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+
+import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import { createAtlas, estimateAtlas, getCities, getSurrogateModel, listSurrogateModels } from "@/lib/api-client";
+import { isAtlasCapable, predictsValues } from "@/lib/atlas";
+import { acceptedUses } from "@/lib/screening";
+import type { AtlasCreate, AtlasEstimate } from "@/types/atlas";
+import type { ExposureMatchMode } from "@/types/global-batch";
+import type { City } from "@/types/simulation";
+import type { SurrogateModel, SurrogateModelDetail } from "@/types/surrogate";
+
+function defaultRequest(d: SurrogateModelDetail): AtlasCreate {
+  return {
+    name: `${d.name} climate atlas`,
+    model_id: d.id,
+    city_ids: null,
+    year: d.year,
+    start_month: 1,
+    end_month: 12,
+    sample_days_per_month: 3,
+    minimum_skin_improvement_c: 0.2,
+    minimum_air_temperature_c: 30,
+    minimum_solar_radiation_w_m2: 300,
+    exposure_match_mode: "all",
+    minimum_in_domain_share: 0.8,
+  };
+}
+
+export default function NewAtlasPage() {
+  return (
+    <Suspense fallback={<main className="min-h-screen bg-slate-950 p-10 text-slate-400">Loading…</main>}>
+      <NewAtlasContent />
+    </Suspense>
+  );
+}
+
+function NewAtlasContent() {
+  const router = useRouter();
+  const requested = useSearchParams().get("model");
+  const [models, setModels] = useState<SurrogateModel[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [modelId, setModelId] = useState<string | null>(requested);
+  const [detail, setDetail] = useState<SurrogateModelDetail | null>(null);
+  const [cities, setCities] = useState<City[]>([]);
+  const [request, setRequest] = useState<AtlasCreate | null>(null);
+  const [estimate, setEstimate] = useState<{ key: string; data: AtlasEstimate | null; error: string } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    Promise.all([listSurrogateModels(), getCities()])
+      .then(([modelList, cityList]) => {
+        if (disposed) return;
+        const capable = modelList.items.filter(isAtlasCapable);
+        setModels(capable);
+        setCities(cityList);
+        setModelId((current) => current ?? capable[0]?.id ?? null);
+        setModelsLoaded(true);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load");
+      });
+    return () => { disposed = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!modelId) return;
+    let disposed = false;
+    getSurrogateModel(modelId)
+      .then((d) => {
+        if (disposed) return;
+        setDetail(d);
+        setRequest(defaultRequest(d));
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load model");
+      });
+    return () => { disposed = true; };
+  }, [modelId]);
+
+  const valid =
+    request !== null &&
+    request.start_month <= request.end_month &&
+    (request.city_ids === null || request.city_ids.length > 0);
+  const requestKey = request ? JSON.stringify(request) : "";
+
+  useEffect(() => {
+    if (!request || !valid) return;
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      estimateAtlas(request)
+        .then((data) => { if (!disposed) setEstimate({ key: requestKey, data, error: "" }); })
+        .catch((caught: unknown) => {
+          if (!disposed) {
+            setEstimate({ key: requestKey, data: null, error: caught instanceof Error ? caught.message : "Estimate failed" });
+          }
+        });
+    }, 400);
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [request, requestKey, valid]);
+
+  function update<K extends keyof AtlasCreate>(key: K, value: AtlasCreate[K]) {
+    setRequest((current) => (current ? { ...current, [key]: value } : current));
+  }
+
+  if (modelsLoaded && models.length === 0) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        <p className="text-amber-300">
+          No current surrogate model is accepted for ranking or prediction and predicts mean skin cooling. Train one on{" "}
+          <Link href="/surrogate" className="underline">Surrogate models</Link>.
+        </p>
+      </main>
+    );
+  }
+
+  if (!detail || !request) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        {error ? <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+               : <p className="text-slate-400">Loading…</p>}
+      </main>
+    );
+  }
+
+  const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const allCities = request.city_ids === null;
+  const selected = request.city_ids ?? [];
+
+  function toggleCity(cityId: string) {
+    const next = selected.includes(cityId) ? selected.filter((c) => c !== cityId) : [...selected, cityId];
+    update("city_ids", next);
+  }
+
+  async function submit() {
+    if (!request) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const atlas = await createAtlas(request);
+      router.push(`/surrogate/atlases/${atlas.id}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to create atlas");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/surrogate/atlases" className="hover:text-white">Climate atlases</Link> /{" "}
+          <span className="text-slate-200">New</span>
+        </nav>
+        <header>
+          <h1 className="text-3xl font-bold">New Climate Atlas</h1>
+          <p className="mt-2 max-w-4xl text-slate-400">
+            Person, garments, exposure window and environment assumptions are fixed by the model. Building the atlas
+            runs the control (and, for anchored models, the base garment) once per city and sample day; queries
+            afterwards need no physics.
+          </p>
+        </header>
+
+        {error && <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+
+        <Section title="Model and period">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <SelectField
+              label="Model"
+              value={modelId ?? ""}
+              options={models.map((m) => ({
+                value: m.id,
+                label: `${m.name} · ${m.target_mode} · ${acceptedUses(m).join("+")}`,
+              }))}
+              onChange={setModelId}
+            />
+            <label className="block md:col-span-2">
+              <span className="mb-2 block text-sm text-slate-300">Name</span>
+              <input value={request.name} maxLength={200} onChange={(e) => update("name", e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
+            </label>
+            <NumberField label="Weather year" value={request.year} min={1940} max={2100}
+              hint={request.year === detail.year ? "Training year" : `Model trained on ${detail.year}; temporal extrapolation`}
+              onChange={(v) => update("year", v)} />
+            <NumberField label="Start month" value={request.start_month} min={1} max={12}
+              onChange={(v) => update("start_month", v)} />
+            <NumberField label="End month" value={request.end_month} min={1} max={12}
+              hint={`Model trained on months ${detail.months.join(", ")}; other months often fall outside the domain.`}
+              onChange={(v) => update("end_month", v)} />
+            <NumberField label="Sample days / month" value={request.sample_days_per_month} min={1} max={7}
+              onChange={(v) => update("sample_days_per_month", v)} />
+            <NumberField label="Minimum in-domain share" value={request.minimum_in_domain_share} min={0} max={1} step={0.05}
+              hint="Below this share of weighted days a city is reported as physics required."
+              onChange={(v) => update("minimum_in_domain_share", v)} />
+          </div>
+          {request.start_month > request.end_month && (
+            <p className="mt-3 text-sm text-amber-300">Start month must not be after end month.</p>
+          )}
+          {!predictsValues(detail) && (
+            <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
+              This model is accepted for ranking only. City values will be indicative and every city will be marked
+              &quot;physics required&quot;; ranks between materials within a city remain meaningful.
+            </p>
+          )}
+        </Section>
+
+        <Section title="Exposure and cooling criteria">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <NumberField label="Beneficial if cooling ≥" suffix="°C" value={request.minimum_skin_improvement_c}
+              min={-5} max={10} step={0.1} onChange={(v) => update("minimum_skin_improvement_c", v)} />
+            <OptionalNumberField label="Minimum air temperature" suffix="°C" value={request.minimum_air_temperature_c}
+              placeholder="No threshold" min={-50} max={70} step={0.5}
+              onChange={(v) => update("minimum_air_temperature_c", v)} />
+            <OptionalNumberField label="Minimum solar radiation" suffix="W/m²" value={request.minimum_solar_radiation_w_m2}
+              placeholder="No threshold" min={0} max={1500} step={10}
+              onChange={(v) => update("minimum_solar_radiation_w_m2", v)} />
+            <SelectField<ExposureMatchMode> label="Exposure match mode" value={request.exposure_match_mode}
+              options={[{ value: "all", label: "All criteria must match" }, { value: "any", label: "Any criterion may match" }]}
+              onChange={(v) => update("exposure_match_mode", v)} />
+          </div>
+        </Section>
+
+        <Section title={allCities ? `Cities (all ${cities.length})` : `Cities (${selected.length} selected)`}>
+          <label className="mb-4 flex items-center gap-3 text-sm">
+            <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
+              onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
+            All configured cities
+          </label>
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {cities.map((city) => {
+              const active = allCities || selected.includes(city.id);
+              const trained = detail.training_cities.includes(city.id);
+              return (
+                <button key={city.id} type="button" aria-pressed={active} disabled={allCities}
+                  onClick={() => toggleCity(city.id)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm disabled:cursor-default ${
+                    active ? "border-cyan-400 bg-cyan-950" : "border-slate-700 bg-slate-950"}`}>
+                  {city.name}
+                  <span className={`block text-xs ${trained ? "text-emerald-400" : "text-amber-400"}`}>
+                    {trained ? "trained" : "not in training set"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section title="Workload estimate">
+          {!valid ? (
+            <p className="text-sm text-amber-300">Fix the period or select at least one city.</p>
+          ) : currentEstimate?.data ? (
+            <>
+              <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <Stat label="Cities" value={currentEstimate.data.city_count} />
+                <Stat label="Sample days" value={currentEstimate.data.sample_count} />
+                <Stat label="Context simulations" value={currentEstimate.data.context_simulations} />
+                <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+                  <dt className="text-xs uppercase tracking-wide text-slate-500">Per sample day</dt>
+                  <dd className="mt-2 text-lg font-semibold text-cyan-300">
+                    {currentEstimate.data.anchored ? "control + anchor" : "control"}
+                  </dd>
+                </div>
+              </dl>
+              {currentEstimate.data.untrained_city_ids.length > 0 && (
+                <p className="mt-3 text-sm text-amber-300">
+                  Not in the training set (spatial extrapolation): {currentEstimate.data.untrained_city_ids.join(", ")}
+                </p>
+              )}
+            </>
+          ) : currentEstimate?.error ? (
+            <p className="text-sm text-amber-300">{currentEstimate.error}</p>
+          ) : (
+            <p className="text-sm text-slate-400">Calculating…</p>
+          )}
+        </Section>
+
+        <button type="button" onClick={submit}
+          disabled={submitting || !valid || !request.name.trim() || Boolean(currentEstimate?.error)}
+          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+          {submitting ? "Submitting…" : "Build atlas"}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <h2 className="mb-5 text-xl font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-2 text-lg font-semibold text-cyan-300">{value.toLocaleString()}</dd>
+    </div>
+  );
+}
+```
+
+### File: `frontend/src/app/surrogate/atlases/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { listAtlases } from "@/lib/api-client";
+import { TERMINAL_ATLAS } from "@/lib/atlas";
+import { formatRelativeTime } from "@/lib/relative-time";
+import type { Atlas } from "@/types/atlas";
+
+export default function AtlasListPage() {
+  const [items, setItems] = useState<Atlas[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+    async function load() {
+      try {
+        const response = await listAtlases();
+        if (disposed) return;
+        setItems(response.items);
+        setError("");
+        if (response.items.some((a) => !TERMINAL_ATLAS.has(a.status))) timer = window.setTimeout(load, 5000);
+      } catch (caught) {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load atlases");
+      } finally {
+        if (!disposed) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <nav className="mb-4 text-sm text-slate-400">
+          <Link href="/surrogate" className="hover:text-white">Surrogate models</Link> /{" "}
+          <span className="text-slate-200">Climate atlases</span>
+        </nav>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold">Surrogate Climate Atlases</h1>
+            <p className="mt-2 max-w-3xl text-slate-400">
+              Weather context and physics anchors are computed once per city and sample day; afterwards any garment
+              can be queried across all cities in under a second. Cities with too little in-domain weather are
+              reported as &quot;physics required&quot;, and any candidate can be verified with a global batch (ADR 0018).
+            </p>
+          </div>
+          <Link href="/surrogate/atlases/new" className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950">
+            New atlas
+          </Link>
+        </header>
+
+        {error && <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>}
+
+        <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-5 py-4">Name</th><th className="px-5 py-4">Status</th>
+                <th className="px-5 py-4">Progress</th><th className="px-5 py-4">Model</th>
+                <th className="px-5 py-4">Physics</th><th className="px-5 py-4">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((a) => (
+                <tr key={a.id} className="border-t border-slate-800">
+                  <td className="px-5 py-4">
+                    <Link href={`/surrogate/atlases/${a.id}`} className="text-cyan-300 hover:underline">{a.name}</Link>
+                    <p className="font-mono text-xs text-slate-500">{a.id.slice(0, 8)}</p>
+                  </td>
+                  <td className="px-5 py-4">
+                    {a.status}
+                    <p className="text-xs text-slate-500">{a.stage}</p>
+                    {a.cancel_requested_at && <p className="text-xs text-amber-300">cancel requested</p>}
+                  </td>
+                  <td className="px-5 py-4">{a.progress}%</td>
+                  <td className="px-5 py-4 font-mono text-xs">{a.model_id?.slice(0, 8) ?? "deleted"}</td>
+                  <td className="px-5 py-4 font-mono text-xs">{a.model_version}</td>
+                  <td className="px-5 py-4 text-slate-400">{formatRelativeTime(a.created_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {loading && <div className="p-10 text-center text-slate-400">Loading…</div>}
+          {!loading && items.length === 0 && <div className="p-10 text-center text-slate-400">No atlases yet.</div>}
+        </section>
+      </div>
+    </main>
+  );
+}
+```
+
 ### File: `frontend/src/app/surrogate/page.tsx`
 ```tsx
 "use client";
@@ -8425,6 +9168,7 @@ import {
 } from "@/lib/api-client";
 import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { isAtlasCapable } from "@/lib/atlas";
 import { acceptedUses, isUsableModel } from "@/lib/screening";
 import type { MetricName } from "@/types/optimization";
 import type {
@@ -8543,6 +9287,12 @@ export default function SurrogatePage() {
             </p>
           </div>
           <div className="flex gap-3">
+            <Link
+              href="/surrogate/atlases"
+              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
+            >
+              Climate atlases
+            </Link>
             <Link
               href="/surrogate/screenings"
               className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
@@ -8787,6 +9537,14 @@ export default function SurrogatePage() {
                         className="text-cyan-300 underline"
                       >
                         Screen
+                      </Link>
+                    )}
+                    {isAtlasCapable(m) && (
+                      <Link
+                        href={`/surrogate/atlases/new?model=${m.id}`}
+                        className="text-cyan-300 underline"
+                      >
+                        Atlas
                       </Link>
                     )}
                   </td>
@@ -10165,6 +10923,482 @@ function SweepContent() {
         )}
       </div>
     </main>
+  );
+}
+```
+
+### File: `frontend/src/components/atlas/atlas-map.tsx`
+```tsx
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import type * as GeoJSON from "geojson";
+import * as maplibregl from "maplibre-gl";
+
+import {
+  COOLING_HIGH_RGB,
+  COOLING_LOW_RGB,
+  NEGATIVE_COLOR,
+  coolingDomainFor,
+  toFeatureCollection,
+} from "@/lib/atlas";
+import { formatNumber } from "@/lib/format";
+import type { AtlasCityPrediction } from "@/types/atlas";
+
+const SOURCE_ID = "atlas-cities";
+const LAYER_ID = "atlas-city-circles";
+
+export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const data = useMemo(() => toFeatureCollection(cities), [cities]);
+  const domain = useMemo(() => coolingDomainFor(cities), [cities]);
+  const dataRef = useRef<GeoJSON.FeatureCollection>(data);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: {
+        version: 8,
+        sources: {
+          openstreetmap: {
+            type: "raster",
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "© OpenStreetMap contributors",
+          },
+        },
+        layers: [{ id: "openstreetmap", type: "raster", source: "openstreetmap" }],
+      },
+      center: [20, 15],
+      zoom: 1.2,
+      minZoom: 1,
+      maxZoom: 12,
+    });
+    mapRef.current = map;
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+    map.addControl(new maplibregl.FullscreenControl(), "top-right");
+
+    map.on("load", () => {
+      map.addSource(SOURCE_ID, { type: "geojson", data: dataRef.current });
+      map.addLayer({
+        id: LAYER_ID,
+        type: "circle",
+        source: SOURCE_ID,
+        paint: {
+          "circle-radius": 8,
+          "circle-color": ["get", "color"],
+          "circle-opacity": ["get", "opacity"],
+          "circle-stroke-color": ["get", "stroke"],
+          "circle-stroke-width": ["get", "stroke_width"],
+        },
+      });
+
+      map.on("click", LAYER_ID, (event) => {
+        const feature = event.features?.[0];
+        if (!feature || feature.geometry.type !== "Point") return;
+        const p = (feature.properties ?? {}) as Record<string, unknown>;
+        const coordinates = (feature.geometry as GeoJSON.Point).coordinates.slice() as [number, number];
+        while (Math.abs(event.lngLat.lng - coordinates[0]) > 180) {
+          coordinates[0] += event.lngLat.lng > coordinates[0] ? 360 : -360;
+        }
+        const trusted = p.source === "surrogate";
+        const share = num(p.in_domain_share);
+
+        new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "320px" })
+          .setLngLat(coordinates)
+          .setHTML(`
+            <div style="color:#0f172a;min-width:240px;line-height:1.5">
+              <strong style="display:block;font-size:16px">${escapeHtml(String(p.city_name ?? ""))}</strong>
+              <div style="color:#475569;font-size:13px">${escapeHtml(String(p.country ?? ""))}</div>
+              <hr style="border:0;border-top:1px solid #cbd5e1;margin:8px 0" />
+              <div><strong>Skin cooling:</strong> ${formatNumber(num(p.value), 2, " °C")}
+                [${formatNumber(num(p.lower), 2)}, ${formatNumber(num(p.upper), 2)}]</div>
+              <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
+              <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
+              <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
+              <div style="margin-top:4px;color:${trusted ? "#047857" : "#b45309"}">
+                ${trusted ? "Surrogate value" : "Physics required (indicative only)"}
+              </div>
+            </div>`)
+          .addTo(map);
+      });
+      map.on("mouseenter", LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
+    });
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    dataRef.current = data;
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    (map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(data);
+  }, [data]);
+
+  const gradient = `linear-gradient(to right, rgb(${COOLING_LOW_RGB.join(",")}), rgb(${COOLING_HIGH_RGB.join(",")}))`;
+
+  return (
+    <div className="relative">
+      <div ref={containerRef} className="h-[32rem] w-full overflow-hidden rounded-2xl" aria-label="Climate atlas map" />
+      <div className="pointer-events-none absolute bottom-4 left-4 z-10 space-y-2 rounded-lg bg-white/95 px-4 py-3 text-xs text-slate-900 shadow-lg">
+        <p className="font-semibold">Annual mean skin cooling</p>
+        <div className="flex items-center gap-2">
+          <span>{formatNumber(domain[0], 2)}</span>
+          <span className="h-2 w-32 rounded" style={{ background: gradient }} />
+          <span>{formatNumber(domain[1], 2)} °C</span>
+        </div>
+        <p className="flex items-center gap-2">
+          <span className="h-3 w-3 rounded-full" style={{ backgroundColor: NEGATIVE_COLOR }} /> warmer than control
+        </p>
+        <p className="flex items-center gap-2">
+          <span className="h-3 w-3 rounded-full border-2 border-amber-500 bg-transparent" /> physics required
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function num(value: unknown): number | null {
+  if (value === null || value === undefined || value === "" || value === "null") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]!);
+}
+```
+
+### File: `frontend/src/components/atlas/atlas-material-editor.tsx`
+```tsx
+"use client";
+
+import { formatNumber } from "@/lib/format";
+import { MAX_ATLAS_MATERIALS, uniqueLabel } from "@/lib/atlas";
+import { VARIABLE_LABELS } from "@/lib/optimization-labels";
+import type { AtlasMaterial } from "@/types/atlas";
+import type { DecisionVariable, DecisionVariableName } from "@/types/optimization";
+
+type Props = {
+  variables: DecisionVariable[];
+  base: Record<string, number>;
+  materials: AtlasMaterial[];
+  disabled?: boolean;
+  onChange: (materials: AtlasMaterial[]) => void;
+};
+
+export function AtlasMaterialEditor({ variables, base, materials, disabled = false, onChange }: Props) {
+  const update = (index: number, next: AtlasMaterial) =>
+    onChange(materials.map((m, i) => (i === index ? next : m)));
+
+  function add() {
+    const source = materials.at(-1)?.parameters ?? base;
+    onChange([
+      ...materials,
+      { label: uniqueLabel(materials.map((m) => m.label), "Candidate"), parameters: { ...source } },
+    ]);
+  }
+
+  return (
+    <div className="space-y-4">
+      {materials.map((material, index) => (
+        <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+          <div className="mb-4 flex items-center gap-3">
+            <input
+              value={material.label}
+              maxLength={100}
+              disabled={disabled}
+              onChange={(e) => update(index, { ...material, label: e.target.value })}
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white outline-none focus:border-cyan-500 disabled:opacity-50"
+            />
+            <button
+              type="button"
+              disabled={disabled || materials.length <= 1}
+              onClick={() => onChange(materials.filter((_, i) => i !== index))}
+              className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            >
+              Remove
+            </button>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            {variables.map((v) => {
+              const value = material.parameters[v.name] ?? base[v.name] ?? v.lower;
+              return (
+                <label key={v.name} className="block">
+                  <span className="flex justify-between text-sm text-slate-300">
+                    <span>{VARIABLE_LABELS[v.name as DecisionVariableName] ?? v.name}</span>
+                    <span className="font-mono text-cyan-300">{formatNumber(value, 3)}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={v.lower}
+                    max={v.upper}
+                    step={(v.upper - v.lower) / 200}
+                    value={value}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      update(index, {
+                        ...material,
+                        parameters: { ...material.parameters, [v.name]: Number(e.target.value) },
+                      })
+                    }
+                    className="mt-2 w-full accent-cyan-400"
+                  />
+                  <span className="mt-1 flex justify-between text-xs text-slate-500">
+                    <span>{v.lower}</span>
+                    <span>model range</span>
+                    <span>{v.upper}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
+      <button
+        type="button"
+        disabled={disabled || materials.length >= MAX_ATLAS_MATERIALS}
+        onClick={add}
+        className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300 disabled:opacity-40"
+      >
+        Add material ({materials.length}/{MAX_ATLAS_MATERIALS})
+      </button>
+    </div>
+  );
+}
+```
+
+### File: `frontend/src/components/atlas/atlas-results-table.tsx`
+```tsx
+import { formatInterval } from "@/lib/atlas";
+import { formatNumber } from "@/lib/format";
+import type { AtlasCityPrediction, AtlasMaterialResult } from "@/types/atlas";
+
+export function AtlasResultsTable({ materials }: { materials: AtlasMaterialResult[] }) {
+  const withCities = materials.filter((m) => m.cities.length > 0);
+  if (withCities.length === 0) return null;
+
+  const lookups = withCities.map((m) => new Map(m.cities.map((c) => [c.city_id, c])));
+  const rows = withCities[0].cities;
+
+  return (
+    <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
+      <div className="p-5">
+        <h2 className="text-xl font-semibold">City × material</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Intervals are weighted means of per-day surrogate intervals, not calibrated annual intervals.
+          * = degree-hours scaled up from in-domain days.
+        </p>
+      </div>
+      <table className="w-full min-w-[60rem] text-left text-sm">
+        <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
+          <tr>
+            <th className="px-4 py-3">City</th>
+            <th className="px-4 py-3">In-domain</th>
+            {withCities.map((m) => <th key={m.label} className="px-4 py-3">{m.label}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.city_id} className="border-t border-slate-800 align-top">
+              <td className="px-4 py-3">
+                {row.city_name}
+                <p className="text-xs text-slate-500">{row.country}</p>
+              </td>
+              <td className="px-4 py-3">
+                {(row.in_domain_share * 100).toFixed(0)} %
+                {row.source === "physics_required" && <p className="text-xs text-amber-300">physics required</p>}
+              </td>
+              {lookups.map((lookup, j) => (
+                <Cell key={withCities[j].label} city={lookup.get(row.city_id)} />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Cell({ city }: { city: AtlasCityPrediction | undefined }) {
+  if (!city) return <td className="px-4 py-3 text-slate-600">—</td>;
+  const trusted = city.source === "surrogate";
+  return (
+    <td className={`px-4 py-3 font-mono text-xs ${trusted ? "text-slate-200" : "text-slate-500"}`}>
+      <p>ΔT_sk {formatInterval(city.annual_mean_skin_cooling_c)} °C</p>
+      <p>
+        rate {formatNumber(city.adaptation_rate_percent, 0)} % [{formatNumber(city.adaptation_rate_lower_percent, 0)},{" "}
+        {formatNumber(city.adaptation_rate_upper_percent, 0)}]
+      </p>
+      <p>
+        °C·h avoided {formatNumber(city.skin_excess_degree_hours_avoided?.value, 1)}
+        {city.degree_hours_extrapolated && " *"}
+      </p>
+      {city.rank !== null && <p className="mt-1 font-semibold text-cyan-300">rank {city.rank}</p>}
+    </td>
+  );
+}
+```
+
+### File: `frontend/src/components/atlas/atlas-verification-panel.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { getAtlasVerification } from "@/lib/api-client";
+import { ATLAS_METRIC_LABELS } from "@/lib/atlas";
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
+import { VARIABLE_LABELS } from "@/lib/optimization-labels";
+import type { AtlasVerificationComparison, AtlasVerificationRecord } from "@/types/atlas";
+import type { DecisionVariableName } from "@/types/optimization";
+
+const POLL_MS = 10000;
+
+export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; record: AtlasVerificationRecord }) {
+  const [comparison, setComparison] = useState<AtlasVerificationComparison | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+    async function load() {
+      try {
+        const next = await getAtlasVerification(atlasId, record.batch_id);
+        if (disposed) return;
+        setComparison(next);
+        setError("");
+        if (!isTerminalBatchStatus(next.batch_status)) timer = window.setTimeout(load, POLL_MS);
+      } catch (caught) {
+        if (disposed) return;
+        setError(caught instanceof Error ? caught.message : "Unable to load verification");
+        timer = window.setTimeout(load, POLL_MS * 2);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [atlasId, record.batch_id]);
+
+  const verdict = comparison?.passed;
+
+  return (
+    <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-semibold">{record.label}</h3>
+          <p className="mt-1 font-mono text-xs text-slate-500">
+            {Object.entries(record.parameters)
+              .map(([k, v]) => `${VARIABLE_LABELS[k as DecisionVariableName] ?? k} = ${v.toFixed(3)}`)
+              .join(" · ")}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-sm">
+          <Link href={`/global-analysis/${record.batch_id}`} className="font-mono text-cyan-300 hover:underline">
+            batch {record.batch_id.slice(0, 8)}
+          </Link>
+          <span className="text-slate-400">{comparison?.batch_status ?? "loading…"}</span>
+          {comparison && (
+            <span
+              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+                verdict === null
+                  ? "border-slate-700 bg-slate-950 text-slate-400"
+                  : verdict
+                    ? "border-emerald-800 bg-emerald-950 text-emerald-300"
+                    : "border-red-800 bg-red-950 text-red-300"
+              }`}
+            >
+              {verdict === null ? "not evaluated" : verdict ? "PASSED" : "FAILED"}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+
+      {comparison && comparison.metrics.length > 0 && (
+        <table className="mt-4 w-full text-left text-sm">
+          <thead className="border-b border-slate-700 text-slate-400">
+            <tr>
+              <th className="px-3 py-2">Metric</th><th className="px-3 py-2">n</th>
+              <th className="px-3 py-2">MAE</th><th className="px-3 py-2">Bias</th>
+              <th className="px-3 py-2">Max |error|</th><th className="px-3 py-2">Coverage</th>
+              <th className="px-3 py-2">Spearman</th><th className="px-3 py-2">Limit</th>
+              <th className="px-3 py-2">Pass</th>
+            </tr>
+          </thead>
+          <tbody>
+            {comparison.metrics.map((m) => (
+              <tr key={m.metric} className="border-b border-slate-800">
+                <td className="px-3 py-2 text-slate-300">{ATLAS_METRIC_LABELS[m.metric] ?? m.metric}</td>
+                <td className="px-3 py-2">{m.count}</td>
+                <td className="px-3 py-2 font-mono">{formatNumber(m.mae, 3)}</td>
+                <td className="px-3 py-2 font-mono">{formatSignedNumber(m.bias, 3)}</td>
+                <td className="px-3 py-2 font-mono">{formatNumber(m.max_abs_error, 3)}</td>
+                <td className="px-3 py-2 font-mono">
+                  {m.interval_coverage === null ? "—" : `${(m.interval_coverage * 100).toFixed(0)} %`}
+                </td>
+                <td className="px-3 py-2 font-mono">{formatNumber(m.spearman, 2)}</td>
+                <td className="px-3 py-2 font-mono">{m.limit === null ? "reported" : formatNumber(m.limit, 3)}</td>
+                <td className={`px-3 py-2 ${m.passed === false ? "text-red-300" : m.passed ? "text-emerald-300" : "text-slate-500"}`}>
+                  {m.passed === null ? "—" : m.passed ? "yes" : "no"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {comparison && comparison.rows.length > 0 && (
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer text-slate-400">Per-city rows ({comparison.rows.length})</summary>
+          <table className="mt-3 w-full text-left text-xs">
+            <thead className="border-b border-slate-700 text-slate-400">
+              <tr>
+                <th className="px-3 py-2">City</th><th className="px-3 py-2">Metric</th>
+                <th className="px-3 py-2">Atlas [interval]</th><th className="px-3 py-2">Physics</th>
+                <th className="px-3 py-2">Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comparison.rows.map((r) => (
+                <tr key={`${r.city_id}-${r.metric}`} className="border-b border-slate-800">
+                  <td className="px-3 py-2">{r.city_name}</td>
+                  <td className="px-3 py-2 font-mono">{r.metric}</td>
+                  <td className="px-3 py-2 font-mono">
+                    {formatNumber(r.atlas, 3)}
+                    {r.atlas_lower !== null && ` [${formatNumber(r.atlas_lower, 3)}, ${formatNumber(r.atlas_upper, 3)}]`}
+                  </td>
+                  <td className={`px-3 py-2 font-mono ${r.inside_interval === false ? "text-amber-300" : "text-emerald-300"}`}>
+                    {formatNumber(r.physics, 3)}
+                  </td>
+                  <td className="px-3 py-2 font-mono">
+                    {r.compared ? formatSignedNumber(r.error, 3) : <span className="text-slate-500">{r.reason}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+
+      {comparison?.warnings.map((w) => (
+        <p key={w} className="mt-3 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">{w}</p>
+      ))}
+    </article>
   );
 }
 ```

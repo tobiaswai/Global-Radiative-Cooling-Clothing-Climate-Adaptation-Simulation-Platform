@@ -7,6 +7,7 @@ Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from time import perf_counter
 
 import numpy as np
@@ -171,7 +172,23 @@ def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
     if split == "leave_one_season":
         return np.asarray([season_label(int(m), float(lat))
                            for m, lat in zip(frame["month"], frame["latitude"])])
+    if split == "leave_one_year":
+        return sample_year_labels(frame)
     raise ValueError(f"unknown split {split}")
+
+
+def sample_year_labels(frame: pd.DataFrame) -> np.ndarray:
+    return frame["sample_date"].astype(str).str.slice(0, 4).to_numpy()
+
+
+def training_years_of(frame: pd.DataFrame) -> list[int]:
+    return sorted({int(year) for year in sample_year_labels(frame)})
+
+
+def effective_validation_splits(frame: pd.DataFrame, requested: Sequence[str]) -> list[str]:
+    """leave-one-year needs at least two weather years; single-year data skip it."""
+    multi_year = len(set(sample_year_labels(frame))) >= 2
+    return [split for split in requested if split != "leave_one_year" or multi_year]
 
 
 def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
@@ -444,7 +461,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     offsets = target_offsets(frame, targets, training.target_mode)
 
     splits = [
-        report for split in training.validation_splits
+        report for split in effective_validation_splits(frame, training.validation_splits)
         if (report := cross_validate(frame, features, targets, training, split, offsets, domain_columns)) is not None
     ]
 
@@ -483,6 +500,8 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         acceptance_basis=training.acceptance_basis,
         context_domain_columns=[] if context_domain is None else context_domain.columns,
         context_domain_threshold=None if context_domain is None else round(context_domain.threshold, 6),
+        training_years=training_years_of(frame),
+        temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
     return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec, training.target_mode),
                            training.target_mode, context_domain)

@@ -36,6 +36,7 @@ from app.services.surrogate.generation import (
 from app.services.surrogate.registry import load_bundle, save_bundle
 from app.services.surrogate.screening import ScreeningInputs, run_screening
 from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
+from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
 
@@ -51,6 +52,7 @@ SCREENING_HEARTBEAT_SECONDS = 5.0
 class _Claim:
     dataset_id: str
     city_id: str
+    year: int
     month: int
     spec: SurrogateDatasetCreate | None
     outcome: str  # "run" | "cancelled" | "failed" | "skipped"
@@ -90,7 +92,7 @@ def _claim_chunk(chunk_id: str) -> _Claim | None:
         if chunk is None:
             return None
         dataset = session.get(SurrogateDataset, chunk.dataset_id)
-        claim = _Claim(chunk.dataset_id, chunk.city_id, chunk.month, None, "run")
+        claim = _Claim(chunk.dataset_id, chunk.city_id, chunk.year, chunk.month, None, "run")
         if chunk.status in TERMINAL_CHUNK:
             claim.outcome = "skipped"
         elif dataset.status == "cancelled":
@@ -148,7 +150,7 @@ def finalize_dataset(dataset_id: str) -> None:
             "context_sha256": dataset.context_sha256, "model_version": dataset.model_version,
             "parameter_fingerprint": dataset.parameter_fingerprint, "row_count": rows,
             "materials_file": "materials.parquet",
-            "chunks": [{"city_id": c.city_id, "month": c.month, "rows": c.row_count,
+            "chunks": [{"city_id": c.city_id, "year": c.year, "month": c.month, "rows": c.row_count,
                         "file": c.file_path, "sha256": c.file_sha256,
                         "anchor_file": c.anchor_file_path, "anchor_sha256": c.anchor_file_sha256,
                         "weather_payload_sha256": c.weather_payload_sha256,
@@ -178,15 +180,15 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
     started = perf_counter()
     try:
         output = asyncio.run(generate_chunk(
-            claim.spec, claim.city_id, claim.month,
+            claim.spec, claim.city_id, claim.month, year=claim.year,
             should_cancel=lambda: _dataset_status(claim.dataset_id) == "cancelled",
         ))
         file_path = file_sha = anchor_file = anchor_sha = None
         if not output.frame.empty:
-            path = chunk_path(claim.dataset_id, claim.city_id, claim.month)
+            path = chunk_path(claim.dataset_id, claim.city_id, claim.month, year=claim.year)
             file_sha, file_path = write_frame(output.frame, path), str(path)
         if not output.anchors.empty:
-            apath = anchor_path(claim.dataset_id, claim.city_id, claim.month)
+            apath = anchor_path(claim.dataset_id, claim.city_id, claim.month, year=claim.year)
             anchor_sha, anchor_file = write_frame(output.anchors, apath), str(apath)
     except SurrogateCancelled:
         _update_chunk(chunk_id, status="cancelled", completed_at=utc_now())
@@ -226,11 +228,11 @@ def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
             session.commit()
             return {"chunk_id": chunk_id, "status": "stale"}
         spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
-        dataset_id, city_id, month = dataset.id, chunk.city_id, chunk.month
+        dataset_id, city_id, year, month = dataset.id, chunk.city_id, chunk.year, chunk.month
         expected_sha = chunk.weather_payload_sha256
 
     try:
-        output = asyncio.run(generate_anchor_chunk(spec, city_id, month))
+        output = asyncio.run(generate_anchor_chunk(spec, city_id, month, year=year))
     except Exception as error:  # noqa: BLE001
         logger.exception("anchor backfill %s failed", chunk_id)
         if self.request.retries < self.max_retries:
@@ -242,7 +244,7 @@ def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
         _update_chunk(chunk_id, error_message="anchor backfill refused: weather payload changed since generation")
         return {"chunk_id": chunk_id, "status": "weather_changed"}
 
-    path = anchor_path(dataset_id, city_id, month)
+    path = anchor_path(dataset_id, city_id, month, year=year)
     sha = write_frame(output.anchors, path)
     _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha)
     _recount_anchors(dataset_id)
@@ -363,6 +365,7 @@ def run_screening_task(self, screening_id: str) -> dict:
         request = ScreeningCreate.model_validate(screening.request_json)
         model = session.get(SurrogateModel, request.model_id)
         artifact = None if model is None else (model.artifact_path, model.artifact_sha256, model.id)
+        temporal = model_temporal(model, "ranking") if model is not None else ([], False)
 
     if artifact is None or artifact[0] is None:
         _finish_screening(screening_id, status="failed", stage="failed", error_message="surrogate model unavailable")
@@ -374,6 +377,12 @@ def run_screening_task(self, screening_id: str) -> dict:
             ScreeningInputs(request=request, bundle=bundle, model_id=artifact[2]),
             progress=_ScreeningReporter(screening_id),
         ))
+        status = temporal_status(request.year, *temporal)
+        note = temporal_warning(status, request.year, temporal[0])
+        result = result.model_copy(update={
+            "temporal_status": status,
+            "warnings": [*result.warnings, *([note] if note else [])],
+        })
     except SurrogateCancelled:
         _finish_screening(screening_id, status="cancelled", stage="cancelled")
         return {"screening_id": screening_id, "status": "cancelled"}

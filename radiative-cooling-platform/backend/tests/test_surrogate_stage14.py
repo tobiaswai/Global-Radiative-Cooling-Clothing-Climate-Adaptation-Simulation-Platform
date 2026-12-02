@@ -90,7 +90,7 @@ def test_reaper_requeues_stuck_chunk_and_fails_stuck_training(db_session, monkey
     db_session.add(dataset)
     db_session.flush()
     old = utc_now() - timedelta(days=1)
-    chunk = SurrogateDatasetChunk(dataset_id=dataset.id, city_id="dubai", month=7,
+    chunk = SurrogateDatasetChunk(dataset_id=dataset.id, city_id="dubai", year=2023, month=7,
                                   status="running", attempt=1, started_at=old)
     model = SurrogateModel(name="m", dataset_id=dataset.id, status="training", training_spec_json={},
                            spec_json={}, targets_json=[], context_sha256="x" * 64,

@@ -10,6 +10,7 @@ import { cancelScreening, getScreening } from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { ROLE_LABELS, TERMINAL_SCREENING, simulationBudget } from "@/lib/screening";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type {
   CandidateRole, ScreeningCandidate, ScreeningDetail, ScreeningResult, ScreeningTargetError,
@@ -150,6 +151,7 @@ function Summary({ result }: { result: ScreeningResult }) {
   ];
   return (
     <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="md:col-span-2 lg:col-span-4"><TemporalBadge status={result.temporal_status} /></div>
       {cards.map(([label, value]) => (
         <div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">{label}</p>

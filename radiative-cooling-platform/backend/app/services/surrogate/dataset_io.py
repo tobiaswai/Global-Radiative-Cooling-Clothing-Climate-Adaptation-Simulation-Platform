@@ -23,8 +23,12 @@ def dataset_directory(dataset_id: str) -> Path:
     return surrogate_root() / "datasets" / dataset_id
 
 
-def chunk_path(dataset_id: str, city_id: str, month: int) -> Path:
-    return dataset_directory(dataset_id) / f"part-{city_id}-{month:02d}.parquet"
+def _chunk_stem(city_id: str, month: int, year: int | None) -> str:
+    return f"{city_id}-{month:02d}" if year is None else f"{city_id}-{year}-{month:02d}"
+
+
+def chunk_path(dataset_id: str, city_id: str, month: int, *, year: int | None = None) -> Path:
+    return dataset_directory(dataset_id) / f"part-{_chunk_stem(city_id, month, year)}.parquet"
 
 
 def model_artifact_path(model_id: str) -> Path:
@@ -63,8 +67,8 @@ def load_frame(paths: Iterable[str]) -> pd.DataFrame:
         raise ValueError("dataset has no completed chunk files")
     return pd.concat(frames, ignore_index=True)
 
-def anchor_path(dataset_id: str, city_id: str, month: int) -> Path:
-    return dataset_directory(dataset_id) / f"anchors-{city_id}-{month:02d}.parquet"
+def anchor_path(dataset_id: str, city_id: str, month: int, *, year: int | None = None) -> Path:
+    return dataset_directory(dataset_id) / f"anchors-{_chunk_stem(city_id, month, year)}.parquet"
 
 
 def load_optional_frame(paths: Iterable[str], columns: Iterable[str]) -> pd.DataFrame:

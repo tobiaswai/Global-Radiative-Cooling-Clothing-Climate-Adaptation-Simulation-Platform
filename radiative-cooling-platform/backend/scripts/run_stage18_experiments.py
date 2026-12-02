@@ -32,11 +32,12 @@ def materials(client: httpx.Client, atlas_id: str) -> list[dict]:
 def markdown(c: dict) -> str:
     lines = [f"# Atlas verification – {c['label']}", "", f"Atlas `{c['atlas_id']}`, batch `{c['batch_id']}` "
              f"({c['batch_status']}). Verdict: **{ {True: 'PASSED', False: 'FAILED', None: 'NOT EVALUATED'}[c['passed']] }**",
-             "", "| metric | n | MAE | bias | max |err| | coverage | Spearman | limit | pass |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             "", "| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in c["metrics"]:
         lines.append(f"| {m['metric']} | {m['count']} | {m['mae']} | {m['bias']} | {m['max_abs_error']} | "
-                     f"{m['interval_coverage']} | {m['spearman']} | {m['limit']} | {m['passed']} |")
+                     f"{m['interval_coverage']} | {m['spearman']} | {m.get('physics_spread')} | "
+                     f"{m.get('rank_gated')} | {m['limit']} | {m['passed']} |")
     lines += ["", "| city | metric | atlas | interval | physics | error | compared |", "|---|---|---|---|---|---|---|"]
     for r in c["rows"]:
         interval = "—" if r["atlas_lower"] is None else f"[{r['atlas_lower']:.3f}, {r['atlas_upper']:.3f}]"

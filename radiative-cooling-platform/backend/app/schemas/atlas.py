@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.global_batch import ExposureMatchMode
-from app.schemas.surrogate import TargetPrediction
+from app.schemas.surrogate import TargetPrediction, TemporalStatus
 
 AtlasStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 CitySource = Literal["surrogate", "physics_required"]
@@ -62,6 +62,8 @@ class AtlasEstimate(BaseModel):
     anchored: bool
     context_simulations: int
     untrained_city_ids: list[str]
+    temporal_status: TemporalStatus = "in_training"
+    training_years: list[int] = Field(default_factory=list)
 
 
 class AtlasCityContext(BaseModel):
@@ -190,6 +192,8 @@ class AtlasQueryResponse(BaseModel):
     prediction_rows: int
     elapsed_ms: float
     warnings: list[str]
+    temporal_status: TemporalStatus = "in_training"
+    training_years: list[int] = Field(default_factory=list)
 
 
 class AtlasVerificationCreate(BaseModel):
@@ -221,6 +225,8 @@ class AtlasMetricSummary(BaseModel):
     spearman: float | None
     limit: float | None
     passed: bool | None
+    physics_spread: float | None = None
+    rank_gated: bool | None = None
 
 
 class AtlasVerificationComparison(BaseModel):

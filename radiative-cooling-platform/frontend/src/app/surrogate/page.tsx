@@ -16,6 +16,7 @@ import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { isAtlasCapable } from "@/lib/atlas";
 import { acceptedUses, isUsableModel } from "@/lib/screening";
+import { formatYears } from "@/lib/temporal";
 import type { MetricName } from "@/types/optimization";
 import type {
   FeatureSet,
@@ -194,6 +195,7 @@ export default function SurrogatePage() {
             <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Name</th>
+                <th className="px-5 py-3">Years</th>
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3">Chunks</th>
                 <th className="px-5 py-3">Anchors</th>
@@ -218,6 +220,7 @@ export default function SurrogatePage() {
                         {d.id.slice(0, 8)}
                       </p>
                     </td>
+                    <td className="px-5 py-3 font-mono text-xs">{formatYears(d.years)}</td>
                     <td className="px-5 py-3">
                       {d.status}
                       {d.error_message && (
@@ -315,6 +318,7 @@ export default function SurrogatePage() {
                 <th className="px-5 py-3">Name</th>
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3">Target</th>
+                <th className="px-5 py-3">Years</th>
                 <th className="px-5 py-3">Leave-one-city MAE</th>
                 <th className="px-5 py-3">Created</th>
                 <th className="px-5 py-3" />
@@ -349,10 +353,28 @@ export default function SurrogatePage() {
                   <td className="px-5 py-3 text-xs">
                     {TARGET_MODE_LABELS[m.target_mode] ?? m.target_mode}
                   </td>
+                  <td className="px-5 py-3 text-xs">
+                    <span className="font-mono">{formatYears(m.training_years)}</span>
+                    {m.temporal_validated_uses?.length > 0 ? (
+                      <span className="ml-2 rounded-full bg-emerald-950 px-2 py-0.5 text-emerald-300">
+                        LOYO: {m.temporal_validated_uses.join("+")}
+                      </span>
+                    ) : (
+                      <span className="ml-2 rounded-full bg-slate-800 px-2 py-0.5 text-slate-400">
+                        {m.training_years?.length < 2 ? "single year" : "temporal checks failed"}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-5 py-3 text-xs text-slate-300">
                     {Object.entries(m.headline_mae).map(([t, v]) => (
                       <p key={t}>
                         {METRIC_LABELS[t as MetricName] ?? t}:{" "}
+                        <span className="font-mono">{v?.toFixed(4)}</span>
+                      </p>
+                    ))}
+                    {Object.entries(m.temporal_mae ?? {}).map(([t, v]) => (
+                      <p key={`loyo-${t}`} className="text-slate-500">
+                        LOYO {METRIC_LABELS[t as MetricName] ?? t}:{" "}
                         <span className="font-mono">{v?.toFixed(4)}</span>
                       </p>
                     ))}

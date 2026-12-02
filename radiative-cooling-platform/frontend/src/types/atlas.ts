@@ -1,5 +1,5 @@
 import type { ExposureMatchMode } from "@/types/global-batch";
-import type { TargetPrediction } from "@/types/surrogate";
+import type { TargetPrediction, TemporalStatus } from "@/types/surrogate";
 
 /** Stage 18 (ADR 0018): surrogate climate atlas. Mirrors the backend atlas schemas. */
 export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -27,6 +27,8 @@ export type AtlasEstimate = {
   anchored: boolean;
   context_simulations: number;
   untrained_city_ids: string[];
+  temporal_status: TemporalStatus;
+  training_years: number[];
 };
 
 export type Atlas = {
@@ -138,6 +140,8 @@ export type AtlasQueryResponse = {
   prediction_rows: number;
   elapsed_ms: number;
   warnings: string[];
+  temporal_status: TemporalStatus;
+  training_years: number[];
 };
 
 export type AtlasComparisonRow = {
@@ -165,6 +169,8 @@ export type AtlasMetricSummary = {
   /** null = reported only, not gated. */
   limit: number | null;
   passed: boolean | null;
+  physics_spread: number | null;
+  rank_gated: boolean | null;
 };
 
 export type AtlasVerificationComparison = {

@@ -38,6 +38,7 @@ from app.services.surrogate.jobs import model_is_usable
 from app.services.optimization.warm_start import build_warm_start, compatibility_issues
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
+from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +240,7 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
             if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
                 raise ValueError("surrogate model is missing, stale or not accepted for ranking")
             path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
+            years, validated = model_temporal(model, "ranking")
         bundle = load_bundle(path, sha)
         spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
         issues = compatibility_issues(spec, bundle["targets"], request)
@@ -247,6 +249,9 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
         if issues:
             raise ValueError("; ".join(issues))
         warm = build_warm_start(request, evaluator, preparation.samples, bundle, model_id)
+        note = temporal_warning(temporal_status(request.year, years, validated), request.year, years)
+        if note:
+            warm.report["warnings"].append(note)
         return warm.population, warm.report
     except (ValueError, SurrogateArtifactError) as error:
         return None, {

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { AtlasMaterialEditor } from "@/components/atlas/atlas-material-editor";
 import { AtlasResultsTable } from "@/components/atlas/atlas-results-table";
 import { AtlasVerificationPanel } from "@/components/atlas/atlas-verification-panel";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   cancelAtlas,
   exportAtlasQuery,
@@ -232,6 +233,7 @@ export default function AtlasDetailPage() {
               <span className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}>
                 {result.values_trusted ? "values trusted (prediction use)" : "values indicative (ranking use)"}
               </span>
+              <TemporalBadge status={result.temporal_status} />
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                 {result.prediction_rows.toLocaleString()} surrogate rows

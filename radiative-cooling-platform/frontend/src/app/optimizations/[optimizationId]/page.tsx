@@ -492,6 +492,11 @@ function InitializationPanel({
           ? `Surrogate start: ${report.surrogate_members} of ${report.population_size} initial members proposed by model ${report.model_id?.slice(0, 8)} from ${report.valid_candidates} valid candidates (${report.in_domain_samples} in-domain sample day(s)); ${report.lhs_members} Latin hypercube.`
           : "Latin hypercube. A surrogate start was requested but not used; see the interpretation warnings."}
       </p>
+      {report.warnings.length > 0 && (
+        <ul className="mt-3 list-inside list-disc space-y-1 text-amber-200">
+          {report.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
       {predicted && (
         <table className="mt-4 w-full max-w-2xl text-left">
           <thead className="border-b border-slate-700 text-slate-400">

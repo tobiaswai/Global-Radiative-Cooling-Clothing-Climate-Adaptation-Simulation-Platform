@@ -40,6 +40,7 @@ from app.services.surrogate.domain import box_mask, bundle_context_domain
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
+from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
@@ -333,6 +334,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
 async def run_prediction(session: Session, request: SurrogatePredictRequest) -> SurrogatePredictResponse:
     started = perf_counter()
     model = await anyio.to_thread.run_sync(resolve_model, session, request.model_id)
+    training_years, validated = model_temporal(model, "prediction")
     bundle = await anyio.to_thread.run_sync(load_bundle, model.artifact_path, model.artifact_sha256)
     spec = bundle_spec(bundle)
     city = get_city(request.city_id)
@@ -343,7 +345,13 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         extra_variables=required_weather_variables(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
-    return await anyio.to_thread.run_sync(lambda: predict_from_weather(
+    response = await anyio.to_thread.run_sync(lambda: predict_from_weather(
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
     ))
+    status = temporal_status(request.sample_date.year, training_years, validated)
+    note = temporal_warning(status, request.sample_date.year, training_years)
+    return response.model_copy(update={
+        "temporal_status": status,
+        "warnings": [*response.warnings, *([note] if note else [])],
+    })

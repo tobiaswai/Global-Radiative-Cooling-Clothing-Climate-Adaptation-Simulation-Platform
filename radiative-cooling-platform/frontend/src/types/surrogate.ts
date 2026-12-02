@@ -31,6 +31,7 @@ export type ScreeningStatus =
 export type RankingRule = "point" | "pessimistic";
 export type CandidateRole = "top" | "audit" | "base";
 export type ModelUse = "prediction" | "ranking";
+export type TemporalStatus = "in_training" | "validated_extrapolation" | "unvalidated_extrapolation";
 
 export type SurrogateDataset = {
   id: string;
@@ -49,6 +50,7 @@ export type SurrogateDataset = {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  years: number[];
 };
 
 export type SurrogateModel = {
@@ -70,6 +72,9 @@ export type SurrogateModel = {
   bundle_format: number | null;
   outdated: boolean;
   target_mode: TargetMode;
+  training_years: number[];
+  temporal_validated_uses: ModelUse[];
+  temporal_mae: Partial<Record<MetricName, number>>;
 };
 
 export type TargetMetrics = {
@@ -120,6 +125,8 @@ export type ValidationReport = {
   feature_set: string;
   conformal_margins: Record<string, number>;
   target_mode: TargetMode;
+  training_years: number[];
+  temporal_validation: boolean;
 };
 
 export type SurrogateTrainingCreate = {
@@ -146,6 +153,7 @@ export type SurrogateModelDetail = SurrogateModel & {
   base_parameters: Record<string, number>;
   training_cities: string[];
   year: number;
+  years: number[];
   months: number[];
   local_start_hour: number;
   duration_minutes: number;
@@ -215,6 +223,7 @@ export type SurrogatePredictResponse = {
   context_simulations: number;
   context_distance: number | null;
   context_distance_threshold: number | null;
+  temporal_status: TemporalStatus | null;
 };
 
 // --- Stage 15 screening (ADR 0015) -----------------------------------------
@@ -303,6 +312,7 @@ export type ScreeningResult = {
   weather_payload_sha256: Record<string, string | null>;
   warnings: string[];
   elapsed_seconds: number;
+  temporal_status: TemporalStatus | null;
 };
 
 export type Screening = {

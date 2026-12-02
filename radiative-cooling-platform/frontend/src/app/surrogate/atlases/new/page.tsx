@@ -9,6 +9,8 @@ import { SelectField } from "@/components/forms/select-field";
 import { createAtlas, estimateAtlas, getCities, getSurrogateModel, listSurrogateModels } from "@/lib/api-client";
 import { isAtlasCapable, predictsValues } from "@/lib/atlas";
 import { acceptedUses } from "@/lib/screening";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
+import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import type { AtlasCreate, AtlasEstimate } from "@/types/atlas";
 import type { ExposureMatchMode } from "@/types/global-batch";
 import type { City } from "@/types/simulation";
@@ -186,7 +188,7 @@ function NewAtlasContent() {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
             </label>
             <NumberField label="Weather year" value={request.year} min={1940} max={2100}
-              hint={request.year === detail.year ? "Training year" : `Model trained on ${detail.year}; temporal extrapolation`}
+              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year)]} · trained on ${formatYears(detail.training_years)}`}
               onChange={(v) => update("year", v)} />
             <NumberField label="Start month" value={request.start_month} min={1} max={12}
               onChange={(v) => update("start_month", v)} />
@@ -272,6 +274,14 @@ function NewAtlasContent() {
                   Not in the training set (spatial extrapolation): {currentEstimate.data.untrained_city_ids.join(", ")}
                 </p>
               )}
+              <div className="mt-3 flex items-center gap-3 text-sm">
+                <TemporalBadge status={currentEstimate.data.temporal_status} />
+                {currentEstimate.data.temporal_status === "unvalidated_extrapolation" && (
+                  <span className="text-amber-300">
+                    City values will be indicative (ADR 0019); only within-city ranks of materials are supported.
+                  </span>
+                )}
+              </div>
             </>
           ) : currentEstimate?.error ? (
             <p className="text-sm text-amber-300">{currentEstimate.error}</p>

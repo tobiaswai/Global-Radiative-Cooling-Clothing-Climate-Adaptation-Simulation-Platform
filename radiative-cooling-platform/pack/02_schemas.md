@@ -1,0 +1,3426 @@
+# Backend – 02_schemas
+
+## Directory Structure
+```text
+backend/app/schemas/__init__.py
+backend/app/schemas/activity.py
+backend/app/schemas/atlas.py
+backend/app/schemas/environment.py
+backend/app/schemas/global_batch.py
+backend/app/schemas/job.py
+backend/app/schemas/material.py
+backend/app/schemas/ops.py
+backend/app/schemas/optimization.py
+backend/app/schemas/provenance.py
+backend/app/schemas/robustness.py
+backend/app/schemas/simulation.py
+backend/app/schemas/surrogate.py
+backend/app/schemas/weather.py
+```
+
+---
+
+## Source Code
+
+### File: `backend/app/schemas/__init__.py`
+```python
+
+```
+
+### File: `backend/app/schemas/activity.py`
+```python
+"""Activity presets: metabolic rate and walking speed (Stage 13, ADR 0012)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+ActivityName = Literal["standing", "slow_walk", "moderate_walk", "brisk_walk"]
+
+ISO_8996_WALKING = (
+    "ISO 8996:2004, Annex B, walking on level even path (110/165/200 W/m^2 at "
+    "2/4/5 km/h); 1 met = 58.15 W/m^2. Verify against the standard before publication."
+)
+
+
+class ActivityPreset(BaseModel):
+    name: ActivityName
+    label: str
+    met: float
+    walking_speed_m_s: float
+    reference: str
+
+
+ACTIVITY_PRESETS: dict[str, ActivityPreset] = {
+    preset.name: preset
+    for preset in (
+        ActivityPreset(name="standing", label="Standing, light activity", met=1.4,
+                       walking_speed_m_s=0.0, reference="ISO 8996:2004, Annex B (standing, light activity)"),
+        ActivityPreset(name="slow_walk", label="Slow walk, 2 km/h", met=1.9,
+                       walking_speed_m_s=0.56, reference=ISO_8996_WALKING),
+        ActivityPreset(name="moderate_walk", label="Moderate walk, 4 km/h", met=2.8,
+                       walking_speed_m_s=1.11, reference=ISO_8996_WALKING),
+        ActivityPreset(name="brisk_walk", label="Brisk walk, 5 km/h", met=3.4,
+                       walking_speed_m_s=1.39, reference=ISO_8996_WALKING),
+    )
+}
+```
+
+### File: `backend/app/schemas/atlas.py`
+```python
+"""Surrogate climate atlas (Stage 18, ADR 0018)."""
+
+from __future__ import annotations
+
+import calendar
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.global_batch import ExposureMatchMode
+from app.schemas.surrogate import TargetPrediction
+
+AtlasStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+CitySource = Literal["surrogate", "physics_required"]
+
+REQUIRED_TARGET = "mean_skin_cooling_c"
+MAX_ATLAS_MATERIALS = 8
+MAX_ATLAS_CITIES = 100
+
+
+class AtlasCreate(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    name: str = Field(default="Climate atlas", min_length=1, max_length=200)
+    model_id: str
+    city_ids: list[str] | None = None  # None -> every configured city
+    year: int = Field(default=2023, ge=1940, le=2100)
+    start_month: int = Field(default=1, ge=1, le=12)
+    end_month: int = Field(default=12, ge=1, le=12)
+    sample_days_per_month: int = Field(default=3, ge=1, le=7)  # same limit as global batches
+    minimum_skin_improvement_c: float = Field(default=0.2, ge=-5.0, le=10.0)
+    minimum_air_temperature_c: float | None = Field(default=30.0, ge=-50.0, le=70.0)
+    minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
+    exposure_match_mode: ExposureMatchMode = "all"
+    minimum_in_domain_share: float = Field(default=0.8, gt=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_atlas(self) -> "AtlasCreate":
+        if self.start_month > self.end_month:
+            raise ValueError("start_month cannot be greater than end_month")
+        if self.city_ids is not None:
+            ids = [c.strip().lower() for c in self.city_ids]
+            if not ids or len(ids) > MAX_ATLAS_CITIES:
+                raise ValueError(f"city_ids must contain 1-{MAX_ATLAS_CITIES} cities")
+            if any(not c for c in ids) or len(set(ids)) != len(ids):
+                raise ValueError("city_ids must be unique and non-empty")
+            self.city_ids = ids
+        return self
+
+    @property
+    def months(self) -> tuple[int, ...]:
+        return tuple(range(self.start_month, self.end_month + 1))
+
+    def samples_per_city(self) -> int:
+        return sum(min(self.sample_days_per_month, calendar.monthrange(self.year, m)[1]) for m in self.months)
+
+
+class AtlasEstimate(BaseModel):
+    city_count: int
+    sample_count: int
+    anchored: bool
+    context_simulations: int
+    untrained_city_ids: list[str]
+
+
+class AtlasCityContext(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    latitude: float
+    longitude: float
+    in_training: bool
+    sample_count: int
+    skipped_sample_count: int
+    weighted_days: int
+    in_domain_weighted_days: int
+    eligible_weighted_days: int  # in-domain and exposure-eligible
+    in_domain_share: float
+
+
+class AtlasContextSummary(BaseModel):
+    target_mode: str
+    sample_count: int
+    in_domain_sample_count: int
+    skipped_sample_count: int
+    context_simulations: int
+    cities: list[AtlasCityContext]
+    untrained_city_ids: list[str]
+    skipped_samples: list[dict] = Field(default_factory=list)
+    weather_payload_sha256: dict[str, str | None] = Field(default_factory=dict)
+    elapsed_seconds: float
+
+
+class AtlasVerificationRecord(BaseModel):
+    batch_id: str
+    label: str
+    parameters: dict[str, float]
+    created_at: datetime
+
+
+class AtlasResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    name: str
+    model_id: str | None
+    status: AtlasStatus
+    stage: str
+    progress: int
+    model_version: str
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    cancel_requested_at: datetime | None
+
+
+class AtlasDetail(AtlasResponse):
+    request: AtlasCreate
+    summary: AtlasContextSummary | None
+    verifications: list[AtlasVerificationRecord]
+
+
+class AtlasListResponse(BaseModel):
+    items: list[AtlasResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class AtlasMaterial(BaseModel):
+    label: str = Field(min_length=1, max_length=100)
+    parameters: dict[str, float] = Field(default_factory=dict)  # missing variables = base garment
+
+
+class AtlasQueryRequest(BaseModel):
+    materials: list[AtlasMaterial] = Field(min_length=1, max_length=MAX_ATLAS_MATERIALS)
+
+
+class AtlasCityPrediction(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    latitude: float
+    longitude: float
+    source: CitySource
+    in_domain_share: float
+    weighted_days: int
+    eligible_weighted_days: int
+    annual_mean_skin_cooling_c: TargetPrediction | None = None
+    annual_mean_core_cooling_c: TargetPrediction | None = None
+    adaptation_rate_percent: float | None = None
+    adaptation_rate_lower_percent: float | None = None  # from the lower cooling bound
+    adaptation_rate_upper_percent: float | None = None
+    skin_excess_degree_hours_avoided: TargetPrediction | None = None
+    degree_hours_extrapolated: bool = False
+    rank: int | None = None  # rank of this material among the queried ones in this city (1 = coolest)
+
+
+class AtlasMaterialSummary(BaseModel):
+    surrogate_city_count: int
+    physics_required_city_count: int
+    mean_annual_skin_cooling_c: float | None
+    best_city_id: str | None
+    worst_city_id: str | None
+
+
+class AtlasMaterialResult(BaseModel):
+    label: str
+    parameters: dict[str, float]
+    valid: bool
+    message: str | None = None
+    out_of_range_variables: list[str] = Field(default_factory=list)
+    cities: list[AtlasCityPrediction] = Field(default_factory=list)
+    summary: AtlasMaterialSummary | None = None
+
+
+class AtlasQueryResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    atlas_id: str
+    model_id: str
+    target_mode: str
+    values_trusted: bool
+    accepted_uses: list[str]
+    minimum_in_domain_share: float
+    materials: list[AtlasMaterialResult]
+    prediction_rows: int
+    elapsed_ms: float
+    warnings: list[str]
+
+
+class AtlasVerificationCreate(BaseModel):
+    material: AtlasMaterial
+    city_ids: list[str] | None = None  # subset of the atlas cities; None = all
+
+
+class AtlasComparisonRow(BaseModel):
+    city_id: str
+    city_name: str
+    metric: str
+    atlas: float | None
+    atlas_lower: float | None
+    atlas_upper: float | None
+    physics: float | None
+    error: float | None
+    inside_interval: bool | None
+    compared: bool
+    reason: str | None = None
+
+
+class AtlasMetricSummary(BaseModel):
+    metric: str
+    count: int
+    mae: float | None
+    bias: float | None
+    max_abs_error: float | None
+    interval_coverage: float | None
+    spearman: float | None
+    limit: float | None
+    passed: bool | None
+
+
+class AtlasVerificationComparison(BaseModel):
+    atlas_id: str
+    batch_id: str
+    batch_status: str
+    label: str
+    parameters: dict[str, float]
+    rows: list[AtlasComparisonRow]
+    metrics: list[AtlasMetricSummary]
+    passed: bool | None
+    warnings: list[str]
+```
+
+### File: `backend/app/schemas/environment.py`
+```python
+"""Explicit rules for deriving boundary conditions that ERA5 does not provide
+(Stage 2; Stage 5 ground albedo; Stage 11 physical sky and ground, ADR 0008).
+
+Defaults reproduce the Stage 1 estimates exactly.
+
+``mean_radiant_temperature`` in EnvironmentInput is used by the model only as
+the longwave temperature of the NON-SKY part of the view. The legacy rule
+``air_plus_solar_linear`` raises it with GHI although body shortwave is
+computed explicitly since Stage 5, i.e. it counts the sun twice (ADR 0008).
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+MeanRadiantTemperatureMethod = Literal[
+    "air_plus_solar_linear",   # legacy: T_air + min(cap, gain * GHI)
+    "equal_to_air",            # shaded / indoor-like
+    "ground_energy_balance",   # Stage 11: steady ground surface balance
+]
+
+SkyTemperatureMethod = Literal[
+    "humidity_offset",   # T_sky = T_air - (base + range * (1 - RH))
+    "fixed_offset",      # T_sky = T_air - fixed_offset
+    "swinbank",          # T_sky[K] = 0.0552 * T_air[K]^1.5 (clear sky)
+    "brutsaert_cloud",   # Stage 11: Brutsaert + cloud fraction
+]
+
+RadiationTimeConvention = Literal[
+    "instantaneous_linear",
+    "preceding_hour_mean_step",
+]
+
+_STAGE1 = {"source_type": "assumed", "reference": "Stage 1 prototype"}
+
+
+class EnvironmentAssumptions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mean_radiant_temperature_method: MeanRadiantTemperatureMethod = Field(
+        default="ground_energy_balance",
+        json_schema_extra={"source_type": "assumed", "reference": "ADR 0008, ADR 0009"},
+    )
+    solar_mrt_gain_k_per_w_m2: float = Field(
+        default=0.012, ge=0.0, le=0.05,
+        description="MRT rise per W/m^2 of GHI (air_plus_solar_linear only)",
+        json_schema_extra=_STAGE1,
+    )
+    solar_mrt_gain_cap_k: float = Field(
+        default=15.0, ge=0.0, le=40.0,
+        description="Upper bound of the solar MRT rise",
+        json_schema_extra=_STAGE1,
+    )
+
+    sky_temperature_method: SkyTemperatureMethod = Field(
+        default="brutsaert_cloud",
+        json_schema_extra={"source_type": "assumed", "reference": "ADR 0008, ADR 0009"},
+    )
+    sky_offset_base_k: float = Field(
+        default=5.0, ge=0.0, le=40.0,
+        description="humidity_offset: depression at 100 % RH", json_schema_extra=_STAGE1,
+    )
+    sky_offset_humidity_range_k: float = Field(
+        default=10.0, ge=0.0, le=40.0,
+        description="humidity_offset: additional depression at 0 % RH", json_schema_extra=_STAGE1,
+    )
+    fixed_sky_offset_k: float = Field(
+        default=15.0, ge=0.0, le=50.0,
+        description="fixed_offset: T_air - T_sky", json_schema_extra=_STAGE1,
+    )
+
+    sky_view_factor: float = Field(
+        default=0.5, ge=0.0, le=1.0,
+        description="Fraction of the body's radiative view occupied by sky",
+        json_schema_extra={
+            "source_type": "assumed",
+            "reference": "Standing person on an open, unobstructed site",
+        },
+    )
+
+    wind_speed_scaling_factor: float = Field(
+        default=1.0, gt=0.0, le=1.5,
+        description=(
+            "Multiplier from ERA5 10 m wind to body-height wind. 1.0 keeps "
+            "Stage 1 behaviour; ~0.67 approximates 1.1 m height via a "
+            "logarithmic profile over open terrain."
+        ),
+        json_schema_extra=_STAGE1,
+    )
+
+    ground_albedo: float = Field(
+        default=0.2, ge=0.0, le=1.0,
+        description="Shortwave reflectance of the ground surface",
+        json_schema_extra={
+            "source_type": "assumed",
+            "reference": "Typical dry soil / urban pavement (0.15-0.25)",
+        },
+    )
+
+    radiation_time_convention: RadiationTimeConvention = Field(
+        default="instantaneous_linear",
+        json_schema_extra={
+            "source_type": "assumed",
+            "reference": "Open-Meteo hourly parameter definition (preceding hour mean)",
+        },
+    )
+
+    # Stage 11 (ADR 0008), ground_energy_balance only.
+    ground_emissivity: float = Field(
+        default=0.95, ge=0.8, le=1.0,
+        description="Longwave emissivity of the ground surface",
+        json_schema_extra={
+            "source_type": "assumed",
+            "reference": "Typical soil, asphalt and concrete (0.92-0.97)",
+        },
+    )
+    ground_soil_conductance_w_m2k: float = Field(
+        default=15.0, ge=2.0, le=200.0,
+        description=(
+            "Effective conductance between the ground surface and the ERA5 "
+            "0-7 cm soil layer (k/d)"
+        ),
+        json_schema_extra={
+            "source_type": "assumed",
+            "reference": "Order of magnitude for dry soil to pavement; not measured",
+        },
+    )
+
+    # Stage 12 (ADR 0010). Used only by garments with a ground-facing emissivity.
+    zone_view_separation: float = Field(
+        default=0.5, ge=0.0, le=1.0,
+        description=(
+            "How strongly the sky-facing and ground-facing garment zones see different "
+            "hemispheres: 0 = both see the body-average mix, 1 = perfect partition"
+        ),
+        json_schema_extra={
+            "source_type": "assumed",
+            "reference": "ADR 0010; idealised two-zone garment, not measured",
+        },
+    )
+    
+    def describe(self) -> list[str]:
+        """Human-readable summary written into ``environment_model_note``."""
+        if self.mean_radiant_temperature_method == "air_plus_solar_linear":
+            mrt = (
+                f"T_mrt = T_air + min({self.solar_mrt_gain_cap_k} K, "
+                f"{self.solar_mrt_gain_k_per_w_m2} K/(W/m^2) * GHI)"
+            )
+        elif self.mean_radiant_temperature_method == "ground_energy_balance":
+            mrt = (
+                "Non-sky surroundings = ground surface temperature from "
+                "(1 - rho_g) GHI + eps_g sigma T_sky^4 = eps_g sigma T_g^4 "
+                "+ h_g (T_g - T_air) + K (T_g - T_soil,0-7cm), "
+                f"eps_g = {self.ground_emissivity}, "
+                f"K = {self.ground_soil_conductance_w_m2k} W/(m^2 K)"
+            )
+        else:
+            mrt = "T_mrt = T_air"
+
+        if self.sky_temperature_method == "humidity_offset":
+            sky = (
+                f"T_sky = T_air - ({self.sky_offset_base_k} K + "
+                f"{self.sky_offset_humidity_range_k} K * (1 - RH))"
+            )
+        elif self.sky_temperature_method == "fixed_offset":
+            sky = f"T_sky = T_air - {self.fixed_sky_offset_k} K"
+        elif self.sky_temperature_method == "brutsaert_cloud":
+            sky = (
+                "T_sky = eps_sky^0.25 T_air, eps_sky = c + (1 - c) * 1.24 "
+                "(e_a/T_air)^(1/7), c = ERA5 total cloud cover "
+                "(Brutsaert 1975; Crawford & Duchon 1999 form)"
+            )
+        else:
+            sky = "T_sky[K] = 0.0552 * T_air[K]^1.5 (Swinbank 1963, clear sky)"
+
+        if self.radiation_time_convention == "preceding_hour_mean_step":
+            radiation = (
+                "GHI/DNI/DHI are treated as preceding-hour means held constant "
+                "over (t-1h, t] (energy-conserving)."
+            )
+        else:
+            radiation = (
+                "GHI/DNI/DHI hourly means are treated as instantaneous values at "
+                "the stamped hour and interpolated linearly (approximation; "
+                "shifts the solar profile by up to 30 min)."
+            )
+
+        return [
+            "Air temperature, relative humidity, 10 m wind speed and GHI are "
+            "taken from ERA5 via Open-Meteo.",
+            mrt,
+            sky,
+            f"Sky view factor = {self.sky_view_factor}",
+            f"Body-height wind = {self.wind_speed_scaling_factor} * ERA5 10 m wind",
+            "Direct normal and diffuse horizontal irradiance are taken from "
+            "ERA5; the body-incident shortwave follows ASHRAE 55 Appendix C "
+            "geometry (ADR 0006).",
+            f"Ground albedo = {self.ground_albedo}",
+            radiation,
+            f"Zone view separation = {self.zone_view_separation} "
+            "(two-zone garments only, ADR 0010)",
+        ]
+
+EnvironmentPresetName = Literal["open_ground_physical", "legacy_stage1"]
+
+# Overrides on top of the schema defaults. open_ground_physical IS the default.
+ENVIRONMENT_PRESETS: dict[str, dict[str, object]] = {
+    "open_ground_physical": {},
+    "legacy_stage1": {
+        "mean_radiant_temperature_method": "air_plus_solar_linear",
+        "sky_temperature_method": "humidity_offset",
+    },
+}
+
+LEGACY_PRESET: EnvironmentPresetName = "legacy_stage1"
+
+
+def preset_assumptions(name: str) -> EnvironmentAssumptions:
+    try:
+        overrides = ENVIRONMENT_PRESETS[name]
+    except KeyError as error:
+        raise ValueError(
+            f"Unknown environment preset '{name}'. Known: {sorted(ENVIRONMENT_PRESETS)}"
+        ) from error
+    return EnvironmentAssumptions(**overrides)
+```
+
+### File: `backend/app/schemas/global_batch.py`
+```python
+from datetime import datetime
+from typing import Literal, Any  
+from app.schemas.environment import EnvironmentAssumptions
+
+from pydantic import (
+    BaseModel,
+    Field,
+    model_validator,
+)
+
+from app.schemas.simulation import (
+    MaterialInput,
+    PersonInput,
+)
+
+
+GlobalBatchStatus = Literal[
+    "queued",
+    "running",
+    "cancelling",
+    "cancelled",
+    "completed",
+    "partial_completed",
+    "failed",
+]
+
+GlobalCityStatus = Literal[
+    "queued",
+    "running",
+    "cancelled",
+    "completed",
+    "failed",
+]
+
+ExposureMatchMode = Literal[
+    "all",
+    "any",
+]
+
+AnalysisResolution = Literal[
+    "representative",
+    "daily",
+]
+
+ExecutionProfile = Literal[
+    "auto",
+    "standard",
+    "large",
+]
+
+LeaseState = Literal["none", "live", "expired"]
+
+class GlobalBatchCreate(BaseModel):
+    name: str = Field(
+        default="Global multi-day climate adaptation analysis",
+        min_length=1,
+        max_length=200,
+    )
+
+    city_ids: list[str] = Field(
+        min_length=1,
+        max_length=100,
+    )
+
+    year: int = Field(
+        default=2023,
+        ge=1940,
+        le=2100,
+    )
+
+    start_month: int = Field(
+        default=1,
+        ge=1,
+        le=12,
+    )
+
+    end_month: int = Field(
+        default=12,
+        ge=1,
+        le=12,
+    )
+
+    analysis_resolution: AnalysisResolution = "representative"
+
+    # Number of representative sample days per month.
+    sample_days_per_month: int = Field(
+        default=3,
+        ge=1,
+        le=7,
+    )
+
+    # Sampling interval used in daily analysis mode.
+    # 1 means every day, 2 means every two days, and so on.
+    daily_stride_days: int = Field(
+        default=1,
+        ge=1,
+        le=7,
+    )
+
+    execution_profile: ExecutionProfile = "auto"
+
+    resume_from_checkpoint: bool = True
+
+    enable_heatwave_analysis: bool = True
+
+    heatwave_temperature_threshold_c: float = Field(
+        default=35.0,
+        ge=-20.0,
+        le=70.0,
+    )
+
+    heatwave_minimum_consecutive_days: int = Field(
+        default=3,
+        ge=2,
+        le=30,
+    )
+
+    # Retained for backward compatibility with Stage 4.1 requests.
+    representative_day: int | None = Field(
+        default=None,
+        ge=1,
+        le=28,
+    )
+
+    local_start_hour: int = Field(
+        default=12,
+        ge=0,
+        le=23,
+    )
+
+    duration_minutes: int = Field(
+        default=120,
+        ge=30,
+        le=1440,
+    )
+
+    output_interval_minutes: int = Field(
+        default=10,
+        ge=1,
+        le=60,
+    )
+
+    minimum_skin_improvement_c: float = Field(
+        default=0.2,
+        ge=-5.0,
+        le=10.0,
+    )
+
+    minimum_air_temperature_c: float | None = Field(
+        default=30.0,
+        ge=-50.0,
+        le=70.0,
+    )
+
+    minimum_solar_radiation_w_m2: float | None = Field(
+        default=300.0,
+        ge=0.0,
+        le=1500.0,
+    )
+
+    exposure_match_mode: ExposureMatchMode = "all"
+
+    # Stage 14 (ADR 0013): thresholds of the heat-stress outcome metrics.
+    skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
+    core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    
+    person: PersonInput
+    control_material: MaterialInput
+    rc_material: MaterialInput
+    environment_assumptions: EnvironmentAssumptions = Field(
+        default_factory=EnvironmentAssumptions
+    )
+
+    @model_validator(mode="after")
+    def validate_request(self) -> "GlobalBatchCreate":
+        normalized_ids = [
+            city_id.strip().lower()
+            for city_id in self.city_ids
+        ]
+
+        if any(not city_id for city_id in normalized_ids):
+            raise ValueError(
+                "city_ids cannot contain empty city identifiers"
+            )
+
+        if len(normalized_ids) != len(set(normalized_ids)):
+            raise ValueError(
+                "city_ids cannot contain duplicate cities"
+            )
+
+        if self.start_month > self.end_month:
+            raise ValueError(
+                "start_month cannot be greater than end_month"
+            )
+
+        if (
+            "representative_day" in self.model_fields_set
+            and "sample_days_per_month" not in self.model_fields_set
+        ):
+            self.sample_days_per_month = 1
+
+        self.city_ids = normalized_ids
+        return self
+
+
+class DailyAdaptationResult(BaseModel):
+    sample_date_local: datetime
+    weight_days: int = Field(ge=1)
+
+    mean_air_temperature_c: float
+    maximum_air_temperature_c: float = Field(
+        description="Maximum over the exposure window only"
+    )
+
+    # Stage 6. Maximum over the local calendar day; basis for heatwave
+    # detection. None on checkpoints written before Stage 6.
+    daily_maximum_air_temperature_c: float | None = None
+
+    mean_solar_radiation_w_m2: float
+    maximum_solar_radiation_w_m2: float
+
+    exposure_eligible: bool
+    beneficial: bool
+
+    average_skin_improvement_c: float
+    final_skin_improvement_c: float
+    average_core_improvement_c: float
+    maximum_skin_improvement_c: float
+
+    weather_from_cache: bool
+    
+    # Stage 14 (ADR 0013). None on checkpoints written before Stage 14.
+    control_skin_excess_degree_hours: float | None = None
+    rc_skin_excess_degree_hours: float | None = None
+    control_core_excess_degree_hours: float | None = None
+    rc_core_excess_degree_hours: float | None = None
+    control_peak_core_temperature_c: float | None = None
+    rc_peak_core_temperature_c: float | None = None
+
+# Stage 12. Exposure-window means of the longwave boundary temperatures.
+    mean_sky_temperature_c: float | None = None
+    mean_surround_temperature_c: float | None = None
+
+class SkippedSample(BaseModel):
+    """A planned sample day that could not be simulated for data reasons."""
+
+    sample_date_local: datetime
+    weight_days: int = Field(ge=1)
+    reason_code: str
+    message: str
+    
+class MonthlyAdaptationResult(BaseModel):
+    month: int = Field(ge=1, le=12)
+
+    sampled_day_count: int = 1
+    eligible_sample_count: int = 0
+
+    total_weighted_days: int = 0
+    evaluated_weighted_days: int = 0
+    beneficial_weighted_days: int = 0
+
+    exposure_coverage_percent: float = 0.0
+    climate_adaptation_rate_percent: float | None = None
+
+    average_skin_improvement_c: float | None = None
+    average_core_improvement_c: float | None = None
+    maximum_skin_improvement_c: float | None = None
+
+    samples: list[DailyAdaptationResult] = Field(default_factory=list)
+
+    # Stage 1: samples skipped because of weather data problems.
+    # Defaults keep previously stored checkpoints loadable.
+    skipped_samples: list[SkippedSample] = Field(default_factory=list)
+    skipped_weighted_days: int = 0
+
+    # Stage 4.1 backward compatibility.
+    representative_date_local: datetime | None = None
+    weight_days: int | None = None
+    final_skin_improvement_c: float | None = None
+    beneficial: bool | None = None
+
+    # Stage 14: weight-day sums over all samples of the month.
+    control_skin_excess_degree_hours: float | None = None
+    rc_skin_excess_degree_hours: float | None = None
+    control_core_excess_degree_hours: float | None = None
+    rc_core_excess_degree_hours: float | None = None
+    control_core_exceedance_days: int | None = None
+    rc_core_exceedance_days: int | None = None
+
+
+class HeatwaveEvent(BaseModel):
+    start_date_local: datetime
+    end_date_local: datetime
+
+    duration_days: int = Field(ge=1)
+
+    mean_maximum_air_temperature_c: float
+    peak_air_temperature_c: float
+
+    mean_skin_improvement_c: float
+    p90_skin_improvement_c: float
+
+    beneficial_day_count: int = Field(ge=0)
+
+class HeatStressSummary(BaseModel):
+    """Annual heat-stress outcome under the configured daily exposure (ADR 0013)."""
+
+    skin_threshold_c: float
+    core_threshold_c: float
+    total_weighted_days: int
+    control_skin_excess_degree_hours: float
+    rc_skin_excess_degree_hours: float
+    skin_excess_degree_hours_avoided: float
+    skin_excess_reduction_percent: float | None
+    control_core_excess_degree_hours: float
+    rc_core_excess_degree_hours: float
+    core_excess_degree_hours_avoided: float
+    control_core_exceedance_days: int
+    rc_core_exceedance_days: int
+
+class GlobalCityResultResponse(BaseModel):
+    id: str
+    batch_id: str
+    celery_task_id: str | None
+
+    city_id: str
+    city_name: str
+    country: str
+    latitude: float
+    longitude: float
+
+    status: GlobalCityStatus
+    stage: str
+    progress: int
+
+    climate_adaptation_rate_percent: float | None
+    exposure_coverage_percent: float | None
+
+    annual_average_skin_improvement_c: float | None
+    annual_average_core_improvement_c: float | None
+    maximum_skin_improvement_c: float | None
+    effective_cooling_hours: float | None
+
+    sampled_day_count: int | None
+    eligible_sample_count: int | None
+
+    evaluated_weighted_days: int | None
+    beneficial_weighted_days: int | None
+
+    completed_month_count: int = 0
+    last_checkpoint_month: int | None = None
+    resumed_from_checkpoint: bool = False
+    last_heartbeat_at: datetime | None = None
+
+    skin_improvement_p50_c: float | None = None
+    skin_improvement_p90_c: float | None = None
+    skin_improvement_p95_c: float | None = None
+
+    core_improvement_p50_c: float | None = None
+    core_improvement_p90_c: float | None = None
+    core_improvement_p95_c: float | None = None
+
+    heatwave_event_count: int | None = None
+    longest_heatwave_days: int | None = None
+    heatwave_events: list[HeatwaveEvent] | None = None
+
+    data_quality: dict | None = None
+    metric_definitions: dict | None = None
+    
+    retry_count: int
+    monthly_results: list[MonthlyAdaptationResult] | None
+
+    error_message: str | None
+    started_at: datetime | None
+    completed_at: datetime | None
+
+    # Stage 8. Lease visibility; derived server-side so clients never compare clocks.
+    lease_owner: str | None = None
+    lease_expires_at: datetime | None = None
+    lease_state: LeaseState = "none"
+    # Months with a durable checkpoint row (source of truth for resume).
+    checkpoint_months: list[int] = Field(default_factory=list)
+
+    # Stage 9. Why heatwave analysis is or is not available for THIS result
+    # (configuration or data), so the UI never guesses from the request alone.
+    heatwave_analysis_available: bool | None = None
+    heatwave_unavailable_reason: str | None = None
+    heatwave_temperature_basis: str | None = None
+
+    heat_stress: HeatStressSummary | None = None
+
+class GlobalBatchResponse(BaseModel):
+    id: str
+    celery_group_id: str | None
+
+    status: GlobalBatchStatus
+    stage: str
+    progress: int
+
+    total_city_count: int
+    completed_city_count: int
+    failed_city_count: int
+    cancelled_city_count: int
+
+    summary: dict | None
+    error_message: str | None
+
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    # Stage 4. Set when the request referenced material library versions.
+    control_material_version_id: str | None = None
+    rc_material_version_id: str | None = None
+
+    # Stage 8. Batch-level Stage 7 state.
+    attempt: int = 0
+    lease_owner: str | None = None
+    lease_expires_at: datetime | None = None
+    last_heartbeat_at: datetime | None = None
+    cancel_requested_at: datetime | None = None
+class GlobalBatchDetail(GlobalBatchResponse):
+    request: GlobalBatchCreate
+    city_results: list[GlobalCityResultResponse]
+
+
+class GlobalBatchListResponse(BaseModel):
+    items: list[GlobalBatchResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class GlobalBatchEstimateResponse(BaseModel):
+    city_count: int
+    month_count: int
+    samples_per_city: int
+    total_samples: int
+    thermal_simulation_count: int
+    estimated_weather_requests: int
+
+    analysis_resolution: AnalysisResolution
+
+    resolved_execution_profile: ExecutionProfile
+    resolved_queue: str
+
+    checkpoint_count_per_city: int
+    heatwave_analysis_available: bool
+    
+class GlobalCityProgress(BaseModel):
+    """Lightweight per-city row streamed over SSE; never carries monthly payloads."""
+
+    id: str
+    city_id: str
+    status: GlobalCityStatus
+    stage: str
+    progress: int
+    retry_count: int
+    completed_month_count: int
+    last_checkpoint_month: int | None
+    last_heartbeat_at: datetime | None
+    lease_owner: str | None
+    lease_expires_at: datetime | None
+    lease_state: LeaseState
+    checkpoint_months: list[int]
+    error_message: str | None
+
+
+class GlobalBatchProgressEvent(BaseModel):
+    batch: GlobalBatchResponse
+    cities: list[GlobalCityProgress]
+
+
+class CityCheckpointResponse(BaseModel):
+    id: str
+    month: int
+    attempt: int
+    created_at: datetime
+    payload_sha256: str
+    sampled_day_count: int
+    skipped_sample_count: int
+    # Stage 9
+    model_version: str | None = None
+    parameter_fingerprint: str | None = None
+    provenance_matches_batch: bool = False
+    mismatch_reason: str | None = None
+
+class CityCheckpointListResponse(BaseModel):
+    batch_id: str
+    city_result_id: str
+    city_id: str
+    start_month: int
+    end_month: int
+    items: list[CityCheckpointResponse]
+    # First month a resumed worker would compute; == end_month + 1 when complete.
+    resume_from_month: int
+
+class BatchComparisonMember(BaseModel):
+    id: str
+    name: str
+    status: str
+    created_at: datetime
+    completed_city_count: int
+    environment_label: str
+    model_version: str | None
+    rc_material_name: str
+    met: float
+    walking_speed_m_s: float
+
+
+class ComparisonRow(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    metric: str
+    values: list[float | None]   # aligned with members
+    deltas: list[float | None]   # value - baseline value
+
+
+class ComparisonSummary(BaseModel):
+    metric: str
+    batch_id: str
+    city_count: int
+    mean: float | None
+    mean_delta: float | None
+
+
+class RankAgreement(BaseModel):
+    metric: str
+    batch_id: str
+    city_count: int
+    spearman: float | None
+
+
+class RequestDifference(BaseModel):
+    field: str
+    values: list[Any]
+
+
+class BatchComparisonResponse(BaseModel):
+    baseline_batch_id: str
+    members: list[BatchComparisonMember]
+    metrics: list[str]
+    common_city_ids: list[str]
+    missing_city_ids: dict[str, list[str]]
+    rows: list[ComparisonRow]
+    summary: list[ComparisonSummary]
+    rank_agreement: list[RankAgreement]
+    request_differences: list[RequestDifference]
+    warnings: list[str]
+```
+
+### File: `backend/app/schemas/job.py`
+```python
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+from app.schemas.simulation import (
+    WeatherSimulationRequest,
+)
+
+
+JobStatus = Literal[
+    "queued",
+    "running",
+    "cancelling",
+    "cancelled",
+    "completed",
+    "failed",
+]
+
+LeaseState = Literal["none", "live", "expired"]
+
+
+class SimulationJobResponse(BaseModel):
+    id: str
+    celery_task_id: str | None
+    status: JobStatus
+    stage: str
+    progress: int
+    city_id: str
+
+    summary: dict | None
+    error_message: str | None
+
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    # Stage 4. Set when the request referenced material library versions.
+    control_material_version_id: str | None = None
+    rc_material_version_id: str | None = None
+    # Stage 9
+    attempt: int = 0
+    lease_owner: str | None = None
+    lease_expires_at: datetime | None = None
+    last_heartbeat_at: datetime | None = None
+    lease_state: LeaseState = "none"
+    
+class SimulationJobDetail(
+    SimulationJobResponse
+):
+    request: WeatherSimulationRequest
+
+
+class SimulationJobListResponse(BaseModel):
+    items: list[SimulationJobResponse]
+    total: int
+    limit: int
+    offset: int
+```
+
+### File: `backend/app/schemas/material.py`
+```python
+from datetime import datetime
+from typing import Literal
+from app.schemas.provenance import (
+    ParameterSource,
+    validate_parameter_source_keys,
+)
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+    field_validator,
+)
+
+_NON_NULLABLE_UPDATE_FIELDS = frozenset({"name", "is_archived"})
+
+MaterialMode = Literal[
+    "ordinary",
+    "opaque_emitter",
+    "infrared_transparent",
+    "hybrid",
+]
+
+SpectrumType = Literal[
+    "solar_reflectance",
+    "solar_transmittance",
+    "mir_emissivity",
+    "mir_transmittance",
+]
+
+
+class MaterialVersionCreate(BaseModel):
+    mode: MaterialMode = "opaque_emitter"
+
+    clothing_insulation_clo: float = Field(
+        default=0.5,
+        ge=0,
+        le=5,
+    )
+
+    evaporative_resistance_m2pa_w: float | None = Field(
+        default=None,
+        ge=0,
+        le=1000,
+    )
+
+    clothing_area_factor: float | None = Field(default=None, ge=1.0, le=2.0)
+
+    solar_reflectance: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+    )
+
+    solar_transmittance: float = Field(
+        default=0,
+        ge=0,
+        le=1,
+    )
+
+    infrared_emissivity: float = Field(
+        default=0.9,
+        ge=0,
+        le=1,
+    )
+
+    infrared_emissivity_window: float | None = Field(default=None, ge=0, le=1)
+    
+    infrared_emissivity_ground_facing: float | None = Field(default=None, ge=0, le=1)
+    
+    infrared_transmittance: float = Field(
+        default=0,
+        ge=0,
+        le=1,
+    )
+
+    projected_solar_area_factor: float = Field(
+        default=0.25,
+        ge=0,
+        le=1,
+    )
+
+    absorbed_solar_to_body_fraction: float = Field(
+        default=0.35,
+        ge=0,
+        le=1,
+        description=(
+            "DEPRECATED since Stage 5 (ADR 0005): ignored by the physics. "
+            "Kept so stored requests and library versions keep loading."
+        ),
+    )
+
+    areal_density_g_m2: float | None = Field(
+        default=None,
+        ge=0,
+    )
+
+    specific_heat_j_kgk: float | None = Field(
+        default=None,
+        ge=0,
+    )
+
+    source_type: str = Field(
+        default="manual",
+        max_length=50,
+    )
+
+    source_reference: str | None = None
+    notes: str | None = None
+    parameter_sources: dict[str, ParameterSource] | None = None
+
+# 3. MaterialVersionCreate validator: also check provenance keys
+    @model_validator(mode="after")
+    def validate_version(self):
+        if self.solar_reflectance + self.solar_transmittance > 1.0 + 1e-6:
+            raise ValueError(
+                "solar_reflectance + solar_transmittance cannot be greater than 1"
+            )
+        if self.infrared_emissivity + self.infrared_transmittance > 1.0 + 1e-6:
+            raise ValueError(
+                "infrared_emissivity + infrared_transmittance cannot be greater than 1"
+            )
+        if self.infrared_emissivity_window is not None:
+            from app.schemas.simulation import _check_spectral_emissivity
+            _check_spectral_emissivity(
+                self.infrared_emissivity,
+                self.infrared_emissivity_window,
+                self.infrared_transmittance,
+            )
+        ground = self.infrared_emissivity_ground_facing
+        if ground is not None and ground + self.infrared_transmittance > 1.0 + 1e-6:
+            raise ValueError(
+                "infrared_emissivity_ground_facing + infrared_transmittance cannot be greater than 1"
+            )
+        validate_parameter_source_keys(self.parameter_sources)
+        return self
+
+
+class MaterialCreate(BaseModel):
+    name: str = Field(
+        min_length=1,
+        max_length=200,
+    )
+
+    slug: str = Field(
+        min_length=1,
+        max_length=200,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$",
+    )
+
+    description: str | None = None
+    institution: str | None = None
+
+    initial_version: MaterialVersionCreate
+
+
+class MaterialUpdate(BaseModel):
+    """PATCH /materials/{id}: metadata only.
+
+    * Omitted keys are left unchanged; ``description``/``institution`` may be
+      cleared with null or "".
+    * ``slug`` is immutable (it is the stable identifier); physical values live
+      in immutable versions -> POST /materials/{id}/versions.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    institution: str | None = Field(default=None, max_length=255)
+    is_archived: bool | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("description", "institution", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value):
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
+
+    @model_validator(mode="after")
+    def _reject_null_for_required(self) -> "MaterialUpdate":
+        for field in self.model_fields_set & _NON_NULLABLE_UPDATE_FIELDS:
+            if getattr(self, field) is None:
+                raise ValueError(f"'{field}' cannot be null")
+        return self
+
+
+class SpectrumSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    spectrum_type: str
+    wavelength_unit: str
+    point_count: int
+    minimum_wavelength_um: float
+    maximum_wavelength_um: float
+    original_filename: str
+    file_checksum_sha256: str
+    created_at: datetime
+
+
+class MaterialVersionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: str
+    material_id: str
+    version_number: int
+    mode: str
+
+    clothing_insulation_clo: float
+    evaporative_resistance_m2pa_w: float | None
+    
+    solar_reflectance: float
+    solar_transmittance: float
+    infrared_emissivity: float
+    infrared_transmittance: float
+    infrared_emissivity_ground_facing: float | None = None
+    
+    projected_solar_area_factor: float
+    absorbed_solar_to_body_fraction: float
+
+    areal_density_g_m2: float | None
+    specific_heat_j_kgk: float | None
+
+    source_type: str
+    source_reference: str | None
+    notes: str | None
+
+    clothing_area_factor: float | None = None
+
+    created_at: datetime
+    spectra: list[SpectrumSummary] = []
+    parameter_sources: dict[str, ParameterSource] | None = Field(
+        default=None,
+        validation_alias="parameter_sources_json",
+    )
+    infrared_emissivity_window: float | None = None
+
+
+class MaterialResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    slug: str
+    description: str | None
+    institution: str | None
+    is_archived: bool
+    created_at: datetime
+    updated_at: datetime
+
+    versions: list[MaterialVersionResponse]
+
+
+class MaterialListItem(BaseModel):
+    id: str
+    name: str
+    slug: str
+    institution: str | None
+    is_archived: bool
+    latest_version_number: int | None
+    created_at: datetime
+
+
+class MaterialListResponse(BaseModel):
+    items: list[MaterialListItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class SpectrumPoint(BaseModel):
+    wavelength_um: float
+    value: float
+
+
+class SpectrumResponse(BaseModel):
+    summary: SpectrumSummary
+    points: list[SpectrumPoint]
+
+class MaterialVersionListItem(BaseModel):
+    """Flat row for version pickers: one line per material version."""
+
+    id: str
+    material_id: str
+    material_name: str
+    material_slug: str
+    version_number: int
+    mode: str
+
+    clothing_insulation_clo: float
+    evaporative_resistance_m2pa_w: float | None
+    clothing_area_factor: float | None
+    solar_reflectance: float
+    solar_transmittance: float
+    infrared_emissivity: float
+    infrared_transmittance: float
+    infrared_emissivity_ground_facing: float | None = None
+
+    source_type: str
+    is_archived: bool
+    created_at: datetime
+    infrared_emissivity_window: float | None = None
+
+
+class MaterialVersionListResponse(BaseModel):
+    items: list[MaterialVersionListItem]
+    total: int
+    limit: int
+    offset: int
+
+class SpectrumBandSummary(BaseModel):
+    """Planck-weighted band averages of one IR spectrum (Stage 10)."""
+
+    spectrum_type: str
+    temperature_k: float
+    window_lower_um: float
+    window_upper_um: float
+    measured_lower_um: float
+    measured_upper_um: float
+    window_average: float | None
+    window_coverage: float            # share of the window's blackbody emission covered
+    broadband_average: float | None   # over the measured range
+    broadband_coverage: float         # share of total blackbody emission covered
+    outside_window_average: float | None
+```
+
+### File: `backend/app/schemas/ops.py`
+```python
+"""Operational health of the asynchronous pipeline (Stage 8)."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class WorkerStatus(BaseModel):
+    name: str
+    active_task_count: int
+    reserved_task_count: int
+
+
+class LeaseSummary(BaseModel):
+    running_cities: int
+    queued_cities: int
+    live_leases: int
+    expired_leases: int
+    running_batches: int
+    cancelling_batches: int
+
+
+class OpsStatusResponse(BaseModel):
+    checked_at: datetime
+    broker_reachable: bool
+    worker_count: int
+    workers: list[WorkerStatus] = Field(default_factory=list)
+    leases: LeaseSummary
+    lease_ttl_seconds: int
+    heartbeat_interval_seconds: int
+    reaper_interval_seconds: int
+    # Upper bound on time-to-recovery after a hard worker kill.
+    worst_case_recovery_seconds: int
+```
+
+### File: `backend/app/schemas/optimization.py`
+```python
+"""Inverse design: target performance -> material parameter requirements (Stage 3, 10)."""
+
+from __future__ import annotations
+
+import calendar
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.simulation import MaterialInput, PersonInput
+
+
+DecisionVariableName = Literal[
+    "solar_reflectance",
+    "solar_transmittance",
+    "infrared_emissivity",
+    "infrared_emissivity_window",
+    "infrared_emissivity_outside_window",
+    "infrared_emissivity_ground_facing",
+    "infrared_transmittance",
+    "clothing_insulation_clo",
+    "evaporative_resistance_m2pa_w",
+]
+
+VARIABLE_LIMITS: dict[str, tuple[float, float]] = {
+    "solar_reflectance": (0.0, 1.0),
+    "solar_transmittance": (0.0, 1.0),
+    "infrared_emissivity": (0.0, 1.0),
+    "infrared_emissivity_window": (0.0, 1.0),
+    "infrared_emissivity_outside_window": (0.0, 1.0),
+    "infrared_emissivity_ground_facing": (0.0, 1.0),
+    "infrared_transmittance": (0.0, 1.0),
+    "clothing_insulation_clo": (0.0, 2.0),
+    "evaporative_resistance_m2pa_w": (0.0, 200.0),
+}
+
+DemandDirection = Literal["increasing", "decreasing"]
+
+# Which end of each range is harder to make ("increasing": larger = more
+# demanding). Conventions only; override per variable.
+DEFAULT_DEMAND_DIRECTION: dict[str, DemandDirection] = {
+    "solar_reflectance": "increasing",
+    "solar_transmittance": "decreasing",
+    "infrared_emissivity": "increasing",
+    "infrared_emissivity_window": "increasing",
+    "infrared_emissivity_outside_window": "decreasing",
+    "infrared_emissivity_ground_facing": "decreasing",
+    "infrared_transmittance": "increasing",
+    "clothing_insulation_clo": "decreasing",
+    "evaporative_resistance_m2pa_w": "decreasing",
+}
+
+EMISSIVITY_BAND_VARIABLES = frozenset(
+    {"infrared_emissivity_window", "infrared_emissivity_outside_window"}
+)
+
+MetricName = Literal[
+    "mean_skin_temperature_c",
+    "peak_skin_temperature_c",
+    "peak_core_temperature_c",
+    "skin_exceedance_fraction",
+    "core_exceedance_fraction",
+    "skin_excess_degree_hours",
+    "core_excess_degree_hours",
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+]
+
+ObjectiveName = Literal[
+    "mean_skin_temperature_c",
+    "peak_skin_temperature_c",
+    "peak_core_temperature_c",
+    "skin_exceedance_fraction",
+    "core_exceedance_fraction",
+    "skin_excess_degree_hours",
+    "core_excess_degree_hours",
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "material_demand",
+]
+
+OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
+LeaseState = Literal["none", "live", "expired"]
+ObjectiveTrend = Literal["improves", "worsens", "flat", "mixed"]
+InitializationStrategy = Literal["latinhypercube", "surrogate"]
+
+
+class DecisionVariable(BaseModel):
+    name: DecisionVariableName
+    lower: float
+    upper: float
+    demand_direction: DemandDirection | None = None
+    demand_weight: float = Field(default=1.0, gt=0, le=10)
+
+    @model_validator(mode="after")
+    def check_bounds(self) -> "DecisionVariable":
+        low, high = VARIABLE_LIMITS[self.name]
+        if not (low <= self.lower < self.upper <= high):
+            raise ValueError(
+                f"{self.name}: bounds must satisfy {low} <= lower < upper <= {high}"
+            )
+        return self
+
+
+class MetricConstraint(BaseModel):
+    metric: MetricName
+    operator: Literal["<=", ">="] = "<="
+    threshold: float
+    # Violation is divided by this before constraints are summed. None -> metric default.
+    scale: float | None = Field(default=None, gt=0)
+
+
+class OptimizationObjective(BaseModel):
+    metric: ObjectiveName = "skin_excess_degree_hours"
+    sense: Literal["minimize", "maximize"] = "minimize"
+
+
+class RequirementMapSpec(BaseModel):
+    x_variable: DecisionVariableName = "solar_reflectance"
+    y_variable: DecisionVariableName = "infrared_emissivity"
+    resolution: int = Field(default=11, ge=3, le=21)
+
+
+class OptimizationCreate(BaseModel):
+    name: str = Field(default="Material requirement search", min_length=1, max_length=200)
+    city_id: str = Field(min_length=1)
+    year: int = Field(default=2023, ge=1940, le=2100)
+    months: list[int] = Field(default_factory=lambda: [8], min_length=1, max_length=12)
+    sample_days_per_month: int = Field(default=3, ge=1, le=31)
+    local_start_hour: int = Field(default=12, ge=0, le=23)
+    duration_minutes: int = Field(default=120, ge=30, le=480)
+    output_interval_minutes: int = Field(default=5, ge=1, le=30)
+
+    skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
+    core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+
+    person: PersonInput
+    control_material: MaterialInput
+    base_material: MaterialInput
+    environment_assumptions: EnvironmentAssumptions = Field(default_factory=EnvironmentAssumptions)
+
+    variables: list[DecisionVariable] = Field(min_length=1, max_length=6)
+    objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
+    constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
+
+    algorithm: Literal["differential_evolution"] = "differential_evolution"
+    population_multiplier: int = Field(default=10, ge=4, le=30)
+    max_generations: int = Field(default=30, ge=1, le=200)
+    seed: int | None = 42
+    # Stage 10
+    secondary_demand_weight: float = Field(
+        default=1e-3, ge=0, le=1,
+        description="Weight of material_demand added to feasible objectives so ties "
+                    "resolve to the least demanding design",
+    )
+    convergence_tolerance: float = Field(
+        default=1e-4, gt=0, le=1,
+        description="Absolute DE tolerance on the normalised objective",
+    )
+
+    requirement_map: RequirementMapSpec | None = Field(default_factory=RequirementMapSpec)
+    # Stage 15 (ADR 0015): where DE starts. Physics still evaluates every member.
+    initialization: InitializationStrategy = "latinhypercube"
+    surrogate_model_id: str | None = None
+    surrogate_candidate_count: int = Field(default=1024, ge=64, le=8192)
+    surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
+    
+    @model_validator(mode="after")
+    def validate_request(self) -> "OptimizationCreate":
+        self.city_id = self.city_id.strip().lower()
+
+        if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
+            raise ValueError("months must be unique values between 1 and 12")
+        self.months = sorted(self.months)
+
+        names = [v.name for v in self.variables]
+        if len(set(names)) != len(names):
+            raise ValueError("variables cannot contain duplicate names")
+
+        if "infrared_emissivity" in names and EMISSIVITY_BAND_VARIABLES & set(names):
+            raise ValueError(
+                "infrared_emissivity (gray study) cannot be combined with "
+                "infrared_emissivity_window / infrared_emissivity_outside_window"
+            )
+        if "infrared_emissivity" in names and self.base_material.infrared_emissivity_window is not None:
+            raise ValueError(
+                "base_material is a selective emitter; optimise "
+                "infrared_emissivity_window / infrared_emissivity_outside_window instead"
+            )
+
+        spec = self.requirement_map
+        if spec is not None:
+            if spec.x_variable == spec.y_variable:
+                raise ValueError("requirement_map axes must differ")
+            missing = {spec.x_variable, spec.y_variable} - set(names)
+            if missing:
+                raise ValueError(
+                    "requirement_map axes must be decision variables: " + ", ".join(sorted(missing))
+                )
+        return self
+
+    def samples_per_month(self, month: int) -> int:
+        return min(self.sample_days_per_month, calendar.monthrange(self.year, month)[1])
+
+    @model_validator(mode="after")
+    def check_initialization(self):
+        if self.initialization == "surrogate":
+            if not self.surrogate_model_id:
+                raise ValueError("surrogate_model_id is required when initialization is 'surrogate'")
+            n = self.surrogate_candidate_count
+            if n < 64 or n > 8192 or n & (n - 1):
+                raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
+        return self
+
+
+class OptimizationEstimate(BaseModel):
+    variable_count: int
+    population_size: int
+    optimizer_evaluation_budget: int
+    requirement_map_evaluations: int
+    sample_count: int
+    thermal_simulation_budget: int
+    weather_requests: int
+    corner_evaluations: int = 0
+    sensitivity_evaluations: int = 0
+
+
+class EvaluationMetrics(BaseModel):
+    sample_count: int
+    mean_skin_temperature_c: float
+    peak_skin_temperature_c: float
+    peak_core_temperature_c: float
+    skin_exceedance_fraction: float
+    core_exceedance_fraction: float
+    mean_skin_cooling_c: float
+    mean_core_cooling_c: float
+    # Stage 10. Optional so results stored before Stage 10 still load.
+    skin_excess_degree_hours: float | None = None
+    core_excess_degree_hours: float | None = None
+
+
+class CandidateEvaluation(BaseModel):
+    parameters: dict[str, float]
+    metrics: EvaluationMetrics | None
+    objective_value: float | None
+    constraint_violation: float | None   # normalised, summed
+    feasible: bool
+    # Stage 10
+    constraint_excess: dict[str, float] = Field(default_factory=dict)  # native units, > 0 = violated
+    material_demand: float | None = None
+
+
+class GenerationRecord(BaseModel):
+    generation: int
+    penalised_objective: float
+    best_parameters: dict[str, float]
+    best_metric_value: float | None
+    best_feasible: bool
+    evaluation_count: int
+
+
+class RequirementCell(BaseModel):
+    x: float
+    y: float
+    metric_value: float
+    constraint_violation: float
+    feasible: bool
+
+
+class FrontierPoint(BaseModel):
+    y: float
+    minimum_x: float | None  # deprecated alias of required_x
+    required_x: float | None = None
+
+
+class RequirementMapResult(BaseModel):
+    x_variable: DecisionVariableName
+    y_variable: DecisionVariableName
+    x_values: list[float]
+    y_values: list[float]
+    cells: list[list[RequirementCell | None]]
+    frontier: list[FrontierPoint]
+    minimum_x_at_max_y: float | None
+    minimum_y_at_max_x: float | None
+    fixed_parameters: dict[str, float]
+    # Stage 10
+    x_demand_direction: DemandDirection = "increasing"
+    y_demand_direction: DemandDirection = "increasing"
+    required_x_at_best_y: float | None = None
+    required_y_at_best_x: float | None = None
+    objective_trend_x: ObjectiveTrend | None = None
+    objective_trend_y: ObjectiveTrend | None = None
+    plateau_fraction: float | None = None
+    metric_min: float | None = None
+    metric_max: float | None = None
+
+
+class ParameterSensitivity(BaseModel):
+    """Central difference at the reported optimum, scaled to the whole range."""
+
+    name: DecisionVariableName
+    probe_low: float
+    probe_high: float
+    full_range_effects: dict[str, float]
+
+
+class SkippedOptimizationSample(BaseModel):
+    sample_date_local: datetime
+    reason_code: str
+    message: str
+
+
+class OptimizationResult(BaseModel):
+    verdict: Literal["feasible", "infeasible", "unconstrained"]
+    message: str
+    objective: OptimizationObjective
+    constraints: list[MetricConstraint]
+    best: CandidateEvaluation
+    baseline: CandidateEvaluation
+    optical_upper_bound: CandidateEvaluation | None  # most demanding design
+    best_corner: CandidateEvaluation | None = None
+    requirement_map: RequirementMapResult | None
+    sample_count: int
+    skipped_samples: list[SkippedOptimizationSample]
+    weather_payload_sha256: dict[str, str | None]
+    evaluation_count: int
+    simulation_count: int
+    generations: int
+    algorithm: str
+    algorithm_message: str
+    elapsed_seconds: float
+    model_version: str
+    parameter_fingerprint: str
+    # Stage 10
+    warnings: list[str] = Field(default_factory=list)
+    sensitivities: list[ParameterSensitivity] = Field(default_factory=list)
+    objective_reference: float | None = None
+    objective_scale: float | None = None
+    # Stage 16 fix: execute_optimization passed this but the field did not exist,
+    # so Pydantic silently dropped it (ADR 0015 report never reached clients).
+    initialization: dict | None = None
+
+class OptimizationJobResponse(BaseModel):
+    id: str
+    celery_task_id: str | None
+    name: str
+    city_id: str
+    status: OptimizationStatus
+    stage: str
+    progress: int
+    evaluation_count: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    attempt: int = 0
+    lease_owner: str | None = None
+    lease_expires_at: datetime | None = None
+    last_heartbeat_at: datetime | None = None
+    lease_state: LeaseState = "none"
+    cancel_requested_at: datetime | None = None
+    control_material_version_id: str | None = None
+    base_material_version_id: str | None = None
+    robustness_study_id: str | None = None
+    variant_key: str | None = None
+
+
+class OptimizationJobDetail(OptimizationJobResponse):
+    request: OptimizationCreate
+    history: list[GenerationRecord]
+    result: OptimizationResult | None
+
+class OptimizationJobListResponse(BaseModel):
+    items: list[OptimizationJobResponse]
+    total: int
+    limit: int
+    offset: int
+```
+
+### File: `backend/app/schemas/provenance.py`
+```python
+"""Provenance types shared by material inputs, the model parameter registry
+and simulation responses (Stage 2), plus the material field manifest (Stage 4).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+SourceType = Literal[
+    "measured",      # measured on the actual sample
+    "manufacturer",  # datasheet value
+    "literature",    # published value, reference required
+    "standard",      # ISO / ASHRAE / CODATA
+    "derived",       # computed from other inputs by this platform
+    "assumed",       # engineering assumption without measurement
+    "manual",        # legacy default of the materials API
+]
+
+# Every MaterialInput field that enters the physics. Order is the display
+# order used by the field manifest and by conflict reports.
+MATERIAL_PHYSICAL_FIELD_ORDER: tuple[str, ...] = (
+    "clothing_insulation_clo",
+    "evaporative_resistance_m2pa_w",
+    "clothing_area_factor",
+    "solar_reflectance",
+    "solar_transmittance",
+    "infrared_emissivity",
+    "infrared_emissivity_window",   # Stage 10
+    "infrared_emissivity_ground_facing",   # Stage 12
+    "infrared_transmittance",
+    "projected_solar_area_factor",
+)
+
+MATERIAL_PHYSICAL_FIELDS = frozenset(MATERIAL_PHYSICAL_FIELD_ORDER)
+
+# Kept in the schema and the database for backward compatibility, but no longer
+# read by the physics (Stage 5, ADR 0005). Accepted in parameter_sources so
+# stored versions keep loading; never verified against a library version and
+# never listed in the field manifest.
+MATERIAL_DEPRECATED_FIELDS = frozenset({"absorbed_solar_to_body_fraction"})
+
+
+def validate_parameter_source_keys(
+    sources: Mapping[str, object] | None,
+) -> None:
+    if not sources:
+        return
+
+    unknown = set(sources) - MATERIAL_PHYSICAL_FIELDS - MATERIAL_DEPRECATED_FIELDS
+
+    if unknown:
+        raise ValueError(
+            "parameter_sources refers to unknown material fields: "
+            + ", ".join(sorted(unknown))
+        )
+
+
+class ParameterSource(BaseModel):
+    """Provenance of one numeric input."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_type: SourceType = "assumed"
+    reference: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ModelParameter(BaseModel):
+    """A physical constant used by the thermal model."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    value: float
+    unit: str
+    description: str
+    source_type: SourceType
+    reference: str
+    note: str | None = None
+
+
+class ModelMetadata(BaseModel):
+    """Written into every simulation response for traceability."""
+
+    parameter_set_version: str
+    parameter_set_sha256: str
+
+
+class ModelParameterManifest(ModelMetadata):
+    parameters: list[ModelParameter]
+
+
+class MaterialFieldDescriptor(BaseModel):
+    """Machine-readable description of one physical material field (Stage 4).
+
+    Generated from ``MaterialInput`` so that the frontend can render forms and
+    provenance editors without duplicating bounds, units or defaults.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    unit: str
+    description: str
+    minimum: float | None
+    maximum: float | None
+    default: float | None
+    nullable: bool
+    derived_when_null: str | None = None
+
+
+class MaterialFieldManifest(ModelMetadata):
+    source_types: list[SourceType]
+    fields: list[MaterialFieldDescriptor]
+```
+
+### File: `backend/app/schemas/robustness.py`
+```python
+"""Assumption-robustness studies for inverse design (Stage 17, ADR 0017).
+
+A study runs one OptimizationCreate under several variants. A variant changes
+only environment assumptions and/or the person (activity); city, months,
+garments, variables, objective and constraints are shared, so the variants
+answer exactly one question: does the material conclusion depend on how the
+environment and the wearer are modelled?
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError, model_validator
+
+from app.schemas.activity import ACTIVITY_PRESETS
+from app.schemas.environment import ENVIRONMENT_PRESETS, LEGACY_PRESET, EnvironmentAssumptions
+from app.schemas.optimization import DemandDirection, EvaluationMetrics, OptimizationCreate
+from app.schemas.simulation import PersonInput
+
+RobustnessStatus = Literal[
+    "running", "cancelling", "finalizing", "completed", "partial_completed", "failed", "cancelled",
+]
+EffectDirection = Literal["consistent", "mixed", "flat"]
+RobustBasis = Literal["feasible_everywhere", "least_violation"]
+
+MIN_VARIANTS = 2
+MAX_VARIANTS = 8
+VARIANT_KEY_PATTERN = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+RESERVED_KEYS = frozenset({"baseline"})  # design key used by the cross-evaluation
+
+
+class AssumptionVariant(BaseModel):
+    key: str = Field(min_length=1, max_length=40, pattern=VARIANT_KEY_PATTERN)
+    label: str = Field(min_length=1, max_length=120)
+    environment_overrides: dict[str, Any] = Field(default_factory=dict)
+    person_overrides: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def is_reference(self) -> bool:
+        return not self.environment_overrides and not self.person_overrides
+
+
+def apply_variant(base: OptimizationCreate, variant: AssumptionVariant) -> OptimizationCreate:
+    """Validated child request. Raises ValueError for unknown or invalid overrides."""
+    unknown = sorted(set(variant.person_overrides) - set(PersonInput.model_fields))
+    if unknown:
+        raise ValueError(f"variant {variant.key}: unknown person fields {unknown}")
+    try:
+        environment = EnvironmentAssumptions(
+            **{**base.environment_assumptions.model_dump(), **variant.environment_overrides}
+        )
+        person = PersonInput(**{**base.person.model_dump(), **variant.person_overrides})
+        payload = base.model_dump(mode="json")
+        payload.update(
+            name=f"{base.name} [{variant.key}]"[:200],
+            environment_assumptions=environment.model_dump(mode="json"),
+            person=person.model_dump(mode="json"),
+        )
+        return OptimizationCreate.model_validate(payload)
+    except ValidationError as error:
+        first = error.errors()[0]
+        location = ".".join(str(part) for part in first["loc"])
+        raise ValueError(f"variant {variant.key}: {location}: {first['msg']}") from error
+
+
+class RobustnessStudyCreate(BaseModel):
+    name: str = Field(default="Assumption robustness study", min_length=1, max_length=200)
+    base: OptimizationCreate
+    variants: list[AssumptionVariant] = Field(min_length=MIN_VARIANTS, max_length=MAX_VARIANTS)
+    stability_tolerance_fraction: float = Field(
+        default=0.1, gt=0.0, le=1.0,
+        description="A best parameter is 'stable' when its spread across variants is at most "
+                    "this fraction of its search range",
+    )
+    cross_evaluate: bool = True
+
+    @model_validator(mode="after")
+    def validate_study(self) -> "RobustnessStudyCreate":
+        keys = [v.key for v in self.variants]
+        if len(set(keys)) != len(keys):
+            raise ValueError("variant keys must be unique")
+        reserved = sorted(set(keys) & RESERVED_KEYS)
+        if reserved:
+            raise ValueError(f"variant keys {reserved} are reserved")
+        if self.base.initialization != "latinhypercube":
+            raise ValueError(
+                "robustness studies use Latin hypercube initialization: a surrogate model is only "
+                "valid in its own environment context (ADR 0015), which the variants change"
+            )
+        for variant in self.variants:
+            apply_variant(self.base, variant)
+        return self
+
+    def variant_request(self, variant: AssumptionVariant) -> OptimizationCreate:
+        return apply_variant(self.base, variant)
+
+
+def _activity(name: str) -> dict[str, float]:
+    preset = ACTIVITY_PRESETS[name]
+    return {"met": preset.met, "walking_speed_m_s": preset.walking_speed_m_s}
+
+
+VARIANT_PRESETS: dict[str, AssumptionVariant] = {
+    variant.key: variant
+    for variant in (
+        AssumptionVariant(key="reference", label="As requested (reference)"),
+        AssumptionVariant(key="legacy", label="Legacy Stage 1 proxies (sun counted twice, ADR 0008)",
+                          environment_overrides=dict(ENVIRONMENT_PRESETS[LEGACY_PRESET])),
+        AssumptionVariant(key="shaded", label="Shaded surroundings (T_surround = T_air)",
+                          environment_overrides={"mean_radiant_temperature_method": "equal_to_air"}),
+        AssumptionVariant(key="canyon", label="Street-canyon proxy (sky view factor 0.3)",
+                          environment_overrides={"sky_view_factor": 0.3}),
+        AssumptionVariant(key="clear-sky", label="Clear-sky Swinbank sky temperature",
+                          environment_overrides={"sky_temperature_method": "swinbank"}),
+        AssumptionVariant(key="soil-k5", label="Weak ground-soil coupling (K = 5 W/(m²K))",
+                          environment_overrides={"ground_soil_conductance_w_m2k": 5.0}),
+        AssumptionVariant(key="soil-k40", label="Strong ground-soil coupling (K = 40 W/(m²K))",
+                          environment_overrides={"ground_soil_conductance_w_m2k": 40.0}),
+        AssumptionVariant(key="standing", label="Standing still (ISO 8996 light activity)",
+                          person_overrides=_activity("standing")),
+        AssumptionVariant(key="brisk-walk", label="Brisk walk, 5 km/h",
+                          person_overrides=_activity("brisk_walk")),
+    )
+}
+DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")
+
+
+class VariantPresetCatalog(BaseModel):
+    presets: list[AssumptionVariant]
+    default_keys: list[str]
+
+
+# --- result ------------------------------------------------------------------
+
+class VariantOutcome(BaseModel):
+    key: str
+    label: str
+    optimization_id: str
+    status: str
+    verdict: str | None = None
+    best_parameters: dict[str, float] = Field(default_factory=dict)
+    best_objective: float | None = None
+    best_feasible: bool | None = None
+    best_material_demand: float | None = None
+    best_metrics: EvaluationMetrics | None = None
+    required_x: float | None = None
+    required_y: float | None = None
+    warning_count: int = 0
+    environment_label: str
+    parameter_fingerprint: str | None = None
+
+
+class ParameterStability(BaseModel):
+    name: str
+    lower: float
+    upper: float
+    values: dict[str, float]
+    minimum: float
+    maximum: float
+    relative_spread: float
+    stable: bool
+    effect_metric: str
+    effect_signs: dict[str, int]  # sign of d(metric)/d(x) at each variant's optimum; 0 = flat
+    direction: EffectDirection
+
+
+class RequirementEnvelope(BaseModel):
+    axis: Literal["x", "y"]
+    variable: str
+    demand_direction: DemandDirection
+    per_variant: dict[str, float | None]
+    envelope: float | None
+    unreachable_in: list[str]
+
+
+class CrossEvaluationCell(BaseModel):
+    design: str
+    variant: str
+    feasible: bool
+    objective_value: float | None
+    regret: float | None  # (objective - best feasible objective under the variant) / metric scale
+    constraint_violation: float | None
+    metrics: EvaluationMetrics | None
+
+
+class CrossEvaluation(BaseModel):
+    objective_metric: str
+    objective_scale: float
+    designs: list[str]
+    variants: list[str]
+    design_parameters: dict[str, dict[str, float]]
+    cells: list[CrossEvaluationCell]
+    max_regret: dict[str, float | None]
+    feasible_everywhere: dict[str, bool]
+    worst_violation: dict[str, float | None]
+    robust_design: str | None
+    robust_basis: RobustBasis | None
+    simulation_count: int = 0
+
+
+class RobustnessResult(BaseModel):
+    objective_metric: str
+    objective_sense: str
+    outcomes: list[VariantOutcome]
+    completed_variant_count: int
+    verdicts: dict[str, str]
+    verdict_consistent: bool
+    parameters: list[ParameterStability]
+    requirements: list[RequirementEnvelope]
+    cross_evaluation: CrossEvaluation | None
+    conclusions: list[str]
+    warnings: list[str]
+    model_version: str
+    elapsed_seconds: float
+
+
+# --- API ---------------------------------------------------------------------
+
+class RobustnessEstimate(BaseModel):
+    variant_count: int
+    optimizer_simulation_budget: int
+    cross_evaluation_simulations: int
+    total_simulation_budget: int
+    weather_requests: int
+
+
+class RobustnessChild(BaseModel):
+    optimization_id: str
+    variant_key: str | None
+    label: str
+    status: str
+    stage: str
+    progress: int
+    evaluation_count: int
+    verdict: str | None
+
+
+class RobustnessStudyResponse(BaseModel):
+    id: str
+    name: str
+    status: RobustnessStatus
+    stage: str
+    progress: int
+    variant_count: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    cancel_requested_at: datetime | None
+
+
+class RobustnessStudyDetail(RobustnessStudyResponse):
+    request: RobustnessStudyCreate
+    children: list[RobustnessChild]
+    result: RobustnessResult | None
+
+
+class RobustnessStudyListResponse(BaseModel):
+    items: list[RobustnessStudyResponse]
+    total: int
+    limit: int
+    offset: int
+```
+
+### File: `backend/app/schemas/simulation.py`
+```python
+from pydantic import BaseModel, Field, model_validator
+
+from datetime import datetime
+
+from app.schemas.weather import WeatherTimeSeries
+
+from app.schemas.environment import EnvironmentAssumptions
+
+from app.schemas.provenance import (  # replace the existing provenance import
+    MATERIAL_PHYSICAL_FIELD_ORDER,
+    MATERIAL_PHYSICAL_FIELDS,
+    ModelMetadata,
+    ParameterSource,
+    validate_parameter_source_keys,
+)
+
+__all__ = ["MATERIAL_PHYSICAL_FIELDS", "MATERIAL_PHYSICAL_FIELD_ORDER"]  # re-export
+
+from typing import Literal
+
+BodyPosition = Literal["standing", "sitting"]
+
+class EnvironmentInput(BaseModel):
+    air_temperature_c: float = Field(default=38.0, ge=-50, le=70)
+    mean_radiant_temperature_c: float = Field(default=45.0, ge=-50, le=150)
+    sky_temperature_c: float | None = Field(default=None, ge=-100, le=70)
+    relative_humidity_percent: float = Field(default=40.0, ge=0, le=100)
+    wind_speed_m_s: float = Field(default=1.5, ge=0, le=30)
+    solar_radiation_w_m2: float = Field(
+        default=800.0, ge=0, le=1500,
+        description="Global horizontal irradiance (GHI)",
+    )
+    sky_view_factor: float = Field(default=0.5, ge=0, le=1)
+    
+    # Stage 5 (ADR 0006). Optional beam/diffuse split; supply both or neither.
+    direct_normal_irradiance_w_m2: float | None = Field(
+        default=None, ge=0, le=1500,
+        description="Direct normal irradiance (DNI) on a plane facing the sun",
+    )
+    diffuse_horizontal_irradiance_w_m2: float | None = Field(
+        default=None, ge=0, le=1500,
+        description="Diffuse horizontal irradiance (DHI) from the sky vault",
+    )
+    ground_albedo: float = Field(
+        default=0.2, ge=0, le=1,
+        description="Shortwave reflectance of the ground (reflected-diffuse term)",
+    )
+    # Stage 12 (ADR 0010).
+    zone_view_separation: float = Field(
+        default=0.5, ge=0, le=1,
+        description="Hemisphere separation of the two garment zones (two-zone garments only)",
+    )
+    
+    @model_validator(mode="after")
+    def validate_solar_split(self):
+        has_dni = self.direct_normal_irradiance_w_m2 is not None
+        has_dhi = self.diffuse_horizontal_irradiance_w_m2 is not None
+
+        if has_dni != has_dhi:
+            raise ValueError(
+                "direct_normal_irradiance_w_m2 and "
+                "diffuse_horizontal_irradiance_w_m2 must be supplied together"
+            )
+
+        return self
+
+    @property
+    def has_solar_split(self) -> bool:
+        return self.direct_normal_irradiance_w_m2 is not None
+
+class PersonInput(BaseModel):
+    met: float = Field(default=2.6, ge=0.7, le=10)
+    body_surface_area_m2: float = Field(default=1.8, ge=1.0, le=3.0)
+    body_mass_kg: float = Field(default=70.0, ge=30.0, le=200.0)
+    initial_core_temperature_c: float = Field(default=36.8, ge=34, le=40)
+    initial_skin_temperature_c: float = Field(default=33.7, ge=20, le=40)
+
+    # Stage 5 (ADR 0006). Selects A_r/A_D for longwave and diffuse shortwave.
+    position: BodyPosition = Field(
+        default="standing",
+        description="Posture; selects the effective radiation area ratio",
+    )
+    # Stage 13 (ADR 0012). Combined with ambient wind into the relative air speed.
+    walking_speed_m_s: float = Field(
+        default=0.0, ge=0.0, le=2.5,
+        description="Walking speed over the ground; 0 = stationary",
+    )
+
+def _check_spectral_emissivity(broadband: float, window: float, transmittance: float) -> None:
+    from app.services.planck import outside_window_emissivity  # lazy: avoid layering cycle
+
+    if window + transmittance > 1.0 + 1e-6:
+        raise ValueError(
+            "infrared_emissivity_window + infrared_transmittance cannot be greater than 1"
+        )
+    outside = outside_window_emissivity(broadband, window)
+    if outside < -1e-6 or outside + transmittance > 1.0 + 1e-6:
+        raise ValueError(
+            "infrared_emissivity and infrared_emissivity_window imply an "
+            f"out-of-window emissivity of {outside:.3f}, outside "
+            "[0, 1 - infrared_transmittance]"
+        )
+class MaterialInput(BaseModel):
+    """Garment parameters for one scenario.
+
+    ``material_version_id`` links the input to an immutable material library
+    version. When it is set, the API resolves it (Stage 4, PR-4):
+    * physical fields that are omitted are filled from the stored version;
+    * physical fields that are supplied must equal the stored version,
+      otherwise the request is rejected with MATERIAL_PARAMETER_CONFLICT;
+    * provenance fields are filled from the stored version when omitted.
+    """
+
+    name: str = Field(min_length=1, max_length=100)
+
+    clothing_insulation_clo: float = Field(
+        default=0.5, ge=0, le=5,
+        description="Intrinsic dry thermal insulation of the garment",
+        json_schema_extra={"unit": "clo"},
+    )
+
+    # Stage 2. Intrinsic clothing evaporative resistance Re,cl.
+    evaporative_resistance_m2pa_w: float | None = Field(
+        default=None, ge=0, le=1000,
+        description="Intrinsic evaporative resistance Re,cl of the garment",
+        json_schema_extra={
+            "unit": "m^2 Pa/W",
+            "derived_when_null": "R_cl / (LR * i_cl)",
+        },
+    )
+
+    # Stage 3. Measured clothing area factor f_cl.
+    clothing_area_factor: float | None = Field(
+        default=None, ge=1.0, le=2.0,
+        description="Clothing area factor f_cl = A_cl / A_D",
+        json_schema_extra={
+            "unit": "-",
+            "derived_when_null": "1 + clothing_area_factor_slope * clo",
+        },
+    )
+
+    solar_reflectance: float = Field(
+        default=0.5, ge=0, le=1,
+        description="Hemispherical solar reflectance (0.3-2.5 um)",
+        json_schema_extra={"unit": "-"},
+    )
+    solar_transmittance: float = Field(
+        default=0, ge=0, le=1,
+        description="Hemispherical solar transmittance (0.3-2.5 um)",
+        json_schema_extra={"unit": "-"},
+    )
+    infrared_emissivity: float = Field(
+        default=0.9, ge=0, le=1,
+        description=(
+            "Broadband longwave emissivity of the outer surface "
+            "(Planck-weighted at emissivity_reference_temperature)"
+        ),
+        json_schema_extra={"unit": "-"},
+    )
+
+    # Stage 10 (ADR 0007). Emissivity inside the atmospheric window.
+    infrared_emissivity_window: float | None = Field(
+        default=None, ge=0, le=1,
+        description="Longwave emissivity averaged over the atmospheric window (8-13 um)",
+        json_schema_extra={
+            "unit": "-",
+            "derived_when_null": "gray emitter: equals infrared_emissivity",
+        },
+    )
+
+    # Stage 12 (ADR 0010). Gray emissivity of the ground-facing garment zone.
+    infrared_emissivity_ground_facing: float | None = Field(
+        default=None, ge=0, le=1,
+        description="Longwave emissivity of the garment zone facing the ground and surroundings",
+        json_schema_extra={
+            "unit": "-",
+            "derived_when_null": "uniform garment: same longwave optics on every zone",
+        },
+    )
+    
+    # Stage 2. Longwave transmittance of the textile (IR-transparent designs).
+    infrared_transmittance: float = Field(
+        default=0.0, ge=0, le=1,
+        description="Longwave transmittance of the textile (8-13 um)",
+        json_schema_extra={"unit": "-"},
+    )
+
+    projected_solar_area_factor: float = Field(
+        default=0.25, ge=0, le=1,
+        description="Projected area factor A_p / A_D for direct solar radiation",
+        json_schema_extra={"unit": "-"},
+    )
+    absorbed_solar_to_body_fraction: float = Field(
+        default=0.35, ge=0, le=1,
+        description=(
+            "DEPRECATED since Stage 5 (ADR 0005): ignored by the physics. "
+            "Kept so stored requests and library versions keep loading."
+        ),
+        json_schema_extra={"unit": "-", "deprecated": True},
+    )
+
+    # Provenance (no effect on the physics).
+    material_version_id: str | None = Field(
+        default=None,
+        description="Material library version this input was taken from",
+    )
+    source_type: str | None = Field(default=None, max_length=50)
+    source_reference: str | None = None
+    # Stage 2. Per-parameter provenance keyed by field name.
+    parameter_sources: dict[str, ParameterSource] | None = None
+
+    @model_validator(mode="after")
+    def validate_optical_properties(self):
+        if self.solar_reflectance + self.solar_transmittance > 1.0 + 1e-6:
+            raise ValueError(
+                "solar_reflectance + solar_transmittance cannot be greater than 1"
+            )
+
+        if self.infrared_emissivity + self.infrared_transmittance > 1.0 + 1e-6:
+            raise ValueError(
+                "infrared_emissivity + infrared_transmittance cannot be greater than 1"
+            )
+        if self.infrared_emissivity_window is not None:
+            _check_spectral_emissivity(
+                self.infrared_emissivity,
+                self.infrared_emissivity_window,
+                self.infrared_transmittance,
+            )
+            
+        ground = self.infrared_emissivity_ground_facing
+        if ground is not None and ground + self.infrared_transmittance > 1.0 + 1e-6:
+            raise ValueError(
+                "infrared_emissivity_ground_facing + infrared_transmittance cannot be greater than 1"
+            )
+            
+        validate_parameter_source_keys(self.parameter_sources)
+
+        return self
+
+
+class SimulationRequest(BaseModel):
+    city: str = Field(default="Dubai", min_length=1)
+    duration_minutes: int = Field(
+        default=120,
+        ge=1,
+        le=1440,
+    )
+    output_interval_minutes: int = Field(
+        default=1,
+        ge=1,
+        le=60,
+    )
+    environment: EnvironmentInput
+    person: PersonInput
+    control_material: MaterialInput
+    rc_material: MaterialInput
+
+class EnergyDiagnostics(BaseModel):
+    stored_energy_change_j_m2: float
+    integrated_net_heat_j_m2: float
+    energy_residual_j_m2: float
+    normalized_residual_percent: float
+    maximum_core_step_c: float = Field(
+        description="Largest core temperature change between two consecutive "
+        "audit-grid samples (NOT the solver's internal step)."
+    )
+    maximum_skin_step_c: float = Field(
+        description="Largest skin temperature change between two consecutive "
+        "audit-grid samples (NOT the solver's internal step)."
+    )
+    solver_function_evaluations: int
+    # Stage 6. None on results stored before the audit grid existed.
+    diagnostic_interval_seconds: float | None = None
+    
+class TimeSeriesPoint(BaseModel):
+    minute: float
+    core_temperature_c: float
+    skin_temperature_c: float
+    convection_w_m2: float
+    longwave_radiation_w_m2: float
+    evaporation_w_m2: float
+    absorbed_solar_w_m2: float
+    core_to_skin_w_m2: float
+    # Stage 2 diagnostics. Optional so stored results still load.
+    maximum_evaporation_w_m2: float | None = None
+    skin_wettedness: float | None = None
+    # Stage 3 diagnostics.
+    clothing_surface_temperature_c: float | None = None
+    skin_blood_flow_kg_h_m2: float | None = None
+    # Stage 5 diagnostics.
+    solar_incident_w_m2: float | None = None
+    solar_absorbed_by_textile_w_m2: float | None = None
+    solar_transmitted_w_m2: float | None = None
+    # Stage 10: net window-band longwave loss (selective emitters only).
+    longwave_window_w_m2: float | None = None
+    # Stage 11: boundary conditions actually used (same for both garments).
+    sky_temperature_c: float | None = None
+    surround_temperature_c: float | None = None
+
+class ClothingSummary(BaseModel):
+    """Resolved clothing quantities actually used by the solver."""
+
+    dry_resistance_m2k_w: float
+    evaporative_resistance_m2pa_w: float
+    evaporative_resistance_source: Literal["material_input", "derived_from_clo"]
+    infrared_transmittance: float
+    # Stage 3
+    clothing_area_factor: float | None = None
+    clothing_area_factor_source: (
+        Literal["material_input", "derived_from_clo"] | None
+    ) = None
+    # Stage 10
+    infrared_emissivity_window: float | None = None
+    infrared_emissivity_outside_window: float | None = None
+    # Stage 12
+    infrared_emissivity_ground_facing: float | None = None
+
+class BodyThermalSummary(BaseModel):
+    """Heat capacities derived from PersonInput (Stage 3, ADR 0001)."""
+
+    body_mass_kg: float
+    body_surface_area_m2: float
+    core_heat_capacity_j_m2k: float
+    skin_heat_capacity_j_m2k: float
+    # Stage 5
+    position: BodyPosition | None = None
+    effective_radiation_area_ratio: float | None = None
+    # Stage 13
+    walking_speed_m_s: float | None = None
+
+class ScenarioResult(BaseModel):
+    material_name: str
+    time_series: list[TimeSeriesPoint]
+    final_core_temperature_c: float
+    final_skin_temperature_c: float
+    peak_core_temperature_c: float
+    peak_skin_temperature_c: float
+    diagnostics: EnergyDiagnostics
+    # Stage 2
+    clothing: ClothingSummary | None = None
+    assumptions_applied: list[str] = Field(default_factory=list)
+    # Stage 3
+    body: BodyThermalSummary | None = None
+
+
+class SimulationSummary(BaseModel):
+    final_skin_temperature_improvement_c: float
+    final_core_temperature_improvement_c: float
+    average_skin_temperature_improvement_c: float
+    # Stage 6. Optional so results stored before PR-1a still load.
+    averaging_method: str | None = Field(
+        default=None,
+        description=(
+            "How the average improvement was computed. "
+            "'time_weighted_trapezoid' = trapezoidal mean over the exposure "
+            "window; None = legacy arithmetic mean over output points."
+        ),
+    )
+
+
+
+class SimulationResponse(BaseModel):
+    model_name: str
+    model_version: str
+    city: str
+    duration_minutes: int
+    control: ScenarioResult
+    radiative_cooling: ScenarioResult
+    summary: SimulationSummary
+    warning: str
+    # Stage 2. Optional so previously stored results still load.
+    model_metadata: ModelMetadata | None = None
+
+class BenchmarkTolerances(BaseModel):
+    """Acceptance thresholds on the maximum absolute trajectory difference."""
+
+    core_temperature_c: float = Field(default=0.3, gt=0, le=5)
+    skin_temperature_c: float = Field(default=1.0, gt=0, le=10)
+    
+class GaggeBenchmarkRequest(BaseModel):
+    duration_minutes: int = Field(default=60, ge=1, le=240)
+    environment: EnvironmentInput
+    person: PersonInput
+    material: MaterialInput
+    tolerances: BenchmarkTolerances = Field(default_factory=BenchmarkTolerances)
+
+class GaggeModelOutput(BaseModel):
+    core_temperature_c: float
+    skin_temperature_c: float
+    skin_evaporation_w_m2: float
+    skin_heat_loss_w_m2: float
+    respiratory_heat_loss_w_m2: float
+    skin_blood_flow_kg_h_m2: float
+    skin_wettedness: float
+    standard_effective_temperature_c: float
+
+
+class PrototypeBenchmarkOutput(BaseModel):
+    core_temperature_c: float
+    skin_temperature_c: float
+    evaporation_w_m2: float
+    skin_wettedness: float
+    skin_blood_flow_kg_h_m2: float
+    energy_residual_percent: float
+
+class BenchmarkSeriesPoint(BaseModel):
+    minute: int
+    prototype_core_temperature_c: float
+    prototype_skin_temperature_c: float
+    prototype_evaporation_w_m2: float
+    reference_core_temperature_c: float
+    reference_skin_temperature_c: float
+    reference_evaporation_w_m2: float
+    
+class BenchmarkMetric(BaseModel):
+    final_difference_c: float
+    maximum_absolute_difference_c: float
+    root_mean_square_difference_c: float
+    tolerance_c: float
+    passed: bool
+    
+class ReferencePortParity(BaseModel):
+    """Port vs. library after 60 minutes (the only duration the library runs)."""
+
+    library_core_temperature_c: float
+    port_core_temperature_c: float
+    library_skin_temperature_c: float
+    port_skin_temperature_c: float
+    maximum_absolute_difference_c: float
+    
+class GaggeBenchmarkResponse(BaseModel):
+    reference_model: str
+    reference_library: str
+    reference_library_version: str
+    environment_note: str
+    alignment_applied: list[str]
+    prototype: PrototypeBenchmarkOutput
+    gagge: GaggeModelOutput
+    # Kept for backward compatibility with Stage 2 clients.
+    difference_core_temperature_c: float
+    difference_skin_temperature_c: float
+    # Stage 3
+    core_temperature: BenchmarkMetric
+    skin_temperature: BenchmarkMetric
+    passed: bool
+    time_series: list[BenchmarkSeriesPoint]
+    reference_port_parity: ReferencePortParity
+    warning: str
+class WeatherSimulationRequest(BaseModel):
+    city_id: str = Field(
+        default="dubai",
+        min_length=1,
+    )
+    start_time_local: datetime
+    duration_minutes: int = Field(
+        default=120,
+        ge=1,
+        le=1440,
+    )
+    output_interval_minutes: int = Field(
+        default=1,
+        ge=1,
+        le=60,
+    )
+    person: PersonInput
+    control_material: MaterialInput
+    rc_material: MaterialInput
+    environment_assumptions: EnvironmentAssumptions = Field(
+        default_factory=EnvironmentAssumptions
+    )
+
+class WeatherSimulationResponse(
+    SimulationResponse
+):
+    weather: WeatherTimeSeries
+    environment_model_note: str
+    environment_assumptions: EnvironmentAssumptions | None = None
+```
+
+### File: `backend/app/schemas/surrogate.py`
+```python
+"""Surrogate models trained on physics simulations (Stage 13-15, ADR 0011, 0014, 0015)."""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.optimization import (
+    EMISSIVITY_BAND_VARIABLES,
+    DecisionVariable,
+    MetricConstraint,
+    MetricName,
+    OptimizationObjective,
+)
+from app.schemas.simulation import MaterialInput, PersonInput
+
+DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
+ChunkStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+SurrogateModelStatus = Literal["queued", "training", "completed", "failed"]
+ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
+PredictionMode = Literal["surrogate", "physics", "both"]
+PredictionSource = Literal["surrogate", "physics", "none"]
+FeatureSet = Literal["base", "physics_informed"]
+# Stage 15 (ADR 0014)
+TargetMode = Literal["absolute", "anchored_residual"]
+ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+RankingRule = Literal["point", "pessimistic"]
+CandidateRole = Literal["top", "audit", "base"]
+# Stage 16 (ADR 0016)
+ModelUse = Literal["prediction", "ranking"]
+MODEL_USES: tuple[str, ...] = ("prediction", "ranking")
+AcceptanceBasis = Literal["all", "in_domain"]
+
+# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode), 4 = Stage 16 (context domain).
+CURRENT_BUNDLE_FORMAT = 4
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4})
+
+DEFAULT_TARGETS: list[MetricName] = [
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "skin_excess_degree_hours",
+    "peak_core_temperature_c",
+]
+
+DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
+    "mean_skin_temperature_c": 0.05,
+    "peak_skin_temperature_c": 0.08,
+    "peak_core_temperature_c": 0.05,
+    "skin_exceedance_fraction": 0.05,
+    "core_exceedance_fraction": 0.05,
+    "skin_excess_degree_hours": 0.10,
+    "core_excess_degree_hours": 0.05,
+    "mean_skin_cooling_c": 0.05,
+    "mean_core_cooling_c": 0.03,
+}
+
+ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season")
+MIN_MATERIAL_COUNT = 16
+MAX_MATERIAL_COUNT = 4096
+MAX_PREDICTION_MATERIALS = 500
+MIN_SCREENING_MATERIALS = 64
+MAX_SCREENING_CITIES = 20
+
+
+def _is_power_of_two(n: int) -> bool:
+    return n > 0 and not n & (n - 1)
+
+
+class SurrogateDatasetCreate(BaseModel):
+    name: str = Field(default="Surrogate training set", min_length=1, max_length=200)
+    city_ids: list[str] = Field(min_length=1, max_length=100)
+    year: int = Field(default=2023, ge=1940, le=2100)
+    months: list[int] = Field(default_factory=lambda: list(range(1, 13)), min_length=1, max_length=12)
+    sample_days_per_month: int = Field(default=3, ge=1, le=10)
+    local_start_hour: int = Field(default=12, ge=0, le=23)
+    duration_minutes: int = Field(default=120, ge=30, le=480)
+    output_interval_minutes: int = Field(default=5, ge=1, le=30)
+    skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
+    core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    person: PersonInput
+    control_material: MaterialInput
+    base_material: MaterialInput
+    environment_assumptions: EnvironmentAssumptions = Field(default_factory=EnvironmentAssumptions)
+    variables: list[DecisionVariable] = Field(min_length=1, max_length=8)
+    material_count: int = 512
+    seed: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_spec(self) -> "SurrogateDatasetCreate":
+        ids = [city.strip().lower() for city in self.city_ids]
+        if any(not city for city in ids) or len(set(ids)) != len(ids):
+            raise ValueError("city_ids must be unique and non-empty")
+        self.city_ids = ids
+
+        if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
+            raise ValueError("months must be unique values between 1 and 12")
+        self.months = sorted(self.months)
+
+        names = [v.name for v in self.variables]
+        if len(set(names)) != len(names):
+            raise ValueError("variables cannot contain duplicate names")
+        if "infrared_emissivity" in names and EMISSIVITY_BAND_VARIABLES & set(names):
+            raise ValueError("infrared_emissivity cannot be combined with band emissivities")
+        if "infrared_emissivity" in names and self.base_material.infrared_emissivity_window is not None:
+            raise ValueError("base_material is selective; use band emissivity variables")
+
+        n = self.material_count
+        if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
+            raise ValueError(
+                f"material_count must be a power of two between {MIN_MATERIAL_COUNT} and "
+                f"{MAX_MATERIAL_COUNT} (balanced Sobol sequence)"
+            )
+        return self
+
+    @property
+    def variable_names(self) -> tuple[str, ...]:
+        return tuple(v.name for v in self.variables)
+
+    def chunk_keys(self) -> list[tuple[str, int]]:
+        return [(city, month) for city in self.city_ids for month in self.months]
+
+    def weather_sample_count(self) -> int:
+        per_city = sum(
+            min(self.sample_days_per_month, calendar.monthrange(self.year, m)[1]) for m in self.months
+        )
+        return per_city * len(self.city_ids)
+
+
+class SurrogateDatasetEstimate(BaseModel):
+    chunk_count: int
+    weather_sample_count: int
+    material_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    thermal_simulation_count: int
+
+
+class SurrogateDatasetChunkResponse(BaseModel):
+    id: str
+    city_id: str
+    month: int
+    status: ChunkStatus
+    attempt: int
+    row_count: int
+    skipped_sample_count: int
+    elapsed_seconds: float | None
+    error_message: str | None
+    has_anchors: bool = False
+
+
+class SurrogateDatasetResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    name: str
+    status: DatasetStatus
+    total_chunks: int
+    completed_chunks: int
+    failed_chunks: int
+    anchored_chunks: int = 0
+    row_count: int
+    valid_material_count: int
+    model_version: str
+    parameter_fingerprint: str
+    context_sha256: str
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None
+
+
+class SurrogateDatasetDetail(SurrogateDatasetResponse):
+    spec: SurrogateDatasetCreate
+    chunks: list[SurrogateDatasetChunkResponse]
+
+
+class SurrogateDatasetListResponse(BaseModel):
+    items: list[SurrogateDatasetResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class SurrogateTrainingCreate(BaseModel):
+    name: str = Field(default="Surrogate model", min_length=1, max_length=200)
+    dataset_id: str
+    targets: list[MetricName] = Field(default_factory=lambda: list(DEFAULT_TARGETS), min_length=1, max_length=9)
+    lower_quantile: float = Field(default=0.1, gt=0.0, lt=0.5)
+    upper_quantile: float = Field(default=0.9, gt=0.5, lt=1.0)
+    max_iter: int = Field(default=300, ge=10, le=2000)
+    learning_rate: float = Field(default=0.08, gt=0.0, le=1.0)
+    max_leaf_nodes: int = Field(default=31, ge=4, le=255)
+    min_samples_leaf: int = Field(default=40, ge=1, le=10000)
+    l2_regularization: float = Field(default=0.0, ge=0.0)
+    validation_splits: list[ValidationSplit] = Field(
+        default_factory=lambda: ["grouped_kfold", "leave_one_city", "leave_one_season"]
+    )
+    mae_thresholds: dict[str, float] = Field(default_factory=lambda: dict(DEFAULT_MAE_THRESHOLDS))
+    minimum_interval_coverage: float = Field(default=0.75, gt=0.0, le=1.0)
+    max_rows: int | None = Field(default=None, ge=1000)
+    random_seed: int = 0
+    feature_set: FeatureSet = "physics_informed"
+    # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
+    target_mode: TargetMode = "absolute"
+    # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
+    acceptance_basis: AcceptanceBasis = "in_domain"
+    minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)
+    domain_quantile: float = Field(default=0.95, gt=0.5, le=1.0)
+    minimum_rank_spearman: float = Field(default=0.8, ge=-1.0, le=1.0)
+    regret_factor: float = Field(default=1.0, gt=0.0, le=10.0)
+    
+    @model_validator(mode="after")
+    def validate_training(self) -> "SurrogateTrainingCreate":
+        if len(set(self.targets)) != len(self.targets):
+            raise ValueError("targets must be unique")
+        if any(value <= 0 for value in self.mae_thresholds.values()):
+            raise ValueError("mae_thresholds must be positive")
+        return self
+
+    @property
+    def nominal_coverage(self) -> float:
+        return self.upper_quantile - self.lower_quantile
+
+
+class TargetMetrics(BaseModel):
+    target: str
+    count: int
+    mae: float
+    rmse: float
+    r2: float | None
+    interval_coverage: float
+    mean_interval_width: float
+
+class RankingMetrics(BaseModel):
+    """Within-day ordering of materials (the only thing screening and warm start use)."""
+    target: str
+    day_count: int
+    median_spearman: float
+    mean_top1_regret: float
+    p90_top1_regret: float
+    
+class SplitReport(BaseModel):
+    split: str
+    fold_count: int
+    metrics: list[TargetMetrics]
+    group_mae: dict[str, dict[str, float]]
+    # Stage 16: rows inside the domain of the fold's training data
+    in_domain_share: float | None = None
+    group_in_domain_share: dict[str, float] = Field(default_factory=dict)
+    in_domain_metrics: list[TargetMetrics] = Field(default_factory=list)
+    ranking: list[RankingMetrics] = Field(default_factory=list)
+
+
+class AcceptanceCheck(BaseModel):
+    split: str
+    target: str
+    use: ModelUse = "prediction"
+    basis: AcceptanceBasis = "all"
+    mae: float | None = None
+    mae_threshold: float | None = None
+    interval_coverage: float | None = None
+    minimum_coverage: float | None = None
+    in_domain_share: float | None = None
+    minimum_in_domain_share: float | None = None
+    median_spearman: float | None = None
+    minimum_spearman: float | None = None
+    mean_top1_regret: float | None = None
+    regret_threshold: float | None = None
+    passed: bool
+
+
+class ValidationReport(BaseModel):
+    row_count: int
+    feature_columns: list[str]
+    targets: list[str]
+    training_cities: list[str]
+    splits: list[SplitReport]
+    acceptance: list[AcceptanceCheck]
+    passed: bool                     # == "prediction" in accepted_uses (backward compatible)
+    nominal_interval_coverage: float
+    training_seconds: float
+    prediction_microseconds_per_row: float
+    physics_seconds_per_simulation: float | None = None
+    sklearn_version: str
+    feature_set: str = "base"
+    conformal_margins: dict[str, float] = Field(default_factory=dict)
+    target_mode: str = "absolute"
+    # Stage 16
+    accepted_uses: list[ModelUse] = Field(default_factory=list)
+    acceptance_basis: str = "all"
+    context_domain_columns: list[str] = Field(default_factory=list)
+    context_domain_threshold: float | None = None
+
+
+class SurrogateModelResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    name: str
+    dataset_id: str | None
+    status: SurrogateModelStatus
+    accepted: bool
+    targets: list[str]
+    model_version: str
+    parameter_fingerprint: str
+    stale: bool
+    headline_mae: dict[str, float]
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None
+    bundle_format: int | None = None
+    outdated: bool = False
+    target_mode: str = "absolute"
+    accepted_uses: list[str] = Field(default_factory=list)
+
+class SurrogateModelDetail(SurrogateModelResponse):
+    training: SurrogateTrainingCreate
+    report: ValidationReport | None
+    variables: list[DecisionVariable]
+    base_parameters: dict[str, float]
+    training_cities: list[str]
+    year: int
+    months: list[int]
+    local_start_hour: int
+    duration_minutes: int
+
+
+class SurrogateModelListResponse(BaseModel):
+    items: list[SurrogateModelResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class SurrogatePredictRequest(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str | None = None
+    city_id: str = Field(min_length=1)
+    sample_date: date
+    materials: list[dict[str, float]] = Field(min_length=1, max_length=MAX_PREDICTION_MATERIALS)
+    mode: PredictionMode = "surrogate"
+    physics_fallback: bool = True
+
+
+class TargetPrediction(BaseModel):
+    value: float
+    lower: float
+    upper: float
+
+
+class MaterialPrediction(BaseModel):
+    parameters: dict[str, float]
+    valid: bool
+    within_domain: bool
+    out_of_domain_features: list[str] = Field(default_factory=list)
+    source: PredictionSource
+    surrogate: dict[str, TargetPrediction] | None = None
+    physics: dict[str, float] | None = None
+    message: str | None = None
+
+
+class SurrogatePredictResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    model_name: str
+    accepted: bool
+    stale: bool
+    city_id: str
+    sample_date: date
+    city_in_training: bool
+    start_time_local: datetime
+    duration_minutes: int
+    weather_features: dict[str, float | None]
+    weather_payload_sha256: str | None
+    predictions: list[MaterialPrediction]
+    physics_evaluations: int
+    physics_limit: int
+    elapsed_ms: float
+    warnings: list[str]
+    # Stage 15
+    target_mode: str = "absolute"
+    context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
+    context_distance: float | None = None
+    context_distance_threshold: float | None = None
+
+# --------------------------------------------------------------------------
+# Stage 15: screening (ADR 0015)
+# --------------------------------------------------------------------------
+
+class ScreeningCreate(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    name: str = Field(default="Surrogate screening", min_length=1, max_length=200)
+    model_id: str
+    city_ids: list[str] = Field(min_length=1, max_length=MAX_SCREENING_CITIES)
+    year: int = Field(default=2023, ge=1940, le=2100)
+    months: list[int] = Field(default_factory=lambda: [7, 8], min_length=1, max_length=12)
+    sample_days_per_month: int = Field(default=3, ge=1, le=10)
+    # Optional narrower ranges; missing variables use the model's ranges.
+    variables: list[DecisionVariable] | None = None
+    material_count: int = 1024
+    seed: int = Field(default=0, ge=0)
+    objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
+    constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
+    ranking: RankingRule = "pessimistic"
+    top_k: int = Field(default=10, ge=1, le=50)
+    audit_count: int = Field(default=8, ge=0, le=50)
+    physics_verify: bool = True
+
+    @model_validator(mode="after")
+    def validate_screening(self) -> "ScreeningCreate":
+        ids = [c.strip().lower() for c in self.city_ids]
+        if any(not c for c in ids) or len(set(ids)) != len(ids):
+            raise ValueError("city_ids must be unique and non-empty")
+        self.city_ids = ids
+        if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
+            raise ValueError("months must be unique values between 1 and 12")
+        self.months = sorted(self.months)
+        n = self.material_count
+        if n < MIN_SCREENING_MATERIALS or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
+            raise ValueError(
+                f"material_count must be a power of two between {MIN_SCREENING_MATERIALS} and {MAX_MATERIAL_COUNT}"
+            )
+        if self.variables is not None:
+            names = [v.name for v in self.variables]
+            if len(set(names)) != len(names):
+                raise ValueError("variables cannot contain duplicate names")
+        return self
+
+
+class ScreeningEstimate(BaseModel):
+    sample_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    prediction_rows: int
+    context_simulations: int
+    verification_simulations: int
+    full_physics_equivalent_simulations: int
+
+
+class ScreeningCandidate(BaseModel):
+    material_index: int
+    role: CandidateRole
+    parameters: dict[str, float]
+    surrogate_rank: int | None
+    surrogate: dict[str, TargetPrediction]
+    surrogate_feasible: bool
+    surrogate_objective: float
+    physics: dict[str, float] | None = None
+    physics_feasible: bool | None = None
+    physics_rank: int | None = None
+    inside_interval: dict[str, bool] | None = None
+
+
+class ScreeningTargetError(BaseModel):
+    target: str
+    count: int
+    mae: float
+    max_abs_error: float
+    interval_coverage: float
+
+
+class ScreeningResult(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    model_version: str
+    parameter_fingerprint: str
+    target_mode: str
+    ranking: RankingRule
+    objective: OptimizationObjective
+    constraints: list[MetricConstraint]
+    sample_count: int
+    in_domain_sample_count: int
+    skipped_samples: list[dict]
+    material_count: int
+    valid_material_count: int
+    rejected_material_count: int
+    surrogate_feasible_count: int
+    prediction_seconds: float
+    physics_seconds: float
+    context_simulations: int
+    verification_simulations: int
+    full_physics_equivalent_simulations: int
+    candidates: list[ScreeningCandidate]
+    top_k_spearman: float | None
+    top1_confirmed: bool | None
+    recommended: ScreeningCandidate | None
+    top_errors: list[ScreeningTargetError]
+    audit_errors: list[ScreeningTargetError]
+    weather_payload_sha256: dict[str, str | None]
+    warnings: list[str]
+    elapsed_seconds: float
+
+
+class ScreeningResponse(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    id: str
+    name: str
+    model_id: str | None
+    status: ScreeningStatus
+    stage: str
+    progress: int
+    error_message: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    cancel_requested_at: datetime | None
+
+
+class ScreeningDetail(ScreeningResponse):
+    request: ScreeningCreate
+    result: ScreeningResult | None
+
+
+class ScreeningListResponse(BaseModel):
+    items: list[ScreeningResponse]
+    total: int
+    limit: int
+    offset: int
+```
+
+### File: `backend/app/schemas/weather.py`
+```python
+from datetime import datetime
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class CityResponse(BaseModel):
+    id: str
+    name: str
+    country: str
+    latitude: float
+    longitude: float
+    elevation_m: float
+    timezone: str
+    climate_type: str
+
+
+class WeatherPoint(BaseModel):
+    timestamp: datetime
+
+    air_temperature_c: float
+    relative_humidity_percent: float
+    wind_speed_m_s: float
+
+    ghi_w_m2: float
+    direct_radiation_w_m2: float
+    diffuse_radiation_w_m2: float
+    dni_w_m2: float
+    # Stage 11. Only present when requested (see environment_model.required_weather_variables).
+    cloud_cover_percent: float | None = None
+    soil_temperature_c: float | None = None
+
+
+class WeatherGap(BaseModel):
+    """A break in the hourly timeline between two consecutive points."""
+
+    start: datetime
+    end: datetime
+    missing_steps: int = Field(ge=1)
+
+
+class WeatherQualityReport(BaseModel):
+    """Result of normalising a raw weather timeline (Stage 1, PR-1)."""
+
+    expected_step_seconds: int = Field(gt=0)
+    point_count: int = Field(ge=0)
+    first_timestamp: datetime | None = None
+    last_timestamp: datetime | None = None
+    was_sorted: bool = True
+    duplicates_removed: int = 0
+    gaps: list[WeatherGap] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class WeatherSourceMetadata(BaseModel):
+    provider: str
+    dataset: str
+    model: str
+    latitude: float
+    longitude: float
+    elevation_m: float
+    timezone: str
+    downloaded_at: datetime
+    from_cache: bool
+    attribution: str
+
+    # Stage 1 additions. Optional so previously stored results still load.
+    payload_sha256: str | None = None
+    quality: WeatherQualityReport | None = None
+
+
+class WeatherTimeSeries(BaseModel):
+    city: CityResponse
+    requested_start_time: datetime
+    requested_end_time: datetime
+    points: list[WeatherPoint]
+    source: WeatherSourceMetadata
+
+    @model_validator(mode="after")
+    def validate_points(self):
+        if len(self.points) < 2:
+            raise ValueError(
+                "Dynamic simulation requires at least two weather data points"
+            )
+
+        timestamps = [point.timestamp for point in self.points]
+
+        for previous, current in zip(timestamps, timestamps[1:]):
+            if current <= previous:
+                raise ValueError(
+                    "Weather time series must be strictly increasing in time "
+                    "(sorted, no duplicate timestamps)"
+                )
+
+        return self
+
+
+class WeatherHistoryQuery(BaseModel):
+    city_id: str
+    start_time_local: datetime
+    duration_minutes: int = Field(
+        default=120,
+        ge=1,
+        le=1440,
+    )
+```
+

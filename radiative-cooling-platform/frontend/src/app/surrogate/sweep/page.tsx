@@ -16,6 +16,7 @@ import {
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -436,6 +437,7 @@ function SweepContent() {
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                   source: {point.source}
                 </span>
+                <TemporalBadge status={current?.temporal_status} />
                 {current?.context_distance != null &&
                   current.context_distance_threshold != null && (
                     <span

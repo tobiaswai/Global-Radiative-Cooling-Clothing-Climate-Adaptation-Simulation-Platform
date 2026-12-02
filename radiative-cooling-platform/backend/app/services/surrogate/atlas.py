@@ -44,6 +44,7 @@ from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.weather_interpolation import WeatherInterpolator
+from app.services.surrogate.temporal import IN_TRAINING, temporal_warning
 
 COOLING = "mean_skin_cooling_c"
 CORE = "mean_core_cooling_c"
@@ -59,6 +60,7 @@ VERIFY_MAE_FACTOR = 1.5
 VERIFY_MIN_SPEARMAN = 0.8
 VERIFY_RATE_MAE_PP = 10.0
 MIN_SPEARMAN_CITIES = 3
+RANK_SPREAD_FACTOR = 2.0
 
 Progress = Callable[[int, str], None]
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
@@ -317,6 +319,7 @@ def rank_materials(results: Sequence[AtlasMaterialResult]) -> None:
 def query_atlas(
     bundle: dict, context: pd.DataFrame, request: AtlasCreate, items: Sequence[AtlasMaterial], *,
     atlas_id: str, model_id: str, values_trusted: bool, accepted_uses: Sequence[str],
+    temporal_status: str = IN_TRAINING, training_years: Sequence[int] = (),
 ) -> AtlasQueryResponse:
     started = perf_counter()
     spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
@@ -343,6 +346,9 @@ def query_atlas(
     rank_materials(results)
 
     warnings: list[str] = []
+    note = temporal_warning(temporal_status, request.year, training_years)
+    if note:
+        warnings.append(note)
     if not values_trusted:
         warnings.append("model is not accepted for prediction (or is stale): city values are indicative; only "
                         "the within-city ranks of the queried materials are supported (ADR 0016). Verify with physics.")
@@ -362,6 +368,7 @@ def query_atlas(
         values_trusted=values_trusted, accepted_uses=list(accepted_uses),
         minimum_in_domain_share=request.minimum_in_domain_share, materials=results,
         prediction_rows=rows, elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
+        temporal_status=temporal_status, training_years=list(training_years),
     )
 
 
@@ -494,18 +501,24 @@ def compare_with_batch(
                                               interval_coverage=None, spearman=None, limit=limit, passed=None))
             continue
         errors = np.asarray([a - p for a, p, _ in data])
+        observed = np.asarray([p for _, p, _ in data])
+        spread = round(float(observed.std()), 6) if len(observed) > 1 else 0.0
         spearman = _spearman([a for a, _, _ in data], [p for _, p, _ in data])
         mae = float(np.mean(np.abs(errors)))
         passed = None
+        rank_gated = None
         if limit is not None:
             passed = mae <= limit
             if metric == METRIC_COOLING:
-                passed = passed and spearman is not None and spearman >= VERIFY_MIN_SPEARMAN
+                rank_gated = len(data) >= MIN_SPEARMAN_CITIES and spread >= RANK_SPREAD_FACTOR * limit
+                if rank_gated:
+                    passed = passed and spearman is not None and spearman >= VERIFY_MIN_SPEARMAN
         metrics.append(AtlasMetricSummary(
             metric=metric, count=len(data), mae=round(mae, 6), bias=round(float(errors.mean()), 6),
             max_abs_error=round(float(np.max(np.abs(errors))), 6),
             interval_coverage=round(float(np.mean([i for _, _, i in data])), 4),
-            spearman=spearman, limit=limit, passed=passed))
+            spearman=spearman, limit=limit, passed=passed,
+            physics_spread=spread, rank_gated=rank_gated))
 
     gated = [m for m in metrics if m.limit is not None]
     overall = None if any(m.count == 0 for m in gated) else all(bool(m.passed) for m in gated)
@@ -515,6 +528,11 @@ def compare_with_batch(
     cooling = next(m for m in metrics if m.metric == METRIC_COOLING)
     if cooling.count < MIN_SPEARMAN_CITIES:
         warnings.append(f"city rank agreement needs at least {MIN_SPEARMAN_CITIES} compared cities")
+    elif cooling.rank_gated is False:
+        warnings.append(
+            f"city rank agreement of {METRIC_COOLING} is reported, not gated: physics spread across cities "
+            f"{cooling.physics_spread:.3f} °C < {RANK_SPREAD_FACTOR:g} x MAE limit {cooling.limit:.3f} (ADR 0019)"
+        )
     if not material.cities:
         warnings.append(material.message or "material has no atlas prediction")
     return AtlasVerificationComparison(

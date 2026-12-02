@@ -81,8 +81,8 @@ def create_dataset(spec: SurrogateDatasetCreate, session: Session = Depends(get_
     )
     session.add(dataset)
     session.flush()
-    chunks = [SurrogateDatasetChunk(dataset_id=dataset.id, city_id=c, month=m, status="queued")
-              for c, m in spec.chunk_keys()]
+    chunks = [SurrogateDatasetChunk(dataset_id=dataset.id, city_id=c, year=y, month=m, status="queued")
+              for c, y, m in spec.chunk_keys()]
     session.add_all(chunks)
     session.commit()
 

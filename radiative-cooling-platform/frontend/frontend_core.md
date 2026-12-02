@@ -34,6 +34,7 @@ frontend/src/components/simulation/weather-quality-panel.tsx
 frontend/src/config/navigation.ts
 frontend/src/lib/activity-presets.ts
 frontend/src/lib/api-client.ts
+frontend/src/lib/atlas.ts
 frontend/src/lib/checkpoint-cells.ts
 frontend/src/lib/comparison-labels.ts
 frontend/src/lib/date-defaults.ts
@@ -49,6 +50,7 @@ frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
 frontend/src/lib/use-simulation-job.ts
 frontend/src/locales/en.ts
+frontend/src/types/atlas.ts
 frontend/src/types/benchmark.ts
 frontend/src/types/comparison.ts
 frontend/src/types/global-batch.ts
@@ -4128,6 +4130,190 @@ export const cancelRobustnessStudy = (id: string) =>
 export function getRobustnessExportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`;
 }
+
+import type {
+  Atlas,
+  AtlasCreate,
+  AtlasDetail,
+  AtlasEstimate,
+  AtlasMaterial,
+  AtlasQueryResponse,
+  AtlasVerificationComparison,
+  AtlasVerificationRecord,
+} from "@/types/atlas";
+
+const ATLASES = "/api/v1/surrogate/atlases";
+const atlasPath = (id: string, suffix = "") => `${ATLASES}/${encodeURIComponent(id)}${suffix}`;
+
+export const listAtlases = (limit = 50, offset = 0) =>
+  getJson<Paged<Atlas>>(`${ATLASES}?limit=${limit}&offset=${offset}`, "Unable to load atlases");
+
+export const getAtlas = (id: string) =>
+  getJson<AtlasDetail>(atlasPath(id), "Unable to load atlas");
+
+export const estimateAtlas = (body: AtlasCreate) =>
+  postJson<AtlasEstimate>(`${ATLASES}/estimate`, body, "Unable to estimate atlas");
+
+export const createAtlas = (body: AtlasCreate) =>
+  postJson<Atlas>(ATLASES, body, "Unable to create atlas");
+
+export const cancelAtlas = (id: string) =>
+  postJson<Atlas>(atlasPath(id, "/cancel"), {}, "Unable to cancel atlas");
+
+export const queryAtlas = (id: string, materials: AtlasMaterial[]) =>
+  postJson<AtlasQueryResponse>(atlasPath(id, "/query"), { materials }, "Atlas query failed");
+
+/** POST, so it cannot be a plain href like the other exports. */
+export async function exportAtlasQuery(id: string, materials: AtlasMaterial[]): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}${atlasPath(id, "/query/export")}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ materials }),
+  });
+  await ensureOk(response, "Atlas export failed");
+  return response.blob();
+}
+
+export const verifyAtlasMaterial = (id: string, material: AtlasMaterial, cityIds?: string[]) =>
+  postJson<AtlasVerificationRecord>(
+    atlasPath(id, "/verify"),
+    { material, city_ids: cityIds ?? null },
+    "Unable to start physics verification",
+  );
+
+export const getAtlasVerification = (id: string, batchId: string) =>
+  getJson<AtlasVerificationComparison>(
+    atlasPath(id, `/verifications/${encodeURIComponent(batchId)}`),
+    "Unable to load verification",
+  );
+```
+
+### File: `frontend/src/lib/atlas.ts`
+```typescript
+import type * as GeoJSON from "geojson";
+
+import { acceptedUses, isUsableModel } from "./screening";
+import type { AtlasCityPrediction, AtlasMaterial } from "@/types/atlas";
+import type { MetricName } from "@/types/optimization";
+import type { SurrogateModel, TargetPrediction } from "@/types/surrogate";
+
+export const MAX_ATLAS_MATERIALS = 8;
+export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
+export const TERMINAL_ATLAS = new Set<string>(["completed", "failed", "cancelled"]);
+
+export const ATLAS_METRIC_LABELS: Record<string, string> = {
+  annual_mean_skin_cooling_c: "Annual mean skin cooling (°C)",
+  adaptation_rate_percent: "Adaptation rate (%)",
+  skin_excess_degree_hours_avoided: "Skin °C·h avoided",
+};
+
+type ModelLike = Pick<
+  SurrogateModel,
+  "status" | "accepted" | "accepted_uses" | "stale" | "outdated" | "targets"
+>;
+
+/** Same rule as the backend: usable for ranking (or prediction) and predicts skin cooling. */
+export function isAtlasCapable(model: ModelLike): boolean {
+  return isUsableModel(model, "ranking") && model.targets.includes(ATLAS_REQUIRED_TARGET);
+}
+
+/** Ranking-only models give indicative values; every city is reported as physics required. */
+export function predictsValues(model: Pick<SurrogateModel, "accepted" | "accepted_uses">): boolean {
+  return acceptedUses(model).includes("prediction");
+}
+
+/** Colour domain over non-negative, trusted values. Negative cooling is coloured separately. */
+export function coolingDomain(values: Array<number | null | undefined>): [number, number] {
+  const finite = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0);
+  if (finite.length === 0) return [0, 1];
+  const low = Math.min(...finite);
+  const high = Math.max(...finite);
+  return high - low < 1e-9 ? [low, low + 1] : [low, high];
+}
+
+export function coolingDomainFor(cities: AtlasCityPrediction[]): [number, number] {
+  return coolingDomain(
+    cities.filter((c) => c.source === "surrogate").map((c) => c.annual_mean_skin_cooling_c?.value),
+  );
+}
+
+export const COOLING_LOW_RGB = [254, 240, 138] as const;
+export const COOLING_HIGH_RGB = [30, 64, 175] as const;
+export const NEGATIVE_COLOR = "#ef4444";
+export const MISSING_COLOR = "#64748b";
+
+export function coolingColor(value: number | null | undefined, domain: [number, number]): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return MISSING_COLOR;
+  if (value < 0) return NEGATIVE_COLOR;
+  const [low, high] = domain;
+  const t = Math.min(1, Math.max(0, (value - low) / (high - low || 1)));
+  const rgb = COOLING_LOW_RGB.map((c, i) => Math.round(c + t * (COOLING_HIGH_RGB[i] - c)));
+  return `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+}
+
+export function formatInterval(p: TargetPrediction | null | undefined, digits = 2): string {
+  if (!p) return "—";
+  return `${p.value.toFixed(digits)} [${p.lower.toFixed(digits)}, ${p.upper.toFixed(digits)}]`;
+}
+
+export function uniqueLabel(existing: string[], stem: string): string {
+  if (!existing.includes(stem)) return stem;
+  let n = 2;
+  while (existing.includes(`${stem} ${n}`)) n += 1;
+  return `${stem} ${n}`;
+}
+
+export function duplicateLabels(materials: AtlasMaterial[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { label } of materials) {
+    const key = label.trim();
+    if (seen.has(key)) duplicates.add(key);
+    seen.add(key);
+  }
+  return [...duplicates];
+}
+
+/** GeoJSON for MapLibre. Styling is precomputed per feature so the layer needs no domain-dependent expressions. */
+export function toFeatureCollection(cities: AtlasCityPrediction[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const domain = coolingDomainFor(cities);
+  return {
+    type: "FeatureCollection",
+    features: cities.map((city) => {
+      const trusted = city.source === "surrogate";
+      const skin = city.annual_mean_skin_cooling_c;
+      return {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [city.longitude, city.latitude] },
+        properties: {
+          city_id: city.city_id,
+          city_name: city.city_name,
+          country: city.country,
+          source: city.source,
+          value: skin?.value ?? null,
+          lower: skin?.lower ?? null,
+          upper: skin?.upper ?? null,
+          adaptation_rate_percent: city.adaptation_rate_percent,
+          in_domain_share: city.in_domain_share,
+          rank: city.rank,
+          color: trusted ? coolingColor(skin?.value, domain) : "#ffffff",
+          opacity: trusted ? 0.9 : 0,
+          stroke: trusted ? "#ffffff" : "#f59e0b",
+          stroke_width: trusted ? 1 : 2.5,
+        },
+      };
+    }),
+  };
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 ```
 
 ### File: `frontend/src/lib/checkpoint-cells.ts`
@@ -5074,6 +5260,190 @@ export const en = {
     cancelled: "Cancelled",
   },
 } as const;
+```
+
+### File: `frontend/src/types/atlas.ts`
+```typescript
+import type { ExposureMatchMode } from "@/types/global-batch";
+import type { TargetPrediction } from "@/types/surrogate";
+
+/** Stage 18 (ADR 0018): surrogate climate atlas. Mirrors the backend atlas schemas. */
+export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type AtlasCitySource = "surrogate" | "physics_required";
+
+export type AtlasCreate = {
+  name: string;
+  model_id: string;
+  /** null = every configured city. */
+  city_ids: string[] | null;
+  year: number;
+  start_month: number;
+  end_month: number;
+  sample_days_per_month: number;
+  minimum_skin_improvement_c: number;
+  minimum_air_temperature_c: number | null;
+  minimum_solar_radiation_w_m2: number | null;
+  exposure_match_mode: ExposureMatchMode;
+  minimum_in_domain_share: number;
+};
+
+export type AtlasEstimate = {
+  city_count: number;
+  sample_count: number;
+  anchored: boolean;
+  context_simulations: number;
+  untrained_city_ids: string[];
+};
+
+export type Atlas = {
+  id: string;
+  name: string;
+  model_id: string | null;
+  status: AtlasStatus;
+  stage: string;
+  progress: number;
+  model_version: string;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  cancel_requested_at: string | null;
+};
+
+export type AtlasCityContext = {
+  city_id: string;
+  city_name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  in_training: boolean;
+  sample_count: number;
+  skipped_sample_count: number;
+  weighted_days: number;
+  in_domain_weighted_days: number;
+  eligible_weighted_days: number;
+  in_domain_share: number;
+};
+
+export type AtlasContextSummary = {
+  target_mode: string;
+  sample_count: number;
+  in_domain_sample_count: number;
+  skipped_sample_count: number;
+  context_simulations: number;
+  cities: AtlasCityContext[];
+  untrained_city_ids: string[];
+  elapsed_seconds: number;
+};
+
+export type AtlasVerificationRecord = {
+  batch_id: string;
+  label: string;
+  parameters: Record<string, number>;
+  created_at: string;
+};
+
+export type AtlasDetail = Atlas & {
+  request: AtlasCreate;
+  summary: AtlasContextSummary | null;
+  verifications: AtlasVerificationRecord[];
+};
+
+export type AtlasMaterial = {
+  label: string;
+  parameters: Record<string, number>;
+};
+
+export type AtlasCityPrediction = {
+  city_id: string;
+  city_name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  source: AtlasCitySource;
+  in_domain_share: number;
+  weighted_days: number;
+  eligible_weighted_days: number;
+  annual_mean_skin_cooling_c: TargetPrediction | null;
+  annual_mean_core_cooling_c: TargetPrediction | null;
+  adaptation_rate_percent: number | null;
+  adaptation_rate_lower_percent: number | null;
+  adaptation_rate_upper_percent: number | null;
+  skin_excess_degree_hours_avoided: TargetPrediction | null;
+  degree_hours_extrapolated: boolean;
+  rank: number | null;
+};
+
+export type AtlasMaterialSummary = {
+  surrogate_city_count: number;
+  physics_required_city_count: number;
+  mean_annual_skin_cooling_c: number | null;
+  best_city_id: string | null;
+  worst_city_id: string | null;
+};
+
+export type AtlasMaterialResult = {
+  label: string;
+  parameters: Record<string, number>;
+  valid: boolean;
+  message: string | null;
+  out_of_range_variables: string[];
+  cities: AtlasCityPrediction[];
+  summary: AtlasMaterialSummary | null;
+};
+
+export type AtlasQueryResponse = {
+  atlas_id: string;
+  model_id: string;
+  target_mode: string;
+  values_trusted: boolean;
+  accepted_uses: string[];
+  minimum_in_domain_share: number;
+  materials: AtlasMaterialResult[];
+  prediction_rows: number;
+  elapsed_ms: number;
+  warnings: string[];
+};
+
+export type AtlasComparisonRow = {
+  city_id: string;
+  city_name: string;
+  metric: string;
+  atlas: number | null;
+  atlas_lower: number | null;
+  atlas_upper: number | null;
+  physics: number | null;
+  error: number | null;
+  inside_interval: boolean | null;
+  compared: boolean;
+  reason: string | null;
+};
+
+export type AtlasMetricSummary = {
+  metric: string;
+  count: number;
+  mae: number | null;
+  bias: number | null;
+  max_abs_error: number | null;
+  interval_coverage: number | null;
+  spearman: number | null;
+  /** null = reported only, not gated. */
+  limit: number | null;
+  passed: boolean | null;
+};
+
+export type AtlasVerificationComparison = {
+  atlas_id: string;
+  batch_id: string;
+  batch_status: string;
+  label: string;
+  parameters: Record<string, number>;
+  rows: AtlasComparisonRow[];
+  metrics: AtlasMetricSummary[];
+  passed: boolean | null;
+  warnings: string[];
+};
 ```
 
 ### File: `frontend/src/types/benchmark.ts`

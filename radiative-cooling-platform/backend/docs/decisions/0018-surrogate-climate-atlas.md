@@ -35,3 +35,8 @@ model context and the weather day, never on the queried material.
 - Representative-day sampling (3 days/month) as in global batches; no event-level statements.
 - Cities with low in-domain share (e.g. Lhasa) are reported as physics_required, not predicted.
 - Equality with global batches holds for the same year, months, sampling and exposure rules only.
+
+## Amendment (Stage 19)
+- Atlas values require a training-year match or a leave-one-year validated extrapolation.
+- The city Spearman gate applies only when physics spread across compared cities is at least 2 times
+  the MAE limit; otherwise Spearman is reported and marked not gated.

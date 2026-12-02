@@ -1,0 +1,2141 @@
+# Docs – Acceptance
+
+來源：`backend/docs/acceptance/`
+
+## Directory Structure
+```text
+backend/docs/acceptance/legacy-stage-3-two-node-prototype/energy-residual.txt
+backend/docs/acceptance/legacy-stage-3-two-node-prototype/pytest-all.txt
+backend/docs/acceptance/stage-10-spectral/golden-refresh.md
+backend/docs/acceptance/stage-10-spectral/optimization-summary.md
+backend/docs/acceptance/stage-11-radiant/optimization-summary.md
+backend/docs/acceptance/stage-13-surrogate/README.md
+backend/docs/acceptance/stage-13-surrogate/golden-refresh.md
+backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md
+backend/docs/acceptance/stage-14/README.md
+backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md
+backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-physics_informed.md
+backend/docs/acceptance/stage-15/README.md
+backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.md
+backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.md
+backend/docs/acceptance/stage-15/validation-report-M3-base.md
+backend/docs/acceptance/stage-15/validation-report-M3-pi.md
+backend/docs/acceptance/stage-16/README.md
+backend/docs/acceptance/stage-17/README.md
+backend/docs/acceptance/stage-17/robustness-94d51adb-00bb-4c40-b202-85c1163cb684/README.md
+backend/docs/acceptance/stage-17/robustness-a2686b22-0b11-4465-bc83-8d5e8be7fbc6/README.md
+backend/docs/acceptance/stage-17/robustness-aa4b4892-a712-4ee3-b4fd-11029c691eb1/README.md
+backend/docs/acceptance/stage-18/README.md
+backend/docs/acceptance/stage-18/atlas-1ea8cb6b-Conventional-like_optics.md
+backend/docs/acceptance/stage-18/atlas-1ea8cb6b-RC_base.md
+backend/docs/acceptance/stage-18/atlas-60d89080-Conventional-like_optics.md
+backend/docs/acceptance/stage-18/atlas-60d89080-RC_base.md
+backend/docs/acceptance/stage-2/golden-refresh.md
+backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
+backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
+backend/docs/acceptance/stage-4-material-library/pytest-all.txt
+backend/docs/acceptance/stage-5-solar-surface/golden-refresh.md
+backend/docs/acceptance/stage-5-solar-surface/pytest-all.txt
+backend/docs/acceptance/stage-6-consistency/golden-refresh.md
+backend/docs/acceptance/stage-8-observability/README.md
+backend/docs/acceptance/stage-9-reliability/drills.md
+backend/docs/acceptance/stage-optimization/optimization-summary.md
+```
+
+---
+
+## Source Code
+
+### File: `backend/docs/acceptance/legacy-stage-3-two-node-prototype/energy-residual.txt`
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend
+configfile: pyproject.toml
+plugins: anyio-4.14.2, cov-7.1.0
+collecting ... collected 1 item
+
+tests/test_two_node.py::test_energy_balance_residual_is_small PASSED
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 1 passed, 1 warning in 0.02s =========================
+
+```
+
+### File: `backend/docs/acceptance/legacy-stage-3-two-node-prototype/pytest-all.txt`
+```text
+Python:
+C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Scripts\python.exe
+Numba cache:
+C:/nc
+pythermalcomfort:
+C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Lib\site-packages\pythermalcomfort\__init__.py
+開始執行測試...
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.14.2, cov-7.1.0
+collecting ... collected 27 items
+
+tests/test_api.py::test_health_endpoint PASSED                           [  3%]
+tests/test_api.py::test_simulation_endpoint PASSED                       [  7%]
+tests/test_api.py::test_invalid_material_is_rejected PASSED              [ 11%]
+tests/test_api.py::test_identical_material_api_improvement_is_zero PASSED [ 14%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_dry-42.0-20.0-2.0-900.0] PASSED [ 18%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_humid-34.0-85.0-1.0-700.0] PASSED [ 22%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[high_altitude_solar-24.0-25.0-2.5-1000.0] PASSED [ 25%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[night-30.0-60.0-0.5-0.0] PASSED [ 29%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_returns_finite_values PASSED [ 33%]
+tests/test_gagge_benchmark.py::test_gagge_output_is_in_broad_range PASSED [ 37%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_api PASSED           [ 40%]
+tests/test_physics.py::test_saturation_pressure_increases_with_temperature PASSED [ 44%]
+tests/test_physics.py::test_saturation_pressure_near_reference_value PASSED [ 48%]
+tests/test_physics.py::test_invalid_optical_sum_is_rejected PASSED       [ 51%]
+tests/test_physics.py::test_higher_reflectance_reduces_solar_absorption PASSED [ 55%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.0] PASSED       [ 59%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.1] PASSED       [ 62%]
+tests/test_physics.py::test_flux_calculation_is_finite[1.0] PASSED       [ 66%]
+tests/test_physics.py::test_flux_calculation_is_finite[3.0] PASSED       [ 70%]
+tests/test_physics.py::test_flux_calculation_is_finite[8.0] PASSED       [ 74%]
+tests/test_two_node.py::test_simulation_returns_expected_number_of_points PASSED [ 77%]
+tests/test_two_node.py::test_initial_temperatures_are_preserved PASSED   [ 81%]
+tests/test_two_node.py::test_all_temperatures_are_finite PASSED          [ 85%]
+tests/test_two_node.py::test_temperature_stays_in_broad_physiological_range PASSED [ 88%]
+tests/test_two_node.py::test_energy_balance_residual_is_small PASSED     [ 92%]
+tests/test_two_node.py::test_rc_material_reduces_skin_temperature PASSED [ 96%]
+tests/test_two_node.py::test_identical_materials_produce_identical_results PASSED [100%]
+
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 27 passed, 1 warning in 0.31s ========================
+
+```
+
+### File: `backend/docs/acceptance/stage-10-spectral/golden-refresh.md`
+```markdown
+# Stage 10 golden refresh (Dubai 2023-07-15 12:00, 2 h)
+
+Causes: four registry constants added (second_radiation_constant,
+atmospheric_window_lower/upper_um, emissivity_reference_temperature);
+MODEL_VERSION 0.7.0 -> 0.8.0. Both fixture garments are gray, so the selective
+path is not exercised.
+
+| metric | before (0.7.0) | after (0.8.0) | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 2.1232 | <fill> | must be 0 |
+| final_core_temperature_improvement_c | 1.9117 | <fill> | must be 0 |
+| average_skin_temperature_improvement_c | 1.2876 | <fill> | must be 0 |
+
+model_parameter_set_sha256: cab48ac8... -> <fill>
+parameter_fingerprint: 10003d40... -> <fill>
+```
+
+### File: `backend/docs/acceptance/stage-10-spectral/optimization-summary.md`
+```markdown
+| name | verdict | best | objective | violation | upper feasible (viol) | min x @ max y | min y @ max x | lower bound binding | plateau |
+|---|---|---|---|---|---|---|---|---|---|
+| J-tol-1e-4-b | infeasible | {'infrared_emissivity': 0.99} | 2.439081 | 4.098262 | False (4.098262) | None | None | None | None |
+| J-tol-1e-5 | infeasible | {'infrared_emissivity': 0.99} | 2.439081 | 4.098262 | False (4.098262) | None | None | None | None |
+| J-tol-1e-4 | feasible | {'infrared_emissivity': 0.5} | 0.0 | 0.0 | True (0.0) | None | None | None | None |
+| I-Lhasa-min-demand-seed-6 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13281778211284515 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-6: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-5 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13278593937575026 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-4 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.1327957833133253 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-3 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13277891656662663 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-2 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13278631452581038 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-1 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13279345738295323 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-1: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| H2 - Jul | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.601119 | 7.196338 | False (7.196338) | None | None | False | 0.008264462809917356 |
+| H1 -  Aug | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.81147 | 7.75924 | False (7.75924) | None | None | False | 0.008264462809917356 |
+| G2 - Equal to air (shaded) | unconstrained | {'infrared_emissivity': 0.99} | 2.375719 | 0.0 | True (0.0) | None | None | None | None |
+| G1 - Air + linear solar gain | unconstrained | {'infrared_emissivity': 0.05} | 4.399347 | 0.0 | True (0.0) | None | None | None | None |
+| F2-degree-hours-gradient | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 3.25277 | False (3.25277) | None | None | False | 0.008264462809917356 |
+| F1-infeasible-out-of-reach | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 9.03097 | False (9.03097) | None | None | False | 0.008264462809917356 |
+| L-W 拉薩權重 2:1 / 1:2 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.614 | 0.1 | False | 0.2727272727272727 |
+|  ⚠ L-W 拉薩權重 2:1 / 1:2: 27% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 4 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 3 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 2 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 1 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.628 | 0.55 | False | 0.3305785123966942 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 1: 33% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1） | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.628 | 0.05 | False | 0.2809917355371901 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）: 28% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| H Dubai peak_core min, ε [0.05,0.99] | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| Exp-E Guangzhou mult=20 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9885} | 0.93144 | 0.8314400000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=10 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=5 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9524} | 0.931483 | 0.831483 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=5 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9894} | 0.93144 | 0.8314400000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=4 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9873} | 0.931442 | 0.831442 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=3 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9899} | 0.931444 | 0.8314440000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=2 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9853} | 0.931443 | 0.831443 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=1 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9842} | 0.93145 | 0.83145 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | feasible | {'solar_reflectance': 0.827, 'infrared_emissivity': 0.7751} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| Exp-C Dubai July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5004} | 0.969569 | 2.150069000000004 | False (2.2187320000000015) | None | None | False | 0.008264462809917356 |
+| Exp-B Guangzhou skin_exceedance ≤ 0.1 + peak_core ≤ 38 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-A Guangzhou peak_skin ≤ 33 | infeasible | {'solar_reflectance': 0.9798, 'infrared_emissivity': 0.9886} | 0.931456 | 3.0220899999999986 | False (3.021630000000002) | None | None | False | 0.008264462809917356 |
+| Guangzhou August requirement search | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9866} | 0.803111 | 0.703111 | False (0.702697) | None | None | False | 0.008264462809917356 |
+| Guangzhou August requirement search | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+
+## Seed groups
+
+| first name | n | ρ | ε | objective |
+|---|---|---|---|---|
+| I-Lhasa-min-demand-seed-6 | 6 | 0.4806 ± 0.0000 | 0.5000 ± 0.0000 | 0.1328 ± 0.0000 |
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5 | 5 | 0.8854 ± 0.0326 | 0.9150 ± 0.0782 | 0.0000 ± 0.0000 |
+| Exp-E Guangzhou mult=10 | 8 | 0.9799 ± 0.0001 | 0.9874 ± 0.0019 | 0.9314 ± 0.0000 |
+
+```
+
+### File: `backend/docs/acceptance/stage-11-radiant/optimization-summary.md`
+```markdown
+| name | verdict | best | objective | violation | upper feasible (viol) | min x @ max y | min y @ max x | lower bound binding | plateau |
+|---|---|---|---|---|---|---|---|---|---|
+| S11-F3 Guangzhou Aug degree-hours, physical env | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | 2.599091 | 0.3354 | False (0.5342) | None | None | False | 0.008264462809917356 |
+| S11-H3 Dubai Jul selective, physical env | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.5, 'infrared_emissivity_outside_window': 0.05} | 4.038676 | 1.2582 | False (1.2845) | None | None | False | 0.008264462809917356 |
+| S11-G3 Dubai Jul gray eps, physical env, K=40 | unconstrained | {'infrared_emissivity': 0.05} | 39.5111 | 0.0 | True (0.0) | None | None | None | None |
+| S11-G3 Dubai Jul gray eps, physical env, K=5 | unconstrained | {'infrared_emissivity': 0.05} | 39.5341 | 0.0 | True (0.0) | None | None | None | None |
+| S11-G3 Dubai Jul gray eps, physical env | unconstrained | {'infrared_emissivity': 0.05} | 39.5228 | 0.0 | True (0.0) | None | None | None | None |
+| S10-J Dubai Jul peak core, atol 1e-05 | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-J Dubai Jul peak core, atol 0.0001 | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-J Dubai Jul peak core, atol 0.001 | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-I Lhasa Jul material demand seed 5 | feasible | {'solar_reflectance': 0.6821, 'infrared_emissivity': 0.5} | 0.28099027611044414 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 4 | feasible | {'solar_reflectance': 0.6822, 'infrared_emissivity': 0.5} | 0.28102028811524615 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 3 | feasible | {'solar_reflectance': 0.6823, 'infrared_emissivity': 0.5} | 0.2811007352941177 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 2 | feasible | {'solar_reflectance': 0.6821, 'infrared_emissivity': 0.5} | 0.2810093337334935 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 1 | feasible | {'solar_reflectance': 0.6821, 'infrared_emissivity': 0.5} | 0.28101970288115247 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 1: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 42 | feasible | {'solar_reflectance': 0.6822, 'infrared_emissivity': 0.5002} | 0.28116919267707086 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 42: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-H2 Dubai Jul selective, MRT = air | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.579197 | 0.9026 | False (0.9026) | None | None | False | 0.008264462809917356 |
+| S10-H1 Dubai Jul selective, MRT air+solar | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.786867 | 1.0543 | False (1.0543) | None | None | False | 0.008264462809917356 |
+| S10-G2 Dubai Jul gray eps, MRT = air | unconstrained | {'infrared_emissivity': 0.9898} | 39.2552 | 0.0 | True (0.0) | None | None | None | None |
+| S10-G1 Dubai Jul gray eps, MRT air+solar | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-F2 Guangzhou Aug degree-hours | feasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 0.0 | True (0.0) | 0.98 | 0.99 | False | 0.008264462809917356 |
+| S10-F1 Guangzhou Aug exceedance (rerun Exp-B) | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 0.931436 | 8.31436 | False (8.31436) | None | None | False | 0.008264462809917356 |
+| J-tol-1e-4-b | infeasible | {'infrared_emissivity': 0.99} | 2.439081 | 4.098262 | False (4.098262) | None | None | None | None |
+| J-tol-1e-5 | infeasible | {'infrared_emissivity': 0.99} | 2.439081 | 4.098262 | False (4.098262) | None | None | None | None |
+| J-tol-1e-4 | feasible | {'infrared_emissivity': 0.5} | 0.0 | 0.0 | True (0.0) | None | None | None | None |
+| I-Lhasa-min-demand-seed-6 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13281778211284515 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-6: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-5 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13278593937575026 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-4 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.1327957833133253 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-3 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13277891656662663 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-2 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13278631452581038 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-1 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13279345738295323 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-1: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| H2 - Jul | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.601119 | 7.196338 | False (7.196338) | None | None | False | 0.008264462809917356 |
+| H1 -  Aug | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.81147 | 7.75924 | False (7.75924) | None | None | False | 0.008264462809917356 |
+| G2 - Equal to air (shaded) | unconstrained | {'infrared_emissivity': 0.99} | 2.375719 | 0.0 | True (0.0) | None | None | None | None |
+| G1 - Air + linear solar gain | unconstrained | {'infrared_emissivity': 0.05} | 4.399347 | 0.0 | True (0.0) | None | None | None | None |
+| F2-degree-hours-gradient | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 3.25277 | False (3.25277) | None | None | False | 0.008264462809917356 |
+| F1-infeasible-out-of-reach | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 9.03097 | False (9.03097) | None | None | False | 0.008264462809917356 |
+| L-W 拉薩權重 2:1 / 1:2 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.614 | 0.1 | False | 0.2727272727272727 |
+|  ⚠ L-W 拉薩權重 2:1 / 1:2: 27% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 4 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 3 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 2 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 1 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.628 | 0.55 | False | 0.3305785123966942 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 1: 33% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1） | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.628 | 0.05 | False | 0.2809917355371901 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）: 28% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| H Dubai peak_core min, ε [0.05,0.99] | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| Exp-E Guangzhou mult=20 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9885} | 0.93144 | 0.8314400000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=10 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=5 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9524} | 0.931483 | 0.831483 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=5 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9894} | 0.93144 | 0.8314400000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=4 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9873} | 0.931442 | 0.831442 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=3 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9899} | 0.931444 | 0.8314440000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=2 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9853} | 0.931443 | 0.831443 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=1 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9842} | 0.93145 | 0.83145 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | feasible | {'solar_reflectance': 0.827, 'infrared_emissivity': 0.7751} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| Exp-C Dubai July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5004} | 0.969569 | 2.150069000000004 | False (2.2187320000000015) | None | None | False | 0.008264462809917356 |
+| Exp-B Guangzhou skin_exceedance ≤ 0.1 + peak_core ≤ 38 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-A Guangzhou peak_skin ≤ 33 | infeasible | {'solar_reflectance': 0.9798, 'infrared_emissivity': 0.9886} | 0.931456 | 3.0220899999999986 | False (3.021630000000002) | None | None | False | 0.008264462809917356 |
+| Guangzhou August requirement search | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9866} | 0.803111 | 0.703111 | False (0.702697) | None | None | False | 0.008264462809917356 |
+| Guangzhou August requirement search | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+
+## Seed groups
+
+| first name | n | ρ | ε | objective |
+|---|---|---|---|---|
+| S10-J Dubai Jul peak core, atol 0.0001 | 3 | — | 0.0500 ± 0.0000 | 39.4968 ± 0.0000 |
+| S10-I Lhasa Jul material demand seed 5 | 6 | 0.6822 ± 0.0001 | 0.5000 ± 0.0001 | 0.2811 ± 0.0001 |
+| S10-F1 Guangzhou Aug exceedance (rerun Exp-B) | 9 | 0.9799 ± 0.0001 | 0.9877 ± 0.0020 | 0.9314 ± 0.0000 |
+| I-Lhasa-min-demand-seed-6 | 6 | 0.4806 ± 0.0000 | 0.5000 ± 0.0000 | 0.1328 ± 0.0000 |
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5 | 5 | 0.8854 ± 0.0326 | 0.9150 ± 0.0782 | 0.0000 ± 0.0000 |
+
+```
+
+### File: `backend/docs/acceptance/stage-13-surrogate/README.md`
+```markdown
+# Stage 13 acceptance: P0 fixes, walking, physics-trained surrogate
+
+Record raw commands and observed values; an entry without a value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| N0a | Re-run Stage 9 drill 9 (global_large batch, kill -9 worker) | re-queued task on `global_large` | |
+| N0b | Golden refresh (golden-refresh.md) | all temperatures unchanged; version labels changed | |
+| N0c | Export ZIP of a default batch | README shows ground_energy_balance / brutsaert_cloud | |
+| N1 | D3 smoke: create, generate, finalize, train | dataset completed; model completed; report renders | |
+| N2 | D1 generation (16 cities x 12 months x 3 days x 512 materials) | <1 % failed chunks; record rows, simulations, wall time, workers | |
+| N3 | Train M1 on D1; save /report.md as validation-report.md | leave-one-city and leave-one-season meet thresholds -> accepted | |
+| N4 | evaluate_surrogate.py M1 on D2 (2022) | MAE within 1.5x thresholds; coverage >= 0.70 | |
+| N5 | Cost: report µs/material vs physics s/simulation; /predict latency for 42 materials | sweep request < 1 s after weather cache warm | |
+| N6 | Fallback drills: (a) material outside bounds -> source physics; (b) model with passed=false -> physics; (c) bump MODEL_VERSION locally -> stale=true, training refuses dataset (409) | as stated | |
+| N7 | Sweep UI vs physics: 10 random designs, "Verify with physics" | physics value inside interval for >= 7 of 10 | |
+
+If N3 fails: increase material_count to 1024 or sample_days_per_month to 5, or inspect
+per-city MAE in the report (a single extreme city, e.g. Lhasa, may need its own dataset).
+Do not lower thresholds without recording the reason in ADR 0011.
+```
+
+### File: `backend/docs/acceptance/stage-13-surrogate/golden-refresh.md`
+```markdown
+# Stage 13 golden refresh (Dubai 2023-07-15 12:00, 2 h, legacy_stage1)
+
+Causes: MODEL_PARAMETER_SET_VERSION 5.0.0 -> 6.0.0 (label fix, no constant changed in
+Stage 13); MODEL_VERSION 0.10.0 -> 0.11.0 (ADR 0012). The fixture person does not walk.
+
+| metric | before | after | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 2.1232 | <fill> | must be 0 |
+| final_core_temperature_improvement_c | 1.9117 | <fill> | must be 0 |
+| average_skin_temperature_improvement_c | 1.2876 | <fill> | must be 0 |
+
+parameter_fingerprint: 80d30c26... -> <fill>
+```
+
+### File: `backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md`
+```markdown
+# Temporal hold-out – S13-M1 on 2022
+
+Model `e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca`, dataset `b67ab4d9-0b37-4c17-8603-d43b62b5b6b1`, 3072 rows.
+
+| target | n | MAE | threshold | RMSE | R² | coverage |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1073 | 0.05 | 0.2016 | 0.9801 | 0.719 |
+| mean_core_cooling_c | 3072 | 0.0316 | 0.03 | 0.0438 | 0.9851 | 0.697 |
+| skin_excess_degree_hours | 3072 | 0.1321 | 0.1 | 0.1893 | 0.9915 | 0.657 |
+| peak_core_temperature_c | 3072 | 0.0800 | 0.05 | 0.1174 | 0.9898 | 0.643 |
+
+```
+
+### File: `backend/docs/acceptance/stage-14/README.md`
+```markdown
+# Stage 14 acceptance
+
+Record raw commands and observed values; an entry without a value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| P0a | `alembic upgrade head`; /surrogate lists S13-M1 | M1 "outdated – retrain", not accepted; /predict with its id -> 409 | |
+| P0b | Set SURROGATE_CHUNK_TIMEOUT_SECONDS=60, start D3, kill -9 the surrogate worker mid-chunk, restart | within 60 s + reaper interval the chunk is queued again, attempt 2, dataset completes | |
+| P1 | `run_stage14_experiments.py --surrogate <D1>`; save both /report.md | conformal_margins non-zero; table of LOCO/LOSO MAE base vs physics_informed | |
+| P2 | `evaluate_surrogate.py <M2> <D2>` for both models | physics_informed: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets; record out-of-domain share | |
+| P3 | R0 detail page and export ZIP | per city avoided = control - RC; annual = sum of monthly; CSV columns present | |
+| P4 | `--robustness`, compare R0..R4 | record mean delta and Spearman per metric for R1..R4 vs R0; "robust ranking" only where rho >= 0.8 | |
+| P5 | Export one Stage 12 optimization | ZIP opens; README best design and warnings equal the detail page | |
+| P6 | "Duplicate & edit" on R0, change only sky view factor, submit, compare with R3 | request differences list is empty (only name differs) | |
+
+If P2 fails with physics_informed: try material_count 2048 or sample_days_per_month 7
+for D1, or exclude the extreme city named by the largest per-city MAE. Do not lower
+thresholds without recording the reason in ADR 0011. M7 (Stage 15) requires P2.
+```
+
+### File: `backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md`
+```markdown
+# Temporal hold-out – S14-M2-base on 2022
+
+Model `074c8bff-42a4-499a-9d40-87335c7e80b0` (feature set `base`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1110 | 0.07500000000000001 | 0.2069 | 0.9791 | 0.843 | NO |
+| mean_core_cooling_c | 3072 | 0.0316 | 0.045 | 0.0440 | 0.9850 | 0.890 | yes |
+| skin_excess_degree_hours | 3072 | 0.1435 | 0.15000000000000002 | 0.2027 | 0.9902 | 0.820 | yes |
+| peak_core_temperature_c | 3072 | 0.0738 | 0.07500000000000001 | 0.1087 | 0.9913 | 0.908 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0865 | 0.07500000000000001 | 0.1443 | 0.9817 | 0.879 | NO |
+| mean_core_cooling_c | 2752 | 0.0305 | 0.045 | 0.0420 | 0.9844 | 0.908 | yes |
+| skin_excess_degree_hours | 2752 | 0.1337 | 0.15000000000000002 | 0.1795 | 0.9904 | 0.837 | yes |
+| peak_core_temperature_c | 2752 | 0.0728 | 0.07500000000000001 | 0.1057 | 0.9894 | 0.907 | yes |
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-physics_informed.md`
+```markdown
+# Temporal hold-out – S14-M2-physics_informed on 2022
+
+Model `fa261ec6-7484-4fc0-9307-0c6d8dc30f4d` (feature set `physics_informed`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1121 | 0.07500000000000001 | 0.2155 | 0.9773 | 0.856 | NO |
+| mean_core_cooling_c | 3072 | 0.0329 | 0.045 | 0.0445 | 0.9846 | 0.900 | yes |
+| skin_excess_degree_hours | 3072 | 0.1443 | 0.15000000000000002 | 0.2102 | 0.9895 | 0.655 | NO |
+| peak_core_temperature_c | 3072 | 0.0803 | 0.07500000000000001 | 0.1199 | 0.9894 | 0.911 | NO |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0872 | 0.07500000000000001 | 0.1531 | 0.9793 | 0.893 | NO |
+| mean_core_cooling_c | 2752 | 0.0320 | 0.045 | 0.0427 | 0.9838 | 0.917 | yes |
+| skin_excess_degree_hours | 2752 | 0.1312 | 0.15000000000000002 | 0.1812 | 0.9902 | 0.682 | NO |
+| peak_core_temperature_c | 2752 | 0.0794 | 0.07500000000000001 | 0.1182 | 0.9868 | 0.912 | NO |
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-15/README.md`
+```markdown
+# Stage 15 acceptance: anchored-residual surrogate (ADR 0014), screening and warm start (ADR 0015)
+
+Physics unchanged: MODEL_VERSION 0.11.0, parameter set 6.0.0, golden fixture must pass unchanged.
+Record raw commands and observed values; an entry without a value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| Q0a | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | all green; `test_golden_dubai_2h` unchanged | |
+| Q0b | `/surrogate` lists S14-M2 models | format 2 still loads; target "Absolute"; /predict without model_id never picks a stale model | |
+| Q1 | Backfill D1 and D2 anchors | `anchored_chunks == completed_chunks`; cost = 2 simulations per sample day (record wall time); no chunk refused for weather change | |
+| Q2 | Train S15-M3-anchored-{physics_informed, base} on D1 | conformal margins non-zero; record LOCO/LOSO MAE vs S14-M2 for all 4 targets | |
+| Q3 (P2) | `evaluate_surrogate.py M3 D2` | at least one M3: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets (Verdict PASSED). Gate for Q4/Q5 | |
+| Q4 | Screenings S1-S4 | S1: top1_confirmed true, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold for objective/constraint metrics, physics used <= 5 % of full-physics equivalent. S3 vs S1: record whether pessimistic ranking changes the recommendation. S4: record in-domain share and audit MAE on 2022 | |
+| Q5 | W1 warm start, 5 seeds | median evaluation ratio <= 0.7; surrogate final <= LHS final + tolerance in every seed; `initialization.strategy == surrogate` in every surrogate run | |
+| Q6 | Fallback drills: (a) optimization with a model whose context differs (e.g. duration 60) -> 422 SURROGATE_CONTEXT_MISMATCH; (b) screening with a rejected model -> 409; (c) bump MODEL_VERSION locally -> stale model: warm start falls back to LHS with a warning, screening -> 409 | as stated | |
+| Q7 | UI: train anchored model, backfill button, sweep shows target mode and context simulations, new screening, detail plot and table, optimization "Adopt model context" + surrogate start | all reachable; recommended candidate is a physics result | |
+
+If Q3 fails for both M3 models: read the per-city MAE table of the validation report.
+A single climate (e.g. Lhasa or Nairobi highlands) usually dominates; either generate a
+dedicated dataset for it or exclude it from the model's domain and record that in ADR 0014.
+Do not lower thresholds without recording the reason in ADR 0011. Q4/Q5 are not run
+without a passing Q3 (screening refuses rejected models by design).
+```
+
+### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.md`
+```markdown
+# Temporal hold-out – S15-M3-anchored-base on 2022
+
+Model `96363618-e6df-416d-a67e-70d18c471124` (feature set `base`, target mode `anchored_residual`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0956 | 0.0750 | 0.2013 | 0.9802 | 0.808 | NO |
+| mean_core_cooling_c | 3072 | 0.0221 | 0.0450 | 0.0315 | 0.9923 | 0.837 | yes |
+| skin_excess_degree_hours | 3072 | 0.0739 | 0.1500 | 0.1054 | 0.9974 | 0.870 | yes |
+| peak_core_temperature_c | 3072 | 0.0474 | 0.0750 | 0.0697 | 0.9964 | 0.831 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0721 | 0.0750 | 0.1210 | 0.9871 | 0.835 | yes |
+| mean_core_cooling_c | 2752 | 0.0207 | 0.0450 | 0.0285 | 0.9928 | 0.858 | yes |
+| skin_excess_degree_hours | 2752 | 0.0694 | 0.1500 | 0.0938 | 0.9974 | 0.864 | yes |
+| peak_core_temperature_c | 2752 | 0.0463 | 0.0750 | 0.0674 | 0.9957 | 0.854 | yes |
+
+**Verdict: PASSED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_mean_skin_cooling_c | 4.17% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_informed.md`
+```markdown
+# Temporal hold-out – S15-M3-anchored-physics_informed on 2022
+
+Model `b8507ebe-f05b-4ede-8c19-2c063780947c` (feature set `physics_informed`, target mode `anchored_residual`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0890 | 0.0750 | 0.1841 | 0.9834 | 0.821 | NO |
+| mean_core_cooling_c | 3072 | 0.0220 | 0.0450 | 0.0314 | 0.9923 | 0.842 | yes |
+| skin_excess_degree_hours | 3072 | 0.0694 | 0.1500 | 0.0977 | 0.9977 | 0.892 | yes |
+| peak_core_temperature_c | 3072 | 0.0473 | 0.0750 | 0.0694 | 0.9964 | 0.840 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0688 | 0.0750 | 0.1138 | 0.9886 | 0.847 | yes |
+| mean_core_cooling_c | 2752 | 0.0209 | 0.0450 | 0.0292 | 0.9924 | 0.859 | yes |
+| skin_excess_degree_hours | 2752 | 0.0661 | 0.1500 | 0.0888 | 0.9977 | 0.888 | yes |
+| peak_core_temperature_c | 2752 | 0.0465 | 0.0750 | 0.0679 | 0.9956 | 0.861 | yes |
+
+**Verdict: PASSED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_mean_skin_cooling_c | 4.17% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-15/validation-report-M3-base.md`
+```markdown
+# Surrogate validation report – S15-M3-anchored-base
+
+- Model: `96363618-e6df-416d-a67e-70d18c471124`  Dataset: `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- Rows: 400000; training cities: cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, manaus, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Interval: quantiles 0.1–0.9 (nominal coverage 80%)
+- Verdict: **REJECTED**
+
+## Acceptance checks
+
+| split | target | MAE | threshold | coverage | minimum | passed |
+|---|---|---|---|---|---|---|
+| leave_one_city | mean_skin_cooling_c | 0.1066 | 0.05 | 0.855 | 0.75 | NO |
+| leave_one_city | mean_core_cooling_c | 0.0216 | 0.03 | 0.842 | 0.75 | yes |
+| leave_one_city | skin_excess_degree_hours | 0.0792 | 0.1 | 0.885 | 0.75 | yes |
+| leave_one_city | peak_core_temperature_c | 0.0501 | 0.05 | 0.833 | 0.75 | NO |
+| leave_one_season | mean_skin_cooling_c | 0.0775 | 0.05 | 0.832 | 0.75 | NO |
+| leave_one_season | mean_core_cooling_c | 0.0208 | 0.03 | 0.877 | 0.75 | yes |
+| leave_one_season | skin_excess_degree_hours | 0.0781 | 0.1 | 0.893 | 0.75 | yes |
+| leave_one_season | peak_core_temperature_c | 0.0487 | 0.05 | 0.870 | 0.75 | yes |
+
+## grouped_kfold (5 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0629 | 0.1127 | 0.9849 | 0.852 | 0.2696 |
+| mean_core_cooling_c | 400000 | 0.0193 | 0.0275 | 0.9938 | 0.888 | 0.0867 |
+| skin_excess_degree_hours | 400000 | 0.0709 | 0.0954 | 0.9974 | 0.892 | 1.0513 |
+| peak_core_temperature_c | 400000 | 0.0450 | 0.0676 | 0.9959 | 0.883 | 0.1927 |
+
+## leave_one_city (16 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.1066 | 0.3668 | 0.8405 | 0.855 | 0.2918 |
+| mean_core_cooling_c | 400000 | 0.0216 | 0.0312 | 0.9920 | 0.842 | 0.0864 |
+| skin_excess_degree_hours | 400000 | 0.0792 | 0.1074 | 0.9967 | 0.885 | 1.0495 |
+| peak_core_temperature_c | 400000 | 0.0501 | 0.0771 | 0.9947 | 0.833 | 0.1873 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| cairo | 0.0520 | 0.0206 | 0.0717 | 0.0459 |
+| darwin | 0.0503 | 0.0277 | 0.0874 | 0.0677 |
+| delhi | 0.0563 | 0.0251 | 0.0872 | 0.0570 |
+| dubai | 0.0538 | 0.0296 | 0.1005 | 0.0643 |
+| guangzhou | 0.0797 | 0.0189 | 0.0691 | 0.0420 |
+| houston | 0.0717 | 0.0194 | 0.0762 | 0.0444 |
+| lagos | 0.0444 | 0.0273 | 0.0865 | 0.0689 |
+| lhasa | 0.8191 | 0.0161 | 0.0653 | 0.0232 |
+| manaus | 0.0439 | 0.0254 | 0.0723 | 0.0680 |
+| mexico-city | 0.0523 | 0.0151 | 0.0888 | 0.0328 |
+| nairobi | 0.0565 | 0.0118 | 0.0660 | 0.0211 |
+| phoenix | 0.0912 | 0.0226 | 0.0830 | 0.0526 |
+| riyadh | 0.0714 | 0.0258 | 0.0910 | 0.0708 |
+| sao-paulo | 0.0563 | 0.0206 | 0.0823 | 0.0480 |
+| singapore | 0.0372 | 0.0229 | 0.0677 | 0.0620 |
+| sydney | 0.0670 | 0.0161 | 0.0724 | 0.0337 |
+
+## leave_one_season (4 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0775 | 0.1747 | 0.9638 | 0.832 | 0.2807 |
+| mean_core_cooling_c | 400000 | 0.0208 | 0.0300 | 0.9927 | 0.877 | 0.0916 |
+| skin_excess_degree_hours | 400000 | 0.0781 | 0.1064 | 0.9967 | 0.893 | 0.9557 |
+| peak_core_temperature_c | 400000 | 0.0487 | 0.0742 | 0.9950 | 0.870 | 0.2003 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| DJF | 0.1399 | 0.0166 | 0.0765 | 0.0340 |
+| JJA | 0.0509 | 0.0257 | 0.0817 | 0.0611 |
+| MAM | 0.0634 | 0.0211 | 0.0844 | 0.0501 |
+| SON | 0.0556 | 0.0199 | 0.0698 | 0.0496 |
+
+## Cost
+
+- Surrogate: 81.0 µs per material (all targets)
+- Physics: 0.0736 s per simulation
+- Speed-up: ~909x
+- Training time: 6930.2 s; scikit-learn 1.9.1
+
+```
+
+### File: `backend/docs/acceptance/stage-15/validation-report-M3-pi.md`
+```markdown
+# Surrogate validation report – S15-M3-anchored-physics_informed
+
+- Model: `b8507ebe-f05b-4ede-8c19-2c063780947c`  Dataset: `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- Rows: 400000; training cities: cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, manaus, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Interval: quantiles 0.1–0.9 (nominal coverage 80%)
+- Verdict: **REJECTED**
+
+## Acceptance checks
+
+| split | target | MAE | threshold | coverage | minimum | passed |
+|---|---|---|---|---|---|---|
+| leave_one_city | mean_skin_cooling_c | 0.1034 | 0.05 | 0.854 | 0.75 | NO |
+| leave_one_city | mean_core_cooling_c | 0.0221 | 0.03 | 0.844 | 0.75 | yes |
+| leave_one_city | skin_excess_degree_hours | 0.0803 | 0.1 | 0.879 | 0.75 | yes |
+| leave_one_city | peak_core_temperature_c | 0.0508 | 0.05 | 0.834 | 0.75 | NO |
+| leave_one_season | mean_skin_cooling_c | 0.0746 | 0.05 | 0.833 | 0.75 | NO |
+| leave_one_season | mean_core_cooling_c | 0.0216 | 0.03 | 0.875 | 0.75 | yes |
+| leave_one_season | skin_excess_degree_hours | 0.0775 | 0.1 | 0.883 | 0.75 | yes |
+| leave_one_season | peak_core_temperature_c | 0.0487 | 0.05 | 0.874 | 0.75 | yes |
+
+## grouped_kfold (5 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0619 | 0.1111 | 0.9854 | 0.857 | 0.2623 |
+| mean_core_cooling_c | 400000 | 0.0197 | 0.0279 | 0.9936 | 0.888 | 0.0880 |
+| skin_excess_degree_hours | 400000 | 0.0717 | 0.0965 | 0.9973 | 0.874 | 0.9074 |
+| peak_core_temperature_c | 400000 | 0.0452 | 0.0683 | 0.9958 | 0.884 | 0.1916 |
+
+## leave_one_city (16 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.1034 | 0.3584 | 0.8477 | 0.854 | 0.2788 |
+| mean_core_cooling_c | 400000 | 0.0221 | 0.0320 | 0.9916 | 0.844 | 0.0887 |
+| skin_excess_degree_hours | 400000 | 0.0803 | 0.1099 | 0.9965 | 0.879 | 1.0515 |
+| peak_core_temperature_c | 400000 | 0.0508 | 0.0773 | 0.9946 | 0.834 | 0.1910 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| cairo | 0.0497 | 0.0209 | 0.0721 | 0.0478 |
+| darwin | 0.0493 | 0.0291 | 0.0888 | 0.0695 |
+| delhi | 0.0555 | 0.0260 | 0.0856 | 0.0585 |
+| dubai | 0.0564 | 0.0311 | 0.1047 | 0.0657 |
+| guangzhou | 0.0802 | 0.0187 | 0.0697 | 0.0420 |
+| houston | 0.0632 | 0.0199 | 0.0736 | 0.0440 |
+| lagos | 0.0445 | 0.0276 | 0.0829 | 0.0670 |
+| lhasa | 0.8025 | 0.0177 | 0.0823 | 0.0285 |
+| manaus | 0.0423 | 0.0264 | 0.0792 | 0.0658 |
+| mexico-city | 0.0501 | 0.0153 | 0.0831 | 0.0347 |
+| nairobi | 0.0509 | 0.0115 | 0.0633 | 0.0211 |
+| phoenix | 0.0835 | 0.0233 | 0.0880 | 0.0529 |
+| riyadh | 0.0712 | 0.0263 | 0.0933 | 0.0715 |
+| sao-paulo | 0.0526 | 0.0208 | 0.0806 | 0.0492 |
+| singapore | 0.0378 | 0.0236 | 0.0671 | 0.0609 |
+| sydney | 0.0619 | 0.0161 | 0.0702 | 0.0335 |
+
+## leave_one_season (4 folds)
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 400000 | 0.0746 | 0.1648 | 0.9678 | 0.833 | 0.2768 |
+| mean_core_cooling_c | 400000 | 0.0216 | 0.0310 | 0.9921 | 0.875 | 0.0925 |
+| skin_excess_degree_hours | 400000 | 0.0775 | 0.1050 | 0.9968 | 0.883 | 0.9401 |
+| peak_core_temperature_c | 400000 | 0.0487 | 0.0742 | 0.9950 | 0.874 | 0.2040 |
+
+| held-out group | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|
+| DJF | 0.1292 | 0.0167 | 0.0720 | 0.0345 |
+| JJA | 0.0523 | 0.0267 | 0.0842 | 0.0617 |
+| MAM | 0.0607 | 0.0219 | 0.0837 | 0.0489 |
+| SON | 0.0562 | 0.0210 | 0.0701 | 0.0495 |
+
+## Cost
+
+- Surrogate: 47.7 µs per material (all targets)
+- Physics: 0.0736 s per simulation
+- Speed-up: ~1,543x
+- Training time: 7064.9 s; scikit-learn 1.9.1
+
+```
+
+### File: `backend/docs/acceptance/stage-16/README.md`
+```markdown
+# Stage 16 acceptance: domain-aware, use-specific surrogate acceptance (ADR 0016)
+
+Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record commands and values.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| T0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; M3 models show "prediction"/"rejected" per old status | |
+| T1 | Re-run one Stage 15 W1 surrogate seed | `/optimizations/{id}` result has `initialization.strategy == surrogate`; UI panel filled | |
+| T2 | `run_stage16_experiments.py --train <D1>`; save both report.md | LOCO in-domain share per group recorded; Lhasa share < others; accepted_uses recorded | |
+| T3 | Compare all-row vs in-domain LOCO/LOSO MAE vs M3 | in-domain MAE of each target; record whether prediction is accepted (not required) | |
+| T4 | `evaluate_surrogate.py <M4> <D2>` | in-domain share (box + context) >= 0.7; ranking median Spearman >= 0.8 for objective metrics | |
+| T5 (= Q4) | `run_stage15_experiments.py --screen <M4>` with M4 accepted for ranking | S1: top1_confirmed, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold, physics <= 5 % of full | |
+| T6 (= Q5) | `run_stage15_experiments.py --warm-start <M4>`; `summarize_warm_start.py` | median eval ratio <= 0.7; strategy == surrogate in every surrogate run | |
+| T7 | Drills: (a) sweep a city/date far from training -> context distance > radius, source physics; (b) ranking-only model: /predict source never "surrogate", screening allowed; (c) optional `--quantile-sweep`: record accepted_uses and in-domain shares for q = 0.9 / 0.95 / 0.99 | as stated | |
+
+If T2 rejects ranking: read the ranking table. If the regret fails only for
+peak_core_temperature_c (small within-day spread), record it; the ranking objective in
+S1 is skin_excess_degree_hours. Do not raise regret_factor without recording why in ADR 0016.
+```
+
+### File: `backend/docs/acceptance/stage-17/README.md`
+```markdown
+# Stage 17 acceptance: assumption-robustness studies (ADR 0017)
+
+Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record raw commands and values.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| U0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged | green after the child-ordering fix (study_to_detail orders children by request; regression test added) |
+| U1 | `--only U1` Guangzhou Aug ρ × ε | ρ stable at upper bound; ε direction recorded | study aa4b4892: ρ = 0.980 in all 5 variants (spread 0 %). ε **mixed**: raises skin DH in reference, canyon, standing; lowers it in legacy, shaded. Verdict **assumption-dependent**: feasible in legacy/shaded/standing, infeasible in reference (peak core 38.34 C) and canyon (38.49 C). Robust design = reference (ρ 0.98, ε 0.50) by least worst-case violation 0.493 K |
+| U2 | `--only U2` Dubai Jul selective | ε_N direction, robust design, soil flag | study 94d51adb: ρ = 0.98 and ε_N = 0.05 stable, ε_N direction **consistent** (raising ε_N always raises skin DH). ε_W **mixed** (0.50 in reference/soil-k5, 0.99 in legacy/shaded/soil-k40). Infeasible in all variants; robust = reference by least violation 1.305. No soil warning (reference uses ground_energy_balance) |
+| U3 | `--only U3` Lhasa material demand | ρ envelope; feasible everywhere | study a2686b22: feasible in all 5. Envelope ρ ≥ 0.640 (canyon), ε ≥ 0.500 (all at lower bound). Robust design = canyon (ρ 0.600, ε 0.500), feasible everywhere, worst-case regret 2.21 |
+| U4 | diagonal vs child optimum | no "does not reproduce" warning | none in U1, U2, U3 (diagonal equals child best_objective to 1e-6) |
+| U5 | cancel a running study | cancelling -> cancelled | (record drill) |
+| U6 | kill -9 during one child | child re-queued, study completes | (record drill) |
+| U7 | export ZIP | README = detail page | (record drill) |
+
+Finding recorded for ADR 0009: in U2 the optimum ε_W flips between soil-k5 (0.50) and soil-k40 (0.99).
+The full-range ε_W effect is only ~0.01 K·h (S11-H3), about 2x the "flat" threshold, so ε_W is
+weakly identified under the physical environment; the earlier K4 statement "material conclusions do
+not depend on K" holds for ρ and ε_N, not for ε_W.
+```
+
+### File: `backend/docs/acceptance/stage-17/robustness-94d51adb-00bb-4c40-b202-85c1163cb684/README.md`
+```markdown
+# S17-U2 Dubai Jul selective
+
+- Study `94d51adb-00bb-4c40-b202-85c1163cb684`, status completed, model 0.11.0
+- City dubai, year 2023, months [7]
+- Objective: minimize `skin_excess_degree_hours`
+- Variants: reference, legacy, shaded, soil-k5, soil-k40
+
+## Conclusions
+
+- Verdict 'infeasible' in all 5 completed variants.
+- Best solar_reflectance is stable across variants: 0.980–0.980 (0% of its search range).
+- Best infrared_emissivity_window depends on the assumptions: 0.500 (reference) to 0.990 (legacy), 100% of its search range.
+- Increasing infrared_emissivity_window raises skin_excess_degree_hours in reference, soil-k5 but lowers it in legacy, shaded, soil-k40: the direction of the material recommendation for infrared_emissivity_window is assumption-dependent.
+- Best infrared_emissivity_outside_window is stable across variants: 0.050–0.050 (0% of its search range).
+- No variant reaches a feasible infrared_emissivity_window on its requirement map.
+- No variant reaches a feasible infrared_emissivity_outside_window on its requirement map.
+- No candidate design is feasible in every variant; 'reference' (solar_reflectance = 0.980, infrared_emissivity_window = 0.500, infrared_emissivity_outside_window = 0.050) has the smallest worst-case constraint violation (1.3).
+
+## Warnings
+
+- requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors
+
+Files: variants.csv, parameters.csv, cross-evaluation.csv (if run), result.json.
+Every number is a physics result; variants differ only in environment assumptions and person.
+
+```
+
+### File: `backend/docs/acceptance/stage-17/robustness-a2686b22-0b11-4465-bc83-8d5e8be7fbc6/README.md`
+```markdown
+# S17-U3 Lhasa Jul material demand
+
+- Study `a2686b22-0b11-4465-bc83-8d5e8be7fbc6`, status completed, model 0.11.0
+- City lhasa, year 2023, months [7]
+- Objective: minimize `material_demand`
+- Variants: reference, legacy, shaded, canyon, standing
+
+## Conclusions
+
+- Verdict 'feasible' in all 5 completed variants.
+- Best solar_reflectance depends on the assumptions: 0.300 (standing) to 0.600 (canyon), 44% of its search range.
+- Best infrared_emissivity is stable across variants: 0.500–0.500 (0% of its search range).
+- Increasing infrared_emissivity raises skin_excess_degree_hours in canyon but lowers it in reference, legacy, shaded, standing: the direction of the material recommendation for infrared_emissivity is assumption-dependent.
+- solar_reflectance ≥ 0.640 meets the map constraints in all variants (most demanding of the per-variant readings).
+- infrared_emissivity ≥ 0.500 meets the map constraints in all variants (most demanding of the per-variant readings).
+- Robust design: 'canyon' (solar_reflectance = 0.600, infrared_emissivity = 0.500) is feasible in every variant with the smallest worst-case regret (2.21 objective-scale units).
+
+## Warnings
+
+- requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors
+- objective is material_demand: regret compares material demand only; the physics enters through feasibility
+
+Files: variants.csv, parameters.csv, cross-evaluation.csv (if run), result.json.
+Every number is a physics result; variants differ only in environment assumptions and person.
+
+```
+
+### File: `backend/docs/acceptance/stage-17/robustness-aa4b4892-a712-4ee3-b4fd-11029c691eb1/README.md`
+```markdown
+# S17-U1 Guangzhou Aug degree-hours
+
+- Study `aa4b4892-a712-4ee3-b4fd-11029c691eb1`, status completed, model 0.11.0
+- City guangzhou, year 2023, months [8]
+- Objective: minimize `skin_excess_degree_hours`
+- Variants: reference, legacy, shaded, canyon, standing
+
+## Conclusions
+
+- The verdict depends on the assumptions: feasible in legacy, shaded, standing; infeasible in reference, canyon.
+- Best solar_reflectance is stable across variants: 0.980–0.980 (0% of its search range).
+- Best infrared_emissivity depends on the assumptions: 0.500 (reference) to 0.990 (legacy), 100% of its search range.
+- Increasing infrared_emissivity raises skin_excess_degree_hours in reference, canyon, standing but lowers it in legacy, shaded: the direction of the material recommendation for infrared_emissivity is assumption-dependent.
+- solar_reflectance ≥ 0.980 meets the map constraints in every variant where they are reachable; not reachable in canyon, reference.
+- infrared_emissivity ≥ 0.990 meets the map constraints in every variant where they are reachable; not reachable in canyon, reference.
+- No candidate design is feasible in every variant; 'reference' (solar_reflectance = 0.980, infrared_emissivity = 0.500) has the smallest worst-case constraint violation (0.493).
+
+## Warnings
+
+- requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors
+
+Files: variants.csv, parameters.csv, cross-evaluation.csv (if run), result.json.
+Every number is a physics result; variants differ only in environment assumptions and person.
+
+```
+
+### File: `backend/docs/acceptance/stage-18/README.md`
+```markdown
+# Stage 18 acceptance: surrogate climate atlas (ADR 0018)
+
+Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Use the Stage 16 M4 model.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| V0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; `test_atlas_aggregation_reproduces_global_batch_physics` passes | |
+| V1 | `--create <M4> --year 2023` (16 cities, Jan-Dec) | context_simulations = 2 x samples; record build time and in-domain share per city (Lhasa lowest) | |
+| V2 | `--query <A2023>` (4 materials) | elapsed_ms < 1000; physics_required cities = share < 0.8 | |
+| V3 | `--verify` then `--compare` on A2023 | skin-cooling MAE <= 1.5 x threshold, city Spearman >= 0.8, adaptation-rate MAE <= 10 pp | |
+| V4 | V1-V3 with `--year 2022` (temporal hold-out) | same gates; record which fail | |
+| V5 | atlas on a ranking-only model | values_trusted false; every city physics_required; ranks present | |
+| V6 | bump MODEL_VERSION locally | query -> 409 "stale; rebuild" | |
+| V7 | cancel during build | running -> cancelled within one heartbeat (5 s) | |
+| V8 | `/query/export` | CSV opens; one row per material x city | |
+
+If V3 passes but V4 fails, the error is temporal drift rather than aggregation: report the 2022 numbers
+and keep atlases on unseen years labelled "indicative" until a model trained on several years exists.
+Do not loosen the gates without recording the reason in ADR 0018.
+```
+
+### File: `backend/docs/acceptance/stage-18/atlas-1ea8cb6b-Conventional-like_optics.md`
+```markdown
+# Atlas verification – Conventional-like optics
+
+Atlas `1ea8cb6b-69f9-4302-a167-4911fe7e017a`, batch `4df94b7f-b7b7-4645-8ed0-94aec55fcda5` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max |err| | coverage | Spearman | limit | pass |
+|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 14 | 0.021555 | -0.005408 | 0.090858 | 1.0 | 0.9341 | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 7.5862 | -7.5862 | 42.5595 | 0.8571 | 0.953 | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 7.780581 | 6.633944 | 14.0346 | 1.0 | 0.9735 | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 0.280399 | [0.200, 0.353] | 0.2704 | 0.009999 | True |
+| dubai | adaptation_rate_percent | 73.9316 | [73.932, 82.906] | 87.1795 | -13.2479 | True |
+| dubai | skin_excess_degree_hours_avoided | 166.455 | [84.555, 803.972] | 154.1109 | 12.3441 | True |
+| guangzhou | annual_mean_skin_cooling_c | 0.31862 | [0.216, 0.407] | 0.3285 | -0.00988 | True |
+| guangzhou | adaptation_rate_percent | 93.8272 | [62.963, 100.000] | 100.0 | -6.1728 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 149.1063 | [64.790, 575.423] | 145.6384 | 3.4679 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 50.0947 | [6.300, 225.007] | 46.3137 | 3.781 | True |
+| singapore | annual_mean_skin_cooling_c | 0.364311 | [0.292, 0.405] | 0.3387 | 0.025611 | True |
+| singapore | adaptation_rate_percent | 100.0 | [90.984, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 259.7277 | [180.405, 946.869] | 245.6931 | 14.0346 | True |
+| delhi | annual_mean_skin_cooling_c | 0.298289 | [0.209, 0.378] | 0.2981 | 0.000189 | True |
+| delhi | adaptation_rate_percent | 79.902 | [70.098, 95.098] | 85.2941 | -5.3921 | True |
+| delhi | skin_excess_degree_hours_avoided | 170.0293 | [78.383, 727.495] | 161.1005 | 8.9288 | True |
+| riyadh | annual_mean_skin_cooling_c | 0.202302 | [0.084, 0.322] | 0.269 | -0.066698 | True |
+| riyadh | adaptation_rate_percent | 62.8866 | [21.134, 78.350] | 78.3505 | -15.4639 | True |
+| riyadh | skin_excess_degree_hours_avoided | 139.2591 | [28.289, 577.814] | 140.6754 | -1.4163 | True |
+| cairo | annual_mean_skin_cooling_c | 0.288544 | [0.205, 0.363] | 0.2785 | 0.010044 | True |
+| cairo | adaptation_rate_percent | 72.6776 | [67.213, 83.607] | 79.2746 | -6.597 | True |
+| cairo | skin_excess_degree_hours_avoided | 156.5401 | [77.396, 670.830] | 144.6731 | 11.867 | True |
+| lagos | annual_mean_skin_cooling_c | 0.369099 | [0.301, 0.413] | 0.3537 | 0.015399 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 243.0952 | [155.577, 873.408] | 240.6254 | 2.4698 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 96.1711 | [20.037, 409.541] | 82.5556 | 13.6155 | True |
+| phoenix | annual_mean_skin_cooling_c | 0.275994 | [0.183, 0.366] | 0.2722 | 0.003794 | True |
+| phoenix | adaptation_rate_percent | 82.7586 | [53.448, 88.506] | 83.6957 | -0.9371 | True |
+| phoenix | skin_excess_degree_hours_avoided | 147.0222 | [73.765, 627.787] | 136.4602 | 10.562 | True |
+| houston | annual_mean_skin_cooling_c | 0.333411 | [0.261, 0.407] | 0.3216 | 0.011811 | True |
+| houston | adaptation_rate_percent | 91.0714 | [82.143, 100.000] | 100.0 | -8.9286 | True |
+| houston | skin_excess_degree_hours_avoided | 151.6412 | [65.481, 596.171] | 155.4242 | -3.783 | True |
+| mexico-city | annual_mean_skin_cooling_c | 0.061566 | [0.035, 0.201] | 0.0828 | -0.021234 | True |
+| mexico-city | adaptation_rate_percent | 0.0 | [0.000, 100.000] | 0.0 | 0.0 | True |
+| mexico-city | skin_excess_degree_hours_avoided | 83.6425 | [19.985, 590.745] | 70.625 | 13.0175 | True |
+| manaus | annual_mean_skin_cooling_c | 0.361589 | [0.288, 0.406] | 0.3336 | 0.027989 | True |
+| manaus | adaptation_rate_percent | 100.0 | [94.505, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 240.2303 | [146.124, 935.937] | 227.7673 | 12.463 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 0.364088 | [0.266, 0.428] | 0.3559 | 0.008188 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [80.769, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 132.2581 | [61.351, 586.647] | 129.0811 | 3.177 | True |
+| darwin | annual_mean_skin_cooling_c | 0.308327 | [0.213, 0.377] | 0.3084 | -7.3e-05 | True |
+| darwin | adaptation_rate_percent | 83.2237 | [66.118, 93.421] | 90.1316 | -6.9079 | True |
+| darwin | skin_excess_degree_hours_avoided | 226.6665 | [115.200, 924.358] | 221.0785 | 5.588 | True |
+| sydney | annual_mean_skin_cooling_c | 0.192042 | [0.128, 0.305] | 0.2829 | -0.090858 | True |
+| sydney | adaptation_rate_percent | 31.25 | [31.250, 65.625] | 73.8095 | -42.5595 | True |
+| sydney | skin_excess_degree_hours_avoided | 81.0536 | [12.739, 353.388] | 85.0274 | -3.9738 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-18/atlas-1ea8cb6b-RC_base.md`
+```markdown
+# Atlas verification – RC base
+
+Atlas `1ea8cb6b-69f9-4302-a167-4911fe7e017a`, batch `8ecceb41-206e-4425-a175-3ce0f05519a9` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max |err| | coverage | Spearman | limit | pass |
+|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 14 | 0.058193 | 0.033419 | 0.173139 | 0.8571 | 0.9429 | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 0.0 | 0.0 | 0.0 | 1.0 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 9.514119 | 4.915294 | 25.2503 | 0.875 | 1.0 | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 1.339834 | [1.238, 1.341] | 1.2785 | 0.061334 | True |
+| dubai | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| dubai | skin_excess_degree_hours_avoided | 814.9465 | [778.416, 846.328] | 800.2994 | 14.6471 | True |
+| guangzhou | annual_mean_skin_cooling_c | 1.223756 | [1.153, 1.225] | 1.1886 | 0.035156 | True |
+| guangzhou | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 577.343 | [555.569, 611.198] | 571.7072 | 5.6358 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 228.3933 | [214.750, 234.107] | 203.143 | 25.2503 | True |
+| singapore | annual_mean_skin_cooling_c | 1.469857 | [1.395, 1.470] | 1.4409 | 0.028957 | True |
+| singapore | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 945.2819 | [919.666, 1005.965] | 943.1964 | 2.0855 | True |
+| delhi | annual_mean_skin_cooling_c | 1.291829 | [1.209, 1.294] | 1.2515 | 0.040329 | True |
+| delhi | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| delhi | skin_excess_degree_hours_avoided | 730.6945 | [705.944, 766.965] | 711.69 | 19.0045 | True |
+| riyadh | annual_mean_skin_cooling_c | 1.045415 | [0.929, 1.046] | 0.972 | 0.073415 | True |
+| riyadh | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| riyadh | skin_excess_degree_hours_avoided | 578.9414 | [550.455, 598.880] | 574.1418 | 4.7996 | True |
+| cairo | annual_mean_skin_cooling_c | 1.28162 | [1.192, 1.283] | 1.1867 | 0.09492 | True |
+| cairo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| cairo | skin_excess_degree_hours_avoided | 673.7017 | [650.649, 698.841] | 654.7877 | 18.914 | True |
+| lagos | annual_mean_skin_cooling_c | 1.562579 | [1.471, 1.564] | 1.5358 | 0.026779 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 862.2653 | [846.460, 919.591] | 869.7352 | -7.4699 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 408.3445 | [392.443, 425.151] | 405.3368 | 3.0077 | True |
+| phoenix | annual_mean_skin_cooling_c | 1.295922 | [1.181, 1.297] | 1.2192 | 0.076722 | True |
+| phoenix | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| phoenix | skin_excess_degree_hours_avoided | 634.4322 | [605.726, 653.934] | 629.0413 | 5.3909 | True |
+| houston | annual_mean_skin_cooling_c | 1.465426 | [1.368, 1.467] | 1.4657 | -0.000274 | True |
+| houston | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| houston | skin_excess_degree_hours_avoided | 600.2577 | [577.396, 624.600] | 601.0226 | -0.7649 | True |
+| mexico-city | annual_mean_skin_cooling_c | 0.912372 | [0.835, 0.912] | 0.8457 | 0.066672 | True |
+| mexico-city | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| mexico-city | skin_excess_degree_hours_avoided | 587.2818 | [571.034, 614.120] | 591.2191 | -3.9373 | True |
+| manaus | annual_mean_skin_cooling_c | 1.526567 | [1.434, 1.527] | 1.4893 | 0.037267 | True |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 935.7394 | [911.556, 983.604] | 932.264 | 3.4754 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 1.36723 | [1.276, 1.367] | 1.3166 | 0.05063 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 585.8121 | [568.321, 616.060] | 582.9745 | 2.8376 | True |
+| darwin | annual_mean_skin_cooling_c | 1.390104 | [1.288, 1.391] | 1.341 | 0.049104 | True |
+| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| darwin | skin_excess_degree_hours_avoided | 931.0722 | [901.592, 977.801] | 920.6853 | 10.3869 | True |
+| sydney | annual_mean_skin_cooling_c | 1.091761 | [0.996, 1.092] | 1.2649 | -0.173139 | True |
+| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 355.2812 | [339.519, 369.849] | 379.8997 | -24.6185 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-18/atlas-60d89080-Conventional-like_optics.md`
+```markdown
+# Atlas verification – Conventional-like optics
+
+Atlas `60d89080-d945-4450-8f6d-26553dabd29f`, batch `89146012-4ced-4b36-a499-5063ced5cec4` (completed). Verdict: **FAILED**
+
+| metric | n | MAE | bias | max |err| | coverage | Spearman | limit | pass |
+|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 13 | 0.031172 | -0.019813 | 0.139719 | 1.0 | 0.3791 | 0.07500000000000001 | False |
+| adaptation_rate_percent | 13 | 8.347715 | -8.347715 | 65.5172 | 0.9231 | 0.5967 | 10.0 | True |
+| skin_excess_degree_hours_avoided | 15 | 11.449473 | 11.449473 | 23.9638 | 1.0 | 0.9786 | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 0.285491 | [0.203, 0.378] | 0.3027 | -0.017209 | True |
+| dubai | adaptation_rate_percent | 82.4034 | [65.236, 95.708] | 88.6792 | -6.2758 | True |
+| dubai | skin_excess_degree_hours_avoided | 204.7721 | [123.022, 812.790] | 186.7602 | 18.0119 | True |
+| guangzhou | annual_mean_skin_cooling_c | 0.322443 | [0.241, 0.395] | 0.3101 | 0.012343 | True |
+| guangzhou | adaptation_rate_percent | 92.3077 | [78.322, 92.308] | 92.3077 | 0.0 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 171.3118 | [97.770, 591.805] | 153.811 | 17.5008 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | atlas in-domain share below the minimum |
+| lhasa | adaptation_rate_percent | None | — | None | None | atlas in-domain share below the minimum |
+| lhasa | skin_excess_degree_hours_avoided | 46.3836 | [-2.163, 292.656] | 43.8857 | None | atlas in-domain share below the minimum |
+| singapore | annual_mean_skin_cooling_c | 0.334032 | [0.246, 0.422] | 0.3432 | -0.009168 | True |
+| singapore | adaptation_rate_percent | 100.0 | [63.158, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 243.2484 | [123.063, 802.978] | 238.9077 | 4.3407 | True |
+| delhi | annual_mean_skin_cooling_c | 0.308042 | [0.220, 0.410] | 0.3132 | -0.005158 | True |
+| delhi | adaptation_rate_percent | 95.3271 | [71.495, 95.327] | 95.3271 | 0.0 | True |
+| delhi | skin_excess_degree_hours_avoided | 190.3058 | [103.076, 759.616] | 176.8791 | 13.4267 | True |
+| riyadh | annual_mean_skin_cooling_c | 0.203133 | [0.080, 0.305] | 0.2452 | -0.042067 | True |
+| riyadh | adaptation_rate_percent | 57.0093 | [28.505, 71.028] | 71.028 | -14.0187 | True |
+| riyadh | skin_excess_degree_hours_avoided | 142.5499 | [37.419, 545.671] | 138.5936 | 3.9563 | True |
+| cairo | annual_mean_skin_cooling_c | 0.26521 | [0.170, 0.358] | 0.3102 | -0.04499 | True |
+| cairo | adaptation_rate_percent | 82.0809 | [46.821, 82.081] | 82.0809 | 0.0 | True |
+| cairo | skin_excess_degree_hours_avoided | 161.7906 | [71.200, 587.871] | 147.7668 | 14.0238 | True |
+| lagos | annual_mean_skin_cooling_c | 0.315471 | [0.245, 0.385] | 0.3136 | 0.001871 | True |
+| lagos | adaptation_rate_percent | 74.6835 | [74.683, 100.000] | 74.6835 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 235.3515 | [148.735, 809.337] | 219.3032 | 16.0483 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 92.1068 | [23.226, 479.263] | 79.4751 | 12.6317 | True |
+| phoenix | annual_mean_skin_cooling_c | 0.282477 | [0.203, 0.365] | 0.2768 | 0.005677 | True |
+| phoenix | adaptation_rate_percent | 77.5956 | [61.202, 83.607] | 83.6066 | -6.011 | True |
+| phoenix | skin_excess_degree_hours_avoided | 139.3889 | [61.398, 701.172] | 138.3488 | 1.0401 | True |
+| houston | annual_mean_skin_cooling_c | 0.337483 | [0.272, 0.375] | 0.3184 | 0.019083 | True |
+| houston | adaptation_rate_percent | 83.7398 | [83.740, 91.870] | 100.0 | -16.2602 | True |
+| houston | skin_excess_degree_hours_avoided | 156.4351 | [73.866, 664.108] | 147.995 | 8.4401 | True |
+| mexico-city | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| mexico-city | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| mexico-city | skin_excess_degree_hours_avoided | 92.5363 | [27.553, 663.145] | 68.5725 | 23.9638 | True |
+| manaus | annual_mean_skin_cooling_c | 0.363153 | [0.296, 0.406] | 0.3368 | 0.026353 | True |
+| manaus | adaptation_rate_percent | 100.0 | [95.556, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 252.8144 | [159.010, 971.332] | 232.7614 | 20.053 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 0.205381 | [0.138, 0.378] | 0.3451 | -0.139719 | True |
+| sao-paulo | adaptation_rate_percent | 34.4828 | [0.000, 100.000] | 100.0 | -65.5172 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 117.8687 | [38.154, 482.218] | 116.4403 | 1.4284 | True |
+| darwin | annual_mean_skin_cooling_c | 0.312209 | [0.229, 0.377] | 0.3037 | 0.008509 | True |
+| darwin | adaptation_rate_percent | 85.6643 | [67.832, 92.657] | 86.1017 | -0.4374 | True |
+| darwin | skin_excess_degree_hours_avoided | 222.1933 | [112.923, 961.810] | 213.6145 | 8.5788 | True |
+| sydney | annual_mean_skin_cooling_c | 0.295309 | [0.210, 0.404] | 0.3684 | -0.073091 | True |
+| sydney | adaptation_rate_percent | 100.0 | [50.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 91.421 | [23.480, 390.758] | 83.1233 | 8.2977 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-18/atlas-60d89080-RC_base.md`
+```markdown
+# Atlas verification – RC base
+
+Atlas `60d89080-d945-4450-8f6d-26553dabd29f`, batch `6b675e5d-3b61-48e0-8304-88f3bbf83b4c` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max |err| | coverage | Spearman | limit | pass |
+|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 13 | 0.044259 | 0.043355 | 0.072847 | 0.9231 | 0.989 | 0.07500000000000001 | True |
+| adaptation_rate_percent | 13 | 0.0 | 0.0 | 0.0 | 1.0 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 15 | 12.816753 | 9.04706 | 40.0674 | 0.8 | 0.9929 | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 1.268024 | [1.177, 1.272] | 1.2739 | -0.005876 | True |
+| dubai | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| dubai | skin_excess_degree_hours_avoided | 817.4572 | [783.934, 848.054] | 808.2673 | 9.1899 | True |
+| guangzhou | annual_mean_skin_cooling_c | 1.293152 | [1.214, 1.293] | 1.2595 | 0.033652 | True |
+| guangzhou | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 586.665 | [570.093, 624.315] | 572.784 | 13.881 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | atlas in-domain share below the minimum |
+| lhasa | adaptation_rate_percent | None | — | None | None | atlas in-domain share below the minimum |
+| lhasa | skin_excess_degree_hours_avoided | 292.0615 | [278.937, 306.386] | 245.2219 | None | atlas in-domain share below the minimum |
+| singapore | annual_mean_skin_cooling_c | 1.341141 | [1.254, 1.341] | 1.3041 | 0.037041 | True |
+| singapore | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 799.6994 | [781.897, 856.261] | 799.3054 | 0.394 | True |
+| delhi | annual_mean_skin_cooling_c | 1.378328 | [1.275, 1.381] | 1.3285 | 0.049828 | True |
+| delhi | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| delhi | skin_excess_degree_hours_avoided | 766.3209 | [736.380, 796.297] | 735.2327 | 31.0882 | True |
+| riyadh | annual_mean_skin_cooling_c | 1.007047 | [0.891, 1.007] | 0.9342 | 0.072847 | True |
+| riyadh | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| riyadh | skin_excess_degree_hours_avoided | 549.7565 | [518.773, 569.806] | 539.0211 | 10.7354 | True |
+| cairo | annual_mean_skin_cooling_c | 1.150402 | [1.062, 1.153] | 1.0965 | 0.053902 | True |
+| cairo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| cairo | skin_excess_degree_hours_avoided | 594.8489 | [572.198, 612.241] | 584.1528 | 10.6961 | True |
+| lagos | annual_mean_skin_cooling_c | 1.351715 | [1.276, 1.352] | 1.3189 | 0.032815 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 800.4477 | [784.873, 857.120] | 805.664 | -5.2163 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 475.2954 | [458.231, 499.624] | 475.3666 | -0.0712 | True |
+| phoenix | annual_mean_skin_cooling_c | 1.382855 | [1.267, 1.385] | 1.3235 | 0.059355 | True |
+| phoenix | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| phoenix | skin_excess_degree_hours_avoided | 706.4906 | [677.654, 726.027] | 697.499 | 8.9916 | True |
+| houston | annual_mean_skin_cooling_c | 1.564516 | [1.467, 1.565] | 1.5263 | 0.038216 | True |
+| houston | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| houston | skin_excess_degree_hours_avoided | 664.315 | [646.691, 694.277] | 624.2476 | 40.0674 | True |
+| mexico-city | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| mexico-city | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| mexico-city | skin_excess_degree_hours_avoided | 654.9555 | [640.517, 688.516] | 666.7636 | -11.8081 | True |
+| manaus | annual_mean_skin_cooling_c | 1.582888 | [1.485, 1.583] | 1.5423 | 0.040588 | True |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 967.3152 | [945.592, 1021.689] | 967.6597 | -0.3445 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 1.115216 | [1.033, 1.116] | 1.0565 | 0.058716 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 481.8153 | [465.029, 506.412] | 478.5458 | 3.2695 | True |
+| darwin | annual_mean_skin_cooling_c | 1.43255 | [1.337, 1.434] | 1.4092 | 0.02335 | True |
+| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| darwin | skin_excess_degree_hours_avoided | 960.0269 | [937.960, 1014.852] | 970.8595 | -10.8326 | True |
+| sydney | annual_mean_skin_cooling_c | 1.263976 | [1.174, 1.264] | 1.1948 | 0.069176 | True |
+| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 390.9357 | [376.626, 409.010] | 355.2702 | 35.6655 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-2/golden-refresh.md`
+```markdown
+# Stage 2 golden refresh (Dubai 2023-07-15 12:00, 2 h)
+
+Cause: evaporation limited by explicit Re,cl. Previous factor 1/(1 + 0.45·clo·h_c)
+was equivalent to Re,cl ≈ 27.3·clo m²·Pa/W; new default derivation R_cl/(LR·i_cl)
+with i_cl = 0.45 gives Re,cl ≈ 20.9·clo m²·Pa/W (control 0.5 clo: 13.6 → 10.4;
+RC 0.4 clo: 10.9 → 8.4). Expect slightly lower skin temperatures for both garments.
+
+| metric | before | after | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 1.3193 | <fill> | |
+| final_core_temperature_improvement_c | 0.6571 | <fill> | |
+| average_skin_temperature_improvement_c | 0.9531 | <fill> | |
+
+model_parameter_set_sha256: <fill>
+```
+
+### File: `backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md`
+```markdown
+# Stage 3 golden refresh (Dubai 2023-07-15 12:00, 2 h)
+
+Causes (all intentional, see ADR 0001-0003):
+1. Heat capacities 280 -> 135.7 kJ/(m^2 K) (70 kg / 1.8 m^2). Transients are
+   roughly twice as fast; the 2 h case is closer to steady state.
+2. Explicit clothing surface temperature with f_cl = 1 + 0.15 clo replaces the
+   linearised coupling factor.
+3. Gagge 1986 controllers replace the prototype's linear gains.
+
+| metric | before (2.0.0) | after (3.0.0) | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 0.7846 | <fill> | |
+| final_core_temperature_improvement_c | 0.1362 | <fill> | |
+| average_skin_temperature_improvement_c | 0.43 | <fill> | |
+
+model_parameter_set_sha256: ebc0c642... -> <fill>
+Gagge benchmark (default fixture, 60 min): core max|dT| = <fill> C, skin max|dT| = <fill> C
+Reference port parity (60 min, 70 kg): max|dT| = <fill> C
+```
+
+### File: `backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt`
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.14.2, asyncio-1.4.0, cov-7.1.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 203 items
+
+tests/core/test_numba_cache_integration.py::test_numba_writes_cache_files_to_configured_directory PASSED [  0%]
+tests/core/test_runtime.py::test_uses_configured_cache_directory PASSED  [  0%]
+tests/core/test_runtime.py::test_environment_variable_takes_precedence PASSED [  1%]
+tests/core/test_runtime.py::test_uses_cross_platform_temporary_default PASSED [  1%]
+tests/core/test_runtime.py::test_creates_missing_parent_directories PASSED [  2%]
+tests/test_api.py::test_health_endpoint PASSED                           [  2%]
+tests/test_api.py::test_simulation_endpoint PASSED                       [  3%]
+tests/test_api.py::test_invalid_material_is_rejected PASSED              [  3%]
+tests/test_api.py::test_identical_material_api_improvement_is_zero PASSED [  4%]
+tests/test_body.py::test_default_person_reproduces_gagge_lumped_value PASSED [  4%]
+tests/test_body.py::test_heavier_person_has_larger_capacity_per_area PASSED [  5%]
+tests/test_body.py::test_larger_surface_area_lowers_capacity_per_area PASSED [  5%]
+tests/test_cities.py::test_get_city_returns_supported_city PASSED        [  6%]
+tests/test_cities.py::test_get_city_normalizes_case_and_spaces PASSED    [  6%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[dubai] PASSED [  7%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[guangzhou] PASSED [  7%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[lhasa] PASSED [  8%]
+tests/test_cities.py::test_get_city_rejects_unknown_city PASSED          [  8%]
+tests/test_cities.py::test_unknown_city_error_lists_supported_cities PASSED [  9%]
+tests/test_climate_adaptation.py::test_global_batch_month_range PASSED   [  9%]
+tests/test_climate_adaptation.py::test_global_batch_rejects_duplicate_cities PASSED [ 10%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_dry-42.0-20.0-2.0-900.0] PASSED [ 10%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_humid-34.0-85.0-1.0-700.0] PASSED [ 11%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[high_altitude_solar-24.0-25.0-2.5-1000.0] PASSED [ 11%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[night-30.0-60.0-0.5-0.0] PASSED [ 12%]
+tests/test_clothing.py::test_derived_evaporative_resistance_matches_formula PASSED [ 12%]
+tests/test_clothing.py::test_none_resistance_is_derived_and_flagged PASSED [ 13%]
+tests/test_clothing.py::test_explicit_resistance_overrides_derivation PASSED [ 13%]
+tests/test_clothing.py::test_higher_resistance_lowers_maximum_evaporation PASSED [ 14%]
+tests/test_clothing.py::test_explicit_derived_value_reproduces_none_result PASSED [ 14%]
+tests/test_clothing.py::test_impermeable_garment_ends_warmer PASSED      [ 15%]
+tests/test_clothing.py::test_infrared_transmittance_amplifies_longwave_exchange PASSED [ 15%]
+tests/test_clothing.py::test_area_factor_is_derived_and_flagged PASSED   [ 16%]
+tests/test_clothing.py::test_explicit_area_factor_overrides_derivation PASSED [ 16%]
+tests/test_clothing.py::test_clothing_surface_balance_is_consistent PASSED [ 17%]
+tests/test_clothing.py::test_nude_surface_temperature_equals_skin PASSED [ 17%]
+tests/test_clothing.py::test_emissivity_plus_transmittance_above_one_is_rejected PASSED [ 18%]
+tests/test_clothing.py::test_unknown_parameter_source_key_is_rejected PASSED [ 18%]
+tests/test_cors.py::test_allows_configured_origin PASSED                 [ 19%]
+tests/test_cors.py::test_allows_configured_preflight_request PASSED      [ 19%]
+tests/test_cors.py::test_rejects_unknown_preflight_origin PASSED         [ 20%]
+tests/test_cors.py::test_rejects_duplicate_cors_registration PASSED      [ 20%]
+tests/test_cors.py::test_main_application_registers_cors_once PASSED     [ 21%]
+tests/test_environment_model.py::test_defaults_reproduce_stage_1_formulas PASSED [ 21%]
+tests/test_environment_model.py::test_swinbank_clear_sky PASSED          [ 22%]
+tests/test_environment_model.py::test_wind_scaling_and_negative_inputs_are_clamped PASSED [ 22%]
+tests/test_environment_model.py::test_describe_mentions_every_active_rule PASSED [ 23%]
+tests/test_exposure_statistics.py::test_time_weighted_mean_matches_trapezoid PASSED [ 23%]
+tests/test_exposure_statistics.py::test_statistics_use_exposure_window_not_padded_points PASSED [ 24%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[1] PASSED [ 24%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[3] PASSED [ 25%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[6] PASSED [ 25%]
+tests/test_exposure_statistics.py::test_half_hour_start_uses_interpolated_boundary PASSED [ 26%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_returns_finite_values PASSED [ 26%]
+tests/test_gagge_benchmark.py::test_gagge_output_is_in_broad_range PASSED [ 27%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_api PASSED           [ 27%]
+tests/test_gagge_benchmark.py::test_gagge_api_converts_service_error_to_500 PASSED [ 28%]
+tests/test_gagge_benchmark.py::test_benchmark_returns_aligned_transient_series PASSED [ 28%]
+tests/test_gagge_benchmark.py::test_default_case_is_within_stage_3_tolerances PASSED [ 29%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[38.0-45.0-1.5-40.0-2.6-0.5] PASSED [ 29%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[30.0-30.0-0.3-60.0-1.2-0.6] PASSED [ 30%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[42.0-42.0-2.0-20.0-2.0-0.4] PASSED [ 30%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[34.0-36.0-1.0-85.0-1.8-0.5] PASSED [ 31%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[25.0-25.0-0.1-50.0-1.0-1.0] PASSED [ 31%]
+tests/test_gagge_reference.py::test_port_returns_one_point_per_minute_plus_initial_state PASSED [ 32%]
+tests/test_gagge_reference.py::test_heavier_body_warms_more_slowly PASSED [ 32%]
+tests/test_global_batch_geojson.py::test_geojson_structure PASSED        [ 33%]
+tests/test_golden_dubai_2h.py::test_dubai_two_hour_golden_case PASSED    [ 33%]
+tests/test_job_service.py::test_job_to_response_maps_job_fields PASSED   [ 33%]
+tests/test_job_service.py::test_job_to_detail_validates_saved_request PASSED [ 34%]
+tests/test_job_service.py::test_get_job_or_none_uses_session_get PASSED  [ 34%]
+tests/test_job_service.py::test_get_job_or_none_returns_none PASSED      [ 35%]
+tests/test_model_parameters.py::test_every_parameter_has_unit_and_reference PASSED [ 35%]
+tests/test_model_parameters.py::test_manifest_sha_is_stable_and_hex PASSED [ 36%]
+tests/test_model_parameters.py::test_unknown_parameter_raises PASSED     [ 36%]
+tests/test_model_parameters.py::test_model_parameter_endpoint PASSED     [ 37%]
+tests/test_model_parameters.py::test_default_assumptions_endpoint PASSED [ 37%]
+tests/test_parameter_participation.py::test_every_material_field_participates[absorbed_solar_to_body_fraction-0.6] PASSED [ 38%]
+tests/test_parameter_participation.py::test_every_material_field_participates[clothing_area_factor-1.4] PASSED [ 38%]
+tests/test_parameter_participation.py::test_every_material_field_participates[clothing_insulation_clo-0.9] PASSED [ 39%]
+tests/test_parameter_participation.py::test_every_material_field_participates[evaporative_resistance_m2pa_w-40.0] PASSED [ 39%]
+tests/test_parameter_participation.py::test_every_material_field_participates[infrared_emissivity-0.5] PASSED [ 40%]
+tests/test_parameter_participation.py::test_every_material_field_participates[infrared_transmittance-0.15] PASSED [ 40%]
+tests/test_parameter_participation.py::test_every_material_field_participates[projected_solar_area_factor-0.4] PASSED [ 41%]
+tests/test_parameter_participation.py::test_every_material_field_participates[solar_reflectance-0.7] PASSED [ 41%]
+tests/test_parameter_participation.py::test_every_material_field_participates[solar_transmittance-0.2] PASSED [ 42%]
+tests/test_parameter_participation.py::test_every_person_field_participates[body_mass_kg-95.0] PASSED [ 42%]
+tests/test_parameter_participation.py::test_every_person_field_participates[body_surface_area_m2-2.4] PASSED [ 43%]
+tests/test_parameter_participation.py::test_every_person_field_participates[initial_core_temperature_c-37.4] PASSED [ 43%]
+tests/test_parameter_participation.py::test_every_person_field_participates[initial_skin_temperature_c-31.0] PASSED [ 44%]
+tests/test_parameter_participation.py::test_every_person_field_participates[met-1.2] PASSED [ 44%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update0-perturbed_update0] PASSED [ 45%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update1-perturbed_update1] PASSED [ 45%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update2-perturbed_update2] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update3-perturbed_update3] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update4-perturbed_update4] PASSED [ 47%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update5-perturbed_update5] PASSED [ 47%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update6-perturbed_update6] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update7-perturbed_update7] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update8-perturbed_update8] PASSED [ 49%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update9-perturbed_update9] PASSED [ 49%]
+tests/test_physics.py::test_saturation_pressure_increases_with_temperature PASSED [ 50%]
+tests/test_physics.py::test_saturation_pressure_near_reference_value PASSED [ 50%]
+tests/test_physics.py::test_invalid_optical_sum_is_rejected PASSED       [ 51%]
+tests/test_physics.py::test_higher_reflectance_reduces_solar_absorption PASSED [ 51%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.0] PASSED       [ 52%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.1] PASSED       [ 52%]
+tests/test_physics.py::test_flux_calculation_is_finite[1.0] PASSED       [ 53%]
+tests/test_physics.py::test_flux_calculation_is_finite[3.0] PASSED       [ 53%]
+tests/test_physics.py::test_flux_calculation_is_finite[8.0] PASSED       [ 54%]
+tests/test_result_export.py::test_missing_stage_3_diagnostics_export_as_blank_cells PASSED [ 54%]
+tests/test_result_export.py::test_stage_3_diagnostics_are_exported_when_present PASSED [ 55%]
+tests/test_result_export.py::test_result_csv_contains_expected_headers PASSED [ 55%]
+tests/test_result_export.py::test_result_csv_contains_control_and_rc_values PASSED [ 56%]
+tests/test_result_export.py::test_result_csv_with_empty_time_series_contains_only_headers PASSED [ 56%]
+tests/test_result_export.py::test_result_csv_rejects_different_time_series_lengths PASSED [ 57%]
+tests/test_result_export.py::test_result_json_serializes_model_dump_as_unicode PASSED [ 57%]
+tests/test_result_storage.py::test_save_simulation_result_creates_gzip_json_file PASSED [ 58%]
+tests/test_result_storage.py::test_save_simulation_result_creates_missing_directory PASSED [ 58%]
+tests/test_result_storage.py::test_save_simulation_result_removes_temporary_file PASSED [ 59%]
+tests/test_result_storage.py::test_save_simulation_result_preserves_unicode PASSED [ 59%]
+tests/test_result_storage.py::test_save_simulation_result_replaces_existing_file PASSED [ 60%]
+tests/test_result_storage.py::test_load_simulation_result_reads_and_validates_payload PASSED [ 60%]
+tests/test_result_storage.py::test_load_simulation_result_raises_for_missing_file PASSED [ 61%]
+tests/test_spectrum_parser.py::test_parse_valid_spectrum_csv PASSED      [ 61%]
+tests/test_spectrum_parser.py::test_reject_value_above_one PASSED        [ 62%]
+tests/test_spectrum_parser.py::test_reject_unsorted_wavelengths PASSED   [ 62%]
+tests/test_spectrum_parser.py::test_parse_spectrum_returns_checksum PASSED [ 63%]
+tests/test_spectrum_parser.py::test_parse_normalizes_header_names PASSED [ 63%]
+tests/test_spectrum_parser.py::test_reject_empty_spectrum PASSED         [ 64%]
+tests/test_spectrum_parser.py::test_reject_non_utf8_spectrum PASSED      [ 64%]
+tests/test_spectrum_parser.py::test_reject_missing_wavelength_column PASSED [ 65%]
+tests/test_spectrum_parser.py::test_reject_missing_value_column PASSED   [ 65%]
+tests/test_spectrum_parser.py::test_reject_invalid_numeric_values[not-a-number,0.8] PASSED [ 66%]
+tests/test_spectrum_parser.py::test_reject_invalid_numeric_values[0.3,not-a-number] PASSED [ 66%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[nan,0.8-wavelength] PASSED [ 66%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[0.3,nan-spectrum value] PASSED [ 67%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[-0.3,0.8-positive] PASSED [ 67%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[0.3,-0.1-between 0 and 1] PASSED [ 68%]
+tests/test_spectrum_parser.py::test_reject_single_data_point PASSED      [ 68%]
+tests/test_spectrum_parser.py::test_reject_file_above_size_limit PASSED  [ 69%]
+tests/test_spectrum_parser.py::test_reject_too_many_points PASSED        [ 69%]
+tests/test_stage_4_2_export.py::test_export_contains_required_files PASSED [ 70%]
+tests/test_stage_4_2_exposure.py::test_all_mode_requires_all_thresholds PASSED [ 70%]
+tests/test_stage_4_2_exposure.py::test_any_mode_requires_one_threshold PASSED [ 71%]
+tests/test_stage_4_2_exposure.py::test_no_threshold_means_all_samples_eligible PASSED [ 71%]
+tests/test_stage_4_2_sampling.py::test_three_samples_cover_entire_month PASSED [ 72%]
+tests/test_stage_4_2_sampling.py::test_one_legacy_sample_uses_requested_day PASSED [ 72%]
+tests/test_stage_4_2_sampling.py::test_sample_count_cannot_exceed_month_days PASSED [ 73%]
+tests/test_stage_4_3_estimate.py::test_daily_batch_estimate PASSED       [ 73%]
+tests/test_stage_4_3_sampling.py::test_daily_stride_one_has_one_sample_per_day PASSED [ 74%]
+tests/test_stage_4_3_sampling.py::test_daily_stride_seven_covers_month PASSED [ 74%]
+tests/test_stage_4_3_sampling.py::test_leap_year_daily_plan_has_366_samples PASSED [ 75%]
+tests/test_stage_4_3_sampling.py::test_month_plan_returns_actual_dates PASSED [ 75%]
+tests/test_stage_4_3_weather_slice.py::test_slice_weather_includes_padding PASSED [ 76%]
+tests/test_stage_4_3_weather_slice.py::test_slice_fails_when_range_not_covered PASSED [ 76%]
+tests/test_stage_4_4_analytics.py::test_weighted_percentile PASSED       [ 77%]
+tests/test_stage_4_4_analytics.py::test_weighted_percentile_uses_weights PASSED [ 77%]
+tests/test_stage_4_4_analytics.py::test_detects_consecutive_heatwave PASSED [ 78%]
+tests/test_stage_4_4_analytics.py::test_non_consecutive_hot_days_are_not_heatwave PASSED [ 78%]
+tests/test_stage_4_4_checkpoint.py::test_retry_preserves_checkpoint_when_enabled PASSED [ 79%]
+tests/test_stage_4_4_checkpoint.py::test_monthly_checkpoint_round_trip PASSED [ 79%]
+tests/test_two_node.py::test_simulation_returns_expected_number_of_points PASSED [ 80%]
+tests/test_two_node.py::test_initial_temperatures_are_preserved PASSED   [ 80%]
+tests/test_two_node.py::test_all_temperatures_are_finite PASSED          [ 81%]
+tests/test_two_node.py::test_temperature_stays_in_broad_physiological_range PASSED [ 81%]
+tests/test_two_node.py::test_energy_balance_residual_is_small PASSED     [ 82%]
+tests/test_two_node.py::test_rc_material_reduces_skin_temperature PASSED [ 82%]
+tests/test_two_node.py::test_identical_materials_produce_identical_results PASSED [ 83%]
+tests/test_weather_api.py::test_weather_cities_endpoint PASSED           [ 83%]
+tests/test_weather_api.py::test_weather_history_endpoint PASSED          [ 84%]
+tests/test_weather_api.py::test_weather_history_rejects_unknown_city PASSED [ 84%]
+tests/test_weather_api.py::test_weather_history_converts_service_error_to_502 PASSED [ 85%]
+tests/test_weather_api.py::test_weather_history_validates_duration[0] PASSED [ 85%]
+tests/test_weather_api.py::test_weather_history_validates_duration[1441] PASSED [ 86%]
+tests/test_weather_interpolation.py::test_weather_interpolation_at_start PASSED [ 86%]
+tests/test_weather_interpolation.py::test_weather_interpolation_at_half_hour PASSED [ 87%]
+tests/test_weather_interpolation.py::test_environment_clamps_negative_wind_and_solar PASSED [ 87%]
+tests/test_weather_interpolation.py::test_mean_radiant_temperature_increase_is_capped PASSED [ 88%]
+tests/test_weather_interpolation.py::test_interpolation_outside_range_raises PASSED [ 88%]
+tests/test_weather_interpolation.py::test_interpolation_at_exact_boundaries_is_allowed PASSED [ 89%]
+tests/test_weather_interpolation.py::test_from_series_rejects_series_not_covering_requested_window PASSED [ 89%]
+tests/test_weather_quality.py::test_unsorted_input_is_sorted_and_noted PASSED [ 90%]
+tests/test_weather_quality.py::test_identical_duplicate_is_removed PASSED [ 90%]
+tests/test_weather_quality.py::test_conflicting_duplicate_is_rejected PASSED [ 91%]
+tests/test_weather_quality.py::test_naive_timestamp_is_rejected PASSED   [ 91%]
+tests/test_weather_quality.py::test_gap_is_reported_but_not_raised_by_normalize PASSED [ 92%]
+tests/test_weather_quality.py::test_window_with_gap_inside_is_rejected PASSED [ 92%]
+tests/test_weather_quality.py::test_window_outside_gap_is_accepted PASSED [ 93%]
+tests/test_weather_quality.py::test_missing_tail_is_rejected PASSED      [ 93%]
+tests/test_weather_quality.py::test_exact_boundaries_are_accepted PASSED [ 94%]
+tests/test_weather_service.py::test_historical_weather_with_mock PASSED  [ 94%]
+tests/test_weather_simulation.py::test_execute_weather_simulation PASSED [ 95%]
+tests/test_weather_simulation.py::test_execute_weather_simulation_without_callback PASSED [ 95%]
+tests/test_worker_tasks.py::test_update_job_updates_fields_and_commits PASSED [ 96%]
+tests/test_worker_tasks.py::test_update_job_rejects_missing_job PASSED   [ 96%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[queued] PASSED [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[running] PASSED [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[completed] PASSED [ 98%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[failed] PASSED [ 98%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_raises_for_cancelled_job[cancelling] PASSED [ 99%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_raises_for_cancelled_job[cancelled] PASSED [ 99%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_rejects_missing_job PASSED [100%]
+
+============================= 203 passed in 2.83s =============================
+
+```
+
+### File: `backend/docs/acceptance/stage-4-material-library/pytest-all.txt`
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.14.2, asyncio-1.4.0, cov-7.1.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 229 items
+
+tests/core/test_numba_cache_integration.py::test_numba_writes_cache_files_to_configured_directory PASSED [  0%]
+tests/core/test_runtime.py::test_uses_configured_cache_directory PASSED  [  0%]
+tests/core/test_runtime.py::test_environment_variable_takes_precedence PASSED [  1%]
+tests/core/test_runtime.py::test_uses_cross_platform_temporary_default PASSED [  1%]
+tests/core/test_runtime.py::test_creates_missing_parent_directories PASSED [  2%]
+tests/test_api.py::test_health_endpoint PASSED                           [  2%]
+tests/test_api.py::test_simulation_endpoint PASSED                       [  3%]
+tests/test_api.py::test_invalid_material_is_rejected PASSED              [  3%]
+tests/test_api.py::test_identical_material_api_improvement_is_zero PASSED [  3%]
+tests/test_body.py::test_default_person_reproduces_gagge_lumped_value PASSED [  4%]
+tests/test_body.py::test_heavier_person_has_larger_capacity_per_area PASSED [  4%]
+tests/test_body.py::test_larger_surface_area_lowers_capacity_per_area PASSED [  5%]
+tests/test_cities.py::test_get_city_returns_supported_city PASSED        [  5%]
+tests/test_cities.py::test_get_city_normalizes_case_and_spaces PASSED    [  6%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[dubai] PASSED [  6%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[guangzhou] PASSED [  6%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[lhasa] PASSED [  7%]
+tests/test_cities.py::test_get_city_rejects_unknown_city PASSED          [  7%]
+tests/test_cities.py::test_unknown_city_error_lists_supported_cities PASSED [  8%]
+tests/test_climate_adaptation.py::test_global_batch_month_range PASSED   [  8%]
+tests/test_climate_adaptation.py::test_global_batch_rejects_duplicate_cities PASSED [  9%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_dry-42.0-20.0-2.0-900.0] PASSED [  9%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_humid-34.0-85.0-1.0-700.0] PASSED [ 10%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[high_altitude_solar-24.0-25.0-2.5-1000.0] PASSED [ 10%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[night-30.0-60.0-0.5-0.0] PASSED [ 10%]
+tests/test_clothing.py::test_derived_evaporative_resistance_matches_formula PASSED [ 11%]
+tests/test_clothing.py::test_none_resistance_is_derived_and_flagged PASSED [ 11%]
+tests/test_clothing.py::test_explicit_resistance_overrides_derivation PASSED [ 12%]
+tests/test_clothing.py::test_higher_resistance_lowers_maximum_evaporation PASSED [ 12%]
+tests/test_clothing.py::test_explicit_derived_value_reproduces_none_result PASSED [ 13%]
+tests/test_clothing.py::test_impermeable_garment_ends_warmer PASSED      [ 13%]
+tests/test_clothing.py::test_infrared_transmittance_amplifies_longwave_exchange PASSED [ 13%]
+tests/test_clothing.py::test_area_factor_is_derived_and_flagged PASSED   [ 14%]
+tests/test_clothing.py::test_explicit_area_factor_overrides_derivation PASSED [ 14%]
+tests/test_clothing.py::test_clothing_surface_balance_is_consistent PASSED [ 15%]
+tests/test_clothing.py::test_nude_surface_temperature_equals_skin PASSED [ 15%]
+tests/test_clothing.py::test_emissivity_plus_transmittance_above_one_is_rejected PASSED [ 16%]
+tests/test_clothing.py::test_unknown_parameter_source_key_is_rejected PASSED [ 16%]
+tests/test_cors.py::test_allows_configured_origin PASSED                 [ 17%]
+tests/test_cors.py::test_allows_configured_preflight_request PASSED      [ 17%]
+tests/test_cors.py::test_rejects_unknown_preflight_origin PASSED         [ 17%]
+tests/test_cors.py::test_rejects_duplicate_cors_registration PASSED      [ 18%]
+tests/test_cors.py::test_main_application_registers_cors_once PASSED     [ 18%]
+tests/test_environment_model.py::test_defaults_reproduce_stage_1_formulas PASSED [ 19%]
+tests/test_environment_model.py::test_swinbank_clear_sky PASSED          [ 19%]
+tests/test_environment_model.py::test_wind_scaling_and_negative_inputs_are_clamped PASSED [ 20%]
+tests/test_environment_model.py::test_describe_mentions_every_active_rule PASSED [ 20%]
+tests/test_exposure_statistics.py::test_time_weighted_mean_matches_trapezoid PASSED [ 20%]
+tests/test_exposure_statistics.py::test_statistics_use_exposure_window_not_padded_points PASSED [ 21%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[1] PASSED [ 21%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[3] PASSED [ 22%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[6] PASSED [ 22%]
+tests/test_exposure_statistics.py::test_half_hour_start_uses_interpolated_boundary PASSED [ 23%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_returns_finite_values PASSED [ 23%]
+tests/test_gagge_benchmark.py::test_gagge_output_is_in_broad_range PASSED [ 24%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_api PASSED           [ 24%]
+tests/test_gagge_benchmark.py::test_gagge_api_converts_service_error_to_500 PASSED [ 24%]
+tests/test_gagge_benchmark.py::test_benchmark_returns_aligned_transient_series PASSED [ 25%]
+tests/test_gagge_benchmark.py::test_default_case_is_within_stage_3_tolerances PASSED [ 25%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[38.0-45.0-1.5-40.0-2.6-0.5] PASSED [ 26%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[30.0-30.0-0.3-60.0-1.2-0.6] PASSED [ 26%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[42.0-42.0-2.0-20.0-2.0-0.4] PASSED [ 27%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[34.0-36.0-1.0-85.0-1.8-0.5] PASSED [ 27%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[25.0-25.0-0.1-50.0-1.0-1.0] PASSED [ 27%]
+tests/test_gagge_reference.py::test_port_returns_one_point_per_minute_plus_initial_state PASSED [ 28%]
+tests/test_gagge_reference.py::test_heavier_body_warms_more_slowly PASSED [ 28%]
+tests/test_global_batch_geojson.py::test_geojson_structure PASSED        [ 29%]
+tests/test_golden_dubai_2h.py::test_dubai_two_hour_golden_case PASSED    [ 29%]
+tests/test_job_service.py::test_job_to_response_maps_job_fields PASSED   [ 30%]
+tests/test_job_service.py::test_job_to_detail_validates_saved_request PASSED [ 30%]
+tests/test_job_service.py::test_get_job_or_none_uses_session_get PASSED  [ 31%]
+tests/test_job_service.py::test_get_job_or_none_returns_none PASSED      [ 31%]
+tests/test_material_fields.py::test_manifest_covers_every_physical_field_in_order PASSED [ 31%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[clothing_insulation_clo] PASSED [ 32%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[evaporative_resistance_m2pa_w] PASSED [ 32%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[clothing_area_factor] PASSED [ 33%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[solar_reflectance] PASSED [ 33%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[solar_transmittance] PASSED [ 34%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[infrared_emissivity] PASSED [ 34%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[infrared_transmittance] PASSED [ 34%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[projected_solar_area_factor] PASSED [ 35%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[absorbed_solar_to_body_fraction] PASSED [ 35%]
+tests/test_material_fields.py::test_nullable_fields_declare_their_derivation PASSED [ 36%]
+tests/test_material_resolution.py::test_input_without_version_id_is_returned_untouched PASSED [ 36%]
+tests/test_material_resolution.py::test_omitted_fields_are_hydrated_from_the_version PASSED [ 37%]
+tests/test_material_resolution.py::test_matching_explicit_values_are_accepted PASSED [ 37%]
+tests/test_material_resolution.py::test_conflicting_explicit_value_is_rejected PASSED [ 37%]
+tests/test_material_resolution.py::test_explicit_null_against_stored_value_is_a_conflict PASSED [ 38%]
+tests/test_material_resolution.py::test_unknown_version_raises PASSED    [ 38%]
+tests/test_material_resolution.py::test_legacy_version_outside_bounds_is_reported PASSED [ 39%]
+tests/test_material_resolution.py::test_display_name_is_truncated_to_input_limit PASSED [ 39%]
+tests/test_material_resolution.py::test_request_level_resolution_only_replaces_linked_materials PASSED [ 40%]
+tests/test_materials_api.py::test_material_library_round_trip PASSED     [ 40%]
+tests/test_materials_api.py::test_version_with_unknown_provenance_key_is_rejected_on_write PASSED [ 41%]
+tests/test_model_parameters.py::test_every_parameter_has_unit_and_reference PASSED [ 41%]
+tests/test_model_parameters.py::test_manifest_sha_is_stable_and_hex PASSED [ 41%]
+tests/test_model_parameters.py::test_unknown_parameter_raises PASSED     [ 42%]
+tests/test_model_parameters.py::test_model_parameter_endpoint PASSED     [ 42%]
+tests/test_model_parameters.py::test_default_assumptions_endpoint PASSED [ 43%]
+tests/test_model_parameters.py::test_model_metadata_endpoint PASSED      [ 43%]
+tests/test_model_parameters.py::test_single_parameter_endpoint PASSED    [ 44%]
+tests/test_model_parameters.py::test_material_fields_endpoint PASSED     [ 44%]
+tests/test_parameter_participation.py::test_every_material_field_participates[absorbed_solar_to_body_fraction-0.6] PASSED [ 44%]
+tests/test_parameter_participation.py::test_every_material_field_participates[clothing_area_factor-1.4] PASSED [ 45%]
+tests/test_parameter_participation.py::test_every_material_field_participates[clothing_insulation_clo-0.9] PASSED [ 45%]
+tests/test_parameter_participation.py::test_every_material_field_participates[evaporative_resistance_m2pa_w-40.0] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_material_field_participates[infrared_emissivity-0.5] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_material_field_participates[infrared_transmittance-0.15] PASSED [ 47%]
+tests/test_parameter_participation.py::test_every_material_field_participates[projected_solar_area_factor-0.4] PASSED [ 47%]
+tests/test_parameter_participation.py::test_every_material_field_participates[solar_reflectance-0.7] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_material_field_participates[solar_transmittance-0.2] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_person_field_participates[body_mass_kg-95.0] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_person_field_participates[body_surface_area_m2-2.4] PASSED [ 49%]
+tests/test_parameter_participation.py::test_every_person_field_participates[initial_core_temperature_c-37.4] PASSED [ 49%]
+tests/test_parameter_participation.py::test_every_person_field_participates[initial_skin_temperature_c-31.0] PASSED [ 50%]
+tests/test_parameter_participation.py::test_every_person_field_participates[met-1.2] PASSED [ 50%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update0-perturbed_update0] PASSED [ 51%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update1-perturbed_update1] PASSED [ 51%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update2-perturbed_update2] PASSED [ 51%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update3-perturbed_update3] PASSED [ 52%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update4-perturbed_update4] PASSED [ 52%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update5-perturbed_update5] PASSED [ 53%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update6-perturbed_update6] PASSED [ 53%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update7-perturbed_update7] PASSED [ 54%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update8-perturbed_update8] PASSED [ 54%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update9-perturbed_update9] PASSED [ 55%]
+tests/test_physics.py::test_saturation_pressure_increases_with_temperature PASSED [ 55%]
+tests/test_physics.py::test_saturation_pressure_near_reference_value PASSED [ 55%]
+tests/test_physics.py::test_invalid_optical_sum_is_rejected PASSED       [ 56%]
+tests/test_physics.py::test_higher_reflectance_reduces_solar_absorption PASSED [ 56%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.0] PASSED       [ 57%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.1] PASSED       [ 57%]
+tests/test_physics.py::test_flux_calculation_is_finite[1.0] PASSED       [ 58%]
+tests/test_physics.py::test_flux_calculation_is_finite[3.0] PASSED       [ 58%]
+tests/test_physics.py::test_flux_calculation_is_finite[8.0] PASSED       [ 58%]
+tests/test_result_export.py::test_missing_stage_3_diagnostics_export_as_blank_cells PASSED [ 59%]
+tests/test_result_export.py::test_stage_3_diagnostics_are_exported_when_present PASSED [ 59%]
+tests/test_result_export.py::test_result_csv_contains_expected_headers PASSED [ 60%]
+tests/test_result_export.py::test_result_csv_contains_control_and_rc_values PASSED [ 60%]
+tests/test_result_export.py::test_result_csv_with_empty_time_series_contains_only_headers PASSED [ 61%]
+tests/test_result_export.py::test_result_csv_rejects_different_time_series_lengths PASSED [ 61%]
+tests/test_result_export.py::test_result_json_serializes_model_dump_as_unicode PASSED [ 62%]
+tests/test_result_storage.py::test_save_simulation_result_creates_gzip_json_file PASSED [ 62%]
+tests/test_result_storage.py::test_save_simulation_result_creates_missing_directory PASSED [ 62%]
+tests/test_result_storage.py::test_save_simulation_result_removes_temporary_file PASSED [ 63%]
+tests/test_result_storage.py::test_save_simulation_result_preserves_unicode PASSED [ 63%]
+tests/test_result_storage.py::test_save_simulation_result_replaces_existing_file PASSED [ 64%]
+tests/test_result_storage.py::test_load_simulation_result_reads_and_validates_payload PASSED [ 64%]
+tests/test_result_storage.py::test_load_simulation_result_raises_for_missing_file PASSED [ 65%]
+tests/test_route_registration.py::test_method_and_path_pairs_are_unique PASSED [ 65%]
+tests/test_spectrum_parser.py::test_parse_valid_spectrum_csv PASSED      [ 65%]
+tests/test_spectrum_parser.py::test_reject_value_above_one PASSED        [ 66%]
+tests/test_spectrum_parser.py::test_reject_unsorted_wavelengths PASSED   [ 66%]
+tests/test_spectrum_parser.py::test_parse_spectrum_returns_checksum PASSED [ 67%]
+tests/test_spectrum_parser.py::test_parse_normalizes_header_names PASSED [ 67%]
+tests/test_spectrum_parser.py::test_reject_empty_spectrum PASSED         [ 68%]
+tests/test_spectrum_parser.py::test_reject_non_utf8_spectrum PASSED      [ 68%]
+tests/test_spectrum_parser.py::test_reject_missing_wavelength_column PASSED [ 68%]
+tests/test_spectrum_parser.py::test_reject_missing_value_column PASSED   [ 69%]
+tests/test_spectrum_parser.py::test_reject_invalid_numeric_values[not-a-number,0.8] PASSED [ 69%]
+tests/test_spectrum_parser.py::test_reject_invalid_numeric_values[0.3,not-a-number] PASSED [ 70%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[nan,0.8-wavelength] PASSED [ 70%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[0.3,nan-spectrum value] PASSED [ 71%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[-0.3,0.8-positive] PASSED [ 71%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[0.3,-0.1-between 0 and 1] PASSED [ 72%]
+tests/test_spectrum_parser.py::test_reject_single_data_point PASSED      [ 72%]
+tests/test_spectrum_parser.py::test_reject_file_above_size_limit PASSED  [ 72%]
+tests/test_spectrum_parser.py::test_reject_too_many_points PASSED        [ 73%]
+tests/test_stage_4_2_export.py::test_export_contains_required_files PASSED [ 73%]
+tests/test_stage_4_2_exposure.py::test_all_mode_requires_all_thresholds PASSED [ 74%]
+tests/test_stage_4_2_exposure.py::test_any_mode_requires_one_threshold PASSED [ 74%]
+tests/test_stage_4_2_exposure.py::test_no_threshold_means_all_samples_eligible PASSED [ 75%]
+tests/test_stage_4_2_sampling.py::test_three_samples_cover_entire_month PASSED [ 75%]
+tests/test_stage_4_2_sampling.py::test_one_legacy_sample_uses_requested_day PASSED [ 75%]
+tests/test_stage_4_2_sampling.py::test_sample_count_cannot_exceed_month_days PASSED [ 76%]
+tests/test_stage_4_3_estimate.py::test_daily_batch_estimate PASSED       [ 76%]
+tests/test_stage_4_3_sampling.py::test_daily_stride_one_has_one_sample_per_day PASSED [ 77%]
+tests/test_stage_4_3_sampling.py::test_daily_stride_seven_covers_month PASSED [ 77%]
+tests/test_stage_4_3_sampling.py::test_leap_year_daily_plan_has_366_samples PASSED [ 78%]
+tests/test_stage_4_3_sampling.py::test_month_plan_returns_actual_dates PASSED [ 78%]
+tests/test_stage_4_3_weather_slice.py::test_slice_weather_includes_padding PASSED [ 79%]
+tests/test_stage_4_3_weather_slice.py::test_slice_fails_when_range_not_covered PASSED [ 79%]
+tests/test_stage_4_4_analytics.py::test_weighted_percentile PASSED       [ 79%]
+tests/test_stage_4_4_analytics.py::test_weighted_percentile_uses_weights PASSED [ 80%]
+tests/test_stage_4_4_analytics.py::test_detects_consecutive_heatwave PASSED [ 80%]
+tests/test_stage_4_4_analytics.py::test_non_consecutive_hot_days_are_not_heatwave PASSED [ 81%]
+tests/test_stage_4_4_checkpoint.py::test_retry_preserves_checkpoint_when_enabled PASSED [ 81%]
+tests/test_stage_4_4_checkpoint.py::test_monthly_checkpoint_round_trip PASSED [ 82%]
+tests/test_two_node.py::test_simulation_returns_expected_number_of_points PASSED [ 82%]
+tests/test_two_node.py::test_initial_temperatures_are_preserved PASSED   [ 82%]
+tests/test_two_node.py::test_all_temperatures_are_finite PASSED          [ 83%]
+tests/test_two_node.py::test_temperature_stays_in_broad_physiological_range PASSED [ 83%]
+tests/test_two_node.py::test_energy_balance_residual_is_small PASSED     [ 84%]
+tests/test_two_node.py::test_rc_material_reduces_skin_temperature PASSED [ 84%]
+tests/test_two_node.py::test_identical_materials_produce_identical_results PASSED [ 85%]
+tests/test_weather_api.py::test_weather_cities_endpoint PASSED           [ 85%]
+tests/test_weather_api.py::test_weather_history_endpoint PASSED          [ 86%]
+tests/test_weather_api.py::test_weather_history_rejects_unknown_city PASSED [ 86%]
+tests/test_weather_api.py::test_weather_history_converts_service_error_to_502 PASSED [ 86%]
+tests/test_weather_api.py::test_weather_history_validates_duration[0] PASSED [ 87%]
+tests/test_weather_api.py::test_weather_history_validates_duration[1441] PASSED [ 87%]
+tests/test_weather_interpolation.py::test_weather_interpolation_at_start PASSED [ 88%]
+tests/test_weather_interpolation.py::test_weather_interpolation_at_half_hour PASSED [ 88%]
+tests/test_weather_interpolation.py::test_environment_clamps_negative_wind_and_solar PASSED [ 89%]
+tests/test_weather_interpolation.py::test_mean_radiant_temperature_increase_is_capped PASSED [ 89%]
+tests/test_weather_interpolation.py::test_interpolation_outside_range_raises PASSED [ 89%]
+tests/test_weather_interpolation.py::test_interpolation_at_exact_boundaries_is_allowed PASSED [ 90%]
+tests/test_weather_interpolation.py::test_from_series_rejects_series_not_covering_requested_window PASSED [ 90%]
+tests/test_weather_quality.py::test_unsorted_input_is_sorted_and_noted PASSED [ 91%]
+tests/test_weather_quality.py::test_identical_duplicate_is_removed PASSED [ 91%]
+tests/test_weather_quality.py::test_conflicting_duplicate_is_rejected PASSED [ 92%]
+tests/test_weather_quality.py::test_naive_timestamp_is_rejected PASSED   [ 92%]
+tests/test_weather_quality.py::test_gap_is_reported_but_not_raised_by_normalize PASSED [ 93%]
+tests/test_weather_quality.py::test_window_with_gap_inside_is_rejected PASSED [ 93%]
+tests/test_weather_quality.py::test_window_outside_gap_is_accepted PASSED [ 93%]
+tests/test_weather_quality.py::test_missing_tail_is_rejected PASSED      [ 94%]
+tests/test_weather_quality.py::test_exact_boundaries_are_accepted PASSED [ 94%]
+tests/test_weather_service.py::test_historical_weather_with_mock PASSED  [ 95%]
+tests/test_weather_simulation.py::test_execute_weather_simulation PASSED [ 95%]
+tests/test_weather_simulation.py::test_execute_weather_simulation_without_callback PASSED [ 96%]
+tests/test_worker_tasks.py::test_update_job_updates_fields_and_commits PASSED [ 96%]
+tests/test_worker_tasks.py::test_update_job_rejects_missing_job PASSED   [ 96%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[queued] PASSED [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[running] PASSED [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[completed] PASSED [ 98%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[failed] PASSED [ 98%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_raises_for_cancelled_job[cancelling] PASSED [ 99%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_raises_for_cancelled_job[cancelled] PASSED [ 99%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_rejects_missing_job PASSED [100%]
+
+============================= 229 passed in 3.03s =============================
+
+```
+
+### File: `backend/docs/acceptance/stage-5-solar-surface/golden-refresh.md`
+```markdown
+# Stage 5 golden refresh (Dubai 2023-07-15 12:00, 2 h)
+
+Causes (all intentional, ADR 0005-0006):
+1. Absorbed solar is a source term in the clothing surface balance; the
+   0.35 skin fraction is gone. Expect less solar heat reaching the skin for
+   the control garment (dark, alpha = 0.6) at 5-6 m/s wind.
+2. Body-incident shortwave uses the ERA5 beam/diffuse split with f_p on DNI,
+   sky-diffuse and ground-reflected terms (albedo 0.2). At Dubai noon the
+   incident irradiance rises from ~225 to ~280 W/m^2 (per A_D).
+3. Registry key rename (effective_radiation_area_ratio -> _standing) and two
+   new constants change the fingerprint even where values are unchanged.
+
+| metric | before (3.0.0) | after (4.0.0) | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 1.7815 | <fill> | |
+| final_core_temperature_improvement_c | 1.6117 | <fill> | |
+| average_skin_temperature_improvement_c | 1.0721 | <fill> | |
+
+model_parameter_set_sha256: 5e0cbe09... -> <fill>
+parameter_fingerprint: 40799058... -> <fill>
+Gagge benchmark (default fixture, 60 min): unchanged (solar = 0 in the benchmark).
+```
+
+### File: `backend/docs/acceptance/stage-5-solar-surface/pytest-all.txt`
+```text
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.1.1, pluggy-1.6.0 -- C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\lenovo\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\radiative-cooling-platform\backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.14.2, asyncio-1.4.0, cov-7.1.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 243 items
+
+tests/core/test_numba_cache_integration.py::test_numba_writes_cache_files_to_configured_directory PASSED [  0%]
+tests/core/test_runtime.py::test_uses_configured_cache_directory PASSED  [  0%]
+tests/core/test_runtime.py::test_environment_variable_takes_precedence PASSED [  1%]
+tests/core/test_runtime.py::test_uses_cross_platform_temporary_default PASSED [  1%]
+tests/core/test_runtime.py::test_creates_missing_parent_directories PASSED [  2%]
+tests/test_api.py::test_health_endpoint PASSED                           [  2%]
+tests/test_api.py::test_simulation_endpoint PASSED                       [  2%]
+tests/test_api.py::test_invalid_material_is_rejected PASSED              [  3%]
+tests/test_api.py::test_identical_material_api_improvement_is_zero PASSED [  3%]
+tests/test_body.py::test_default_person_reproduces_gagge_lumped_value PASSED [  4%]
+tests/test_body.py::test_heavier_person_has_larger_capacity_per_area PASSED [  4%]
+tests/test_body.py::test_larger_surface_area_lowers_capacity_per_area PASSED [  4%]
+tests/test_cities.py::test_get_city_returns_supported_city PASSED        [  5%]
+tests/test_cities.py::test_get_city_normalizes_case_and_spaces PASSED    [  5%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[dubai] PASSED [  6%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[guangzhou] PASSED [  6%]
+tests/test_cities.py::test_all_configured_cities_can_be_loaded[lhasa] PASSED [  6%]
+tests/test_cities.py::test_get_city_rejects_unknown_city PASSED          [  7%]
+tests/test_cities.py::test_unknown_city_error_lists_supported_cities PASSED [  7%]
+tests/test_climate_adaptation.py::test_global_batch_month_range PASSED   [  8%]
+tests/test_climate_adaptation.py::test_global_batch_rejects_duplicate_cities PASSED [  8%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_dry-42.0-20.0-2.0-900.0] PASSED [  9%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[hot_humid-34.0-85.0-1.0-700.0] PASSED [  9%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[high_altitude_solar-24.0-25.0-2.5-1000.0] PASSED [  9%]
+tests/test_climate_scenarios.py::test_typical_climate_scenarios_run_successfully[night-30.0-60.0-0.5-0.0] PASSED [ 10%]
+tests/test_clothing.py::test_derived_evaporative_resistance_matches_formula PASSED [ 10%]
+tests/test_clothing.py::test_none_resistance_is_derived_and_flagged PASSED [ 11%]
+tests/test_clothing.py::test_explicit_resistance_overrides_derivation PASSED [ 11%]
+tests/test_clothing.py::test_higher_resistance_lowers_maximum_evaporation PASSED [ 11%]
+tests/test_clothing.py::test_explicit_derived_value_reproduces_none_result PASSED [ 12%]
+tests/test_clothing.py::test_impermeable_garment_ends_warmer PASSED      [ 12%]
+tests/test_clothing.py::test_infrared_transmittance_amplifies_longwave_exchange PASSED [ 13%]
+tests/test_clothing.py::test_area_factor_is_derived_and_flagged PASSED   [ 13%]
+tests/test_clothing.py::test_explicit_area_factor_overrides_derivation PASSED [ 13%]
+tests/test_clothing.py::test_clothing_surface_balance_is_consistent PASSED [ 14%]
+tests/test_clothing.py::test_nude_surface_temperature_equals_skin PASSED [ 14%]
+tests/test_clothing.py::test_emissivity_plus_transmittance_above_one_is_rejected PASSED [ 15%]
+tests/test_clothing.py::test_unknown_parameter_source_key_is_rejected PASSED [ 15%]
+tests/test_cors.py::test_allows_configured_origin PASSED                 [ 16%]
+tests/test_cors.py::test_allows_configured_preflight_request PASSED      [ 16%]
+tests/test_cors.py::test_rejects_unknown_preflight_origin PASSED         [ 16%]
+tests/test_cors.py::test_rejects_duplicate_cors_registration PASSED      [ 17%]
+tests/test_cors.py::test_main_application_registers_cors_once PASSED     [ 17%]
+tests/test_environment_model.py::test_defaults_reproduce_stage_1_formulas PASSED [ 18%]
+tests/test_environment_model.py::test_swinbank_clear_sky PASSED          [ 18%]
+tests/test_environment_model.py::test_wind_scaling_and_negative_inputs_are_clamped PASSED [ 18%]
+tests/test_environment_model.py::test_describe_mentions_every_active_rule PASSED [ 19%]
+tests/test_exposure_statistics.py::test_time_weighted_mean_matches_trapezoid PASSED [ 19%]
+tests/test_exposure_statistics.py::test_statistics_use_exposure_window_not_padded_points PASSED [ 20%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[1] PASSED [ 20%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[3] PASSED [ 20%]
+tests/test_exposure_statistics.py::test_statistics_are_invariant_to_padding[6] PASSED [ 21%]
+tests/test_exposure_statistics.py::test_half_hour_start_uses_interpolated_boundary PASSED [ 21%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_returns_finite_values PASSED [ 22%]
+tests/test_gagge_benchmark.py::test_gagge_output_is_in_broad_range PASSED [ 22%]
+tests/test_gagge_benchmark.py::test_gagge_benchmark_api PASSED           [ 23%]
+tests/test_gagge_benchmark.py::test_gagge_api_converts_service_error_to_500 PASSED [ 23%]
+tests/test_gagge_benchmark.py::test_benchmark_returns_aligned_transient_series PASSED [ 23%]
+tests/test_gagge_benchmark.py::test_default_case_is_within_stage_3_tolerances PASSED [ 24%]
+tests/test_gagge_benchmark.py::test_sitting_posture_runs_and_reports_seated_area_ratio PASSED [ 24%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[38.0-45.0-1.5-40.0-2.6-0.5] PASSED [ 25%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[30.0-30.0-0.3-60.0-1.2-0.6] PASSED [ 25%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[42.0-42.0-2.0-20.0-2.0-0.4] PASSED [ 25%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[34.0-36.0-1.0-85.0-1.8-0.5] PASSED [ 26%]
+tests/test_gagge_reference.py::test_port_matches_library_after_sixty_minutes[25.0-25.0-0.1-50.0-1.0-1.0] PASSED [ 26%]
+tests/test_gagge_reference.py::test_port_returns_one_point_per_minute_plus_initial_state PASSED [ 27%]
+tests/test_gagge_reference.py::test_heavier_body_warms_more_slowly PASSED [ 27%]
+tests/test_global_batch_geojson.py::test_geojson_structure PASSED        [ 27%]
+tests/test_global_batches_api.py::test_global_batch_records_material_version_links PASSED [ 28%]
+tests/test_golden_dubai_2h.py::test_dubai_two_hour_golden_case PASSED    [ 28%]
+tests/test_job_service.py::test_job_to_response_maps_job_fields PASSED   [ 29%]
+tests/test_job_service.py::test_job_to_detail_validates_saved_request PASSED [ 29%]
+tests/test_job_service.py::test_get_job_or_none_uses_session_get PASSED  [ 30%]
+tests/test_job_service.py::test_get_job_or_none_returns_none PASSED      [ 30%]
+tests/test_material_fields.py::test_manifest_covers_every_physical_field_in_order PASSED [ 30%]
+tests/test_material_fields.py::test_deprecated_field_is_still_accepted_in_provenance PASSED [ 31%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[clothing_insulation_clo] PASSED [ 31%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[evaporative_resistance_m2pa_w] PASSED [ 32%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[clothing_area_factor] PASSED [ 32%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[solar_reflectance] PASSED [ 32%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[solar_transmittance] PASSED [ 33%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[infrared_emissivity] PASSED [ 33%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[infrared_transmittance] PASSED [ 34%]
+tests/test_material_fields.py::test_manifest_bounds_match_validation[projected_solar_area_factor] PASSED [ 34%]
+tests/test_material_fields.py::test_nullable_fields_declare_their_derivation PASSED [ 34%]
+tests/test_material_resolution.py::test_input_without_version_id_is_returned_untouched PASSED [ 35%]
+tests/test_material_resolution.py::test_omitted_fields_are_hydrated_from_the_version PASSED [ 35%]
+tests/test_material_resolution.py::test_matching_explicit_values_are_accepted PASSED [ 36%]
+tests/test_material_resolution.py::test_conflicting_explicit_value_is_rejected PASSED [ 36%]
+tests/test_material_resolution.py::test_explicit_null_against_stored_value_is_a_conflict PASSED [ 37%]
+tests/test_material_resolution.py::test_unknown_version_raises PASSED    [ 37%]
+tests/test_material_resolution.py::test_legacy_version_outside_bounds_is_reported PASSED [ 37%]
+tests/test_material_resolution.py::test_display_name_is_truncated_to_input_limit PASSED [ 38%]
+tests/test_material_resolution.py::test_request_level_resolution_only_replaces_linked_materials PASSED [ 38%]
+tests/test_materials_api.py::test_material_library_round_trip PASSED     [ 39%]
+tests/test_materials_api.py::test_version_with_unknown_provenance_key_is_rejected_on_write PASSED [ 39%]
+tests/test_model_parameters.py::test_every_parameter_has_unit_and_reference PASSED [ 39%]
+tests/test_model_parameters.py::test_manifest_sha_is_stable_and_hex PASSED [ 40%]
+tests/test_model_parameters.py::test_unknown_parameter_raises PASSED     [ 40%]
+tests/test_model_parameters.py::test_model_parameter_endpoint PASSED     [ 41%]
+tests/test_model_parameters.py::test_default_assumptions_endpoint PASSED [ 41%]
+tests/test_model_parameters.py::test_model_metadata_endpoint PASSED      [ 41%]
+tests/test_model_parameters.py::test_single_parameter_endpoint PASSED    [ 42%]
+tests/test_model_parameters.py::test_material_fields_endpoint PASSED     [ 42%]
+tests/test_parameter_participation.py::test_every_material_field_participates[clothing_area_factor-1.4] PASSED [ 43%]
+tests/test_parameter_participation.py::test_every_material_field_participates[clothing_insulation_clo-0.9] PASSED [ 43%]
+tests/test_parameter_participation.py::test_every_material_field_participates[evaporative_resistance_m2pa_w-40.0] PASSED [ 44%]
+tests/test_parameter_participation.py::test_every_material_field_participates[infrared_emissivity-0.5] PASSED [ 44%]
+tests/test_parameter_participation.py::test_every_material_field_participates[infrared_transmittance-0.15] PASSED [ 44%]
+tests/test_parameter_participation.py::test_every_material_field_participates[projected_solar_area_factor-0.4] PASSED [ 45%]
+tests/test_parameter_participation.py::test_every_material_field_participates[solar_reflectance-0.7] PASSED [ 45%]
+tests/test_parameter_participation.py::test_every_material_field_participates[solar_transmittance-0.2] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_person_field_participates[body_mass_kg-95.0] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_person_field_participates[body_surface_area_m2-2.4] PASSED [ 46%]
+tests/test_parameter_participation.py::test_every_person_field_participates[initial_core_temperature_c-37.4] PASSED [ 47%]
+tests/test_parameter_participation.py::test_every_person_field_participates[initial_skin_temperature_c-31.0] PASSED [ 47%]
+tests/test_parameter_participation.py::test_every_person_field_participates[met-1.2] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_person_field_participates[position-sitting] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update0-perturbed_update0] PASSED [ 48%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update1-perturbed_update1] PASSED [ 49%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update2-perturbed_update2] PASSED [ 49%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update3-perturbed_update3] PASSED [ 50%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update4-perturbed_update4] PASSED [ 50%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update5-perturbed_update5] PASSED [ 51%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update6-perturbed_update6] PASSED [ 51%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update7-perturbed_update7] PASSED [ 51%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update8-perturbed_update8] PASSED [ 52%]
+tests/test_parameter_participation.py::test_every_environment_assumption_participates[baseline_update9-perturbed_update9] PASSED [ 52%]
+tests/test_parameter_participation.py::test_every_solar_environment_field_participates[baseline_update0-perturbed_update0] PASSED [ 53%]
+tests/test_parameter_participation.py::test_every_solar_environment_field_participates[baseline_update1-perturbed_update1] PASSED [ 53%]
+tests/test_parameter_participation.py::test_every_solar_environment_field_participates[baseline_update2-perturbed_update2] PASSED [ 53%]
+tests/test_parameter_participation.py::test_every_solar_environment_field_participates[baseline_update3-perturbed_update3] PASSED [ 54%]
+tests/test_physics.py::test_saturation_pressure_increases_with_temperature PASSED [ 54%]
+tests/test_physics.py::test_saturation_pressure_near_reference_value PASSED [ 55%]
+tests/test_physics.py::test_invalid_optical_sum_is_rejected PASSED       [ 55%]
+tests/test_physics.py::test_higher_reflectance_reduces_solar_absorption PASSED [ 55%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.0] PASSED       [ 56%]
+tests/test_physics.py::test_flux_calculation_is_finite[0.1] PASSED       [ 56%]
+tests/test_physics.py::test_flux_calculation_is_finite[1.0] PASSED       [ 57%]
+tests/test_physics.py::test_flux_calculation_is_finite[3.0] PASSED       [ 57%]
+tests/test_physics.py::test_flux_calculation_is_finite[8.0] PASSED       [ 58%]
+tests/test_result_export.py::test_missing_stage_3_diagnostics_export_as_blank_cells PASSED [ 58%]
+tests/test_result_export.py::test_stage_3_diagnostics_are_exported_when_present PASSED [ 58%]
+tests/test_result_export.py::test_result_csv_contains_expected_headers PASSED [ 59%]
+tests/test_result_export.py::test_result_csv_contains_control_and_rc_values PASSED [ 59%]
+tests/test_result_export.py::test_result_csv_with_empty_time_series_contains_only_headers PASSED [ 60%]
+tests/test_result_export.py::test_result_csv_rejects_different_time_series_lengths PASSED [ 60%]
+tests/test_result_export.py::test_result_json_serializes_model_dump_as_unicode PASSED [ 60%]
+tests/test_result_storage.py::test_save_simulation_result_creates_gzip_json_file PASSED [ 61%]
+tests/test_result_storage.py::test_save_simulation_result_creates_missing_directory PASSED [ 61%]
+tests/test_result_storage.py::test_save_simulation_result_removes_temporary_file PASSED [ 62%]
+tests/test_result_storage.py::test_save_simulation_result_preserves_unicode PASSED [ 62%]
+tests/test_result_storage.py::test_save_simulation_result_replaces_existing_file PASSED [ 62%]
+tests/test_result_storage.py::test_load_simulation_result_reads_and_validates_payload PASSED [ 63%]
+tests/test_result_storage.py::test_load_simulation_result_raises_for_missing_file PASSED [ 63%]
+tests/test_route_registration.py::test_method_and_path_pairs_are_unique PASSED [ 64%]
+tests/test_solar.py::test_without_split_ghi_is_beam_on_projected_area PASSED [ 64%]
+tests/test_solar.py::test_split_components_follow_ashrae_55_geometry PASSED [ 65%]
+tests/test_solar.py::test_partial_split_is_rejected PASSED               [ 65%]
+tests/test_solar.py::test_transmittance_routes_solar_to_skin PASSED      [ 65%]
+tests/test_solar.py::test_posture_selects_radiation_area_ratio PASSED    [ 66%]
+tests/test_spectrum_parser.py::test_parse_valid_spectrum_csv PASSED      [ 66%]
+tests/test_spectrum_parser.py::test_reject_value_above_one PASSED        [ 67%]
+tests/test_spectrum_parser.py::test_reject_unsorted_wavelengths PASSED   [ 67%]
+tests/test_spectrum_parser.py::test_parse_spectrum_returns_checksum PASSED [ 67%]
+tests/test_spectrum_parser.py::test_parse_normalizes_header_names PASSED [ 68%]
+tests/test_spectrum_parser.py::test_reject_empty_spectrum PASSED         [ 68%]
+tests/test_spectrum_parser.py::test_reject_non_utf8_spectrum PASSED      [ 69%]
+tests/test_spectrum_parser.py::test_reject_missing_wavelength_column PASSED [ 69%]
+tests/test_spectrum_parser.py::test_reject_missing_value_column PASSED   [ 69%]
+tests/test_spectrum_parser.py::test_reject_invalid_numeric_values[not-a-number,0.8] PASSED [ 70%]
+tests/test_spectrum_parser.py::test_reject_invalid_numeric_values[0.3,not-a-number] PASSED [ 70%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[nan,0.8-wavelength] PASSED [ 71%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[0.3,nan-spectrum value] PASSED [ 71%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[-0.3,0.8-positive] PASSED [ 72%]
+tests/test_spectrum_parser.py::test_reject_invalid_spectrum_ranges[0.3,-0.1-between 0 and 1] PASSED [ 72%]
+tests/test_spectrum_parser.py::test_reject_single_data_point PASSED      [ 72%]
+tests/test_spectrum_parser.py::test_reject_file_above_size_limit PASSED  [ 73%]
+tests/test_spectrum_parser.py::test_reject_too_many_points PASSED        [ 73%]
+tests/test_stage_4_2_export.py::test_export_contains_required_files PASSED [ 74%]
+tests/test_stage_4_2_exposure.py::test_all_mode_requires_all_thresholds PASSED [ 74%]
+tests/test_stage_4_2_exposure.py::test_any_mode_requires_one_threshold PASSED [ 74%]
+tests/test_stage_4_2_exposure.py::test_no_threshold_means_all_samples_eligible PASSED [ 75%]
+tests/test_stage_4_2_sampling.py::test_three_samples_cover_entire_month PASSED [ 75%]
+tests/test_stage_4_2_sampling.py::test_one_legacy_sample_uses_requested_day PASSED [ 76%]
+tests/test_stage_4_2_sampling.py::test_sample_count_cannot_exceed_month_days PASSED [ 76%]
+tests/test_stage_4_3_estimate.py::test_daily_batch_estimate PASSED       [ 76%]
+tests/test_stage_4_3_sampling.py::test_daily_stride_one_has_one_sample_per_day PASSED [ 77%]
+tests/test_stage_4_3_sampling.py::test_daily_stride_seven_covers_month PASSED [ 77%]
+tests/test_stage_4_3_sampling.py::test_leap_year_daily_plan_has_366_samples PASSED [ 78%]
+tests/test_stage_4_3_sampling.py::test_month_plan_returns_actual_dates PASSED [ 78%]
+tests/test_stage_4_3_weather_slice.py::test_slice_weather_includes_padding PASSED [ 79%]
+tests/test_stage_4_3_weather_slice.py::test_slice_fails_when_range_not_covered PASSED [ 79%]
+tests/test_stage_4_4_analytics.py::test_weighted_percentile PASSED       [ 79%]
+tests/test_stage_4_4_analytics.py::test_weighted_percentile_uses_weights PASSED [ 80%]
+tests/test_stage_4_4_analytics.py::test_detects_consecutive_heatwave PASSED [ 80%]
+tests/test_stage_4_4_analytics.py::test_non_consecutive_hot_days_are_not_heatwave PASSED [ 81%]
+tests/test_stage_4_4_checkpoint.py::test_retry_preserves_checkpoint_when_enabled PASSED [ 81%]
+tests/test_stage_4_4_checkpoint.py::test_monthly_checkpoint_round_trip PASSED [ 81%]
+tests/test_two_node.py::test_simulation_returns_expected_number_of_points PASSED [ 82%]
+tests/test_two_node.py::test_initial_temperatures_are_preserved PASSED   [ 82%]
+tests/test_two_node.py::test_all_temperatures_are_finite PASSED          [ 83%]
+tests/test_two_node.py::test_temperature_stays_in_broad_physiological_range PASSED [ 83%]
+tests/test_two_node.py::test_energy_balance_residual_is_small PASSED     [ 83%]
+tests/test_two_node.py::test_rc_material_reduces_skin_temperature PASSED [ 84%]
+tests/test_two_node.py::test_identical_materials_produce_identical_results PASSED [ 84%]
+tests/test_two_node.py::test_absorbed_solar_raises_clothing_surface_temperature PASSED [ 85%]
+tests/test_two_node.py::test_surface_re_emits_part_of_the_absorbed_solar PASSED [ 85%]
+tests/test_two_node.py::test_deprecated_absorbed_fraction_is_ignored PASSED [ 86%]
+tests/test_weather_api.py::test_weather_cities_endpoint PASSED           [ 86%]
+tests/test_weather_api.py::test_weather_history_endpoint PASSED          [ 86%]
+tests/test_weather_api.py::test_weather_history_rejects_unknown_city PASSED [ 87%]
+tests/test_weather_api.py::test_weather_history_converts_service_error_to_502 PASSED [ 87%]
+tests/test_weather_api.py::test_weather_history_validates_duration[0] PASSED [ 88%]
+tests/test_weather_api.py::test_weather_history_validates_duration[1441] PASSED [ 88%]
+tests/test_weather_interpolation.py::test_weather_interpolation_at_start PASSED [ 88%]
+tests/test_weather_interpolation.py::test_weather_interpolation_at_half_hour PASSED [ 89%]
+tests/test_weather_interpolation.py::test_environment_clamps_negative_wind_and_solar PASSED [ 89%]
+tests/test_weather_interpolation.py::test_mean_radiant_temperature_increase_is_capped PASSED [ 90%]
+tests/test_weather_interpolation.py::test_interpolation_outside_range_raises PASSED [ 90%]
+tests/test_weather_interpolation.py::test_interpolation_at_exact_boundaries_is_allowed PASSED [ 90%]
+tests/test_weather_interpolation.py::test_from_series_rejects_series_not_covering_requested_window PASSED [ 91%]
+tests/test_weather_quality.py::test_unsorted_input_is_sorted_and_noted PASSED [ 91%]
+tests/test_weather_quality.py::test_identical_duplicate_is_removed PASSED [ 92%]
+tests/test_weather_quality.py::test_conflicting_duplicate_is_rejected PASSED [ 92%]
+tests/test_weather_quality.py::test_naive_timestamp_is_rejected PASSED   [ 93%]
+tests/test_weather_quality.py::test_gap_is_reported_but_not_raised_by_normalize PASSED [ 93%]
+tests/test_weather_quality.py::test_window_with_gap_inside_is_rejected PASSED [ 93%]
+tests/test_weather_quality.py::test_window_outside_gap_is_accepted PASSED [ 94%]
+tests/test_weather_quality.py::test_missing_tail_is_rejected PASSED      [ 94%]
+tests/test_weather_quality.py::test_exact_boundaries_are_accepted PASSED [ 95%]
+tests/test_weather_service.py::test_historical_weather_with_mock PASSED  [ 95%]
+tests/test_weather_simulation.py::test_execute_weather_simulation PASSED [ 95%]
+tests/test_weather_simulation.py::test_execute_weather_simulation_without_callback PASSED [ 96%]
+tests/test_worker_tasks.py::test_update_job_updates_fields_and_commits PASSED [ 96%]
+tests/test_worker_tasks.py::test_update_job_rejects_missing_job PASSED   [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[queued] PASSED [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[running] PASSED [ 97%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[completed] PASSED [ 98%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_accepts_active_status[failed] PASSED [ 98%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_raises_for_cancelled_job[cancelling] PASSED [ 99%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_raises_for_cancelled_job[cancelled] PASSED [ 99%]
+tests/test_worker_tasks.py::test_ensure_not_cancelled_rejects_missing_job PASSED [100%]
+
+============================= 243 passed in 3.95s =============================
+
+```
+
+### File: `backend/docs/acceptance/stage-6-consistency/golden-refresh.md`
+```markdown
+# Stage 6 golden refresh (Dubai 2023-07-15 12:00, 2 h)
+
+Causes (all intentional):
+1. Summary average is now the time-weighted trapezoidal mean shared by all
+   three pipelines (PR-1a). Trajectories are unchanged.
+2. `EnvironmentAssumptions.radiation_time_convention` added (default keeps the
+   legacy linear behaviour) -> parameter fingerprint changes although no
+   constant changed. MODEL_PARAMETER_SET_VERSION stays 4.0.0.
+3. MODEL_VERSION 0.6.0 -> 0.7.0.
+
+| metric | before (0.6.0) | after (0.7.0) | delta |
+|---|---|---|---|
+| final_skin_temperature_improvement_c | 2.1232 | 2.1232 | 0 |
+| final_core_temperature_improvement_c | 1.9117 | 1.9117 | 0 |
+| average_skin_temperature_improvement_c | 1.2703 | 1.2876 | +0.0173 (definition) |
+
+Every control/radiative_cooling point: unchanged to 1e-6 (audit grid does not
+alter solve_ivp stepping). parameter_fingerprint: 19ebfc73... -> <fill from run>
+```
+
+### File: `backend/docs/acceptance/stage-8-observability/README.md`
+```markdown
+# Stage 8 acceptance: observability, frontend reliability surface, resume benchmark
+
+## Stage 7 defects fixed first (Step 0)
+1. Beat schedule pointed at a non-existent task name -> reaper never ran.
+2. `from fastapi import logger` -> AttributeError on the city failure path.
+3. `/cancel` registered twice; the live one never set `cancel_requested_at`.
+4. `BatchStatus` lacked `partial_completed`; `derive_batch_status` disagreed
+   with `refresh_batch_status`.
+5. `load_resume_state` assumed `start_month == 1`.
+
+## New surface
+- `GET  /global-batches/{id}`                      lease_state, checkpoint_months, attempt, cancel_requested_at
+- `GET  /global-batches/{id}/events`               SSE: progress / terminal (lightweight snapshot)
+- `GET  /global-batches/{id}/cities/{cid}/checkpoints`  durable checkpoints + resume_from_month
+- `GET  /ops/status`                               broker, workers, lease summary, recovery bound
+- Frontend: Reliability panel, lease badges, checkpoint timeline, data-quality
+  panel, durable checkpoint list, batch list page, Operations page.
+
+## Manual drills (record outputs in drills.md)
+1. Start a 12-month batch for 3 cities. Confirm the batch page shows
+   "Updates via server-sent events" and per-city cells turn green monthly.
+2. `kill -9` the worker. Within TTL + reaper interval the city shows
+   "Lease expired" then "Lease live" with a new owner and the "Resumed" tag;
+   `resume_from_month` on the checkpoint endpoint equals last green cell + 1.
+3. Stop the API's reverse proxy SSE support (or block /events): the page
+   switches to "Updates via polling" without losing state.
+4. Cancel a running batch: button turns into "Cancel requested - finishing
+   current month"; no new checkpoint rows appear after the request timestamp.
+5. Stop Redis: /ops shows "Broker unreachable", API still answers 200.
+6. `RECORD_BENCHMARK=1 pytest tests/test_stage_8_resume_benchmark.py`
+   -> resume-benchmark.json with resumed_equals_full == true.
+
+## Known limitation carried from Stage 7
+Months restored from a checkpoint have no `monthly_weather_payload_sha256`
+entry (no weather is fetched for them). The checkpoint row's own
+`payload_sha256` (exposed in Stage 8) is the reproducibility anchor instead.
+```
+
+### File: `backend/docs/acceptance/stage-9-reliability/drills.md`
+```markdown
+# Stage 9 reliability drills
+
+Each drill is run against docker-compose with one API, one Celery worker on
+`default,global_standard,global_large`, and beat. Record the raw command and
+the observed values; a drill without a recorded value is not accepted.
+
+| # | Drill | Expected | Observed (fill) |
+|---|---|---|---|
+| 1 | Submit a single job, `kill -9` the worker mid-run | within TTL + reaper interval (180 + 60 s) `/simulations/jobs/{id}` shows `lease_state: expired` then `queued`, then `running` with a new `lease_owner`; `attempt` == 2 | |
+| 2 | Redeliver a completed job message (`celery call simulation.run_weather --args '["<id>"]'`) | task returns `{"status": "skipped", "reason": "lease_not_acquired"}`; row untouched | |
+| 3 | Cancel a running single job | status `cancelling` -> `cancelled` within one heartbeat; no result file written | |
+| 4 | 12-month, 3-city batch, `kill -9` the worker after month 4 | city shows `Lease expired` -> `Lease live` (new owner) with the `Resumed` tag; `/checkpoints` has `resume_from_month: 5`; all rows `provenance_matches_batch: true` | |
+| 5 | Bump `MODEL_VERSION` locally, retry the batch from drill 4 | `/checkpoints` shows every row `not resumable`; `data_quality.checkpoints_discarded` lists 12 months; result recomputed from month 1 | |
+| 6 | Retry with `resume_from_checkpoint: false` | checkpoint rows deleted before the worker starts; `resumed_from_checkpoint: false` | |
+| 7 | Block `/events` at the reverse proxy | both pages switch to "Updates via polling" and stop polling at terminal status | |
+| 8 | Stop Redis | `/ops/status` -> `broker_reachable: false`; `/simulations/run-weather` still 200 from cache | |
+| 9 | `global_large` batch, force one city failure | re-queued task appears on `global_large`, not `global_standard` (`celery -A app.worker.celery_app inspect reserved`) | |
+```
+
+### File: `backend/docs/acceptance/stage-optimization/optimization-summary.md`
+```markdown
+| name | verdict | best | objective | violation | upper feasible (viol) | min x @ max y | min y @ max x | x lower binding | plateau |
+|---|---|---|---|---|---|---|---|---|---|
+| Exp-A Guangzhou peak_skin ≤ 33 | infeasible | {'solar_reflectance': 0.9798, 'infrared_emissivity': 0.9886} | 0.931456 | 3.0220899999999986 | False (3.021630000000002) | None | None | False | 0.008264462809917356 |
+| Exp-B Guangzhou skin_exceedance ≤ 0.1 + peak_core ≤ 38 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-C Dubai July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5004} | 0.969569 | 2.150069000000004 | False (2.2187320000000015) | None | None | False | 0.008264462809917356 |
+| Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | feasible | {'solar_reflectance': 0.827, 'infrared_emissivity': 0.7751} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| Exp-D Guangzhou seed=1 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9842} | 0.93145 | 0.83145 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=2 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9853} | 0.931443 | 0.831443 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=3 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9899} | 0.931444 | 0.8314440000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=4 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9873} | 0.931442 | 0.831442 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-D Guangzhou seed=5 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9894} | 0.93144 | 0.8314400000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=10 | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=20 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9885} | 0.93144 | 0.8314400000000001 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Exp-E Guangzhou mult=5 | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9524} | 0.931483 | 0.831483 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| F1-infeasible-out-of-reach | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 9.03097 | False (9.03097) | None | None | False | 0.008264462809917356 |
+| F2-degree-hours-gradient | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 3.25277 | False (3.25277) | None | None | False | 0.008264462809917356 |
+| G1 - Air + linear solar gain | unconstrained | {'infrared_emissivity': 0.05} | 4.399347 | 0.0 | True (0.0) | None | None | None | None |
+| G2 - Equal to air (shaded) | unconstrained | {'infrared_emissivity': 0.99} | 2.375719 | 0.0 | True (0.0) | None | None | None | None |
+| Guangzhou August requirement search | infeasible | {'solar_reflectance': 0.9799, 'infrared_emissivity': 0.9876} | 0.931447 | 0.831447 | False (0.8314360000000001) | None | None | False | 0.008264462809917356 |
+| Guangzhou August requirement search | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.9866} | 0.803111 | 0.703111 | False (0.702697) | None | None | False | 0.008264462809917356 |
+| H Dubai peak_core min, ε [0.05,0.99] | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| H1 -  Aug | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.81147 | 7.75924 | False (7.75924) | None | None | False | 0.008264462809917356 |
+| H2 - Jul | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.601119 | 7.196338 | False (7.196338) | None | None | False | 0.008264462809917356 |
+| I-Lhasa-min-demand-seed-1 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13279345738295323 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-1: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-2 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13278631452581038 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-3 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13277891656662663 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-4 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.1327957833133253 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-5 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13278593937575026 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| I-Lhasa-min-demand-seed-6 | feasible | {'solar_reflectance': 0.4806, 'infrared_emissivity': 0.5} | 0.13281778211284515 | 0.0 | True (0.0) | 0.368 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ I-Lhasa-min-demand-seed-6: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| J-tol-1e-4 | feasible | {'infrared_emissivity': 0.5} | 0.0 | 0.0 | True (0.0) | None | None | None | None |
+| J-tol-1e-4-b | infeasible | {'infrared_emissivity': 0.99} | 2.439081 | 4.098262 | False (4.098262) | None | None | None | None |
+| J-tol-1e-5 | infeasible | {'infrared_emissivity': 0.99} | 2.439081 | 4.098262 | False (4.098262) | None | None | None | None |
+| L 拉薩：最低需求（parameter_demand，權重 1:1） | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.628 | 0.05 | False | 0.2809917355371901 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）: 28% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 1 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.628 | 0.55 | False | 0.3305785123966942 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 1: 33% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 2 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 3 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 4 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ L 拉薩：最低需求（parameter_demand，權重 1:1）seed 5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| L-W 拉薩權重 2:1 / 1:2 | feasible | {'solar_reflectance': 0.9, 'infrared_emissivity': 0.95} | 0.0 | 0.0 | True (0.0) | 0.614 | 0.1 | False | 0.2727272727272727 |
+|  ⚠ L-W 拉薩權重 2:1 / 1:2: 27% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-F1 Guangzhou Aug exceedance (rerun Exp-B) | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 0.931436 | 8.31436 | False (8.31436) | None | None | False | 0.008264462809917356 |
+| S10-F2 Guangzhou Aug degree-hours | feasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.99} | 2.126385 | 0.0 | True (0.0) | 0.98 | 0.99 | False | 0.008264462809917356 |
+| S10-G1 Dubai Jul gray eps, MRT air+solar | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-G2 Dubai Jul gray eps, MRT = air | unconstrained | {'infrared_emissivity': 0.9898} | 39.2552 | 0.0 | True (0.0) | None | None | None | None |
+| S10-H1 Dubai Jul selective, MRT air+solar | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.786867 | 1.0543 | False (1.0543) | None | None | False | 0.008264462809917356 |
+| S10-H2 Dubai Jul selective, MRT = air | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.99, 'infrared_emissivity_outside_window': 0.05} | 3.579197 | 0.9026 | False (0.9026) | None | None | False | 0.008264462809917356 |
+| S10-I Lhasa Jul material demand seed 1 | feasible | {'solar_reflectance': 0.6821, 'infrared_emissivity': 0.5} | 0.28101970288115247 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 1: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 2 | feasible | {'solar_reflectance': 0.6821, 'infrared_emissivity': 0.5} | 0.2810093337334935 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 2: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 3 | feasible | {'solar_reflectance': 0.6823, 'infrared_emissivity': 0.5} | 0.2811007352941177 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 3: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 4 | feasible | {'solar_reflectance': 0.6822, 'infrared_emissivity': 0.5} | 0.28102028811524615 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 4: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 42 | feasible | {'solar_reflectance': 0.6822, 'infrared_emissivity': 0.5002} | 0.28116919267707086 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 42: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-I Lhasa Jul material demand seed 5 | feasible | {'solar_reflectance': 0.6821, 'infrared_emissivity': 0.5} | 0.28099027611044414 | 0.0 | True (0.0) | 0.572 | 0.5 | False | 0.4132231404958678 |
+|  ⚠ S10-I Lhasa Jul material demand seed 5: 41% of map cells share the minimum; the reported optimum is arbitrary |||||||||
+| S10-J Dubai Jul peak core, atol 0.0001 | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-J Dubai Jul peak core, atol 0.001 | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S10-J Dubai Jul peak core, atol 1e-05 | unconstrained | {'infrared_emissivity': 0.05} | 39.4968 | 0.0 | True (0.0) | None | None | None | None |
+| S11-F3 Guangzhou Aug degree-hours, physical env | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | 2.599091 | 0.3354 | False (0.5342) | None | None | False | 0.008264462809917356 |
+| S11-G3 Dubai Jul gray eps, physical env | unconstrained | {'infrared_emissivity': 0.05} | 39.5228 | 0.0 | True (0.0) | None | None | None | None |
+| S11-G3 Dubai Jul gray eps, physical env, K=40 | unconstrained | {'infrared_emissivity': 0.05} | 39.5111 | 0.0 | True (0.0) | None | None | None | None |
+| S11-G3 Dubai Jul gray eps, physical env, K=5 | unconstrained | {'infrared_emissivity': 0.05} | 39.5341 | 0.0 | True (0.0) | None | None | None | None |
+| S11-H3 Dubai Jul selective, physical env | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity_window': 0.5, 'infrared_emissivity_outside_window': 0.05} | 4.038676 | 1.2582 | False (1.2845) | None | None | False | 0.008264462809917356 |
+| S12-L2 Dubai Jul eps + eps_g, s=0.0 | unconstrained | {'infrared_emissivity': 0.05, 'infrared_emissivity_ground_facing': 0.05} | 39.5228 | 0.0 | True (0.0) | 0.05 | 0.99 | True | 0.008264462809917356 |
+| S12-L2 Dubai Jul eps + eps_g, s=0.25 | unconstrained | {'infrared_emissivity': 0.05, 'infrared_emissivity_ground_facing': 0.05} | 39.5228 | 0.0 | True (0.0) | 0.05 | 0.99 | True | 0.008264462809917356 |
+| S12-L2 Dubai Jul eps + eps_g, s=0.5 | unconstrained | {'infrared_emissivity': 0.05, 'infrared_emissivity_ground_facing': 0.05} | 39.5228 | 0.0 | True (0.0) | 0.05 | 0.99 | True | 0.008264462809917356 |
+| S12-L2 Dubai Jul eps + eps_g, s=0.75 | unconstrained | {'infrared_emissivity': 0.9899, 'infrared_emissivity_ground_facing': 0.05} | 39.4187 | 0.0 | True (0.0) | 0.05 | 0.99 | True | 0.008264462809917356 |
+| S12-L5 Guangzhou Aug eps + eps_g | infeasible | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.05, 'infrared_emissivity_ground_facing': 0.05} | 2.318463 | 0.1163 | False (0.1554) | None | None | False | 0.008264462809917356 |
+
+## Seed groups
+
+| first name | n | solar_reflectance | infrared_emissivity | infrared_emissivity_window | infrared_emissivity_outside_window | infrared_emissivity_ground_facing | objective |
+|---|---|---|---|---|---|---|---|
+| Exp-B Guangzhou skin_exceedance ≤ 0.1 + peak_core ≤ 38 | 9 | 0.9799 ± 0.0001 | 0.9877 ± 0.0020 | — | — | — | 0.9314 ± 0.0000 |
+| Exp-C Lhasa July skin_exceedance ≤ 0.1 + peak_core ≤ 38 | 5 | 0.8854 ± 0.0326 | 0.9150 ± 0.0782 | — | — | — | 0.0000 ± 0.0000 |
+| H Dubai peak_core min, ε [0.05,0.99] | 3 | — | 0.0500 ± 0.0000 | — | — | — | 39.4968 ± 0.0000 |
+| I-Lhasa-min-demand-seed-1 | 6 | 0.4806 ± 0.0000 | 0.5000 ± 0.0000 | — | — | — | 0.1328 ± 0.0000 |
+| S10-I Lhasa Jul material demand seed 1 | 6 | 0.6822 ± 0.0001 | 0.5000 ± 0.0001 | — | — | — | 0.2811 ± 0.0001 |
+
+```
+

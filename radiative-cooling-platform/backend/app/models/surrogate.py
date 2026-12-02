@@ -44,13 +44,14 @@ class SurrogateDataset(Base):
 class SurrogateDatasetChunk(Base):
     __tablename__ = "surrogate_dataset_chunks"
     __table_args__ = (
-        UniqueConstraint("dataset_id", "city_id", "month", name="uq_surrogate_chunk"),
+        UniqueConstraint("dataset_id", "city_id", "year", "month", name="uq_surrogate_chunk"),
         Index("ix_surrogate_dataset_chunks_dataset_status", "dataset_id", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     dataset_id: Mapped[str] = mapped_column(ForeignKey("surrogate_datasets.id", ondelete="CASCADE"), nullable=False)
     city_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued")
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")

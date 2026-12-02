@@ -19,7 +19,7 @@ def seed_dataset(session, spec, *, status="completed", anchored=False) -> Surrog
     session.add(dataset)
     session.flush()
     session.add(SurrogateDatasetChunk(
-        dataset_id=dataset.id, city_id="dubai", month=7, status="completed", file_path="/tmp/part.parquet",
+        dataset_id=dataset.id, city_id="dubai", year=spec.year, month=7, status="completed", file_path="/tmp/part.parquet",
         anchor_file_path="/tmp/anchors.parquet" if anchored else None,
     ))
     session.commit()

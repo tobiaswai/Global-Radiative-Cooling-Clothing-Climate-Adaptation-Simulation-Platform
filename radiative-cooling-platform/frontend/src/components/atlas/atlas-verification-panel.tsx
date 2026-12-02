@@ -83,7 +83,7 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
               <th className="px-3 py-2">Metric</th><th className="px-3 py-2">n</th>
               <th className="px-3 py-2">MAE</th><th className="px-3 py-2">Bias</th>
               <th className="px-3 py-2">Max |error|</th><th className="px-3 py-2">Coverage</th>
-              <th className="px-3 py-2">Spearman</th><th className="px-3 py-2">Limit</th>
+              <th className="px-3 py-2">Spearman</th><th className="px-3 py-2">Spread</th><th className="px-3 py-2">Limit</th>
               <th className="px-3 py-2">Pass</th>
             </tr>
           </thead>
@@ -98,7 +98,11 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
                 <td className="px-3 py-2 font-mono">
                   {m.interval_coverage === null ? "—" : `${(m.interval_coverage * 100).toFixed(0)} %`}
                 </td>
-                <td className="px-3 py-2 font-mono">{formatNumber(m.spearman, 2)}</td>
+                <td className="px-3 py-2 font-mono">
+                  {formatNumber(m.spearman, 2)}
+                  {m.rank_gated === false && <span className="ml-1 text-xs text-slate-500">(not gated)</span>}
+                </td>
+                <td className="px-3 py-2 font-mono">{formatNumber(m.physics_spread, 3)}</td>
                 <td className="px-3 py-2 font-mono">{m.limit === null ? "reported" : formatNumber(m.limit, 3)}</td>
                 <td className={`px-3 py-2 ${m.passed === false ? "text-red-300" : m.passed ? "text-emerald-300" : "text-slate-500"}`}>
                   {m.passed === null ? "—" : m.passed ? "yes" : "no"}

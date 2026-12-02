@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -21,7 +21,8 @@ from app.schemas.simulation import MaterialInput, PersonInput
 DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
 ChunkStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 SurrogateModelStatus = Literal["queued", "training", "completed", "failed"]
-ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
+ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season", "leave_one_year"]
+TemporalStatus = Literal["in_training", "validated_extrapolation", "unvalidated_extrapolation"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
 FeatureSet = Literal["base", "physics_informed"]
@@ -58,7 +59,9 @@ DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "mean_core_cooling_c": 0.03,
 }
 
-ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season")
+ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season", "leave_one_year")
+MAX_DATASET_YEARS = 6
+WeatherYear = Annotated[int, Field(ge=1940, le=2100)]
 MIN_MATERIAL_COUNT = 16
 MAX_MATERIAL_COUNT = 4096
 MAX_PREDICTION_MATERIALS = 500
@@ -74,6 +77,7 @@ class SurrogateDatasetCreate(BaseModel):
     name: str = Field(default="Surrogate training set", min_length=1, max_length=200)
     city_ids: list[str] = Field(min_length=1, max_length=100)
     year: int = Field(default=2023, ge=1940, le=2100)
+    years: list[WeatherYear] | None = Field(default=None, min_length=1, max_length=MAX_DATASET_YEARS)
     months: list[int] = Field(default_factory=lambda: list(range(1, 13)), min_length=1, max_length=12)
     sample_days_per_month: int = Field(default=3, ge=1, le=10)
     local_start_hour: int = Field(default=12, ge=0, le=23)
@@ -88,6 +92,20 @@ class SurrogateDatasetCreate(BaseModel):
     variables: list[DecisionVariable] = Field(min_length=1, max_length=8)
     material_count: int = 512
     seed: int = Field(default=0, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_years(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw = data.get("years")
+        if not raw:
+            return {**data, "years": [int(data.get("year", 2023))]}
+        years = [int(y) for y in raw]
+        if len(set(years)) != len(years):
+            raise ValueError("years must be unique")
+        years.sort()
+        return {**data, "years": years, "year": years[-1]}
 
     @model_validator(mode="after")
     def validate_spec(self) -> "SurrogateDatasetCreate":
@@ -120,12 +138,17 @@ class SurrogateDatasetCreate(BaseModel):
     def variable_names(self) -> tuple[str, ...]:
         return tuple(v.name for v in self.variables)
 
-    def chunk_keys(self) -> list[tuple[str, int]]:
-        return [(city, month) for city in self.city_ids for month in self.months]
+    def chunk_keys(self) -> list[tuple[str, int, int]]:
+        return [(city, year, month) for city in self.city_ids for year in self.all_years for month in self.months]
+
+    @property
+    def all_years(self) -> tuple[int, ...]:
+        return tuple(self.years or (self.year,))
 
     def weather_sample_count(self) -> int:
         per_city = sum(
-            min(self.sample_days_per_month, calendar.monthrange(self.year, m)[1]) for m in self.months
+            min(self.sample_days_per_month, calendar.monthrange(year, month)[1])
+            for year in self.all_years for month in self.months
         )
         return per_city * len(self.city_ids)
 
@@ -142,6 +165,7 @@ class SurrogateDatasetEstimate(BaseModel):
 class SurrogateDatasetChunkResponse(BaseModel):
     id: str
     city_id: str
+    year: int | None = None
     month: int
     status: ChunkStatus
     attempt: int
@@ -171,6 +195,7 @@ class SurrogateDatasetResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
+    years: list[int] = Field(default_factory=list)
 
 
 class SurrogateDatasetDetail(SurrogateDatasetResponse):
@@ -197,7 +222,7 @@ class SurrogateTrainingCreate(BaseModel):
     min_samples_leaf: int = Field(default=40, ge=1, le=10000)
     l2_regularization: float = Field(default=0.0, ge=0.0)
     validation_splits: list[ValidationSplit] = Field(
-        default_factory=lambda: ["grouped_kfold", "leave_one_city", "leave_one_season"]
+        default_factory=lambda: ["grouped_kfold", "leave_one_city", "leave_one_season", "leave_one_year"]
     )
     mae_thresholds: dict[str, float] = Field(default_factory=lambda: dict(DEFAULT_MAE_THRESHOLDS))
     minimum_interval_coverage: float = Field(default=0.75, gt=0.0, le=1.0)
@@ -294,6 +319,8 @@ class ValidationReport(BaseModel):
     acceptance_basis: str = "all"
     context_domain_columns: list[str] = Field(default_factory=list)
     context_domain_threshold: float | None = None
+    training_years: list[int] = Field(default_factory=list)
+    temporal_validation: bool = False
 
 
 class SurrogateModelResponse(BaseModel):
@@ -317,6 +344,9 @@ class SurrogateModelResponse(BaseModel):
     outdated: bool = False
     target_mode: str = "absolute"
     accepted_uses: list[str] = Field(default_factory=list)
+    training_years: list[int] = Field(default_factory=list)
+    temporal_validated_uses: list[str] = Field(default_factory=list)
+    temporal_mae: dict[str, float] = Field(default_factory=dict)
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -325,6 +355,7 @@ class SurrogateModelDetail(SurrogateModelResponse):
     base_parameters: dict[str, float]
     training_cities: list[str]
     year: int
+    years: list[int] = Field(default_factory=list)
     months: list[int]
     local_start_hour: int
     duration_minutes: int
@@ -389,6 +420,7 @@ class SurrogatePredictResponse(BaseModel):
     context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
     context_distance: float | None = None
     context_distance_threshold: float | None = None
+    temporal_status: TemporalStatus | None = None
 
 # --------------------------------------------------------------------------
 # Stage 15: screening (ADR 0015)
@@ -498,6 +530,7 @@ class ScreeningResult(BaseModel):
     weather_payload_sha256: dict[str, str | None]
     warnings: list[str]
     elapsed_seconds: float
+    temporal_status: TemporalStatus | None = None
 
 
 class ScreeningResponse(BaseModel):

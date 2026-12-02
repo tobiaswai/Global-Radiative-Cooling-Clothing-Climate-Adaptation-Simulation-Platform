@@ -1,12 +1,12 @@
 # Atlas verification – RC base
 
-Atlas `1ea8cb6b-69f9-4302-a167-4911fe7e017a`, batch `8ecceb41-206e-4425-a175-3ce0f05519a9` (running). Verdict: **PASSED**
+Atlas `1ea8cb6b-69f9-4302-a167-4911fe7e017a`, batch `8ecceb41-206e-4425-a175-3ce0f05519a9` (completed). Verdict: **PASSED**
 
 | metric | n | MAE | bias | max |err| | coverage | Spearman | limit | pass |
 |---|---|---|---|---|---|---|---|---|
-| annual_mean_skin_cooling_c | 10 | 0.050456 | 0.050401 | 0.09492 | 0.9 | 0.9636 | 0.07500000000000001 | True |
-| adaptation_rate_percent | 10 | 0.0 | 0.0 | 0.0 | 1.0 | None | 10.0 | True |
-| skin_excess_degree_hours_avoided | 12 | 9.242292 | 7.213608 | 25.2503 | 0.9167 | 1.0 | None | None |
+| annual_mean_skin_cooling_c | 14 | 0.058193 | 0.033419 | 0.173139 | 0.8571 | 0.9429 | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 0.0 | 0.0 | 0.0 | 1.0 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 9.514119 | 4.915294 | 25.2503 | 0.875 | 1.0 | None | None |
 
 | city | metric | atlas | interval | physics | error | compared |
 |---|---|---|---|---|---|---|
@@ -46,17 +46,16 @@ Atlas `1ea8cb6b-69f9-4302-a167-4911fe7e017a`, batch `8ecceb41-206e-4425-a175-3ce
 | mexico-city | annual_mean_skin_cooling_c | 0.912372 | [0.835, 0.912] | 0.8457 | 0.066672 | True |
 | mexico-city | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
 | mexico-city | skin_excess_degree_hours_avoided | 587.2818 | [571.034, 614.120] | 591.2191 | -3.9373 | True |
-| manaus | annual_mean_skin_cooling_c | 1.526567 | [1.434, 1.527] | None | None | physics city is running |
-| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | None | None | physics city is running |
-| manaus | skin_excess_degree_hours_avoided | 935.7394 | [911.556, 983.604] | None | None | physics city is running |
-| sao-paulo | annual_mean_skin_cooling_c | 1.36723 | [1.276, 1.367] | None | None | physics city is running |
-| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | None | None | physics city is running |
-| sao-paulo | skin_excess_degree_hours_avoided | 585.8121 | [568.321, 616.060] | None | None | physics city is running |
-| darwin | annual_mean_skin_cooling_c | 1.390104 | [1.288, 1.391] | None | None | physics city is queued |
-| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | None | None | physics city is queued |
-| darwin | skin_excess_degree_hours_avoided | 931.0722 | [901.592, 977.801] | None | None | physics city is queued |
-| sydney | annual_mean_skin_cooling_c | 1.091761 | [0.996, 1.092] | None | None | physics city is queued |
-| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | None | None | physics city is queued |
-| sydney | skin_excess_degree_hours_avoided | 355.2812 | [339.519, 369.849] | None | None | physics city is queued |
+| manaus | annual_mean_skin_cooling_c | 1.526567 | [1.434, 1.527] | 1.4893 | 0.037267 | True |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 935.7394 | [911.556, 983.604] | 932.264 | 3.4754 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 1.36723 | [1.276, 1.367] | 1.3166 | 0.05063 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 585.8121 | [568.321, 616.060] | 582.9745 | 2.8376 | True |
+| darwin | annual_mean_skin_cooling_c | 1.390104 | [1.288, 1.391] | 1.341 | 0.049104 | True |
+| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| darwin | skin_excess_degree_hours_avoided | 931.0722 | [901.592, 977.801] | 920.6853 | 10.3869 | True |
+| sydney | annual_mean_skin_cooling_c | 1.091761 | [0.996, 1.092] | 1.2649 | -0.173139 | True |
+| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 355.2812 | [339.519, 369.849] | 379.8997 | -24.6185 | True |
 
-- verification batch is running; comparison is provisional

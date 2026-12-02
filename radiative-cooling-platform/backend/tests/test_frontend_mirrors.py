@@ -63,3 +63,14 @@ def test_activity_presets_are_mirrored():
         assert match, name
         assert float(match.group(1)) == pytest.approx(preset.met)
         assert float(match.group(2)) == pytest.approx(preset.walking_speed_m_s)
+
+
+@pytest.mark.unit
+def test_temporal_statuses_are_mirrored():
+    from typing import get_args
+
+    from app.schemas.surrogate import TemporalStatus
+
+    text = _read("temporal.ts")
+    for status in get_args(TemporalStatus):
+        assert re.search(rf"\b{status}:", text), f"temporal status {status} missing in frontend"

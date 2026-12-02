@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.schemas.surrogate import RankingMetrics, SurrogateTrainingCreate, TargetMetrics, ValidationReport
 
-GROUP_SPLITS = ("leave_one_city", "leave_one_season")
+GROUP_SPLITS = ("leave_one_city", "leave_one_season", "leave_one_year")
 
 
 def _f(value: float | None, spec: str = ".4f") -> str:
@@ -30,10 +30,14 @@ def _ranking_table(rows: list[RankingMetrics]) -> list[str]:
 def render_validation_report(*, name: str, model_id: str, dataset_id: str | None,
                              report: ValidationReport, training: SurrogateTrainingCreate) -> str:
     uses = ", ".join(report.accepted_uses) or "none"
+    years = ", ".join(str(y) for y in report.training_years) or "—"
+    temporal = ("leave-one-year evaluated (part of acceptance)" if report.temporal_validation
+                else "not evaluated (single year: every other year is an unvalidated extrapolation, ADR 0019)")
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
+        f"- Weather years: {years}; temporal validation: {temporal}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
         f"(nominal coverage {report.nominal_interval_coverage:.0%})",
         f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "

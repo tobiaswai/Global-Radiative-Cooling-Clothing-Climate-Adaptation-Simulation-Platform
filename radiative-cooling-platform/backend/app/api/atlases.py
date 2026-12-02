@@ -25,9 +25,15 @@ from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.worker.atlas_tasks import build_atlas_task
+from app.services.surrogate.temporal import UNVALIDATED, model_temporal, temporal_status
 
 router = APIRouter(prefix="/api/v1/surrogate/atlases", tags=["surrogate-atlas"])
 SURROGATE_QUEUE = "surrogate"
+
+
+def _temporal(model: SurrogateModel, year: int) -> tuple[str, list[int]]:
+    years, validated = model_temporal(model, "prediction")
+    return temporal_status(year, years, validated), years
 
 
 def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, SurrogateModel]:
@@ -72,10 +78,13 @@ def _query_inputs(session: Session, atlas_id: str):
 
 def _run_query(session: Session, atlas_id: str, items: list[AtlasMaterial]) -> AtlasQueryResponse:
     atlas, model, bundle, context = _query_inputs(session, atlas_id)
+    request = AtlasCreate.model_validate(atlas.request_json)
+    status, years = _temporal(model, request.year)
+    trusted = model_is_usable(model, "prediction") and status != UNVALIDATED
     return query_atlas(
-        bundle, context, AtlasCreate.model_validate(atlas.request_json), items,
-        atlas_id=atlas.id, model_id=model.id, values_trusted=model_is_usable(model, "prediction"),
-        accepted_uses=model_accepted_uses(model),
+        bundle, context, request, items,
+        atlas_id=atlas.id, model_id=model.id, values_trusted=trusted,
+        accepted_uses=model_accepted_uses(model), temporal_status=status, training_years=years,
     )
 
 
@@ -85,10 +94,12 @@ def estimate_atlas(request: AtlasCreate, session: Session = Depends(get_db)) -> 
     anchored = model_target_mode(model) == ANCHORED
     samples = request.samples_per_city() * len(request.city_ids)
     training = set(((model.report_json or {}).get("training_cities")) or [])
+    status, years = _temporal(model, request.year)
     return AtlasEstimate(
         city_count=len(request.city_ids), sample_count=samples, anchored=anchored,
         context_simulations=samples * (2 if anchored else 1),
         untrained_city_ids=sorted(set(request.city_ids) - training),
+        temporal_status=status, training_years=years,
     )
 
 

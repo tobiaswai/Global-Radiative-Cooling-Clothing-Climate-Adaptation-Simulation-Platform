@@ -38,6 +38,7 @@ from app.services.surrogate.predictor import (  # noqa: E402
 )
 from app.services.surrogate.registry import load_bundle  # noqa: E402
 from app.services.surrogate.training import add_feature_set, attach_anchors, ranking_metrics  # noqa: E402
+from app.services.surrogate.temporal import report_training_years  # noqa: E402
 
 MAE_FACTOR = 1.5
 MINIMUM_COVERAGE = 0.70
@@ -70,7 +71,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("model_id")
     parser.add_argument("dataset_id")
-    parser.add_argument("--out", default="docs/acceptance/stage-16")
+    parser.add_argument("--out", default="docs/acceptance/stage-19")
     args = parser.parse_args()
 
     with SessionLocal() as session:
@@ -93,6 +94,7 @@ def main() -> None:
         anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
         holdout_spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
         artifact, sha, name = model.artifact_path, model.artifact_sha256, model.name
+        training_years = report_training_years(model.report_json, model.spec_json)
 
     bundle = load_bundle(artifact, sha)
     frame = load_frame(files)
@@ -119,8 +121,14 @@ def main() -> None:
     thresholds = bundle["training"]["mae_thresholds"]
 
     all_lines, _ = table(evaluate_bundle(bundle, frame), thresholds)
+    holdout_years = list(holdout_spec.all_years)
+    overlap = sorted(set(holdout_years) & set(training_years))
+    year_text = ", ".join(map(str, holdout_years))
     lines = [
-        f"# Temporal hold-out – {name} on {holdout_spec.year}",
+        f"# Temporal hold-out – {name} on {year_text}",
+        "",
+        f"Training years: {', '.join(map(str, training_years))}; hold-out years: {year_text}.",
+        *(["**Not a temporal hold-out: training-year overlap detected.**"] if overlap else []),
         "",
         f"Model `{args.model_id}` (feature set `{bundle_feature_set(bundle)}`, target mode "
         f"`{bundle_target_mode(bundle)}`), dataset `{args.dataset_id}`, {len(frame)} rows, "
