@@ -13,6 +13,7 @@ from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.global_batch import GlobalBatchJob, GlobalCityResult
 from app.schemas.ops import LeaseSummary, OpsStatusResponse, WorkerStatus
+from app.services.leases import db_now
 from app.worker.celery_app import celery_app
 
 
@@ -46,7 +47,7 @@ def inspect_workers(timeout: float = INSPECT_TIMEOUT_SECONDS) -> tuple[bool, lis
 
 
 def summarize_leases(session: Session) -> LeaseSummary:
-    now = utc_now()
+    now = db_now(session)
 
     city_counts = dict(
         session.execute(

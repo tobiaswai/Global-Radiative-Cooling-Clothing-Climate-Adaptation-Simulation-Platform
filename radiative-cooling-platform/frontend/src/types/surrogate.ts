@@ -20,7 +20,7 @@ export type SurrogateDatasetStatus =
   | "cancelled";
 export type SurrogateModelStatus = "queued" | "training" | "completed" | "failed";
 export type PredictionSource = "surrogate" | "physics" | "none";
-export type FeatureSet = "base" | "physics_informed";
+export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
 export type ScreeningStatus =
   | "queued"
@@ -30,7 +30,15 @@ export type ScreeningStatus =
   | "cancelled";
 export type RankingRule = "point" | "pessimistic";
 export type CandidateRole = "top" | "audit" | "base";
-export type ModelUse = "prediction" | "ranking";
+export type ModelUse = "prediction" | "ranking" | "aggregate";
+export type ExposureMatchRule = "all" | "any";
+
+export type AggregateRuleFields = {
+  aggregate_mae_factor?: number;
+  aggregate_minimum_air_temperature_c?: number | null;
+  aggregate_minimum_solar_radiation_w_m2?: number | null;
+  aggregate_exposure_match_mode?: ExposureMatchRule;
+};
 export type TemporalStatus = "in_training" | "validated_extrapolation" | "unvalidated_extrapolation";
 
 export type SurrogateDataset = {
@@ -52,6 +60,22 @@ export type SurrogateDataset = {
   completed_at: string | null;
   years: number[];
 };
+
+export type SurrogateDatasetChunk = {
+  id: string;
+  city_id: string;
+  year: number;
+  month: number;
+  status: string;
+  attempt?: number;
+  row_count?: number;
+  anchor_file_path?: string | null;
+  anchor_format?: number | null;
+  weather_payload_sha256?: string | null;
+  error_message?: string | null;
+};
+
+export type SurrogateDatasetDetail = SurrogateDataset & { chunks: SurrogateDatasetChunk[] };
 
 export type SurrogateModel = {
   id: string;
@@ -97,10 +121,56 @@ export type AcceptanceCheck = {
   interval_coverage: number | null;
   minimum_coverage: number | null;
   in_domain_share: number | null;
+  minimum_in_domain_share?: number | null;
   median_spearman: number | null;
+  minimum_spearman?: number | null;
   mean_top1_regret: number | null;
   regret_threshold: number | null;
+  unit_count?: number | null;
+  minimum_unit_count?: number | null;
   passed: boolean;
+};
+
+export type RankingMetrics = {
+  target: string;
+  day_count: number;
+  median_spearman: number;
+  mean_top1_regret: number;
+  p90_top1_regret: number;
+};
+
+export type AggregateMetrics = {
+  target: string;
+  basis: "eligible" | "all";
+  unit_count: number;
+  mae: number;
+  bias: number;
+  max_abs_error: number;
+  physics_spread: number | null;
+};
+
+export type RegimeError = {
+  target: string;
+  feature: string;
+  bin: string;
+  count: number;
+  share: number;
+  mae: number;
+  bias: number;
+  p90_abs_error: number;
+};
+
+export type SplitReport = {
+  split: string;
+  fold_count: number;
+  metrics: TargetMetrics[];
+  group_mae: Record<string, Record<string, number>>;
+  in_domain_share?: number | null;
+  group_in_domain_share?: Record<string, number>;
+  in_domain_metrics?: TargetMetrics[];
+  ranking?: RankingMetrics[];
+  aggregate?: AggregateMetrics[];
+  error_breakdown?: RegimeError[];
 };
 
 export type ValidationReport = {
@@ -108,12 +178,7 @@ export type ValidationReport = {
   feature_columns: string[];
   targets: MetricName[];
   training_cities: string[];
-  splits: {
-    split: string;
-    fold_count: number;
-    metrics: TargetMetrics[];
-    group_mae: Record<string, Record<string, number>>;
-  }[];
+  splits: SplitReport[];
   acceptance: AcceptanceCheck[];
   accepted_uses: ModelUse[];
   passed: boolean;
@@ -127,6 +192,9 @@ export type ValidationReport = {
   target_mode: TargetMode;
   training_years: number[];
   temporal_validation: boolean;
+  acceptance_basis?: "all" | "in_domain";
+  context_domain_columns?: string[];
+  context_domain_threshold?: number | null;
 };
 
 export type SurrogateTrainingCreate = {
@@ -138,7 +206,7 @@ export type SurrogateTrainingCreate = {
   acceptance_basis?: "all" | "in_domain";
   minimum_in_domain_share?: number;
   domain_quantile?: number;
-};
+} & AggregateRuleFields;
 
 export type SurrogateModelDetail = SurrogateModel & {
   training: {
@@ -147,7 +215,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     targets: MetricName[];
     feature_set?: FeatureSet;
     target_mode?: TargetMode;
-  };
+  } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];
   base_parameters: Record<string, number>;

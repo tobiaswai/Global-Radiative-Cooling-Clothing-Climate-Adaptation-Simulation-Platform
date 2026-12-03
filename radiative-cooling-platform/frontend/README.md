@@ -20,3 +20,9 @@ npm run build
 ## Lint
 
 npm run lint
+
+## Test
+
+npm test
+
+Unit tests (Vitest) cover pure frontend helpers. Constants mirrored from the backend are additionally checked by `backend/tests/test_frontend_mirrors.py`.

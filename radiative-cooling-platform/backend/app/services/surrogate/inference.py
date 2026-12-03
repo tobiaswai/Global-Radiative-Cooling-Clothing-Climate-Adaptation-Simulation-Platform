@@ -30,7 +30,7 @@ from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import required_weather_variables
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
-from app.services.surrogate.anchors import anchor_material, anchor_values
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.context import current_fingerprint
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
@@ -129,6 +129,7 @@ class _Context:
     weather_values: dict[str, float]
     sample: PreparedSample | None = None
     anchors: dict[str, float] | None = None
+    lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
 
 
 class _ContextCache:
@@ -176,22 +177,25 @@ def _context_for(model_id: str, weather: WeatherTimeSeries, spec: SurrogateDatas
 
 
 def _ensure_sample(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
-    if context.sample is not None:
-        return 0
-    control = simulate_material_with_interpolator(
-        spec.duration_minutes, spec.output_interval_minutes, context.interpolator,
-        spec.person, spec.control_material,
-    )
-    context.sample = PreparedSample(weather.requested_start_time, 1, context.interpolator, control)
-    return 1
+    with context.lock:
+        if context.sample is not None:
+            return 0
+        control = simulate_material_with_interpolator(
+            spec.duration_minutes, spec.output_interval_minutes, context.interpolator,
+            spec.person, spec.control_material,
+        )
+        context.sample = PreparedSample(weather.requested_start_time, 1, context.interpolator, control)
+        return 1
 
 
-def _ensure_anchors(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
-    runs = _ensure_sample(context, spec, weather)
-    if context.anchors is None:
-        context.anchors = anchor_values(evaluate_material(context.sample, anchor_material(spec), spec))
-        runs += 1
-    return runs
+def _ensure_anchors(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries,
+                    bundle: dict) -> int:
+    with context.lock:
+        runs = _ensure_sample(context, spec, weather)
+        if context.anchors is None:
+            context.anchors = anchor_context_values(context.sample, spec, bundle)
+            runs += 1
+        return runs
 
 
 @dataclass
@@ -246,7 +250,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     context = _context_for(model_id, weather, spec)
     context_runs = 0
     if anchored and wants_surrogate:
-        context_runs += _ensure_anchors(context, spec, weather)
+        context_runs += _ensure_anchors(context, spec, weather, bundle)
     context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
 
     domain = bundle_context_domain(bundle) if wants_surrogate else None

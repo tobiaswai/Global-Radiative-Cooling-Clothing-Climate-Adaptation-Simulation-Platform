@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
+import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
+import { DatasetChunksPanel } from "@/components/surrogate/dataset-chunks-panel";
+import { UseBadges } from "@/components/surrogate/use-badges";
 import {
   backfillSurrogateAnchors,
   cancelSurrogateDataset,
@@ -15,11 +18,22 @@ import {
 import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { isAtlasCapable } from "@/lib/atlas";
-import { acceptedUses, isUsableModel } from "@/lib/screening";
+import { USE_DESCRIPTIONS, isUsableModel } from "@/lib/screening";
+import {
+  AGGREGATE_DEFAULTS,
+  REGIME_FEATURE_SET,
+  aggregateFactorRelaxed,
+  featureSetOptionsFor,
+  normalizeFeatureSet,
+  trainingRequest,
+  validateAggregateOptions,
+  type AggregateOptions,
+} from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { MetricName } from "@/types/optimization";
 import type {
   FeatureSet,
+  ExposureMatchRule,
   SurrogateDataset,
   SurrogateModel,
   TargetMode,
@@ -43,8 +57,11 @@ export default function SurrogatePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [backfilling, setBackfilling] = useState<string[]>([]);
-  const [featureSet, setFeatureSet] = useState<FeatureSet>("physics_informed");
+  const [stateWatching, setStateWatching] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [featureSet, setFeatureSet] = useState<FeatureSet>(REGIME_FEATURE_SET);
   const [targetMode, setTargetMode] = useState<TargetMode>("anchored_residual");
+  const [aggregate, setAggregate] = useState<AggregateOptions>(AGGREGATE_DEFAULTS);
 
   useEffect(() => {
     let disposed = false;
@@ -97,15 +114,13 @@ export default function SurrogatePage() {
   }
 
   function train(dataset: SurrogateDataset) {
-    const suffix =
-      targetMode === "anchored_residual" ? "anchored" : "absolute";
+    const problem = validateAggregateOptions(aggregate);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     return run(dataset.id, () =>
-      trainSurrogateModel({
-        name: `${dataset.name} ${suffix} ${featureSet}`,
-        dataset_id: dataset.id,
-        feature_set: featureSet,
-        target_mode: targetMode,
-      }),
+      trainSurrogateModel(trainingRequest(dataset, featureSet, targetMode, aggregate)),
     );
   }
 
@@ -114,6 +129,27 @@ export default function SurrogatePage() {
       current.includes(dataset.id) ? current : [...current, dataset.id],
     );
     return run(dataset.id, () => backfillSurrogateAnchors(dataset.id));
+  }
+
+  function backfillState(dataset: SurrogateDataset) {
+    setStateWatching((current) =>
+      current.includes(dataset.id) ? current : [...current, dataset.id],
+    );
+    setExpanded(dataset.id);
+    return run(dataset.id, () => backfillSurrogateAnchors(dataset.id, true));
+  }
+
+  const stateReady = useCallback(
+    (id: string) =>
+      setStateWatching((current) => current.filter((item) => item !== id)),
+    [],
+  );
+
+  function updateAggregate<K extends keyof AggregateOptions>(
+    key: K,
+    value: AggregateOptions[K],
+  ) {
+    setAggregate((current) => ({ ...current, [key]: value }));
   }
 
   return (
@@ -175,18 +211,87 @@ export default function SurrogatePage() {
                 { value: "absolute", label: "Absolute (Stage 13/14)" },
               ]}
               hint="Anchored models need physics anchors on every chunk."
-              onChange={setTargetMode}
+              onChange={(mode) => {
+                setTargetMode(mode);
+                setFeatureSet((current) => normalizeFeatureSet(current, mode));
+              }}
             />
             <SelectField<FeatureSet>
               label="Feature set"
               value={featureSet}
-              options={[
-                { value: "physics_informed", label: "Physics-informed" },
-                { value: "base", label: "Base" },
-              ]}
+              options={featureSetOptionsFor(targetMode)}
+              hint={
+                featureSet === REGIME_FEATURE_SET
+                  ? "Adds 8 anchor state features; needs format 2 state anchors."
+                  : targetMode === "absolute"
+                    ? "Regime-informed requires anchored residual targets."
+                    : undefined
+              }
               onChange={setFeatureSet}
             />
           </div>
+
+          <details className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              Aggregate acceptance (city × year × material, used by atlases)
+            </summary>
+            <p className="mt-2 max-w-4xl text-sm text-slate-400">
+              Out-of-fold predictions are averaged per city, year and material.
+              Cooling targets use only exposure-eligible days.
+            </p>
+            <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+              <NumberField
+                label="Aggregate MAE factor"
+                value={aggregate.aggregate_mae_factor}
+                min={0.1}
+                max={3}
+                step={0.1}
+                hint="Default 1.0 (not relaxed)."
+                onChange={(value) => updateAggregate("aggregate_mae_factor", value)}
+              />
+              <OptionalNumberField
+                label="Minimum air temperature"
+                suffix="°C"
+                value={aggregate.aggregate_minimum_air_temperature_c}
+                placeholder="No threshold"
+                min={-50}
+                max={70}
+                step={0.5}
+                onChange={(value) => updateAggregate("aggregate_minimum_air_temperature_c", value)}
+              />
+              <OptionalNumberField
+                label="Minimum solar radiation"
+                suffix="W/m²"
+                value={aggregate.aggregate_minimum_solar_radiation_w_m2}
+                placeholder="No threshold"
+                min={0}
+                max={1500}
+                step={10}
+                onChange={(value) => updateAggregate("aggregate_minimum_solar_radiation_w_m2", value)}
+              />
+              <SelectField<ExposureMatchRule>
+                label="Exposure match mode"
+                value={aggregate.aggregate_exposure_match_mode}
+                options={[
+                  { value: "all", label: "All criteria must match" },
+                  { value: "any", label: "Any criterion may match" },
+                ]}
+                onChange={(value) => updateAggregate("aggregate_exposure_match_mode", value)}
+              />
+            </div>
+            {aggregateFactorRelaxed(aggregate) && (
+              <p className="mt-3 text-sm text-amber-300">
+                A factor above 1 relaxes the aggregate gate. ADR 0020 requires a recorded justification.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => setAggregate(AGGREGATE_DEFAULTS)}
+              className="mt-3 text-xs text-slate-400 underline hover:text-white"
+            >
+              Reset to defaults
+            </button>
+          </details>
         </section>
 
         <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
@@ -212,8 +317,10 @@ export default function SurrogatePage() {
                 const missing = missingAnchors(d);
                 const anchoredBlocked =
                   targetMode === "anchored_residual" && missing > 0;
+                const open = expanded === d.id;
                 return (
-                  <tr key={d.id} className="border-t border-slate-800">
+                  <Fragment key={d.id}>
+                  <tr className="border-t border-slate-800">
                     <td className="px-5 py-3">
                       {d.name}
                       <p className="font-mono text-xs text-slate-500">
@@ -253,7 +360,14 @@ export default function SurrogatePage() {
                     <td className="px-5 py-3 text-slate-400">
                       {formatRelativeTime(d.created_at)}
                     </td>
-                    <td className="space-x-2 px-5 py-3 text-right">
+                    <td className="space-x-2 whitespace-nowrap px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(open ? null : d.id)}
+                        className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300"
+                      >
+                        {open ? "Hide chunks" : "Chunks"}
+                      </button>
                       {finished && missing > 0 && (
                         <button
                           type="button"
@@ -264,6 +378,19 @@ export default function SurrogatePage() {
                           {backfilling.includes(d.id)
                             ? "Backfilling…"
                             : "Backfill anchors"}
+                        </button>
+                      )}
+                      {finished && (
+                        <button
+                          type="button"
+                          disabled={busy === d.id}
+                          onClick={() => backfillState(d)}
+                          title="Write metrics and state features (format 2)"
+                          className="rounded-lg border border-violet-700 px-3 py-1.5 text-violet-300 disabled:opacity-50"
+                        >
+                          {stateWatching.includes(d.id)
+                            ? "State backfill…"
+                            : "Backfill state anchors"}
                         </button>
                       )}
                       {finished && (
@@ -295,6 +422,18 @@ export default function SurrogatePage() {
                       )}
                     </td>
                   </tr>
+                  {open && (
+                    <tr className="border-t border-slate-800">
+                      <td colSpan={9} className="p-0">
+                        <DatasetChunksPanel
+                          datasetId={d.id}
+                          watching={stateWatching.includes(d.id)}
+                          onStateReady={() => stateReady(d.id)}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -328,7 +467,9 @@ export default function SurrogatePage() {
               {models.map((m) => (
                 <tr key={m.id} className="border-t border-slate-800">
                   <td className="px-5 py-3">
-                    {m.name}
+                    <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 hover:underline">
+                      {m.name}
+                    </Link>
                     <p className="font-mono text-xs text-slate-500">
                       {m.id.slice(0, 8)}
                     </p>
@@ -383,6 +524,9 @@ export default function SurrogatePage() {
                     {formatRelativeTime(m.created_at)}
                   </td>
                   <td className="space-x-3 px-5 py-3 text-right">
+                    <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 underline">
+                      Details
+                    </Link>
                     {m.status === "completed" && (
                       <>
                         <a
@@ -420,36 +564,16 @@ export default function SurrogatePage() {
               ))}
             </tbody>
           </table>
+          <ul className="space-y-1 p-5 text-xs text-slate-500">
+            {(Object.entries(USE_DESCRIPTIONS) as [string, string][]).map(([use, text]) => (
+              <li key={use}>
+                <span className="font-mono text-slate-400">{use}</span>: {text}
+              </li>
+            ))}
+            <li>Outlined badges are implied by prediction acceptance.</li>
+          </ul>
         </section>
       </div>
     </main>
-  );
-}
-
-function UseBadges({ model }: { model: SurrogateModel }) {
-  const uses = acceptedUses(model);
-  if (uses.length === 0) {
-    return (
-      <span className="ml-2 rounded-full bg-amber-950 px-2 py-0.5 text-xs text-amber-300">
-        rejected
-      </span>
-    );
-  }
-  return (
-    <>
-      {uses.map((use) => (
-        <span
-          key={use}
-          title={
-            use === "prediction"
-              ? "Trusted interactive values"
-              : "Screening and warm start (physics-verified)"
-          }
-          className="ml-2 rounded-full bg-emerald-950 px-2 py-0.5 text-xs text-emerald-300"
-        >
-          {use}
-        </span>
-      ))}
-    </>
   );
 }

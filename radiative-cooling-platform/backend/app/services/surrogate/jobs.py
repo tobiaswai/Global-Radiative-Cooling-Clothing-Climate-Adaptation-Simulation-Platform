@@ -44,6 +44,7 @@ def chunk_to_response(c: SurrogateDatasetChunk) -> SurrogateDatasetChunkResponse
         row_count=c.row_count, skipped_sample_count=len(c.skipped_json or []),
         elapsed_seconds=c.elapsed_seconds, error_message=c.error_message,
         has_anchors=c.anchor_file_path is not None,
+        anchor_format=getattr(c, "anchor_format", None),
     )
 
 
@@ -75,7 +76,7 @@ def model_is_usable(m: SurrogateModel, use: str = "ranking") -> bool:
     a model accepted only for ranking is never served as a trusted prediction.
     """
     uses = model_accepted_uses(m)
-    allowed = use in uses or (use == "ranking" and "prediction" in uses)
+    allowed = use in uses or (use in ("ranking", "aggregate") and "prediction" in uses)
     return (m.status == "completed" and allowed and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
             and not model_is_stale(m))
 

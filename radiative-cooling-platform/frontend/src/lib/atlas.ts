@@ -1,9 +1,13 @@
 import type * as GeoJSON from "geojson";
 
 import { acceptedUses, isUsableModel } from "./screening";
-import type { AtlasCityPrediction, AtlasMaterial } from "@/types/atlas";
+import type { AtlasCityPrediction, AtlasCreate, AtlasMaterial } from "@/types/atlas";
 import type { MetricName } from "@/types/optimization";
-import type { SurrogateModel, TargetPrediction } from "@/types/surrogate";
+import type {
+  AggregateRuleFields,
+  SurrogateModel,
+  TargetPrediction,
+} from "@/types/surrogate";
 
 export const MAX_ATLAS_MATERIALS = 8;
 export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
@@ -25,9 +29,67 @@ export function isAtlasCapable(model: ModelLike): boolean {
   return isUsableModel(model, "ranking") && model.targets.includes(ATLAS_REQUIRED_TARGET);
 }
 
-/** Ranking-only models give indicative values; every city is reported as physics required. */
-export function predictsValues(model: Pick<SurrogateModel, "accepted" | "accepted_uses">): boolean {
-  return acceptedUses(model).includes("prediction");
+export function trustsAggregateValues(
+  model: Pick<SurrogateModel, "accepted" | "accepted_uses">,
+): boolean {
+  const uses = acceptedUses(model);
+  return uses.includes("aggregate") || uses.includes("prediction");
+}
+
+export type AtlasExposure = Pick<
+  AtlasCreate,
+  "minimum_air_temperature_c" | "minimum_solar_radiation_w_m2" | "exposure_match_mode"
+>;
+
+const AGGREGATE_RULE_FIELDS = [
+  ["aggregate_minimum_air_temperature_c", "minimum_air_temperature_c"],
+  ["aggregate_minimum_solar_radiation_w_m2", "minimum_solar_radiation_w_m2"],
+  ["aggregate_exposure_match_mode", "exposure_match_mode"],
+] as const;
+
+export function aggregateRuleMismatch(
+  training: AggregateRuleFields | null | undefined,
+  request: AtlasExposure,
+): (keyof AtlasExposure)[] {
+  if (!training) return [];
+  return AGGREGATE_RULE_FIELDS
+    .filter(([modelField, atlasField]) =>
+      modelField in training && training[modelField] !== request[atlasField],
+    )
+    .map(([, atlasField]) => atlasField);
+}
+
+export function exposureFromAggregateRule(
+  training: AggregateRuleFields | null | undefined,
+  fallback: AtlasExposure,
+): AtlasExposure {
+  if (!training) return fallback;
+  return {
+    minimum_air_temperature_c:
+      "aggregate_minimum_air_temperature_c" in training
+        ? training.aggregate_minimum_air_temperature_c ?? null
+        : fallback.minimum_air_temperature_c,
+    minimum_solar_radiation_w_m2:
+      "aggregate_minimum_solar_radiation_w_m2" in training
+        ? training.aggregate_minimum_solar_radiation_w_m2 ?? null
+        : fallback.minimum_solar_radiation_w_m2,
+    exposure_match_mode:
+      training.aggregate_exposure_match_mode ?? fallback.exposure_match_mode,
+  };
+}
+
+export function describeAggregateRule(
+  training: AggregateRuleFields | null | undefined,
+): string | null {
+  if (!training || !("aggregate_exposure_match_mode" in training)) return null;
+  const air = training.aggregate_minimum_air_temperature_c;
+  const ghi = training.aggregate_minimum_solar_radiation_w_m2;
+  return [
+    air == null ? "no air-temperature threshold" : `T_air >= ${air} C`,
+    ghi == null ? "no GHI threshold" : `GHI >= ${ghi} W/m2`,
+    `match ${training.aggregate_exposure_match_mode}`,
+    `limit ${training.aggregate_mae_factor ?? 1} x MAE threshold`,
+  ].join(", ");
 }
 
 /** Colour domain over non-negative, trusted values. Negative cooling is coloured separately. */

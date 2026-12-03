@@ -27,7 +27,7 @@ def _temporal_checks_pass(report: Mapping[str, Any], use: str) -> bool:
 def temporal_validation_passed(report: Mapping[str, Any] | None, use: str = "prediction") -> bool:
     if not report or not report.get("temporal_validation"):
         return False
-    if use == "ranking" and _temporal_checks_pass(report, "prediction"):
+    if use in ("ranking", "aggregate") and _temporal_checks_pass(report, "prediction"):
         return True
     return _temporal_checks_pass(report, use)
 

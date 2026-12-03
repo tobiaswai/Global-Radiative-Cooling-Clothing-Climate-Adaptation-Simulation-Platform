@@ -7,7 +7,13 @@ import { Suspense, useEffect, useState } from "react";
 import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import { createAtlas, estimateAtlas, getCities, getSurrogateModel, listSurrogateModels } from "@/lib/api-client";
-import { isAtlasCapable, predictsValues } from "@/lib/atlas";
+import {
+  aggregateRuleMismatch,
+  describeAggregateRule,
+  exposureFromAggregateRule,
+  isAtlasCapable,
+  trustsAggregateValues,
+} from "@/lib/atlas";
 import { acceptedUses } from "@/lib/screening";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
@@ -15,6 +21,12 @@ import type { AtlasCreate, AtlasEstimate } from "@/types/atlas";
 import type { ExposureMatchMode } from "@/types/global-batch";
 import type { City } from "@/types/simulation";
 import type { SurrogateModel, SurrogateModelDetail } from "@/types/surrogate";
+
+const FALLBACK_EXPOSURE = {
+  minimum_air_temperature_c: 30,
+  minimum_solar_radiation_w_m2: 300,
+  exposure_match_mode: "all" as const,
+};
 
 function defaultRequest(d: SurrogateModelDetail): AtlasCreate {
   return {
@@ -26,9 +38,7 @@ function defaultRequest(d: SurrogateModelDetail): AtlasCreate {
     end_month: 12,
     sample_days_per_month: 3,
     minimum_skin_improvement_c: 0.2,
-    minimum_air_temperature_c: 30,
-    minimum_solar_radiation_w_m2: 300,
-    exposure_match_mode: "all",
+    ...exposureFromAggregateRule(d.training, FALLBACK_EXPOSURE),
     minimum_in_domain_share: 0.8,
   };
 }
@@ -132,6 +142,8 @@ function NewAtlasContent() {
   }
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const mismatch = aggregateRuleMismatch(detail.training, request);
+  const rule = describeAggregateRule(detail.training);
   const allCities = request.city_ids === null;
   const selected = request.city_ids ?? [];
 
@@ -188,7 +200,7 @@ function NewAtlasContent() {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
             </label>
             <NumberField label="Weather year" value={request.year} min={1940} max={2100}
-              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year)]} · trained on ${formatYears(detail.training_years)}`}
+              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year, "aggregate")]} · trained on ${formatYears(detail.training_years)}`}
               onChange={(v) => update("year", v)} />
             <NumberField label="Start month" value={request.start_month} min={1} max={12}
               onChange={(v) => update("start_month", v)} />
@@ -204,7 +216,7 @@ function NewAtlasContent() {
           {request.start_month > request.end_month && (
             <p className="mt-3 text-sm text-amber-300">Start month must not be after end month.</p>
           )}
-          {!predictsValues(detail) && (
+          {!trustsAggregateValues(detail) && (
             <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
               This model is accepted for ranking only. City values will be indicative and every city will be marked
               &quot;physics required&quot;; ranks between materials within a city remain meaningful.
@@ -226,6 +238,25 @@ function NewAtlasContent() {
               options={[{ value: "all", label: "All criteria must match" }, { value: "any", label: "Any criterion may match" }]}
               onChange={(v) => update("exposure_match_mode", v)} />
           </div>
+          {mismatch.length > 0 && (
+            <div className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
+              <p>
+                The model&apos;s aggregate acceptance used {rule}. This atlas differs in{" "}
+                <span className="font-mono">{mismatch.join(", ")}</span>, so the aggregate error may not apply exactly.
+              </p>
+              <button
+                type="button"
+                onClick={() => setRequest((current) =>
+                  current
+                    ? { ...current, ...exposureFromAggregateRule(detail.training, current) }
+                    : current,
+                )}
+                className="mt-2 rounded-lg border border-amber-700 px-3 py-1.5 text-amber-200"
+              >
+                Use the model&apos;s exposure rules
+              </button>
+            </div>
+          )}
         </Section>
 
         <Section title={allCities ? `Cities (all ${cities.length})` : `Cities (${selected.length} selected)`}>

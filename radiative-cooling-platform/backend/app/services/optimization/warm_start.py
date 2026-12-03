@@ -22,9 +22,9 @@ from app.services.optimization.evaluator import MaterialEvaluator, PreparedSampl
 from app.services.optimization.objective import ObjectiveFunction
 from app.services.optimization.search_space import build_search_space
 from app.services.optimization.variables import variable_value
-from app.services.surrogate.anchors import anchor_material, anchor_values
+from app.services.surrogate.anchors import anchor_material
 from app.services.surrogate.features import material_quantities, weather_features
-from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import is_anchored, predict_table, with_features
 from app.services.surrogate.screening import Accumulator, required_metrics
@@ -151,7 +151,7 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
     for sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
         if anchored:
-            values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+            values.update(anchor_context_values(sample, spec, bundle, anchor))
             anchor_runs += 1
         if sample_domain_violations(bundle, values):
             out_of_domain += 1

@@ -21,6 +21,7 @@ from app.schemas.global_batch import (
 )
 from app.services.checkpoints import CheckpointProvenance, load_resume_state
 from app.services.leases import db_now, derive_lease_state  # noqa: F401 (re-exported)
+from app.services.job_state import derive_batch_status
 from app.services.stored_requests import load_stored_request
 from collections import defaultdict
 import hashlib
@@ -356,7 +357,12 @@ def refresh_batch_status(
             timezone.utc
         )
 
-    if processed < batch.total_city_count:
+    target = derive_batch_status(
+        status_counts,
+        batch.total_city_count,
+        cancel_requested=batch.cancel_requested_at is not None,
+    )
+    if target is None:
         session.commit()
         return
 
@@ -364,22 +370,8 @@ def refresh_batch_status(
     batch.completed_at = datetime.now(
         timezone.utc
     )
-
-    if cancelled == batch.total_city_count:
-        batch.status = "cancelled"
-        batch.stage = "cancelled"
-
-    elif completed == 0:
-        batch.status = "failed"
-        batch.stage = "failed"
-
-    elif failed > 0 or cancelled > 0:
-        batch.status = "partial_completed"
-        batch.stage = "partial_completed"
-
-    else:
-        batch.status = "completed"
-        batch.stage = "completed"
+    batch.status = target.value
+    batch.stage = target.value
 
     completed_results = session.scalars(
         select(GlobalCityResult).where(

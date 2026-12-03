@@ -68,7 +68,11 @@ def test_leave_one_year_is_an_acceptance_split():
                          group_mae={"2021": {"mean_skin_cooling_c": 0.01}},
                          in_domain_share=1.0, in_domain_metrics=[_metrics(0.01)])
     checks = acceptance_checks([report], SurrogateTrainingCreate(dataset_id="d", targets=["mean_skin_cooling_c"]))
-    assert {(c.split, c.use) for c in checks} == {("leave_one_year", "prediction"), ("leave_one_year", "ranking")}
+    assert {(c.split, c.use) for c in checks} == {
+        ("leave_one_year", "prediction"),
+        ("leave_one_year", "ranking"),
+        ("leave_one_year", "aggregate"),
+    }
 
 
 def _report(passed_prediction: bool, passed_ranking: bool = True) -> dict:

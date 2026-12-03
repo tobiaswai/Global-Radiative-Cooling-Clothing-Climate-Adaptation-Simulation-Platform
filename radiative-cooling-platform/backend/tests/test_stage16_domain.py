@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.schemas.surrogate import SurrogatePredictRequest
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT, SurrogatePredictRequest
 from app.services.surrogate.domain import (
     ContextDomain, box_mask, bundle_context_domain, day_table, fit_context_domain,
 )
@@ -77,7 +77,7 @@ def domain_bundle(person, control_material, rc_material):
 
 @pytest.mark.unit
 def test_bundle_carries_context_domain(domain_bundle):
-    assert domain_bundle["format"] == 4
+    assert domain_bundle["format"] == CURRENT_BUNDLE_FORMAT
     assert set(domain_bundle["context_domain"]["columns"]) <= set(WEATHER_FEATURES)
 
 

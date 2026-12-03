@@ -37,7 +37,8 @@ from app.schemas.surrogate import (
 )
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.objective import FEASIBILITY_TOLERANCE, constraint_scale, material_demand
-from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
+from app.services.surrogate.anchors import anchor_material, base_parameters
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.inference import sample_domain_violations
@@ -271,7 +272,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     for city_id, sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
         if anchored:
-            values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+            values.update(anchor_context_values(sample, spec, bundle, anchor))
             context_runs += 1
         violations = sample_domain_violations(bundle, values)
         if violations:

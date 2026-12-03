@@ -74,3 +74,48 @@ def test_temporal_statuses_are_mirrored():
     text = _read("temporal.ts")
     for status in get_args(TemporalStatus):
         assert re.search(rf"\b{status}:", text), f"temporal status {status} missing in frontend"
+
+
+@pytest.mark.unit
+def test_aggregate_training_defaults_are_mirrored():
+    from app.schemas.surrogate import SurrogateTrainingCreate
+
+    text = _read("surrogate-training.ts")
+    block = re.search(r"AGGREGATE_DEFAULTS[^=]*=\s*\{(.*?)\};", text, flags=re.S)
+    assert block, "AGGREGATE_DEFAULTS block not found"
+    pairs = dict(re.findall(r"^\s*(\w+):\s*\"?([\w.\-]+)\"?,?\s*$", block.group(1), flags=re.M))
+    defaults = SurrogateTrainingCreate(dataset_id="d").model_dump()
+    for key in (
+        "aggregate_mae_factor",
+        "aggregate_minimum_air_temperature_c",
+        "aggregate_minimum_solar_radiation_w_m2",
+        "aggregate_exposure_match_mode",
+    ):
+        assert key in pairs, key
+        value = defaults[key]
+        if value is None:
+            assert pairs[key] == "null", key
+        elif isinstance(value, str):
+            assert pairs[key] == value, key
+        else:
+            assert float(pairs[key]) == pytest.approx(value), key
+
+
+@pytest.mark.unit
+def test_model_uses_are_mirrored():
+    from app.schemas.surrogate import MODEL_USES
+
+    text = _read("screening.ts")
+    block = re.search(r"export const MODEL_USES[^=]*=\s*\[(.*?)\]", text, flags=re.S)
+    assert block, "MODEL_USES not found"
+    assert tuple(re.findall(r'"(\w+)"', block.group(1))) == MODEL_USES
+
+
+@pytest.mark.unit
+def test_regime_feature_set_and_anchor_format_are_mirrored():
+    from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
+
+    text = _read("surrogate-training.ts")
+    assert f'"{REGIME_FEATURE_SET}"' in text
+    match = re.search(r"export const ANCHOR_FORMAT_STATE = (\d+)", text)
+    assert match and int(match.group(1)) == ANCHOR_FORMAT_STATE

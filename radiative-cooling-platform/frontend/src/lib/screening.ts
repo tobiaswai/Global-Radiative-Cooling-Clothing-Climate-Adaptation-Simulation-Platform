@@ -15,6 +15,20 @@ export const ROLE_LABELS: Record<CandidateRole, string> = {
   base: "Base garment",
 };
 
+export const MODEL_USES: readonly ModelUse[] = ["prediction", "ranking", "aggregate"];
+
+export const USE_LABELS: Record<ModelUse, string> = {
+  prediction: "prediction",
+  ranking: "ranking",
+  aggregate: "aggregate",
+};
+
+export const USE_DESCRIPTIONS: Record<ModelUse, string> = {
+  prediction: "Trusted per-day values (/predict, sweep)",
+  aggregate: "Trusted city x year means served by climate atlases (ADR 0020)",
+  ranking: "Screening and warm start; always followed by physics",
+};
+
 export function acceptedUses(
   model: Pick<SurrogateModel, "accepted" | "accepted_uses">,
 ): ModelUse[] {
@@ -31,7 +45,8 @@ export function isUsableModel(
 ): boolean {
   const uses = acceptedUses(model);
   const allowed =
-    uses.includes(use) || (use === "ranking" && uses.includes("prediction"));
+    uses.includes(use) ||
+    (use !== "prediction" && uses.includes("prediction"));
   return (
     model.status === "completed" && allowed && !model.stale && !model.outdated
   );

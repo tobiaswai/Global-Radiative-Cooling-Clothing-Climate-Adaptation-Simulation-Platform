@@ -63,6 +63,8 @@ class SurrogateDatasetChunk(Base):
     anchor_file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     anchor_file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     weather_payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Stage 20: 1 = metric anchor only; 2 = metrics plus physiology state features.
+    anchor_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
     skipped_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     elapsed_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

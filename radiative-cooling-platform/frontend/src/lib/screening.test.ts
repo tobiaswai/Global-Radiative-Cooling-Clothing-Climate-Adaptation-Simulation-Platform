@@ -36,6 +36,28 @@ const base = {
 };
 
 describe("isUsableModel", () => {
+  it("lets prediction imply aggregate and ranking", () => {
+    const model = {
+      ...base,
+      accepted: true,
+      accepted_uses: ["prediction" as const],
+    };
+    expect(isUsableModel(model, "aggregate")).toBe(true);
+    expect(isUsableModel(model, "ranking")).toBe(true);
+  });
+
+  it("does not upgrade ranking or aggregate-only models", () => {
+    expect(isUsableModel({
+      ...base,
+      accepted: false,
+      accepted_uses: ["aggregate" as const],
+    }, "prediction")).toBe(false);
+    expect(isUsableModel({
+      ...base,
+      accepted: false,
+      accepted_uses: ["ranking" as const],
+    }, "aggregate")).toBe(false);
+  });
   it("allows ranking-only models for screening but not for prediction", () => {
     const model = {
       ...base,

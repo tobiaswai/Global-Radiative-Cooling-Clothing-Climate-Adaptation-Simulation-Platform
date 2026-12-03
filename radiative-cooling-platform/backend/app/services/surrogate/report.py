@@ -43,8 +43,13 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
         f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
         f"{training.minimum_in_domain_share:g}; context radius {_f(report.context_domain_threshold, '.3f')} "
         f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features)",
-        f"- Accepted for: **{uses}** (prediction = trusted interactive values; ranking = screening and "
-        "warm start, always followed by physics)",
+        f"- Aggregate rule: T_air >= {training.aggregate_minimum_air_temperature_c} C; "
+        f"GHI >= {training.aggregate_minimum_solar_radiation_w_m2} W/m² "
+        f"(mode `{training.aggregate_exposure_match_mode}`); factor "
+        f"{training.aggregate_mae_factor:g} x MAE threshold",
+        f"- Feature set: `{report.feature_set}`; target mode: `{report.target_mode}`",
+        f"- Accepted for: **{uses}** (prediction = trusted per-day values; aggregate = trusted Atlas "
+        "city-year means; ranking = screening and warm start, always followed by physics)",
         f"- Verdict (prediction): **{'ACCEPTED' if report.passed else 'REJECTED'}**", "",
         "## Acceptance checks", "",
         "| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | "
@@ -68,6 +73,29 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
                       *_metrics_table(split.in_domain_metrics)]
         if split.ranking:
             lines += ["", "Within-day ranking:", "", *_ranking_table(split.ranking)]
+        if split.aggregate:
+            lines += [
+                "", "City x year x material aggregates (out-of-fold):", "",
+                "| target | basis | units | MAE | bias | max abs error |",
+                "|---|---|---|---|---|---|",
+            ]
+            for aggregate in split.aggregate:
+                lines.append(
+                    f"| {aggregate.target} | {aggregate.basis} | {aggregate.unit_count} | "
+                    f"{aggregate.mae:.4f} | {aggregate.bias:+.4f} | {aggregate.max_abs_error:.4f} |"
+                )
+        if split.error_breakdown:
+            lines += [
+                "", "Error by regime (acceptance-basis rows):", "",
+                "| target | feature | bin | count | share | MAE | bias | p90 abs |",
+                "|---|---|---|---|---|---|---|---|",
+            ]
+            for row in split.error_breakdown:
+                lines.append(
+                    f"| {row.target} | {row.feature} | {row.bin} | {row.count} | "
+                    f"{row.share:.1%} | {row.mae:.4f} | {row.bias:+.4f} | "
+                    f"{row.p90_abs_error:.4f} |"
+                )
         if split.split in GROUP_SPLITS:
             targets = [m.target for m in split.metrics]
             lines += ["", "| held-out group | in-domain share | " + " | ".join(targets) + " |",

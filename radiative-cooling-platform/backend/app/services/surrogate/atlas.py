@@ -37,7 +37,8 @@ from app.services.global_batch_export import heat_stress_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
 from app.services.optimization.variables import candidate_material
-from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
+from app.services.surrogate.anchors import anchor_material, base_parameters
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.dataset_io import file_sha256
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
@@ -121,7 +122,7 @@ async def build_atlas_context(
             simulations += 1  # control run inside prepare_samples
             values = weather_features(sample.interpolator, spec.duration_minutes)
             if anchored:
-                values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+                values.update(anchor_context_values(sample, spec, bundle, anchor))
                 simulations += 1
             violations = sample_domain_violations(bundle, values)
             air, ghi = window_exposure(sample.interpolator, spec.duration_minutes)
@@ -304,6 +305,19 @@ def material_summary(cities: Sequence[AtlasCityPrediction]) -> AtlasMaterialSumm
     )
 
 
+AGGREGATE_RULE_FIELDS = (
+    ("aggregate_minimum_air_temperature_c", "minimum_air_temperature_c"),
+    ("aggregate_minimum_solar_radiation_w_m2", "minimum_solar_radiation_w_m2"),
+    ("aggregate_exposure_match_mode", "exposure_match_mode"),
+)
+
+
+def aggregate_rule_mismatch(bundle: dict, request: AtlasCreate) -> list[str]:
+    training = bundle.get("training") or {}
+    return [atlas_field for model_field, atlas_field in AGGREGATE_RULE_FIELDS
+            if model_field in training and training[model_field] != getattr(request, atlas_field)]
+
+
 def rank_materials(results: Sequence[AtlasMaterialResult]) -> None:
     """Within-city rank by annual mean skin cooling (ranking use, ADR 0016)."""
     valid = [r for r in results if r.cities]
@@ -350,8 +364,13 @@ def query_atlas(
     if note:
         warnings.append(note)
     if not values_trusted:
-        warnings.append("model is not accepted for prediction (or is stale): city values are indicative; only "
-                        "the within-city ranks of the queried materials are supported (ADR 0016). Verify with physics.")
+        warnings.append("model is not accepted for aggregate prediction, is stale, or the year is an unvalidated "
+                        "temporal extrapolation: city values are indicative; only within-city ranks are supported "
+                        "(ADR 0016, ADR 0020). Verify with physics.")
+    mismatched = aggregate_rule_mismatch(bundle, request)
+    if mismatched:
+        warnings.append("aggregate acceptance used different exposure rules ("
+                        + ", ".join(mismatched) + "); the aggregate error may not apply exactly")
     untrained = sorted(set(context["city_id"].astype(str)) - set(bundle.get("training_cities", [])))
     if untrained:
         warnings.append("cities not in the training set (generalisation tested only by leave-one-city): "

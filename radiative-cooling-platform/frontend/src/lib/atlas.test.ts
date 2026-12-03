@@ -8,6 +8,8 @@ import {
   isAtlasCapable,
   toFeatureCollection,
   uniqueLabel,
+  aggregateRuleMismatch,
+  trustsAggregateValues,
 } from "./atlas";
 import type { AtlasCityPrediction } from "@/types/atlas";
 
@@ -80,5 +82,25 @@ describe("atlas helpers", () => {
       { label: "A ", parameters: {} },
       { label: "B", parameters: {} },
     ])).toEqual(["A"]);
+  });
+
+  it("detects aggregate exposure rule mismatches", () => {
+    const request = {
+      minimum_air_temperature_c: 30,
+      minimum_solar_radiation_w_m2: 300,
+      exposure_match_mode: "all" as const,
+    };
+    expect(aggregateRuleMismatch({}, request)).toEqual([]);
+    expect(aggregateRuleMismatch({
+      aggregate_minimum_air_temperature_c: null,
+      aggregate_minimum_solar_radiation_w_m2: 300,
+      aggregate_exposure_match_mode: "any",
+    }, request)).toEqual(["minimum_air_temperature_c", "exposure_match_mode"]);
+  });
+
+  it("trusts aggregate or prediction uses, not ranking only", () => {
+    expect(trustsAggregateValues({ accepted: false, accepted_uses: ["aggregate", "ranking"] })).toBe(true);
+    expect(trustsAggregateValues({ accepted: true, accepted_uses: ["prediction"] })).toBe(true);
+    expect(trustsAggregateValues({ accepted: false, accepted_uses: ["ranking"] })).toBe(false);
   });
 });

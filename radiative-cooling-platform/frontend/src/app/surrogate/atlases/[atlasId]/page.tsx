@@ -17,7 +17,13 @@ import {
   queryAtlas,
   verifyAtlasMaterial,
 } from "@/lib/api-client";
-import { TERMINAL_ATLAS, downloadBlob, duplicateLabels } from "@/lib/atlas";
+import {
+  TERMINAL_ATLAS,
+  aggregateRuleMismatch,
+  describeAggregateRule,
+  downloadBlob,
+  duplicateLabels,
+} from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import type { AtlasDetail, AtlasMaterial, AtlasQueryResponse } from "@/types/atlas";
 import type { SurrogateModelDetail } from "@/types/surrogate";
@@ -133,6 +139,8 @@ export default function AtlasDetailPage() {
   const current = result?.materials[Math.min(shown, result.materials.length - 1)] ?? null;
   const cityName = (id: string | null) => current?.cities.find((c) => c.city_id === id)?.city_name ?? id ?? "—";
   const minimumShare = detail.request.minimum_in_domain_share;
+  const mismatch = aggregateRuleMismatch(model?.training, detail.request);
+  const rule = describeAggregateRule(model?.training);
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -212,6 +220,12 @@ export default function AtlasDetailPage() {
         {ready && model && (
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="mb-5 text-xl font-semibold">Materials</h2>
+            {mismatch.length > 0 && (
+              <p className="mb-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
+                Aggregate acceptance used {rule}; this atlas differs in{" "}
+                <span className="font-mono">{mismatch.join(", ")}</span>. Query results will carry a warning.
+              </p>
+            )}
             <AtlasMaterialEditor variables={model.variables} base={model.base_parameters}
               materials={materials} disabled={busy !== null} onChange={setMaterials} />
             <div className="mt-6 flex flex-wrap gap-3">
@@ -230,8 +244,11 @@ export default function AtlasDetailPage() {
         {result && (
           <>
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}>
-                {result.values_trusted ? "values trusted (prediction use)" : "values indicative (ranking use)"}
+              <span
+                title="ADR 0020: Atlas values are trusted under aggregate or prediction use with temporal validity"
+                className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}
+              >
+                {result.values_trusted ? "values trusted (aggregate use)" : "values indicative (ranking only)"}
               </span>
               <TemporalBadge status={result.temporal_status} />
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
@@ -240,6 +257,10 @@ export default function AtlasDetailPage() {
               </span>
               <span className="text-slate-500">{result.elapsed_ms.toFixed(0)} ms</span>
             </div>
+            <p className="text-xs text-slate-500">
+              Accepted uses: {result.accepted_uses.join(", ") || "none"}.
+              City values are trusted under the aggregate use (ADR 0020).
+            </p>
             {result.warnings.map((w) => (
               <div key={w} className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">{w}</div>
             ))}

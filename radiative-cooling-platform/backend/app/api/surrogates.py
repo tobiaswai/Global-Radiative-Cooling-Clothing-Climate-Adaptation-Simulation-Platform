@@ -1,7 +1,7 @@
 from celery import group
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.cities import get_city
@@ -19,6 +19,7 @@ from app.services.material_resolution import resolve_request_materials
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
+from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.surrogate.jobs import (
     dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
     model_to_response, screening_to_detail, screening_to_response,
@@ -50,12 +51,16 @@ def _resolved(session: Session, spec: SurrogateDatasetCreate) -> SurrogateDatase
     return spec
 
 
-def _chunks_missing_anchors(session: Session, dataset_id: str) -> list[SurrogateDatasetChunk]:
+def _chunks_missing_anchors(session: Session, dataset_id: str, *, include_state: bool = False
+                            ) -> list[SurrogateDatasetChunk]:
+    missing = SurrogateDatasetChunk.anchor_file_path.is_(None)
+    if include_state:
+        missing = or_(missing, func.coalesce(SurrogateDatasetChunk.anchor_format, 0) < ANCHOR_FORMAT_STATE)
     return list(session.scalars(select(SurrogateDatasetChunk).where(
         SurrogateDatasetChunk.dataset_id == dataset_id,
         SurrogateDatasetChunk.status == "completed",
         SurrogateDatasetChunk.file_path.is_not(None),
-        SurrogateDatasetChunk.anchor_file_path.is_(None),
+        missing,
     )).all())
 
 
@@ -137,8 +142,9 @@ def cancel_dataset(dataset_id: str, session: Session = Depends(get_db)):
 
 @router.post("/datasets/{dataset_id}/backfill-anchors", response_model=SurrogateDatasetResponse,
              status_code=status.HTTP_202_ACCEPTED)
-def backfill_anchors(dataset_id: str, session: Session = Depends(get_db)):
-    """Physics anchors for chunks generated before Stage 15 (ADR 0014)."""
+def backfill_anchors(dataset_id: str, include_state: bool = Query(False),
+                     session: Session = Depends(get_db)):
+    """Physics anchors and optional Stage 20 state features."""
     dataset = session.get(SurrogateDataset, dataset_id)
     if dataset is None:
         raise HTTPException(status_code=404, detail="Surrogate dataset not found")
@@ -146,10 +152,11 @@ def backfill_anchors(dataset_id: str, session: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail=f"dataset is {dataset.status}")
     if dataset.model_version != MODEL_VERSION:
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
-    chunks = _chunks_missing_anchors(session, dataset_id)
+    chunks = _chunks_missing_anchors(session, dataset_id, include_state=include_state)
     if chunks:
         try:
-            group(backfill_chunk_anchors_task.s(c.id).set(queue=SURROGATE_QUEUE) for c in chunks).apply_async()
+            group(backfill_chunk_anchors_task.s(c.id, include_state).set(queue=SURROGATE_QUEUE)
+                  for c in chunks).apply_async()
         except Exception as error:  # noqa: BLE001
             raise HTTPException(status_code=503, detail=f"Unable to submit backfill: {error}") from error
     return dataset_to_response(dataset)
@@ -168,10 +175,13 @@ def train_model(training: SurrogateTrainingCreate, session: Session = Depends(ge
     if dataset.model_version != MODEL_VERSION or dataset.parameter_fingerprint != current_fingerprint(spec):
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
     if training.target_mode == ANCHORED:
-        missing = len(_chunks_missing_anchors(session, dataset.id))
+        include_state = training.feature_set == REGIME_FEATURE_SET
+        missing = len(_chunks_missing_anchors(session, dataset.id, include_state=include_state))
         if missing:
+            hint = "?include_state=true" if include_state else ""
+            kind = "state anchors" if include_state else "physics anchors"
             raise HTTPException(status_code=409, detail=(
-                f"{missing} chunk(s) have no physics anchors; POST /datasets/{dataset.id}/backfill-anchors first"))
+                f"{missing} chunk(s) have no {kind}; POST /datasets/{dataset.id}/backfill-anchors{hint} first"))
 
     model = SurrogateModel(
         name=training.name, dataset_id=dataset.id, status="queued",

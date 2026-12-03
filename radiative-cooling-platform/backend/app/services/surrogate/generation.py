@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import get_args
+from typing import Any, get_args
 
 import pandas as pd
 
 from app.core.cities import get_city
 from app.schemas.optimization import EvaluationMetrics, MetricName
-from app.schemas.simulation import MaterialInput
+from app.schemas.simulation import MaterialInput, ScenarioResult
 from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateDatasetEstimate
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.metrics import compute_metrics
-from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_material, anchor_values
+from app.services.surrogate.anchors import (
+    ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, anchor_material,
+    anchor_state_values, anchor_values, uses_anchor_state,
+)
 from app.services.surrogate.features import WEATHER_FEATURES, weather_features
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import simulate_material_with_interpolator
@@ -23,7 +26,7 @@ LABEL_COLUMNS: tuple[str, ...] = get_args(MetricName)
 CONTEXT_COLUMNS: tuple[str, ...] = (
     "city_id", "latitude", "month", "sample_date", "weight_days", "material_index",
 )
-ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS)
+ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS, *ANCHOR_STATE_COLUMNS)
 CANCEL_CHECK_EVERY = 16
 
 
@@ -67,28 +70,48 @@ def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year:
     )
 
 
-def evaluate_material(
+def simulate_and_score(
     sample: PreparedSample, material: MaterialInput, spec: SurrogateDatasetCreate
-) -> EvaluationMetrics:
-    """The single physics evaluation shared by generation, anchors, screening and fallback."""
+) -> tuple[ScenarioResult, EvaluationMetrics]:
     candidate = simulate_material_with_interpolator(
         spec.duration_minutes, spec.output_interval_minutes,
         sample.interpolator, spec.person, material,
     )
-    return compute_metrics(
+    metrics = compute_metrics(
         [(1, sample.control, candidate)],
         skin_threshold_c=spec.skin_threshold_c,
         core_threshold_c=spec.core_threshold_c,
     )
+    return candidate, metrics
+
+
+def evaluate_material(
+    sample: PreparedSample, material: MaterialInput, spec: SurrogateDatasetCreate
+) -> EvaluationMetrics:
+    """The single physics evaluation shared by generation, anchors, screening and fallback."""
+    return simulate_and_score(sample, material, spec)[1]
+
+
+def anchor_context_values(
+    sample: PreparedSample, spec: SurrogateDatasetCreate, bundle: Mapping[str, Any] | str | None,
+    material: MaterialInput | None = None,
+) -> dict[str, float]:
+    result, metrics = simulate_and_score(sample, material or anchor_material(spec), spec)
+    values = anchor_values(metrics)
+    if uses_anchor_state(bundle):
+        values.update(anchor_state_values(result))
+    return values
 
 
 def anchor_record(
     sample: PreparedSample, city_id: str, material: MaterialInput, spec: SurrogateDatasetCreate
 ) -> dict:
+    result, metrics = simulate_and_score(sample, material, spec)
     return {
         "city_id": city_id,
         "sample_date": sample.start_time_local.date().isoformat(),
-        **anchor_values(evaluate_material(sample, material, spec)),
+        **anchor_values(metrics),
+        **anchor_state_values(result),
     }
 
 

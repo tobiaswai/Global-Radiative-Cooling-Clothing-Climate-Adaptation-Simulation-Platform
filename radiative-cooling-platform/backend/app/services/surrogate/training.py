@@ -31,7 +31,10 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
-from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_column
+from app.services.surrogate.anchors import (
+    ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, REGIME_FEATURE_SET, anchor_column,
+)
+from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
 from app.services.surrogate.features import (
@@ -45,6 +48,7 @@ from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
 
 ANCHORED = "anchored_residual"
+DERIVED_FEATURE_SETS = frozenset({"physics_informed", REGIME_FEATURE_SET})
 GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
@@ -63,9 +67,19 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def context_columns(target_mode: str = "absolute") -> list[str]:
+def anchor_columns_for(feature_set: str) -> list[str]:
+    columns = list(ANCHOR_COLUMNS)
+    if feature_set == REGIME_FEATURE_SET:
+        columns += list(ANCHOR_STATE_COLUMNS)
+    return columns
+
+
+def context_columns(target_mode: str = "absolute", feature_set: str = "base") -> list[str]:
     """Day-level context: what the domain box and the context domain cover."""
-    return list(WEATHER_FEATURES) + (list(ANCHOR_COLUMNS) if target_mode == ANCHORED else [])
+    columns = list(WEATHER_FEATURES)
+    if target_mode == ANCHORED:
+        columns += anchor_columns_for(feature_set)
+    return columns
 
 
 def target_maximized(target: str) -> bool:
@@ -77,10 +91,10 @@ def feature_columns_for(
     spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
 ) -> list[str]:
     columns = [*WEATHER_FEATURES, *spec.variable_names]
-    if feature_set == "physics_informed":
+    if feature_set in DERIVED_FEATURE_SETS:
         columns += list(DERIVED_FEATURES)
     if target_mode == ANCHORED:
-        columns += list(ANCHOR_COLUMNS)
+        columns += anchor_columns_for(feature_set)
     return columns
 
 
@@ -95,7 +109,7 @@ def add_feature_set(
     feature_set: str,
     quantities: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    if feature_set == "base":
+    if feature_set not in DERIVED_FEATURE_SETS:
         return frame
     quantities = material_quantity_frame(spec) if quantities is None else quantities
     merged = frame[["material_index"]].merge(quantities, on="material_index", how="left", validate="many_to_one")
@@ -109,15 +123,24 @@ def add_feature_set(
     return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
 
 
-def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None) -> pd.DataFrame:
+def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None,
+                   columns: Sequence[str] = ANCHOR_COLUMNS) -> pd.DataFrame:
     if anchors is None or anchors.empty:
         raise ValueError(
             "dataset has no anchor rows; run POST /api/v1/surrogate/datasets/{id}/backfill-anchors first"
         )
-    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS if c in frame.columns])
+    anchor_columns = list(columns)
+    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS + ANCHOR_STATE_COLUMNS if c in frame.columns])
     keys = list(ANCHOR_KEYS)
-    merged = frame.merge(anchors[keys + list(ANCHOR_COLUMNS)], on=keys, how="left", validate="many_to_one")
-    missing = int(merged[list(ANCHOR_COLUMNS)].isna().any(axis=1).sum())
+    available = [c for c in anchor_columns if c in anchors.columns]
+    missing_columns = sorted(set(anchor_columns) - set(available))
+    if missing_columns:
+        raise ValueError(
+            f"dataset anchor chunks lack state features; POST /datasets/{{id}}/backfill-anchors"
+            "?include_state=true first"
+        )
+    merged = frame.merge(anchors[keys + anchor_columns], on=keys, how="left", validate="many_to_one")
+    missing = int(merged[anchor_columns].isna().any(axis=1).sum())
     if missing:
         raise ValueError(f"{missing} row(s) have no anchor for their (city, sample day); backfill anchors")
     merged.index = frame.index
@@ -341,10 +364,13 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
     if split in ACCEPTANCE_SPLITS:
         rank_mask = in_domain if training.acceptance_basis == "in_domain" else np.ones(len(frame), dtype=bool)
         keys = day_keys(frame)[rank_mask]
+        points = {t: out_of_fold[t][0] for t in targets}
         report["ranking"] = [
             r for t in targets
-            if (r := ranking_metrics(t, keys, observed[t][rank_mask], out_of_fold[t][0][rank_mask])) is not None
+            if (r := ranking_metrics(t, keys, observed[t][rank_mask], points[t][rank_mask])) is not None
         ]
+        report["aggregate"] = aggregate_metrics(frame, targets, observed, points, rank_mask, training)
+        report["error_breakdown"] = error_breakdown(frame, targets, observed, points, rank_mask)
     return SplitReport(**report)
 
 
@@ -368,6 +394,7 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
         share_ok = share >= training.minimum_in_domain_share
         metrics = {m.target: m for m in (report.in_domain_metrics if domain_basis else report.metrics)}
         ranking = {r.target: r for r in report.ranking}
+        aggregate = {a.target: a for a in report.aggregate}
 
         for target in training.targets:
             threshold = _mae_threshold(training, target)
@@ -399,6 +426,19 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
                 regret_threshold=regret_threshold,
                 passed=bool(share_ok and coverage_ok and rank_ok), **common,
             ))
+            agg = aggregate.get(target)
+            aggregate_threshold = training.aggregate_mae_factor * threshold
+            aggregate_ok = (agg is not None and agg.unit_count >= MIN_AGGREGATE_UNITS
+                            and agg.mae <= aggregate_threshold)
+            checks.append(AcceptanceCheck(
+                use="aggregate",
+                mae=None if agg is None else agg.mae,
+                mae_threshold=aggregate_threshold,
+                unit_count=None if agg is None else agg.unit_count,
+                minimum_unit_count=MIN_AGGREGATE_UNITS,
+                passed=bool(share_ok and coverage_ok and aggregate_ok),
+                **common,
+            ))
     return checks
 
 
@@ -412,9 +452,9 @@ def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
 
 
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
-                   target_mode: str = "absolute") -> dict[str, tuple[float, float]]:
+                   target_mode: str = "absolute", feature_set: str = "base") -> dict[str, tuple[float, float]]:
     ranges: dict[str, tuple[float, float]] = {}
-    for column in context_columns(target_mode):
+    for column in context_columns(target_mode, feature_set):
         values = frame[column].dropna()
         if len(values):
             ranges[column] = (float(values.min()), float(values.max()))
@@ -452,10 +492,10 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
     if training.target_mode == ANCHORED:
-        frame = attach_anchors(frame, anchors)
+        frame = attach_anchors(frame, anchors, anchor_columns_for(training.feature_set))
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
     columns = feature_columns_for(spec, training.feature_set, training.target_mode)
-    domain_columns = context_columns(training.target_mode)
+    domain_columns = context_columns(training.target_mode, training.feature_set)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
     offsets = target_offsets(frame, targets, training.target_mode)
@@ -503,7 +543,8 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
-    return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec, training.target_mode),
+    return TrainingOutcome(report, estimators, columns,
+                           feature_ranges(frame, spec, training.target_mode, training.feature_set),
                            training.target_mode, context_domain)
 
 
@@ -529,6 +570,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
         "feature_set": training.feature_set,
+        "anchor_state": training.feature_set == REGIME_FEATURE_SET,
         "target_mode": outcome.target_mode,
         "targets": list(outcome.estimators),
         "estimators": outcome.estimators,

@@ -53,6 +53,7 @@ import type {
   ScreeningDetail,
   ScreeningEstimate,
   SurrogateDataset,
+  SurrogateDatasetDetail,
   SurrogateModel,
   SurrogateModelContext,
   SurrogateModelDetail,
@@ -827,11 +828,18 @@ export const cancelSurrogateDataset = (id: string) =>
     "Unable to cancel",
   );
 
-export const backfillSurrogateAnchors = (id: string) =>
+export const getSurrogateDataset = (id: string) =>
+  getJson<SurrogateDatasetDetail>(
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}`,
+    "Unable to load dataset",
+  );
+
+export const backfillSurrogateAnchors = (id: string, includeState = false) =>
   postJson<SurrogateDataset>(
-    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/backfill-anchors`,
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/backfill-anchors` +
+      (includeState ? "?include_state=true" : ""),
     {},
-    "Unable to start anchor backfill",
+    includeState ? "Unable to start state anchor backfill" : "Unable to start anchor backfill",
   );
 
 export const predictSurrogate = (body: SurrogatePredictRequest) =>

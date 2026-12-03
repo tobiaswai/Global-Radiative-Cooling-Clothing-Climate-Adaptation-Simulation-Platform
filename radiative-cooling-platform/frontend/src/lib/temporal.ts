@@ -23,7 +23,9 @@ export function modelTemporalStatus(
   use: ModelUse = "prediction",
 ): TemporalStatus {
   const uses = model.temporal_validated_uses ?? [];
-  const validated = uses.includes(use) || (use === "ranking" && uses.includes("prediction"));
+  const validated =
+    uses.includes(use) ||
+    (use !== "prediction" && uses.includes("prediction"));
   return temporalStatus(year, model.training_years ?? [], validated);
 }
 

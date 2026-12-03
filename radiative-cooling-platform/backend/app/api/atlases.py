@@ -31,8 +31,8 @@ router = APIRouter(prefix="/api/v1/surrogate/atlases", tags=["surrogate-atlas"])
 SURROGATE_QUEUE = "surrogate"
 
 
-def _temporal(model: SurrogateModel, year: int) -> tuple[str, list[int]]:
-    years, validated = model_temporal(model, "prediction")
+def _temporal(model: SurrogateModel, year: int, use: str = "aggregate") -> tuple[str, list[int]]:
+    years, validated = model_temporal(model, use)
     return temporal_status(year, years, validated), years
 
 
@@ -80,7 +80,7 @@ def _run_query(session: Session, atlas_id: str, items: list[AtlasMaterial]) -> A
     atlas, model, bundle, context = _query_inputs(session, atlas_id)
     request = AtlasCreate.model_validate(atlas.request_json)
     status, years = _temporal(model, request.year)
-    trusted = model_is_usable(model, "prediction") and status != UNVALIDATED
+    trusted = model_is_usable(model, "aggregate") and status != UNVALIDATED
     return query_atlas(
         bundle, context, request, items,
         atlas_id=atlas.id, model_id=model.id, values_trusted=trusted,
