@@ -1,0 +1,16 @@
+{
+  "model_id": "f4a625e3-8e03-4649-abad-35a89ceda61d",
+  "dataset_id": "4bdc24f0-081f-4db7-aa64-1a1caa908cb0",
+  "passed": false,
+  "in_domain_share": 0.9375,
+  "out_of_domain_share": {
+    "anchor_core_exceedance_fraction": 0.020833333333333332,
+    "anchor_core_excess_degree_hours": 0.020833333333333332,
+    "anchor_mean_skin_cooling_c": 0.020833333333333332,
+    "anchor_mean_skin_temperature_c": 0.020833333333333332,
+    "anchor_peak_core_temperature_c": 0.020833333333333332,
+    "anchor_skin_exceedance_fraction": 0.020833333333333332,
+    "anchor_skin_excess_degree_hours": 0.020833333333333332,
+    "context_distance": 0.020833333333333332
+  }
+}

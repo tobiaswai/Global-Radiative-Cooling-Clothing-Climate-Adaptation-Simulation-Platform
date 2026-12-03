@@ -1,0 +1,20 @@
+{
+  "model_id": "a98e5b18-38fe-42bc-a9ac-419870089a91",
+  "dataset_id": "4bdc24f0-081f-4db7-aa64-1a1caa908cb0",
+  "passed": false,
+  "in_domain_share": 0.8958333333333334,
+  "out_of_domain_share": {
+    "air_temperature_max_c": 0.041666666666666664,
+    "air_temperature_mean_c": 0.041666666666666664,
+    "anchor_core_exceedance_fraction": 0.020833333333333332,
+    "anchor_core_excess_degree_hours": 0.020833333333333332,
+    "anchor_mean_skin_cooling_c": 0.020833333333333332,
+    "anchor_mean_skin_temperature_c": 0.041666666666666664,
+    "anchor_peak_core_temperature_c": 0.041666666666666664,
+    "anchor_peak_skin_temperature_c": 0.020833333333333332,
+    "anchor_skin_excess_degree_hours": 0.020833333333333332,
+    "surround_temperature_max_c": 0.020833333333333332,
+    "surround_temperature_mean_c": 0.020833333333333332,
+    "context_distance": 0.0625
+  }
+}
