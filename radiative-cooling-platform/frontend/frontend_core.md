@@ -46,6 +46,7 @@ frontend/src/lib/planck.ts
 frontend/src/lib/relative-time.ts
 frontend/src/lib/robustness.ts
 frontend/src/lib/screening.ts
+frontend/src/lib/temporal.ts
 frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
 frontend/src/lib/use-simulation-job.ts
@@ -4870,6 +4871,56 @@ export function defaultSense(metric: string): "minimize" | "maximize" {
 }
 ```
 
+### File: `frontend/src/lib/temporal.ts`
+```typescript
+import type { ModelUse, SurrogateModel, TemporalStatus } from "@/types/surrogate";
+
+export const TEMPORAL_LABELS: Record<TemporalStatus, string> = {
+  in_training: "training year",
+  validated_extrapolation: "unseen year · leave-one-year validated",
+  unvalidated_extrapolation: "unseen year · not validated",
+};
+
+export const TEMPORAL_TONE: Record<TemporalStatus, string> = {
+  in_training: "bg-emerald-950 text-emerald-300",
+  validated_extrapolation: "bg-cyan-950 text-cyan-300",
+  unvalidated_extrapolation: "bg-amber-950 text-amber-300",
+};
+
+export function temporalStatus(year: number, trainingYears: readonly number[], validated: boolean): TemporalStatus {
+  if (trainingYears.includes(year)) return "in_training";
+  return validated ? "validated_extrapolation" : "unvalidated_extrapolation";
+}
+
+export function modelTemporalStatus(
+  model: Pick<SurrogateModel, "training_years" | "temporal_validated_uses">,
+  year: number,
+  use: ModelUse = "prediction",
+): TemporalStatus {
+  const uses = model.temporal_validated_uses ?? [];
+  const validated = uses.includes(use) || (use === "ranking" && uses.includes("prediction"));
+  return temporalStatus(year, model.training_years ?? [], validated);
+}
+
+export function formatYears(years: readonly number[] | null | undefined): string {
+  const sorted = [...new Set(years ?? [])].sort((a, b) => a - b);
+  if (sorted.length === 0) return "—";
+  const parts: string[] = [];
+  let start = sorted[0];
+  let previous = sorted[0];
+  for (const year of [...sorted.slice(1), Number.NaN]) {
+    if (year === previous + 1) {
+      previous = year;
+      continue;
+    }
+    parts.push(start === previous ? String(start) : `${start}–${previous}`);
+    start = previous = year;
+  }
+  return parts.join(", ");
+}
+
+```
+
 ### File: `frontend/src/lib/time-series.ts`
 ```typescript
 import type { TimeSeriesPoint } from "@/types/simulation";
@@ -5265,7 +5316,7 @@ export const en = {
 ### File: `frontend/src/types/atlas.ts`
 ```typescript
 import type { ExposureMatchMode } from "@/types/global-batch";
-import type { TargetPrediction } from "@/types/surrogate";
+import type { TargetPrediction, TemporalStatus } from "@/types/surrogate";
 
 /** Stage 18 (ADR 0018): surrogate climate atlas. Mirrors the backend atlas schemas. */
 export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -5293,6 +5344,8 @@ export type AtlasEstimate = {
   anchored: boolean;
   context_simulations: number;
   untrained_city_ids: string[];
+  temporal_status: TemporalStatus;
+  training_years: number[];
 };
 
 export type Atlas = {
@@ -5404,6 +5457,8 @@ export type AtlasQueryResponse = {
   prediction_rows: number;
   elapsed_ms: number;
   warnings: string[];
+  temporal_status: TemporalStatus;
+  training_years: number[];
 };
 
 export type AtlasComparisonRow = {
@@ -5431,6 +5486,8 @@ export type AtlasMetricSummary = {
   /** null = reported only, not gated. */
   limit: number | null;
   passed: boolean | null;
+  physics_spread: number | null;
+  rank_gated: boolean | null;
 };
 
 export type AtlasVerificationComparison = {
@@ -7080,6 +7137,7 @@ export type ScreeningStatus =
 export type RankingRule = "point" | "pessimistic";
 export type CandidateRole = "top" | "audit" | "base";
 export type ModelUse = "prediction" | "ranking";
+export type TemporalStatus = "in_training" | "validated_extrapolation" | "unvalidated_extrapolation";
 
 export type SurrogateDataset = {
   id: string;
@@ -7098,6 +7156,7 @@ export type SurrogateDataset = {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  years: number[];
 };
 
 export type SurrogateModel = {
@@ -7119,6 +7178,9 @@ export type SurrogateModel = {
   bundle_format: number | null;
   outdated: boolean;
   target_mode: TargetMode;
+  training_years: number[];
+  temporal_validated_uses: ModelUse[];
+  temporal_mae: Partial<Record<MetricName, number>>;
 };
 
 export type TargetMetrics = {
@@ -7169,6 +7231,8 @@ export type ValidationReport = {
   feature_set: string;
   conformal_margins: Record<string, number>;
   target_mode: TargetMode;
+  training_years: number[];
+  temporal_validation: boolean;
 };
 
 export type SurrogateTrainingCreate = {
@@ -7195,6 +7259,7 @@ export type SurrogateModelDetail = SurrogateModel & {
   base_parameters: Record<string, number>;
   training_cities: string[];
   year: number;
+  years: number[];
   months: number[];
   local_start_hour: number;
   duration_minutes: number;
@@ -7264,6 +7329,7 @@ export type SurrogatePredictResponse = {
   context_simulations: number;
   context_distance: number | null;
   context_distance_threshold: number | null;
+  temporal_status: TemporalStatus | null;
 };
 
 // --- Stage 15 screening (ADR 0015) -----------------------------------------
@@ -7352,6 +7418,7 @@ export type ScreeningResult = {
   weather_payload_sha256: Record<string, string | null>;
   warnings: string[];
   elapsed_seconds: number;
+  temporal_status: TemporalStatus | null;
 };
 
 export type Screening = {

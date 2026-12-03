@@ -114,6 +114,7 @@ backend/app/services/surrogate/registry.py
 backend/app/services/surrogate/report.py
 backend/app/services/surrogate/sampling.py
 backend/app/services/surrogate/screening.py
+backend/app/services/surrogate/temporal.py
 backend/app/services/surrogate/training.py
 backend/app/services/two_node.py
 backend/app/services/weather.py
@@ -327,9 +328,15 @@ from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.worker.atlas_tasks import build_atlas_task
+from app.services.surrogate.temporal import UNVALIDATED, model_temporal, temporal_status
 
 router = APIRouter(prefix="/api/v1/surrogate/atlases", tags=["surrogate-atlas"])
 SURROGATE_QUEUE = "surrogate"
+
+
+def _temporal(model: SurrogateModel, year: int) -> tuple[str, list[int]]:
+    years, validated = model_temporal(model, "prediction")
+    return temporal_status(year, years, validated), years
 
 
 def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, SurrogateModel]:
@@ -374,10 +381,13 @@ def _query_inputs(session: Session, atlas_id: str):
 
 def _run_query(session: Session, atlas_id: str, items: list[AtlasMaterial]) -> AtlasQueryResponse:
     atlas, model, bundle, context = _query_inputs(session, atlas_id)
+    request = AtlasCreate.model_validate(atlas.request_json)
+    status, years = _temporal(model, request.year)
+    trusted = model_is_usable(model, "prediction") and status != UNVALIDATED
     return query_atlas(
-        bundle, context, AtlasCreate.model_validate(atlas.request_json), items,
-        atlas_id=atlas.id, model_id=model.id, values_trusted=model_is_usable(model, "prediction"),
-        accepted_uses=model_accepted_uses(model),
+        bundle, context, request, items,
+        atlas_id=atlas.id, model_id=model.id, values_trusted=trusted,
+        accepted_uses=model_accepted_uses(model), temporal_status=status, training_years=years,
     )
 
 
@@ -387,10 +397,12 @@ def estimate_atlas(request: AtlasCreate, session: Session = Depends(get_db)) -> 
     anchored = model_target_mode(model) == ANCHORED
     samples = request.samples_per_city() * len(request.city_ids)
     training = set(((model.report_json or {}).get("training_cities")) or [])
+    status, years = _temporal(model, request.year)
     return AtlasEstimate(
         city_count=len(request.city_ids), sample_count=samples, anchored=anchored,
         context_simulations=samples * (2 if anchored else 1),
         untrained_city_ids=sorted(set(request.city_ids) - training),
+        temporal_status=status, training_years=years,
     )
 
 
@@ -3168,8 +3180,8 @@ def create_dataset(spec: SurrogateDatasetCreate, session: Session = Depends(get_
     )
     session.add(dataset)
     session.flush()
-    chunks = [SurrogateDatasetChunk(dataset_id=dataset.id, city_id=c, month=m, status="queued")
-              for c, m in spec.chunk_keys()]
+    chunks = [SurrogateDatasetChunk(dataset_id=dataset.id, city_id=c, year=y, month=m, status="queued")
+              for c, y, m in spec.chunk_keys()]
     session.add_all(chunks)
     session.commit()
 
@@ -5358,13 +5370,14 @@ class SurrogateDataset(Base):
 class SurrogateDatasetChunk(Base):
     __tablename__ = "surrogate_dataset_chunks"
     __table_args__ = (
-        UniqueConstraint("dataset_id", "city_id", "month", name="uq_surrogate_chunk"),
+        UniqueConstraint("dataset_id", "city_id", "year", "month", name="uq_surrogate_chunk"),
         Index("ix_surrogate_dataset_chunks_dataset_status", "dataset_id", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     dataset_id: Mapped[str] = mapped_column(ForeignKey("surrogate_datasets.id", ondelete="CASCADE"), nullable=False)
     city_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    year: Mapped[int] = mapped_column(Integer, nullable=False)
     month: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="queued")
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
@@ -5527,7 +5540,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.global_batch import ExposureMatchMode
-from app.schemas.surrogate import TargetPrediction
+from app.schemas.surrogate import TargetPrediction, TemporalStatus
 
 AtlasStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 CitySource = Literal["surrogate", "physics_required"]
@@ -5580,6 +5593,8 @@ class AtlasEstimate(BaseModel):
     anchored: bool
     context_simulations: int
     untrained_city_ids: list[str]
+    temporal_status: TemporalStatus = "in_training"
+    training_years: list[int] = Field(default_factory=list)
 
 
 class AtlasCityContext(BaseModel):
@@ -5708,6 +5723,8 @@ class AtlasQueryResponse(BaseModel):
     prediction_rows: int
     elapsed_ms: float
     warnings: list[str]
+    temporal_status: TemporalStatus = "in_training"
+    training_years: list[int] = Field(default_factory=list)
 
 
 class AtlasVerificationCreate(BaseModel):
@@ -5739,6 +5756,8 @@ class AtlasMetricSummary(BaseModel):
     spearman: float | None
     limit: float | None
     passed: bool | None
+    physics_spread: float | None = None
+    rank_gated: bool | None = None
 
 
 class AtlasVerificationComparison(BaseModel):
@@ -8237,7 +8256,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -8254,7 +8273,8 @@ from app.schemas.simulation import MaterialInput, PersonInput
 DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
 ChunkStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 SurrogateModelStatus = Literal["queued", "training", "completed", "failed"]
-ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season"]
+ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season", "leave_one_year"]
+TemporalStatus = Literal["in_training", "validated_extrapolation", "unvalidated_extrapolation"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
 FeatureSet = Literal["base", "physics_informed"]
@@ -8291,7 +8311,9 @@ DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "mean_core_cooling_c": 0.03,
 }
 
-ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season")
+ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season", "leave_one_year")
+MAX_DATASET_YEARS = 6
+WeatherYear = Annotated[int, Field(ge=1940, le=2100)]
 MIN_MATERIAL_COUNT = 16
 MAX_MATERIAL_COUNT = 4096
 MAX_PREDICTION_MATERIALS = 500
@@ -8307,6 +8329,7 @@ class SurrogateDatasetCreate(BaseModel):
     name: str = Field(default="Surrogate training set", min_length=1, max_length=200)
     city_ids: list[str] = Field(min_length=1, max_length=100)
     year: int = Field(default=2023, ge=1940, le=2100)
+    years: list[WeatherYear] | None = Field(default=None, min_length=1, max_length=MAX_DATASET_YEARS)
     months: list[int] = Field(default_factory=lambda: list(range(1, 13)), min_length=1, max_length=12)
     sample_days_per_month: int = Field(default=3, ge=1, le=10)
     local_start_hour: int = Field(default=12, ge=0, le=23)
@@ -8321,6 +8344,20 @@ class SurrogateDatasetCreate(BaseModel):
     variables: list[DecisionVariable] = Field(min_length=1, max_length=8)
     material_count: int = 512
     seed: int = Field(default=0, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_years(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw = data.get("years")
+        if not raw:
+            return {**data, "years": [int(data.get("year", 2023))]}
+        years = [int(y) for y in raw]
+        if len(set(years)) != len(years):
+            raise ValueError("years must be unique")
+        years.sort()
+        return {**data, "years": years, "year": years[-1]}
 
     @model_validator(mode="after")
     def validate_spec(self) -> "SurrogateDatasetCreate":
@@ -8353,12 +8390,17 @@ class SurrogateDatasetCreate(BaseModel):
     def variable_names(self) -> tuple[str, ...]:
         return tuple(v.name for v in self.variables)
 
-    def chunk_keys(self) -> list[tuple[str, int]]:
-        return [(city, month) for city in self.city_ids for month in self.months]
+    def chunk_keys(self) -> list[tuple[str, int, int]]:
+        return [(city, year, month) for city in self.city_ids for year in self.all_years for month in self.months]
+
+    @property
+    def all_years(self) -> tuple[int, ...]:
+        return tuple(self.years or (self.year,))
 
     def weather_sample_count(self) -> int:
         per_city = sum(
-            min(self.sample_days_per_month, calendar.monthrange(self.year, m)[1]) for m in self.months
+            min(self.sample_days_per_month, calendar.monthrange(year, month)[1])
+            for year in self.all_years for month in self.months
         )
         return per_city * len(self.city_ids)
 
@@ -8375,6 +8417,7 @@ class SurrogateDatasetEstimate(BaseModel):
 class SurrogateDatasetChunkResponse(BaseModel):
     id: str
     city_id: str
+    year: int | None = None
     month: int
     status: ChunkStatus
     attempt: int
@@ -8404,6 +8447,7 @@ class SurrogateDatasetResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
+    years: list[int] = Field(default_factory=list)
 
 
 class SurrogateDatasetDetail(SurrogateDatasetResponse):
@@ -8430,7 +8474,7 @@ class SurrogateTrainingCreate(BaseModel):
     min_samples_leaf: int = Field(default=40, ge=1, le=10000)
     l2_regularization: float = Field(default=0.0, ge=0.0)
     validation_splits: list[ValidationSplit] = Field(
-        default_factory=lambda: ["grouped_kfold", "leave_one_city", "leave_one_season"]
+        default_factory=lambda: ["grouped_kfold", "leave_one_city", "leave_one_season", "leave_one_year"]
     )
     mae_thresholds: dict[str, float] = Field(default_factory=lambda: dict(DEFAULT_MAE_THRESHOLDS))
     minimum_interval_coverage: float = Field(default=0.75, gt=0.0, le=1.0)
@@ -8527,6 +8571,8 @@ class ValidationReport(BaseModel):
     acceptance_basis: str = "all"
     context_domain_columns: list[str] = Field(default_factory=list)
     context_domain_threshold: float | None = None
+    training_years: list[int] = Field(default_factory=list)
+    temporal_validation: bool = False
 
 
 class SurrogateModelResponse(BaseModel):
@@ -8550,6 +8596,9 @@ class SurrogateModelResponse(BaseModel):
     outdated: bool = False
     target_mode: str = "absolute"
     accepted_uses: list[str] = Field(default_factory=list)
+    training_years: list[int] = Field(default_factory=list)
+    temporal_validated_uses: list[str] = Field(default_factory=list)
+    temporal_mae: dict[str, float] = Field(default_factory=dict)
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -8558,6 +8607,7 @@ class SurrogateModelDetail(SurrogateModelResponse):
     base_parameters: dict[str, float]
     training_cities: list[str]
     year: int
+    years: list[int] = Field(default_factory=list)
     months: list[int]
     local_start_hour: int
     duration_minutes: int
@@ -8622,6 +8672,7 @@ class SurrogatePredictResponse(BaseModel):
     context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
     context_distance: float | None = None
     context_distance_threshold: float | None = None
+    temporal_status: TemporalStatus | None = None
 
 # --------------------------------------------------------------------------
 # Stage 15: screening (ADR 0015)
@@ -8731,6 +8782,7 @@ class ScreeningResult(BaseModel):
     weather_payload_sha256: dict[str, str | None]
     warnings: list[str]
     elapsed_seconds: float
+    temporal_status: TemporalStatus | None = None
 
 
 class ScreeningResponse(BaseModel):
@@ -18356,6 +18408,7 @@ from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.weather_interpolation import WeatherInterpolator
+from app.services.surrogate.temporal import IN_TRAINING, temporal_warning
 
 COOLING = "mean_skin_cooling_c"
 CORE = "mean_core_cooling_c"
@@ -18371,6 +18424,7 @@ VERIFY_MAE_FACTOR = 1.5
 VERIFY_MIN_SPEARMAN = 0.8
 VERIFY_RATE_MAE_PP = 10.0
 MIN_SPEARMAN_CITIES = 3
+RANK_SPREAD_FACTOR = 2.0
 
 Progress = Callable[[int, str], None]
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
@@ -18629,6 +18683,7 @@ def rank_materials(results: Sequence[AtlasMaterialResult]) -> None:
 def query_atlas(
     bundle: dict, context: pd.DataFrame, request: AtlasCreate, items: Sequence[AtlasMaterial], *,
     atlas_id: str, model_id: str, values_trusted: bool, accepted_uses: Sequence[str],
+    temporal_status: str = IN_TRAINING, training_years: Sequence[int] = (),
 ) -> AtlasQueryResponse:
     started = perf_counter()
     spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
@@ -18655,6 +18710,9 @@ def query_atlas(
     rank_materials(results)
 
     warnings: list[str] = []
+    note = temporal_warning(temporal_status, request.year, training_years)
+    if note:
+        warnings.append(note)
     if not values_trusted:
         warnings.append("model is not accepted for prediction (or is stale): city values are indicative; only "
                         "the within-city ranks of the queried materials are supported (ADR 0016). Verify with physics.")
@@ -18674,6 +18732,7 @@ def query_atlas(
         values_trusted=values_trusted, accepted_uses=list(accepted_uses),
         minimum_in_domain_share=request.minimum_in_domain_share, materials=results,
         prediction_rows=rows, elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
+        temporal_status=temporal_status, training_years=list(training_years),
     )
 
 
@@ -18806,18 +18865,24 @@ def compare_with_batch(
                                               interval_coverage=None, spearman=None, limit=limit, passed=None))
             continue
         errors = np.asarray([a - p for a, p, _ in data])
+        observed = np.asarray([p for _, p, _ in data])
+        spread = round(float(observed.std()), 6) if len(observed) > 1 else 0.0
         spearman = _spearman([a for a, _, _ in data], [p for _, p, _ in data])
         mae = float(np.mean(np.abs(errors)))
         passed = None
+        rank_gated = None
         if limit is not None:
             passed = mae <= limit
             if metric == METRIC_COOLING:
-                passed = passed and spearman is not None and spearman >= VERIFY_MIN_SPEARMAN
+                rank_gated = len(data) >= MIN_SPEARMAN_CITIES and spread >= RANK_SPREAD_FACTOR * limit
+                if rank_gated:
+                    passed = passed and spearman is not None and spearman >= VERIFY_MIN_SPEARMAN
         metrics.append(AtlasMetricSummary(
             metric=metric, count=len(data), mae=round(mae, 6), bias=round(float(errors.mean()), 6),
             max_abs_error=round(float(np.max(np.abs(errors))), 6),
             interval_coverage=round(float(np.mean([i for _, _, i in data])), 4),
-            spearman=spearman, limit=limit, passed=passed))
+            spearman=spearman, limit=limit, passed=passed,
+            physics_spread=spread, rank_gated=rank_gated))
 
     gated = [m for m in metrics if m.limit is not None]
     overall = None if any(m.count == 0 for m in gated) else all(bool(m.passed) for m in gated)
@@ -18827,6 +18892,11 @@ def compare_with_batch(
     cooling = next(m for m in metrics if m.metric == METRIC_COOLING)
     if cooling.count < MIN_SPEARMAN_CITIES:
         warnings.append(f"city rank agreement needs at least {MIN_SPEARMAN_CITIES} compared cities")
+    elif cooling.rank_gated is False:
+        warnings.append(
+            f"city rank agreement of {METRIC_COOLING} is reported, not gated: physics spread across cities "
+            f"{cooling.physics_spread:.3f} °C < {RANK_SPREAD_FACTOR:g} x MAE limit {cooling.limit:.3f} (ADR 0019)"
+        )
     if not material.cities:
         warnings.append(material.message or "material has no atlas prediction")
     return AtlasVerificationComparison(
@@ -18915,8 +18985,12 @@ def dataset_directory(dataset_id: str) -> Path:
     return surrogate_root() / "datasets" / dataset_id
 
 
-def chunk_path(dataset_id: str, city_id: str, month: int) -> Path:
-    return dataset_directory(dataset_id) / f"part-{city_id}-{month:02d}.parquet"
+def _chunk_stem(city_id: str, month: int, year: int | None) -> str:
+    return f"{city_id}-{month:02d}" if year is None else f"{city_id}-{year}-{month:02d}"
+
+
+def chunk_path(dataset_id: str, city_id: str, month: int, *, year: int | None = None) -> Path:
+    return dataset_directory(dataset_id) / f"part-{_chunk_stem(city_id, month, year)}.parquet"
 
 
 def model_artifact_path(model_id: str) -> Path:
@@ -18955,8 +19029,8 @@ def load_frame(paths: Iterable[str]) -> pd.DataFrame:
         raise ValueError("dataset has no completed chunk files")
     return pd.concat(frames, ignore_index=True)
 
-def anchor_path(dataset_id: str, city_id: str, month: int) -> Path:
-    return dataset_directory(dataset_id) / f"anchors-{city_id}-{month:02d}.parquet"
+def anchor_path(dataset_id: str, city_id: str, month: int, *, year: int | None = None) -> Path:
+    return dataset_directory(dataset_id) / f"anchors-{_chunk_stem(city_id, month, year)}.parquet"
 
 
 def load_optional_frame(paths: Iterable[str], columns: Iterable[str]) -> pd.DataFrame:
@@ -19351,9 +19425,9 @@ def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
     return [*CONTEXT_COLUMNS, *WEATHER_FEATURES, *spec.variable_names, *LABEL_COLUMNS]
 
 
-def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int) -> SampleWindowSpec:
+def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year: int | None = None) -> SampleWindowSpec:
     return SampleWindowSpec(
-        city_id=city_id, year=spec.year, months=(month,),
+        city_id=city_id, year=spec.year if year is None else year, months=(month,),
         sample_days_per_month=spec.sample_days_per_month,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
         output_interval_minutes=spec.output_interval_minutes, person=spec.person,
@@ -19392,9 +19466,10 @@ async def generate_chunk(
     city_id: str,
     month: int,
     *,
+    year: int | None = None,
     should_cancel: Callable[[], bool] = lambda: False,
 ) -> ChunkOutput:
-    preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
+    preparation = await prepare_samples(window_spec(spec, city_id, month, year=year), require_samples=False)
     materials, rejected = sample_materials(spec)
     city = get_city(city_id)
     anchor = anchor_material(spec)
@@ -19433,9 +19508,9 @@ async def generate_chunk(
     )
 
 
-async def generate_anchor_chunk(spec: SurrogateDatasetCreate, city_id: str, month: int) -> AnchorOutput:
+async def generate_anchor_chunk(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year: int | None = None) -> AnchorOutput:
     """Anchors only (backfill of Stage 13/14 datasets). Same samples as generate_chunk."""
-    preparation = await prepare_samples(window_spec(spec, city_id, month), require_samples=False)
+    preparation = await prepare_samples(window_spec(spec, city_id, month, year=year), require_samples=False)
     city = get_city(city_id)
     anchor = anchor_material(spec)
     records = [anchor_record(sample, city.id, anchor, spec) for sample in preparation.samples]
@@ -19508,6 +19583,7 @@ from app.services.surrogate.domain import box_mask, bundle_context_domain
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
+from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 
 PHYSICS_LIMIT_PER_REQUEST = 25
 DOMAIN_TOLERANCE = 1e-9
@@ -19801,6 +19877,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
 async def run_prediction(session: Session, request: SurrogatePredictRequest) -> SurrogatePredictResponse:
     started = perf_counter()
     model = await anyio.to_thread.run_sync(resolve_model, session, request.model_id)
+    training_years, validated = model_temporal(model, "prediction")
     bundle = await anyio.to_thread.run_sync(load_bundle, model.artifact_path, model.artifact_sha256)
     spec = bundle_spec(bundle)
     city = get_city(request.city_id)
@@ -19811,10 +19888,16 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         extra_variables=required_weather_variables(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
-    return await anyio.to_thread.run_sync(lambda: predict_from_weather(
+    response = await anyio.to_thread.run_sync(lambda: predict_from_weather(
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
     ))
+    status = temporal_status(request.sample_date.year, training_years, validated)
+    note = temporal_warning(status, request.sample_date.year, training_years)
+    return response.model_copy(update={
+        "temporal_status": status,
+        "warnings": [*response.warnings, *([note] if note else [])],
+    })
 ```
 
 ### File: `backend/app/services/surrogate/jobs.py`
@@ -19825,6 +19908,7 @@ from __future__ import annotations
 
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    MODEL_USES,
     SUPPORTED_BUNDLE_FORMATS,
     ScreeningCreate,
     ScreeningDetail,
@@ -19842,6 +19926,7 @@ from app.schemas.surrogate import (
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
 from app.services.two_node import MODEL_VERSION
+from app.services.surrogate.temporal import report_training_years, temporal_validation_passed
 
 
 def dataset_to_response(d: SurrogateDataset) -> SurrogateDatasetResponse:
@@ -19853,12 +19938,13 @@ def dataset_to_response(d: SurrogateDataset) -> SurrogateDatasetResponse:
         parameter_fingerprint=d.parameter_fingerprint, context_sha256=d.context_sha256,
         error_message=d.error_message, created_at=d.created_at, updated_at=d.updated_at,
         completed_at=d.completed_at,
+        years=report_training_years(None, d.spec_json),
     )
 
 
 def chunk_to_response(c: SurrogateDatasetChunk) -> SurrogateDatasetChunkResponse:
     return SurrogateDatasetChunkResponse(
-        id=c.id, city_id=c.city_id, month=c.month, status=c.status, attempt=c.attempt,
+        id=c.id, city_id=c.city_id, year=c.year, month=c.month, status=c.status, attempt=c.attempt,
         row_count=c.row_count, skipped_sample_count=len(c.skipped_json or []),
         elapsed_seconds=c.elapsed_seconds, error_message=c.error_message,
         has_anchors=c.anchor_file_path is not None,
@@ -19869,7 +19955,7 @@ def dataset_to_detail(d: SurrogateDataset, chunks: list[SurrogateDatasetChunk]) 
     return SurrogateDatasetDetail(
         **dataset_to_response(d).model_dump(),
         spec=SurrogateDatasetCreate.model_validate(d.spec_json),
-        chunks=[chunk_to_response(c) for c in sorted(chunks, key=lambda c: (c.city_id, c.month))],
+        chunks=[chunk_to_response(c) for c in sorted(chunks, key=lambda c: (c.city_id, c.year or 0, c.month))],
     )
 
 
@@ -19905,6 +19991,14 @@ def headline_mae(report_json: dict | None) -> dict[str, float]:
     return {}
 
 
+def temporal_mae(report_json: dict | None) -> dict[str, float]:
+    for split in (report_json or {}).get("splits", []):
+        if split["split"] == "leave_one_year":
+            metrics = split.get("in_domain_metrics") or split["metrics"]
+            return {m["target"]: m["mae"] for m in metrics}
+    return {}
+
+
 def model_target_mode(m: SurrogateModel) -> str:
     return (m.training_spec_json or {}).get("target_mode", "absolute")
 
@@ -19920,6 +20014,9 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
         target_mode=model_target_mode(m),
         accepted_uses=model_accepted_uses(m),
+        training_years=report_training_years(m.report_json, m.spec_json),
+        temporal_validated_uses=[u for u in MODEL_USES if temporal_validation_passed(m.report_json, u)],
+        temporal_mae=temporal_mae(m.report_json),
     )
 
 
@@ -19933,7 +20030,7 @@ def model_to_detail(m: SurrogateModel) -> SurrogateModelDetail:
         variables=spec.variables,
         base_parameters={n: variable_value(spec.base_material, n) for n in spec.variable_names},
         training_cities=report.training_cities if report else list(spec.city_ids),
-        year=spec.year, months=spec.months,
+        year=spec.year, years=list(spec.all_years), months=spec.months,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
     )
 
@@ -20070,7 +20167,7 @@ from __future__ import annotations
 
 from app.schemas.surrogate import RankingMetrics, SurrogateTrainingCreate, TargetMetrics, ValidationReport
 
-GROUP_SPLITS = ("leave_one_city", "leave_one_season")
+GROUP_SPLITS = ("leave_one_city", "leave_one_season", "leave_one_year")
 
 
 def _f(value: float | None, spec: str = ".4f") -> str:
@@ -20096,10 +20193,14 @@ def _ranking_table(rows: list[RankingMetrics]) -> list[str]:
 def render_validation_report(*, name: str, model_id: str, dataset_id: str | None,
                              report: ValidationReport, training: SurrogateTrainingCreate) -> str:
     uses = ", ".join(report.accepted_uses) or "none"
+    years = ", ".join(str(y) for y in report.training_years) or "—"
+    temporal = ("leave-one-year evaluated (part of acceptance)" if report.temporal_validation
+                else "not evaluated (single year: every other year is an unvalidated extrapolation, ADR 0019)")
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
+        f"- Weather years: {years}; temporal validation: {temporal}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
         f"(nominal coverage {report.nominal_interval_coverage:.0%})",
         f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
@@ -20626,6 +20727,65 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     )
 ```
 
+### File: `backend/app/services/surrogate/temporal.py`
+```python
+"""Temporal validity of surrogate models (Stage 19, ADR 0019)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+IN_TRAINING = "in_training"
+VALIDATED = "validated_extrapolation"
+UNVALIDATED = "unvalidated_extrapolation"
+TEMPORAL_SPLIT = "leave_one_year"
+
+
+def report_training_years(report: Mapping[str, Any] | None, spec: Mapping[str, Any] | None = None) -> list[int]:
+    years = list((report or {}).get("training_years") or [])
+    if not years and spec:
+        years = list(spec.get("years") or ([spec["year"]] if spec.get("year") is not None else []))
+    return sorted({int(y) for y in years})
+
+
+def _temporal_checks_pass(report: Mapping[str, Any], use: str) -> bool:
+    checks = [c for c in report.get("acceptance") or []
+              if c.get("split") == TEMPORAL_SPLIT and c.get("use", "prediction") == use]
+    return bool(checks) and all(bool(c.get("passed")) for c in checks)
+
+
+def temporal_validation_passed(report: Mapping[str, Any] | None, use: str = "prediction") -> bool:
+    if not report or not report.get("temporal_validation"):
+        return False
+    if use == "ranking" and _temporal_checks_pass(report, "prediction"):
+        return True
+    return _temporal_checks_pass(report, use)
+
+
+def model_temporal(model: Any, use: str = "prediction") -> tuple[list[int], bool]:
+    report = getattr(model, "report_json", None) or {}
+    return report_training_years(report, getattr(model, "spec_json", None)), temporal_validation_passed(report, use)
+
+
+def temporal_status(year: int, training_years: Sequence[int], validated: bool) -> str:
+    if int(year) in {int(y) for y in training_years}:
+        return IN_TRAINING
+    return VALIDATED if validated else UNVALIDATED
+
+
+def temporal_warning(status: str, year: int, training_years: Sequence[int]) -> str | None:
+    years = ", ".join(str(y) for y in training_years) or "unknown"
+    if status == VALIDATED:
+        return (f"{year} is not a training year ({years}); temporal transfer is supported by passing "
+                "leave-one-year validation (ADR 0019)")
+    if status == UNVALIDATED:
+        return (f"{year} is not a training year ({years}) and the model has no passing leave-one-year "
+                "validation: values are an unvalidated temporal extrapolation (ADR 0019)")
+    return None
+
+```
+
 ### File: `backend/app/services/surrogate/training.py`
 ```python
 """Training and validation of surrogate models.
@@ -20637,6 +20797,7 @@ Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Sequence
 from time import perf_counter
 
 import numpy as np
@@ -20801,7 +20962,23 @@ def _groups(frame: pd.DataFrame, split: str) -> np.ndarray:
     if split == "leave_one_season":
         return np.asarray([season_label(int(m), float(lat))
                            for m, lat in zip(frame["month"], frame["latitude"])])
+    if split == "leave_one_year":
+        return sample_year_labels(frame)
     raise ValueError(f"unknown split {split}")
+
+
+def sample_year_labels(frame: pd.DataFrame) -> np.ndarray:
+    return frame["sample_date"].astype(str).str.slice(0, 4).to_numpy()
+
+
+def training_years_of(frame: pd.DataFrame) -> list[int]:
+    return sorted({int(year) for year in sample_year_labels(frame)})
+
+
+def effective_validation_splits(frame: pd.DataFrame, requested: Sequence[str]) -> list[str]:
+    """leave-one-year needs at least two weather years; single-year data skip it."""
+    multi_year = len(set(sample_year_labels(frame))) >= 2
+    return [split for split in requested if split != "leave_one_year" or multi_year]
 
 
 def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
@@ -21074,7 +21251,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     offsets = target_offsets(frame, targets, training.target_mode)
 
     splits = [
-        report for split in training.validation_splits
+        report for split in effective_validation_splits(frame, training.validation_splits)
         if (report := cross_validate(frame, features, targets, training, split, offsets, domain_columns)) is not None
     ]
 
@@ -21113,6 +21290,8 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         acceptance_basis=training.acceptance_basis,
         context_domain_columns=[] if context_domain is None else context_domain.columns,
         context_domain_threshold=None if context_domain is None else round(context_domain.threshold, 6),
+        training_years=training_years_of(frame),
+        temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
     return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec, training.target_mode),
                            training.target_mode, context_domain)
@@ -23429,6 +23608,7 @@ from app.services.surrogate.jobs import model_is_usable
 from app.services.optimization.warm_start import build_warm_start, compatibility_issues
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
+from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 
 logger = logging.getLogger(__name__)
 
@@ -23630,6 +23810,7 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
             if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
                 raise ValueError("surrogate model is missing, stale or not accepted for ranking")
             path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
+            years, validated = model_temporal(model, "ranking")
         bundle = load_bundle(path, sha)
         spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
         issues = compatibility_issues(spec, bundle["targets"], request)
@@ -23638,6 +23819,9 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
         if issues:
             raise ValueError("; ".join(issues))
         warm = build_warm_start(request, evaluator, preparation.samples, bundle, model_id)
+        note = temporal_warning(temporal_status(request.year, years, validated), request.year, years)
+        if note:
+            warm.report["warnings"].append(note)
         return warm.population, warm.report
     except (ValueError, SurrogateArtifactError) as error:
         return None, {
@@ -23846,6 +24030,7 @@ from app.services.surrogate.generation import (
 from app.services.surrogate.registry import load_bundle, save_bundle
 from app.services.surrogate.screening import ScreeningInputs, run_screening
 from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
+from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
 
@@ -23861,6 +24046,7 @@ SCREENING_HEARTBEAT_SECONDS = 5.0
 class _Claim:
     dataset_id: str
     city_id: str
+    year: int
     month: int
     spec: SurrogateDatasetCreate | None
     outcome: str  # "run" | "cancelled" | "failed" | "skipped"
@@ -23900,7 +24086,7 @@ def _claim_chunk(chunk_id: str) -> _Claim | None:
         if chunk is None:
             return None
         dataset = session.get(SurrogateDataset, chunk.dataset_id)
-        claim = _Claim(chunk.dataset_id, chunk.city_id, chunk.month, None, "run")
+        claim = _Claim(chunk.dataset_id, chunk.city_id, chunk.year, chunk.month, None, "run")
         if chunk.status in TERMINAL_CHUNK:
             claim.outcome = "skipped"
         elif dataset.status == "cancelled":
@@ -23958,7 +24144,7 @@ def finalize_dataset(dataset_id: str) -> None:
             "context_sha256": dataset.context_sha256, "model_version": dataset.model_version,
             "parameter_fingerprint": dataset.parameter_fingerprint, "row_count": rows,
             "materials_file": "materials.parquet",
-            "chunks": [{"city_id": c.city_id, "month": c.month, "rows": c.row_count,
+            "chunks": [{"city_id": c.city_id, "year": c.year, "month": c.month, "rows": c.row_count,
                         "file": c.file_path, "sha256": c.file_sha256,
                         "anchor_file": c.anchor_file_path, "anchor_sha256": c.anchor_file_sha256,
                         "weather_payload_sha256": c.weather_payload_sha256,
@@ -23988,15 +24174,15 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
     started = perf_counter()
     try:
         output = asyncio.run(generate_chunk(
-            claim.spec, claim.city_id, claim.month,
+            claim.spec, claim.city_id, claim.month, year=claim.year,
             should_cancel=lambda: _dataset_status(claim.dataset_id) == "cancelled",
         ))
         file_path = file_sha = anchor_file = anchor_sha = None
         if not output.frame.empty:
-            path = chunk_path(claim.dataset_id, claim.city_id, claim.month)
+            path = chunk_path(claim.dataset_id, claim.city_id, claim.month, year=claim.year)
             file_sha, file_path = write_frame(output.frame, path), str(path)
         if not output.anchors.empty:
-            apath = anchor_path(claim.dataset_id, claim.city_id, claim.month)
+            apath = anchor_path(claim.dataset_id, claim.city_id, claim.month, year=claim.year)
             anchor_sha, anchor_file = write_frame(output.anchors, apath), str(apath)
     except SurrogateCancelled:
         _update_chunk(chunk_id, status="cancelled", completed_at=utc_now())
@@ -24036,11 +24222,11 @@ def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
             session.commit()
             return {"chunk_id": chunk_id, "status": "stale"}
         spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
-        dataset_id, city_id, month = dataset.id, chunk.city_id, chunk.month
+        dataset_id, city_id, year, month = dataset.id, chunk.city_id, chunk.year, chunk.month
         expected_sha = chunk.weather_payload_sha256
 
     try:
-        output = asyncio.run(generate_anchor_chunk(spec, city_id, month))
+        output = asyncio.run(generate_anchor_chunk(spec, city_id, month, year=year))
     except Exception as error:  # noqa: BLE001
         logger.exception("anchor backfill %s failed", chunk_id)
         if self.request.retries < self.max_retries:
@@ -24052,7 +24238,7 @@ def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
         _update_chunk(chunk_id, error_message="anchor backfill refused: weather payload changed since generation")
         return {"chunk_id": chunk_id, "status": "weather_changed"}
 
-    path = anchor_path(dataset_id, city_id, month)
+    path = anchor_path(dataset_id, city_id, month, year=year)
     sha = write_frame(output.anchors, path)
     _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha)
     _recount_anchors(dataset_id)
@@ -24173,6 +24359,7 @@ def run_screening_task(self, screening_id: str) -> dict:
         request = ScreeningCreate.model_validate(screening.request_json)
         model = session.get(SurrogateModel, request.model_id)
         artifact = None if model is None else (model.artifact_path, model.artifact_sha256, model.id)
+        temporal = model_temporal(model, "ranking") if model is not None else ([], False)
 
     if artifact is None or artifact[0] is None:
         _finish_screening(screening_id, status="failed", stage="failed", error_message="surrogate model unavailable")
@@ -24184,6 +24371,12 @@ def run_screening_task(self, screening_id: str) -> dict:
             ScreeningInputs(request=request, bundle=bundle, model_id=artifact[2]),
             progress=_ScreeningReporter(screening_id),
         ))
+        status = temporal_status(request.year, *temporal)
+        note = temporal_warning(status, request.year, temporal[0])
+        result = result.model_copy(update={
+            "temporal_status": status,
+            "warnings": [*result.warnings, *([note] if note else [])],
+        })
     except SurrogateCancelled:
         _finish_screening(screening_id, status="cancelled", stage="cancelled")
         return {"screening_id": screening_id, "status": "cancelled"}

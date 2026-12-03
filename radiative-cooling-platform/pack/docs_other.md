@@ -22,6 +22,7 @@ backend/docs/decisions/0015-surrogate-screening-and-warm-start.md
 backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md
 backend/docs/decisions/0017-assumption-robustness-studies.md
 backend/docs/decisions/0018-surrogate-climate-atlas.md
+backend/docs/decisions/0019-multi-year-surrogate-and-temporal-validity.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 ```
@@ -405,6 +406,10 @@ ranking uses (ADR 0016). The domain check adds a joint context-distance test (bu
 ## Amendment (Stage 18)
 Global quick-look queries use a precomputed atlas context (ADR 0018); its city values are trusted only
 under the prediction acceptance of ADR 0016 and are verified against global batches by physics.
+
+## Amendment (Stage 19)
+Datasets may span several weather years; leave-one-year is an acceptance split when at least two years
+are present (ADR 0019). Single-year models are valid for other years only as unvalidated extrapolations.
 ```
 
 ### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
@@ -616,6 +621,10 @@ The per-feature box also misses joint extrapolation (ADR 0011 limitation).
 - Ranking metrics are per sample day; aggregated multi-day ranking (screening) is
   verified by physics, not by these metrics.
 - Top-1 regret uses the training material distribution, not the screening one.
+
+## Amendment (Stage 19)
+`leave_one_year` joins `leave_one_city` and `leave_one_season` as an acceptance split with the same
+in-domain basis, thresholds and use-specific checks (ADR 0019).
 ```
 
 ### File: `backend/docs/decisions/0017-assumption-robustness-studies.md`
@@ -703,6 +712,33 @@ model context and the weather day, never on the queried material.
 - Representative-day sampling (3 days/month) as in global batches; no event-level statements.
 - Cities with low in-domain share (e.g. Lhasa) are reported as physics_required, not predicted.
 - Equality with global batches holds for the same year, months, sampling and exposure rules only.
+
+## Amendment (Stage 19)
+- Atlas values require a training-year match or a leave-one-year validated extrapolation.
+- The city Spearman gate applies only when physics spread across compared cities is at least 2 times
+  the MAE limit; otherwise Spearman is reported and marked not gated.
+```
+
+### File: `backend/docs/decisions/0019-multi-year-surrogate-and-temporal-validity.md`
+```markdown
+# ADR 0019: multi-year surrogate training and temporal validity
+
+## Context
+
+Stage 18 used models trained on a single weather year. This could not test temporal transfer, and its city-Spearman gate could judge ranking noise when true city values differed by less than the tolerated error.
+
+## Decision
+
+- Surrogate datasets may contain 1-6 weather years. `year` mirrors the latest year and chunks are keyed by `(city, year, month)`.
+- `leave_one_year` is an acceptance split for datasets with multiple training years.
+- Temporal status is `in_training`, `validated_extrapolation`, or `unvalidated_extrapolation`.
+- Atlas values are untrusted for unvalidated temporal extrapolation. Prediction, screening, and warm start retain physics fallback or verification and add warnings.
+- Atlas verification applies the city Spearman gate only when the physics city spread is at least 2 times the skin-cooling MAE limit.
+
+## Consequences
+
+No physics model or golden fixture changes. Old single-year datasets and chunk files remain loadable.
+
 ```
 
 ### File: `backend/docs/environment-assumptions.md`

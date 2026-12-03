@@ -30,6 +30,16 @@ backend/docs/acceptance/stage-18/atlas-1ea8cb6b-Conventional-like_optics.md
 backend/docs/acceptance/stage-18/atlas-1ea8cb6b-RC_base.md
 backend/docs/acceptance/stage-18/atlas-60d89080-Conventional-like_optics.md
 backend/docs/acceptance/stage-18/atlas-60d89080-RC_base.md
+backend/docs/acceptance/stage-19/README.md
+backend/docs/acceptance/stage-19/atlas-4b140b92-Conventional-like_optics.md
+backend/docs/acceptance/stage-19/atlas-4b140b92-RC_base.md
+backend/docs/acceptance/stage-19/atlas-840f6aaa-Conventional-like_optics.md
+backend/docs/acceptance/stage-19/atlas-840f6aaa-RC_base.md
+backend/docs/acceptance/stage-19/atlas-f88054f8-Conventional-like_optics.md
+backend/docs/acceptance/stage-19/atlas-f88054f8-RC_base.md
+backend/docs/acceptance/stage-19/rescored/README.md
+backend/docs/acceptance/stage-19/temporal-holdout-S16-M4-anchored-base.md
+backend/docs/acceptance/stage-19/temporal-holdout-S19-M5-anchored-physics_informed.md
 backend/docs/acceptance/stage-2/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
@@ -1163,6 +1173,551 @@ Atlas `60d89080-d945-4450-8f6d-26553dabd29f`, batch `6b675e5d-3b61-48e0-8304-88f
 | sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
 | sydney | skin_excess_degree_hours_avoided | 390.9357 | [376.626, 409.010] | 355.2702 | 35.6655 | True |
 
+
+```
+
+### File: `backend/docs/acceptance/stage-19/README.md`
+```markdown
+# Stage 19 acceptance: multi-year surrogate and temporal validity
+
+Physics unchanged: `MODEL_VERSION 0.11.0`, parameter set `6.0.0`.
+
+| # | Experiment | Expected |
+|---|---|---|
+| W0 | migration and tests | green; D1/D2 chunk counts unchanged |
+| W1 | create D4 and D5 | D4 is 16 cities x 2019/2021/2023; D5 is the 2024 hold-out |
+| W2 | train M5 from D4 | `leave_one_year` is present and training years are `[2019, 2021, 2023]` |
+| W3 | evaluate M5 on D2/D5 and M4 on D5 | temporal hold-outs and per-year MAE are recorded |
+| W4 | build M5 atlases for 2022/2023/2024 | 2022/2024 are validated only if leave-one-year acceptance passed |
+| W5 | re-score Stage 18 atlases | old and ADR 0019 verdicts are reported separately |
+| W6 | build M4 for 2024 | atlas is unvalidated and values are indicative |
+
+```
+
+### File: `backend/docs/acceptance/stage-19/atlas-4b140b92-Conventional-like_optics.md`
+```markdown
+# Atlas verification – Conventional-like optics
+
+Atlas `4b140b92-4ccc-4e7a-819a-0db6e4e90d26`, batch `dad18416-b8ea-48bc-9180-c28ca52c81da` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 14 | 0.027902 | -0.025254 | 0.083242 | 1.0 | 0.8022 | 0.034673 | False | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 8.596257 | -8.182886 | 26.1905 | 0.7857 | 0.8212 | 10.573714 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 15.847381 | -15.763331 | 27.6902 | 1.0 | 0.9912 | 58.693057 | None | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 0.312054 | [0.258, 0.372] | 0.3226 | -0.010546 | True |
+| dubai | adaptation_rate_percent | 91.0714 | [81.250, 100.000] | 95.9184 | -4.847 | True |
+| dubai | skin_excess_degree_hours_avoided | 151.3018 | [125.169, 863.278] | 177.8664 | -26.5646 | True |
+| guangzhou | annual_mean_skin_cooling_c | 0.273852 | [0.223, 0.366] | 0.3132 | -0.039348 | True |
+| guangzhou | adaptation_rate_percent | 91.129 | [65.323, 91.129] | 100.0 | -8.871 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 136.8529 | [63.067, 555.985] | 144.6498 | -7.7969 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 47.6936 | [3.146, 268.822] | 47.0212 | 0.6724 | True |
+| singapore | annual_mean_skin_cooling_c | 0.32016 | [0.301, 0.382] | 0.3422 | -0.02204 | True |
+| singapore | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 239.2589 | [188.803, 917.716] | 254.2605 | -15.0016 | True |
+| delhi | annual_mean_skin_cooling_c | 0.280278 | [0.214, 0.365] | 0.3196 | -0.039322 | True |
+| delhi | adaptation_rate_percent | 84.375 | [63.021, 94.792] | 95.7265 | -11.3515 | True |
+| delhi | skin_excess_degree_hours_avoided | 155.3155 | [106.996, 730.210] | 181.5648 | -26.2493 | True |
+| riyadh | annual_mean_skin_cooling_c | 0.234388 | [0.088, 0.283] | 0.242 | -0.007612 | True |
+| riyadh | adaptation_rate_percent | 68.0 | [31.556, 77.333] | 65.1064 | 2.8936 | True |
+| riyadh | skin_excess_degree_hours_avoided | 119.166 | [49.717, 604.864] | 142.2314 | -23.0654 | True |
+| cairo | annual_mean_skin_cooling_c | 0.311612 | [0.235, 0.369] | 0.323 | -0.011388 | True |
+| cairo | adaptation_rate_percent | 86.2745 | [73.203, 92.811] | 92.8105 | -6.536 | True |
+| cairo | skin_excess_degree_hours_avoided | 125.0819 | [78.794, 665.196] | 141.219 | -16.1371 | True |
+| lagos | annual_mean_skin_cooling_c | 0.31976 | [0.279, 0.386] | 0.3398 | -0.02004 | True |
+| lagos | adaptation_rate_percent | 100.0 | [82.099, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 195.2312 | [124.808, 842.544] | 222.9214 | -27.6902 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 70.1051 | [28.956, 497.597] | 74.7495 | -4.6444 | True |
+| phoenix | annual_mean_skin_cooling_c | 0.28273 | [0.168, 0.331] | 0.2697 | 0.01303 | True |
+| phoenix | adaptation_rate_percent | 79.2208 | [39.610, 85.714] | 87.3563 | -8.1355 | True |
+| phoenix | skin_excess_degree_hours_avoided | 125.8779 | [64.435, 637.974] | 142.4313 | -16.5534 | True |
+| houston | annual_mean_skin_cooling_c | 0.304093 | [0.269, 0.384] | 0.324 | -0.019907 | True |
+| houston | adaptation_rate_percent | 100.0 | [74.390, 100.000] | 100.0 | 0.0 | True |
+| houston | skin_excess_degree_hours_avoided | 119.6907 | [67.075, 564.876] | 125.1493 | -5.4586 | True |
+| mexico-city | annual_mean_skin_cooling_c | 0.239008 | [0.078, 0.292] | 0.2335 | 0.005508 | True |
+| mexico-city | adaptation_rate_percent | 60.7843 | [0.000, 80.392] | 80.3922 | -19.6079 | True |
+| mexico-city | skin_excess_degree_hours_avoided | 79.9145 | [38.592, 653.136] | 91.4322 | -11.5177 | True |
+| manaus | annual_mean_skin_cooling_c | 0.323988 | [0.292, 0.381] | 0.3356 | -0.011612 | True |
+| manaus | adaptation_rate_percent | 100.0 | [95.868, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 210.3555 | [169.272, 1007.522] | 232.4558 | -22.1003 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 0.224158 | [0.107, 0.325] | 0.3074 | -0.083242 | True |
+| sao-paulo | adaptation_rate_percent | 50.0 | [0.000, 100.000] | 76.1905 | -26.1905 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 100.4077 | [46.966, 541.557] | 111.6604 | -11.2527 | True |
+| darwin | annual_mean_skin_cooling_c | 0.27925 | [0.220, 0.366] | 0.3225 | -0.04325 | True |
+| darwin | adaptation_rate_percent | 89.7959 | [69.048, 100.000] | 96.7105 | -6.9146 | True |
+| darwin | skin_excess_degree_hours_avoided | 202.0938 | [133.488, 957.374] | 228.9493 | -26.8555 | True |
+| sydney | annual_mean_skin_cooling_c | 0.283115 | [0.208, 0.385] | 0.3469 | -0.063785 | True |
+| sydney | adaptation_rate_percent | 75.0 | [50.000, 100.000] | 100.0 | -25.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 91.6562 | [41.693, 391.199] | 103.6542 | -11.998 | True |
+
+- city rank agreement of annual_mean_skin_cooling_c is reported, not gated: physics spread across cities 0.035 °C < 2 x MAE limit 0.075 (ADR 0019)
+
+```
+
+### File: `backend/docs/acceptance/stage-19/atlas-4b140b92-RC_base.md`
+```markdown
+# Atlas verification – RC base
+
+Atlas `4b140b92-4ccc-4e7a-819a-0db6e4e90d26`, batch `e7dee29f-2d38-46dc-85fe-0356b3437937` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 14 | 0.033629 | 0.033225 | 0.130322 | 0.9286 | 0.978 | 0.19843 | True | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 0.0 | 0.0 | 0.0 | 1.0 | None | 0.0 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 15.346406 | 9.441331 | 40.5537 | 0.6875 | 0.9882 | 206.422907 | None | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 1.39481 | [1.340, 1.432] | 1.3843 | 0.01051 | True |
+| dubai | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| dubai | skin_excess_degree_hours_avoided | 866.4586 | [840.770, 899.043] | 873.3961 | -6.9375 | True |
+| guangzhou | annual_mean_skin_cooling_c | 1.277787 | [1.220, 1.292] | 1.2329 | 0.044887 | True |
+| guangzhou | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 558.9734 | [541.143, 578.996] | 549.8247 | 9.1487 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 270.3029 | [258.857, 272.942] | 229.7492 | 40.5537 | True |
+| singapore | annual_mean_skin_cooling_c | 1.440074 | [1.380, 1.448] | 1.4167 | 0.023374 | True |
+| singapore | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 926.9352 | [904.501, 958.056] | 916.4132 | 10.522 | True |
+| delhi | annual_mean_skin_cooling_c | 1.244264 | [1.184, 1.270] | 1.2165 | 0.027764 | True |
+| delhi | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| delhi | skin_excess_degree_hours_avoided | 734.5383 | [713.049, 754.416] | 745.452 | -10.9137 | True |
+| riyadh | annual_mean_skin_cooling_c | 1.017749 | [0.925, 1.038] | 0.9639 | 0.053849 | True |
+| riyadh | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| riyadh | skin_excess_degree_hours_avoided | 609.8455 | [583.312, 626.144] | 602.6584 | 7.1871 | True |
+| cairo | annual_mean_skin_cooling_c | 1.332046 | [1.262, 1.363] | 1.3161 | 0.015946 | True |
+| cairo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| cairo | skin_excess_degree_hours_avoided | 663.9586 | [645.107, 687.559] | 663.893 | 0.0656 | True |
+| lagos | annual_mean_skin_cooling_c | 1.509635 | [1.438, 1.525] | 1.488 | 0.021635 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 851.9393 | [827.581, 879.808] | 841.2419 | 10.6974 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 490.5429 | [471.398, 513.186] | 496.2617 | -5.7188 | True |
+| phoenix | annual_mean_skin_cooling_c | 1.304676 | [1.223, 1.345] | 1.3075 | -0.002824 | True |
+| phoenix | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| phoenix | skin_excess_degree_hours_avoided | 644.756 | [617.013, 660.036] | 665.6257 | -20.8697 | True |
+| houston | annual_mean_skin_cooling_c | 1.58084 | [1.505, 1.604] | 1.5616 | 0.01924 | True |
+| houston | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| houston | skin_excess_degree_hours_avoided | 569.7686 | [552.368, 586.897] | 531.1961 | 38.5725 | True |
+| mexico-city | annual_mean_skin_cooling_c | 1.064622 | [0.939, 1.065] | 0.9343 | 0.130322 | True |
+| mexico-city | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| mexico-city | skin_excess_degree_hours_avoided | 656.7708 | [629.021, 678.384] | 659.5717 | -2.8009 | True |
+| manaus | annual_mean_skin_cooling_c | 1.551871 | [1.495, 1.581] | 1.5488 | 0.003071 | True |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 1012.2792 | [990.903, 1049.828] | 984.8899 | 27.3893 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 1.058291 | [0.977, 1.076] | 1.0076 | 0.050691 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 544.5045 | [525.447, 561.058] | 525.493 | 19.0115 | True |
+| darwin | annual_mean_skin_cooling_c | 1.437074 | [1.356, 1.460] | 1.4254 | 0.011674 | True |
+| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| darwin | skin_excess_degree_hours_avoided | 972.1701 | [940.854, 1000.607] | 949.768 | 22.4021 | True |
+| sydney | annual_mean_skin_cooling_c | 1.268312 | [1.183, 1.278] | 1.2133 | 0.055012 | True |
+| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 391.8339 | [380.283, 403.238] | 379.0819 | 12.752 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-19/atlas-840f6aaa-Conventional-like_optics.md`
+```markdown
+# Atlas verification – Conventional-like optics
+
+Atlas `840f6aaa-b76d-4b03-9ff0-a77df21f8d36`, batch `d797f4fc-dda5-46d8-8db9-fa1a43109cc5` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 14 | 0.025762 | -0.017026 | 0.049704 | 1.0 | 0.9077 | 0.065318 | False | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 7.478771 | -3.737271 | 26.1905 | 0.7857 | 0.5679 | 25.070401 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 19.962931 | -19.962931 | 34.4311 | 1.0 | 0.9529 | 58.739612 | None | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 0.255313 | [0.193, 0.329] | 0.2704 | -0.015087 | True |
+| dubai | adaptation_rate_percent | 81.3084 | [71.495, 85.981] | 87.1795 | -5.8711 | True |
+| dubai | skin_excess_degree_hours_avoided | 126.7213 | [78.437, 787.019] | 154.1109 | -27.3896 | True |
+| guangzhou | annual_mean_skin_cooling_c | 0.278796 | [0.221, 0.370] | 0.3285 | -0.049704 | True |
+| guangzhou | adaptation_rate_percent | 81.4815 | [62.963, 100.000] | 100.0 | -18.5185 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 127.3815 | [72.365, 586.960] | 145.6384 | -18.2569 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 38.684 | [1.236, 226.064] | 46.3137 | -7.6297 | True |
+| singapore | annual_mean_skin_cooling_c | 0.311228 | [0.296, 0.380] | 0.3387 | -0.027472 | True |
+| singapore | adaptation_rate_percent | 100.0 | [90.984, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 226.9135 | [184.987, 944.495] | 245.6931 | -18.7796 | True |
+| delhi | annual_mean_skin_cooling_c | 0.276195 | [0.204, 0.354] | 0.2981 | -0.021905 | True |
+| delhi | adaptation_rate_percent | 84.456 | [68.394, 94.819] | 85.2941 | -0.8381 | True |
+| delhi | skin_excess_degree_hours_avoided | 137.7151 | [78.820, 727.206] | 161.1005 | -23.3854 | True |
+| riyadh | annual_mean_skin_cooling_c | 0.228134 | [0.071, 0.300] | 0.269 | -0.040866 | True |
+| riyadh | adaptation_rate_percent | 73.1959 | [15.979, 73.196] | 78.3505 | -5.1546 | True |
+| riyadh | skin_excess_degree_hours_avoided | 106.2443 | [32.781, 575.441] | 140.6754 | -34.4311 | True |
+| cairo | annual_mean_skin_cooling_c | 0.289587 | [0.205, 0.334] | 0.2785 | 0.011087 | True |
+| cairo | adaptation_rate_percent | 72.6776 | [72.678, 83.607] | 79.2746 | -6.597 | True |
+| cairo | skin_excess_degree_hours_avoided | 134.6654 | [87.226, 668.457] | 144.6731 | -10.0077 | True |
+| lagos | annual_mean_skin_cooling_c | 0.326261 | [0.293, 0.401] | 0.3537 | -0.027439 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 219.3078 | [163.015, 871.034] | 240.6254 | -21.3176 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 76.5051 | [27.174, 406.636] | 82.5556 | -6.0505 | True |
+| phoenix | annual_mean_skin_cooling_c | 0.255809 | [0.168, 0.320] | 0.2722 | -0.016391 | True |
+| phoenix | adaptation_rate_percent | 80.5195 | [53.896, 80.519] | 83.6957 | -3.1762 | True |
+| phoenix | skin_excess_degree_hours_avoided | 116.2246 | [70.502, 608.938] | 136.4602 | -20.2356 | True |
+| houston | annual_mean_skin_cooling_c | 0.302249 | [0.251, 0.370] | 0.3216 | -0.019351 | True |
+| houston | adaptation_rate_percent | 91.0714 | [82.143, 100.000] | 100.0 | -8.9286 | True |
+| houston | skin_excess_degree_hours_avoided | 126.0872 | [69.597, 593.797] | 155.4242 | -29.337 | True |
+| mexico-city | annual_mean_skin_cooling_c | 0.126717 | [0.043, 0.201] | 0.0828 | 0.043917 | True |
+| mexico-city | adaptation_rate_percent | 0.0 | [0.000, 100.000] | 0.0 | 0.0 | True |
+| mexico-city | skin_excess_degree_hours_avoided | 64.2924 | [25.757, 588.373] | 70.625 | -6.3326 | True |
+| manaus | annual_mean_skin_cooling_c | 0.30858 | [0.283, 0.378] | 0.3336 | -0.02502 | True |
+| manaus | adaptation_rate_percent | 100.0 | [94.505, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 203.9098 | [157.181, 933.563] | 227.7673 | -23.8575 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 0.327398 | [0.257, 0.391] | 0.3559 | -0.028502 | True |
+| sao-paulo | adaptation_rate_percent | 80.7692 | [80.769, 100.000] | 100.0 | -19.2308 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 112.5368 | [67.323, 600.695] | 129.0811 | -16.5443 | True |
+| darwin | annual_mean_skin_cooling_c | 0.28062 | [0.201, 0.355] | 0.3084 | -0.02778 | True |
+| darwin | adaptation_rate_percent | 79.9342 | [66.118, 93.421] | 90.1316 | -10.1974 | True |
+| darwin | skin_excess_degree_hours_avoided | 187.0526 | [118.202, 921.984] | 221.0785 | -34.0259 | True |
+| sydney | annual_mean_skin_cooling_c | 0.289052 | [0.166, 0.360] | 0.2829 | 0.006152 | True |
+| sydney | adaptation_rate_percent | 100.0 | [47.619, 100.000] | 73.8095 | 26.1905 | True |
+| sydney | skin_excess_degree_hours_avoided | 63.2015 | [23.726, 356.239] | 85.0274 | -21.8259 | True |
+
+- city rank agreement of annual_mean_skin_cooling_c is reported, not gated: physics spread across cities 0.065 °C < 2 x MAE limit 0.075 (ADR 0019)
+
+```
+
+### File: `backend/docs/acceptance/stage-19/atlas-840f6aaa-RC_base.md`
+```markdown
+# Atlas verification – RC base
+
+Atlas `840f6aaa-b76d-4b03-9ff0-a77df21f8d36`, batch `8ad351c6-c486-4bf8-966a-72fd3e50a009` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 14 | 0.033957 | 0.03054 | 0.103859 | 0.8571 | 0.9604 | 0.184944 | True | 0.07500000000000001 | True |
+| adaptation_rate_percent | 14 | 0.0 | 0.0 | 0.0 | 1.0 | None | 0.0 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 12.149056 | 7.074606 | 24.9298 | 0.6875 | 0.9794 | 204.438707 | None | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 1.300587 | [1.229, 1.332] | 1.2785 | 0.022087 | True |
+| dubai | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| dubai | skin_excess_degree_hours_avoided | 796.988 | [768.884, 821.784] | 800.2994 | -3.3114 | True |
+| guangzhou | annual_mean_skin_cooling_c | 1.225109 | [1.166, 1.234] | 1.1886 | 0.036509 | True |
+| guangzhou | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 596.637 | [576.578, 612.477] | 571.7072 | 24.9298 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 227.3913 | [219.012, 232.994] | 203.143 | 24.2483 | True |
+| singapore | annual_mean_skin_cooling_c | 1.462606 | [1.404, 1.472] | 1.4409 | 0.021706 | True |
+| singapore | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 954.2267 | [932.596, 985.334] | 943.1964 | 11.0303 | True |
+| delhi | annual_mean_skin_cooling_c | 1.278021 | [1.214, 1.303] | 1.2515 | 0.026521 | True |
+| delhi | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| delhi | skin_excess_degree_hours_avoided | 734.0562 | [711.875, 754.896] | 711.69 | 22.3662 | True |
+| riyadh | annual_mean_skin_cooling_c | 1.02799 | [0.922, 1.041] | 0.972 | 0.05599 | True |
+| riyadh | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| riyadh | skin_excess_degree_hours_avoided | 583.4962 | [555.440, 597.061] | 574.1418 | 9.3544 | True |
+| cairo | annual_mean_skin_cooling_c | 1.274177 | [1.194, 1.295] | 1.1867 | 0.087477 | True |
+| cairo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| cairo | skin_excess_degree_hours_avoided | 670.049 | [649.308, 690.724] | 654.7877 | 15.2613 | True |
+| lagos | annual_mean_skin_cooling_c | 1.543781 | [1.474, 1.562] | 1.5358 | 0.007981 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 874.825 | [857.123, 907.594] | 869.7352 | 5.0898 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 406.2206 | [389.231, 416.958] | 405.3368 | 0.8838 | True |
+| phoenix | annual_mean_skin_cooling_c | 1.237888 | [1.153, 1.274] | 1.2192 | 0.018688 | True |
+| phoenix | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| phoenix | skin_excess_degree_hours_avoided | 616.478 | [588.575, 633.765] | 629.0413 | -12.5633 | True |
+| houston | annual_mean_skin_cooling_c | 1.441777 | [1.377, 1.465] | 1.4657 | -0.023923 | True |
+| houston | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| houston | skin_excess_degree_hours_avoided | 600.8505 | [581.314, 615.959] | 601.0226 | -0.1721 | True |
+| mexico-city | annual_mean_skin_cooling_c | 0.949559 | [0.844, 0.950] | 0.8457 | 0.103859 | True |
+| mexico-city | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| mexico-city | skin_excess_degree_hours_avoided | 588.7605 | [565.641, 608.185] | 591.2191 | -2.4586 | True |
+| manaus | annual_mean_skin_cooling_c | 1.49113 | [1.443, 1.523] | 1.4893 | 0.00183 | True |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 940.9769 | [919.933, 972.317] | 932.264 | 8.7129 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 1.349288 | [1.280, 1.370] | 1.3166 | 0.032688 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 602.623 | [586.315, 623.660] | 582.9745 | 19.6485 | True |
+| darwin | annual_mean_skin_cooling_c | 1.371184 | [1.288, 1.396] | 1.341 | 0.030184 | True |
+| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| darwin | skin_excess_degree_hours_avoided | 932.9493 | [906.604, 964.533] | 920.6853 | 12.264 | True |
+| sydney | annual_mean_skin_cooling_c | 1.270862 | [1.162, 1.281] | 1.2649 | 0.005962 | True |
+| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 357.8095 | [344.260, 367.663] | 379.8997 | -22.0902 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-19/atlas-f88054f8-Conventional-like_optics.md`
+```markdown
+# Atlas verification – Conventional-like optics
+
+Atlas `f88054f8-5241-4cf3-b749-3d426a2ca4a5`, batch `7a3c8bf3-37c7-474e-8232-3339f1f58f09` (running). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 2 | 0.014894 | -0.014894 | 0.017953 | 1.0 | None | 0.0037 | False | 0.07500000000000001 | True |
+| adaptation_rate_percent | 2 | 4.27385 | -4.27385 | 6.993 | 1.0 | None | 1.81425 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 2 | 10.88965 | -10.10645 | 20.9961 | 1.0 | None | 16.4746 | None | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 0.290866 | [0.198, 0.347] | 0.3027 | -0.011834 | True |
+| dubai | adaptation_rate_percent | 87.1245 | [60.515, 91.416] | 88.6792 | -1.5547 | True |
+| dubai | skin_excess_degree_hours_avoided | 165.7641 | [121.547, 810.386] | 186.7602 | -20.9961 | True |
+| guangzhou | annual_mean_skin_cooling_c | 0.292147 | [0.249, 0.369] | 0.3101 | -0.017953 | True |
+| guangzhou | adaptation_rate_percent | 85.3147 | [78.322, 92.308] | 92.3077 | -6.993 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 154.5942 | [96.131, 590.259] | 153.811 | 0.7832 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | physics city is running |
+| lhasa | adaptation_rate_percent | None | — | None | None | physics city is running |
+| lhasa | skin_excess_degree_hours_avoided | 36.7363 | [3.663, 264.889] | None | None | physics city is running |
+| singapore | annual_mean_skin_cooling_c | 0.298509 | [0.249, 0.385] | None | None | physics city is running |
+| singapore | adaptation_rate_percent | 100.0 | [72.807, 100.000] | None | None | physics city is running |
+| singapore | skin_excess_degree_hours_avoided | 213.8194 | [126.010, 800.604] | None | None | physics city is running |
+| delhi | annual_mean_skin_cooling_c | 0.298887 | [0.215, 0.358] | None | None | physics city is queued |
+| delhi | adaptation_rate_percent | 88.587 | [77.717, 94.565] | None | None | physics city is queued |
+| delhi | skin_excess_degree_hours_avoided | 155.6791 | [104.826, 713.186] | None | None | physics city is queued |
+| riyadh | annual_mean_skin_cooling_c | 0.232903 | [0.079, 0.287] | None | None | physics city is queued |
+| riyadh | adaptation_rate_percent | 68.0412 | [21.134, 73.196] | None | None | physics city is queued |
+| riyadh | skin_excess_degree_hours_avoided | 119.1962 | [39.700, 541.188] | None | None | physics city is queued |
+| cairo | annual_mean_skin_cooling_c | 0.275734 | [0.168, 0.332] | None | None | physics city is queued |
+| cairo | adaptation_rate_percent | 76.3006 | [46.821, 82.081] | None | None | physics city is queued |
+| cairo | skin_excess_degree_hours_avoided | 134.138 | [82.094, 588.837] | None | None | physics city is queued |
+| lagos | annual_mean_skin_cooling_c | 0.267871 | [0.239, 0.345] | None | None | physics city is queued |
+| lagos | adaptation_rate_percent | 74.6835 | [74.683, 100.000] | None | None | physics city is queued |
+| lagos | skin_excess_degree_hours_avoided | 202.3302 | [146.996, 806.963] | None | None | physics city is queued |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | physics city is queued |
+| nairobi | adaptation_rate_percent | None | — | None | None | physics city is queued |
+| nairobi | skin_excess_degree_hours_avoided | 76.5345 | [27.453, 476.667] | None | None | physics city is queued |
+| phoenix | annual_mean_skin_cooling_c | 0.276691 | [0.182, 0.338] | None | None | physics city is queued |
+| phoenix | adaptation_rate_percent | 77.5956 | [61.202, 83.607] | None | None | physics city is queued |
+| phoenix | skin_excess_degree_hours_avoided | 114.1854 | [68.563, 698.798] | None | None | physics city is queued |
+| houston | annual_mean_skin_cooling_c | 0.294027 | [0.240, 0.366] | None | None | physics city is queued |
+| houston | adaptation_rate_percent | 83.7398 | [83.740, 100.000] | None | None | physics city is queued |
+| houston | skin_excess_degree_hours_avoided | 120.7477 | [71.634, 625.582] | None | None | physics city is queued |
+| mexico-city | annual_mean_skin_cooling_c | None | — | None | None | physics city is queued |
+| mexico-city | adaptation_rate_percent | None | — | None | None | physics city is queued |
+| mexico-city | skin_excess_degree_hours_avoided | 75.2912 | [43.181, 662.670] | None | None | physics city is queued |
+| manaus | annual_mean_skin_cooling_c | 0.318622 | [0.287, 0.379] | None | None | physics city is queued |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | None | None | physics city is queued |
+| manaus | skin_excess_degree_hours_avoided | 211.979 | [160.841, 968.959] | None | None | physics city is queued |
+| sao-paulo | annual_mean_skin_cooling_c | 0.219867 | [0.120, 0.333] | None | None | physics city is queued |
+| sao-paulo | adaptation_rate_percent | 65.5172 | [0.000, 100.000] | None | None | physics city is queued |
+| sao-paulo | skin_excess_degree_hours_avoided | 96.6863 | [45.755, 479.845] | None | None | physics city is queued |
+| darwin | annual_mean_skin_cooling_c | 0.27322 | [0.212, 0.357] | None | None | physics city is queued |
+| darwin | adaptation_rate_percent | 85.1449 | [66.667, 92.391] | None | None | physics city is queued |
+| darwin | skin_excess_degree_hours_avoided | 184.9738 | [125.252, 946.261] | None | None | physics city is queued |
+| sydney | annual_mean_skin_cooling_c | 0.326035 | [0.185, 0.355] | None | None | physics city is queued |
+| sydney | adaptation_rate_percent | 100.0 | [50.000, 100.000] | None | None | physics city is queued |
+| sydney | skin_excess_degree_hours_avoided | 68.8415 | [24.909, 366.577] | None | None | physics city is queued |
+
+- verification batch is running; comparison is provisional
+- city rank agreement needs at least 3 compared cities
+
+```
+
+### File: `backend/docs/acceptance/stage-19/atlas-f88054f8-RC_base.md`
+```markdown
+# Atlas verification – RC base
+
+Atlas `f88054f8-5241-4cf3-b749-3d426a2ca4a5`, batch `ae09635b-c59c-4dfc-b466-6b6d7fc255af` (completed). Verdict: **PASSED**
+
+| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |
+|---|---|---|---|---|---|---|---|---|---|---|
+| annual_mean_skin_cooling_c | 13 | 0.034686 | 0.023307 | 0.0686 | 0.9231 | 0.9505 | 0.167106 | True | 0.07500000000000001 | True |
+| adaptation_rate_percent | 13 | 0.0 | 0.0 | 0.0 | 1.0 | None | 0.0 | None | 10.0 | True |
+| skin_excess_degree_hours_avoided | 16 | 10.04175 | 4.529262 | 21.7594 | 0.875 | 0.9882 | 196.654945 | None | None | None |
+
+| city | metric | atlas | interval | physics | error | compared |
+|---|---|---|---|---|---|---|
+| dubai | annual_mean_skin_cooling_c | 1.247753 | [1.178, 1.279] | 1.2739 | -0.026147 | True |
+| dubai | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| dubai | skin_excess_degree_hours_avoided | 811.8131 | [787.545, 839.621] | 808.2673 | 3.5458 | True |
+| guangzhou | annual_mean_skin_cooling_c | 1.290941 | [1.231, 1.309] | 1.2595 | 0.031441 | True |
+| guangzhou | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| guangzhou | skin_excess_degree_hours_avoided | 594.5434 | [574.916, 613.783] | 572.784 | 21.7594 | True |
+| lhasa | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| lhasa | skin_excess_degree_hours_avoided | 263.4661 | [252.231, 273.807] | 245.2219 | 18.2442 | True |
+| singapore | annual_mean_skin_cooling_c | 1.330334 | [1.266, 1.346] | 1.3041 | 0.026234 | True |
+| singapore | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| singapore | skin_excess_degree_hours_avoided | 813.7628 | [792.623, 838.779] | 799.3054 | 14.4574 | True |
+| delhi | annual_mean_skin_cooling_c | 1.299381 | [1.231, 1.321] | 1.3285 | -0.029119 | True |
+| delhi | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| delhi | skin_excess_degree_hours_avoided | 718.6811 | [695.267, 736.366] | 735.2327 | -16.5516 | True |
+| riyadh | annual_mean_skin_cooling_c | 0.995747 | [0.904, 1.013] | 0.9342 | 0.061547 | True |
+| riyadh | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| riyadh | skin_excess_degree_hours_avoided | 549.8268 | [522.846, 561.471] | 539.0211 | 10.8057 | True |
+| cairo | annual_mean_skin_cooling_c | 1.153933 | [1.059, 1.168] | 1.0965 | 0.057433 | True |
+| cairo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| cairo | skin_excess_degree_hours_avoided | 594.6249 | [576.086, 606.191] | 584.1528 | 10.4721 | True |
+| lagos | annual_mean_skin_cooling_c | 1.337819 | [1.276, 1.349] | 1.3189 | 0.018919 | True |
+| lagos | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| lagos | skin_excess_degree_hours_avoided | 811.6203 | [794.878, 842.065] | 805.664 | 5.9563 | True |
+| nairobi | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| nairobi | skin_excess_degree_hours_avoided | 474.1813 | [454.629, 493.264] | 475.3666 | -1.1853 | True |
+| phoenix | annual_mean_skin_cooling_c | 1.366591 | [1.279, 1.405] | 1.3235 | 0.043091 | True |
+| phoenix | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| phoenix | skin_excess_degree_hours_avoided | 703.091 | [676.990, 723.679] | 697.499 | 5.592 | True |
+| houston | annual_mean_skin_cooling_c | 1.533685 | [1.463, 1.560] | 1.5263 | 0.007385 | True |
+| houston | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| houston | skin_excess_degree_hours_avoided | 628.2749 | [614.459, 648.655] | 624.2476 | 4.0273 | True |
+| mexico-city | annual_mean_skin_cooling_c | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| mexico-city | adaptation_rate_percent | None | — | None | None | no atlas value (no eligible in-domain day, or target not modelled) |
+| mexico-city | skin_excess_degree_hours_avoided | 657.151 | [632.762, 683.498] | 666.7636 | -9.6126 | True |
+| manaus | annual_mean_skin_cooling_c | 1.545347 | [1.491, 1.573] | 1.5423 | 0.003047 | True |
+| manaus | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| manaus | skin_excess_degree_hours_avoided | 974.103 | [949.634, 1009.830] | 967.6597 | 6.4433 | True |
+| sao-paulo | annual_mean_skin_cooling_c | 1.11576 | [1.033, 1.119] | 1.0565 | 0.05926 | True |
+| sao-paulo | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sao-paulo | skin_excess_degree_hours_avoided | 482.844 | [466.845, 497.368] | 478.5458 | 4.2982 | True |
+| darwin | annual_mean_skin_cooling_c | 1.390505 | [1.321, 1.412] | 1.4092 | -0.018695 | True |
+| darwin | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| darwin | skin_excess_degree_hours_avoided | 954.1091 | [930.655, 989.585] | 970.8595 | -16.7504 | True |
+| sydney | annual_mean_skin_cooling_c | 1.2634 | [1.173, 1.278] | 1.1948 | 0.0686 | True |
+| sydney | adaptation_rate_percent | 100.0 | [100.000, 100.000] | 100.0 | 0.0 | True |
+| sydney | skin_excess_degree_hours_avoided | 366.2366 | [353.502, 379.672] | 355.2702 | 10.9664 | True |
+
+
+```
+
+### File: `backend/docs/acceptance/stage-19/rescored/README.md`
+```markdown
+# Stage 18 verifications re-scored under ADR 0019
+
+Same physics batches; only the city rank gate differs.
+
+| atlas | material | n | MAE | limit | Spearman | physics spread | rank gated | Stage 18 | ADR 0019 |
+|---|---|---|---|---|---|---|---|---|---|
+| 60d89080 | RC base | 13 | 0.044259 | 0.07500000000000001 | 0.989 | 0.167106 | True | PASSED | PASSED |
+| 60d89080 | Conventional-like optics | 13 | 0.031172 | 0.07500000000000001 | 0.3791 | 0.029997 | False | FAILED | PASSED |
+| 1ea8cb6b | RC base | 14 | 0.058193 | 0.07500000000000001 | 0.9429 | 0.184944 | True | PASSED | PASSED |
+| 1ea8cb6b | Conventional-like optics | 14 | 0.021555 | 0.07500000000000001 | 0.9341 | 0.065318 | False | PASSED | PASSED |
+
+```
+
+### File: `backend/docs/acceptance/stage-19/temporal-holdout-S16-M4-anchored-base.md`
+```markdown
+# Temporal hold-out – S16-M4-anchored-base on 2024
+
+Training years: 2023; hold-out years: 2024.
+
+Model `a98e5b18-38fe-42bc-a9ac-419870089a91` (feature set `base`, target mode `anchored_residual`), dataset `4bdc24f0-081f-4db7-aa64-1a1caa908cb0`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.1029 | 0.0750 | 0.1937 | 0.9815 | 0.806 | NO |
+| mean_core_cooling_c | 3072 | 0.0193 | 0.0450 | 0.0291 | 0.9911 | 0.867 | yes |
+| skin_excess_degree_hours | 3072 | 0.0706 | 0.1500 | 0.1018 | 0.9975 | 0.897 | yes |
+| peak_core_temperature_c | 3072 | 0.0394 | 0.0750 | 0.0612 | 0.9971 | 0.879 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0755 | 0.0750 | 0.1101 | 0.9909 | 0.823 | NO |
+| mean_core_cooling_c | 2752 | 0.0192 | 0.0450 | 0.0288 | 0.9911 | 0.865 | yes |
+| skin_excess_degree_hours | 2752 | 0.0714 | 0.1500 | 0.1019 | 0.9971 | 0.891 | yes |
+| peak_core_temperature_c | 2752 | 0.0399 | 0.0750 | 0.0620 | 0.9964 | 0.882 | yes |
+
+## Within-day ranking (in-domain rows)
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 43 | 0.993 | 0.0068 | 0.0241 |
+| mean_core_cooling_c | 43 | 0.992 | 0.0055 | 0.0202 |
+| skin_excess_degree_hours | 40 | 0.993 | 0.0066 | 0.0293 |
+| peak_core_temperature_c | 43 | 0.989 | 0.0055 | 0.0179 |
+
+**Verdict: FAILED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 4.17% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_core_excess_degree_hours | 2.08% |
+| anchor_mean_skin_cooling_c | 2.08% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_peak_skin_temperature_c | 2.08% |
+| anchor_skin_excess_degree_hours | 2.08% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| context_distance (joint, radius 1.989) | 6.25% |
+
+```
+
+### File: `backend/docs/acceptance/stage-19/temporal-holdout-S19-M5-anchored-physics_informed.md`
+```markdown
+# Temporal hold-out – S19-M5-anchored-physics_informed on 2024
+
+Training years: 2019, 2021, 2023; hold-out years: 2024.
+
+Model `f4a625e3-8e03-4649-abad-35a89ceda61d` (feature set `physics_informed`, target mode `anchored_residual`), dataset `4bdc24f0-081f-4db7-aa64-1a1caa908cb0`, 3072 rows, 2880 in-domain (93.8%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0922 | 0.0750 | 0.1622 | 0.9870 | 0.777 | NO |
+| mean_core_cooling_c | 3072 | 0.0202 | 0.0450 | 0.0303 | 0.9903 | 0.835 | yes |
+| skin_excess_degree_hours | 3072 | 0.0751 | 0.1500 | 0.1042 | 0.9974 | 0.834 | yes |
+| peak_core_temperature_c | 3072 | 0.0442 | 0.0750 | 0.0710 | 0.9962 | 0.851 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2880 | 0.0901 | 0.0750 | 0.1608 | 0.9864 | 0.779 | NO |
+| mean_core_cooling_c | 2880 | 0.0200 | 0.0450 | 0.0299 | 0.9901 | 0.833 | yes |
+| skin_excess_degree_hours | 2880 | 0.0736 | 0.1500 | 0.1015 | 0.9971 | 0.831 | yes |
+| peak_core_temperature_c | 2880 | 0.0440 | 0.0750 | 0.0710 | 0.9952 | 0.850 | yes |
+
+## Within-day ranking (in-domain rows)
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 45 | 0.993 | 0.0028 | 0.0083 |
+| mean_core_cooling_c | 45 | 0.993 | 0.0049 | 0.0158 |
+| skin_excess_degree_hours | 40 | 0.992 | 0.0086 | 0.0288 |
+| peak_core_temperature_c | 45 | 0.989 | 0.0059 | 0.0223 |
+
+**Verdict: FAILED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_core_excess_degree_hours | 2.08% |
+| anchor_mean_skin_cooling_c | 2.08% |
+| anchor_mean_skin_temperature_c | 2.08% |
+| anchor_peak_core_temperature_c | 2.08% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| anchor_skin_excess_degree_hours | 2.08% |
+| context_distance (joint, radius 1.844) | 2.08% |
 
 ```
 

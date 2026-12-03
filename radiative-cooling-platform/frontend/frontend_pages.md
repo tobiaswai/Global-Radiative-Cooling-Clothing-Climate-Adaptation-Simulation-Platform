@@ -47,6 +47,7 @@ frontend/src/components/global/lease-badge.tsx
 frontend/src/components/optimization/convergence-chart.tsx
 frontend/src/components/optimization/requirement-map-chart.tsx
 frontend/src/components/robustness/cross-evaluation-chart.tsx
+frontend/src/components/surrogate/temporal-badge.tsx
 ```
 
 ---
@@ -5570,6 +5571,11 @@ function InitializationPanel({
           ? `Surrogate start: ${report.surrogate_members} of ${report.population_size} initial members proposed by model ${report.model_id?.slice(0, 8)} from ${report.valid_candidates} valid candidates (${report.in_domain_samples} in-domain sample day(s)); ${report.lhs_members} Latin hypercube.`
           : "Latin hypercube. A surrogate start was requested but not used; see the interpretation warnings."}
       </p>
+      {report.warnings.length > 0 && (
+        <ul className="mt-3 list-inside list-disc space-y-1 text-amber-200">
+          {report.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
       {predicted && (
         <table className="mt-4 w-full max-w-2xl text-left">
           <thead className="border-b border-slate-700 text-slate-400">
@@ -8426,6 +8432,7 @@ import { useEffect, useState } from "react";
 import { AtlasMaterialEditor } from "@/components/atlas/atlas-material-editor";
 import { AtlasResultsTable } from "@/components/atlas/atlas-results-table";
 import { AtlasVerificationPanel } from "@/components/atlas/atlas-verification-panel";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   cancelAtlas,
   exportAtlasQuery,
@@ -8650,6 +8657,7 @@ export default function AtlasDetailPage() {
               <span className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}>
                 {result.values_trusted ? "values trusted (prediction use)" : "values indicative (ranking use)"}
               </span>
+              <TemporalBadge status={result.temporal_status} />
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                 {result.prediction_rows.toLocaleString()} surrogate rows
@@ -8749,6 +8757,8 @@ import { SelectField } from "@/components/forms/select-field";
 import { createAtlas, estimateAtlas, getCities, getSurrogateModel, listSurrogateModels } from "@/lib/api-client";
 import { isAtlasCapable, predictsValues } from "@/lib/atlas";
 import { acceptedUses } from "@/lib/screening";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
+import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import type { AtlasCreate, AtlasEstimate } from "@/types/atlas";
 import type { ExposureMatchMode } from "@/types/global-batch";
 import type { City } from "@/types/simulation";
@@ -8926,7 +8936,7 @@ function NewAtlasContent() {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
             </label>
             <NumberField label="Weather year" value={request.year} min={1940} max={2100}
-              hint={request.year === detail.year ? "Training year" : `Model trained on ${detail.year}; temporal extrapolation`}
+              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year)]} · trained on ${formatYears(detail.training_years)}`}
               onChange={(v) => update("year", v)} />
             <NumberField label="Start month" value={request.start_month} min={1} max={12}
               onChange={(v) => update("start_month", v)} />
@@ -9012,6 +9022,14 @@ function NewAtlasContent() {
                   Not in the training set (spatial extrapolation): {currentEstimate.data.untrained_city_ids.join(", ")}
                 </p>
               )}
+              <div className="mt-3 flex items-center gap-3 text-sm">
+                <TemporalBadge status={currentEstimate.data.temporal_status} />
+                {currentEstimate.data.temporal_status === "unvalidated_extrapolation" && (
+                  <span className="text-amber-300">
+                    City values will be indicative (ADR 0019); only within-city ranks of materials are supported.
+                  </span>
+                )}
+              </div>
             </>
           ) : currentEstimate?.error ? (
             <p className="text-sm text-amber-300">{currentEstimate.error}</p>
@@ -9170,6 +9188,7 @@ import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { isAtlasCapable } from "@/lib/atlas";
 import { acceptedUses, isUsableModel } from "@/lib/screening";
+import { formatYears } from "@/lib/temporal";
 import type { MetricName } from "@/types/optimization";
 import type {
   FeatureSet,
@@ -9348,6 +9367,7 @@ export default function SurrogatePage() {
             <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-5 py-3">Name</th>
+                <th className="px-5 py-3">Years</th>
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3">Chunks</th>
                 <th className="px-5 py-3">Anchors</th>
@@ -9372,6 +9392,7 @@ export default function SurrogatePage() {
                         {d.id.slice(0, 8)}
                       </p>
                     </td>
+                    <td className="px-5 py-3 font-mono text-xs">{formatYears(d.years)}</td>
                     <td className="px-5 py-3">
                       {d.status}
                       {d.error_message && (
@@ -9469,6 +9490,7 @@ export default function SurrogatePage() {
                 <th className="px-5 py-3">Name</th>
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3">Target</th>
+                <th className="px-5 py-3">Years</th>
                 <th className="px-5 py-3">Leave-one-city MAE</th>
                 <th className="px-5 py-3">Created</th>
                 <th className="px-5 py-3" />
@@ -9503,10 +9525,28 @@ export default function SurrogatePage() {
                   <td className="px-5 py-3 text-xs">
                     {TARGET_MODE_LABELS[m.target_mode] ?? m.target_mode}
                   </td>
+                  <td className="px-5 py-3 text-xs">
+                    <span className="font-mono">{formatYears(m.training_years)}</span>
+                    {m.temporal_validated_uses?.length > 0 ? (
+                      <span className="ml-2 rounded-full bg-emerald-950 px-2 py-0.5 text-emerald-300">
+                        LOYO: {m.temporal_validated_uses.join("+")}
+                      </span>
+                    ) : (
+                      <span className="ml-2 rounded-full bg-slate-800 px-2 py-0.5 text-slate-400">
+                        {m.training_years?.length < 2 ? "single year" : "temporal checks failed"}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-5 py-3 text-xs text-slate-300">
                     {Object.entries(m.headline_mae).map(([t, v]) => (
                       <p key={t}>
                         {METRIC_LABELS[t as MetricName] ?? t}:{" "}
+                        <span className="font-mono">{v?.toFixed(4)}</span>
+                      </p>
+                    ))}
+                    {Object.entries(m.temporal_mae ?? {}).map(([t, v]) => (
+                      <p key={`loyo-${t}`} className="text-slate-500">
+                        LOYO {METRIC_LABELS[t as MetricName] ?? t}:{" "}
                         <span className="font-mono">{v?.toFixed(4)}</span>
                       </p>
                     ))}
@@ -9601,6 +9641,7 @@ import { cancelScreening, getScreening } from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { ROLE_LABELS, TERMINAL_SCREENING, simulationBudget } from "@/lib/screening";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type {
   CandidateRole, ScreeningCandidate, ScreeningDetail, ScreeningResult, ScreeningTargetError,
@@ -9741,6 +9782,7 @@ function Summary({ result }: { result: ScreeningResult }) {
   ];
   return (
     <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="md:col-span-2 lg:col-span-4"><TemporalBadge status={result.temporal_status} /></div>
       {cards.map(([label, value]) => (
         <div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">{label}</p>
@@ -9914,6 +9956,7 @@ import {
 } from "@/lib/api-client";
 import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import type { DecisionVariable, MetricConstraint, MetricName, ObjectiveName, Sense } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -10106,7 +10149,7 @@ function NewScreeningContent() {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
             </label>
             <NumberField label="Weather year" value={request.year} min={1940} max={2100}
-              hint={request.year === detail.year ? "Training year" : `Model trained on ${detail.year}; temporal extrapolation`}
+              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year, "ranking")]} · trained on ${formatYears(detail.training_years)}`}
               onChange={(v) => update("year", v)} />
             <NumberField label="Sample days / month" value={request.sample_days_per_month} min={1} max={10}
               onChange={(v) => update("sample_days_per_month", v)} />
@@ -10384,6 +10427,7 @@ import {
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -10804,6 +10848,7 @@ function SweepContent() {
                 <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                   source: {point.source}
                 </span>
+                <TemporalBadge status={current?.temporal_status} />
                 {current?.context_distance != null &&
                   current.context_distance_threshold != null && (
                     <span
@@ -11336,7 +11381,7 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
               <th className="px-3 py-2">Metric</th><th className="px-3 py-2">n</th>
               <th className="px-3 py-2">MAE</th><th className="px-3 py-2">Bias</th>
               <th className="px-3 py-2">Max |error|</th><th className="px-3 py-2">Coverage</th>
-              <th className="px-3 py-2">Spearman</th><th className="px-3 py-2">Limit</th>
+              <th className="px-3 py-2">Spearman</th><th className="px-3 py-2">Spread</th><th className="px-3 py-2">Limit</th>
               <th className="px-3 py-2">Pass</th>
             </tr>
           </thead>
@@ -11351,7 +11396,11 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
                 <td className="px-3 py-2 font-mono">
                   {m.interval_coverage === null ? "—" : `${(m.interval_coverage * 100).toFixed(0)} %`}
                 </td>
-                <td className="px-3 py-2 font-mono">{formatNumber(m.spearman, 2)}</td>
+                <td className="px-3 py-2 font-mono">
+                  {formatNumber(m.spearman, 2)}
+                  {m.rank_gated === false && <span className="ml-1 text-xs text-slate-500">(not gated)</span>}
+                </td>
+                <td className="px-3 py-2 font-mono">{formatNumber(m.physics_spread, 3)}</td>
                 <td className="px-3 py-2 font-mono">{m.limit === null ? "reported" : formatNumber(m.limit, 3)}</td>
                 <td className={`px-3 py-2 ${m.passed === false ? "text-red-300" : m.passed ? "text-emerald-300" : "text-slate-500"}`}>
                   {m.passed === null ? "—" : m.passed ? "yes" : "no"}
@@ -12655,5 +12704,24 @@ export function CrossEvaluationChart({ cross }: { cross: CrossEvaluation }) {
     </div>
   );
 }
+```
+
+### File: `frontend/src/components/surrogate/temporal-badge.tsx`
+```tsx
+import { TEMPORAL_LABELS, TEMPORAL_TONE } from "@/lib/temporal";
+import type { TemporalStatus } from "@/types/surrogate";
+
+export function TemporalBadge({ status }: { status: TemporalStatus | null | undefined }) {
+  if (!status) return null;
+  return (
+    <span
+      title="ADR 0019: requested weather year vs the model's training years"
+      className={`rounded-full px-2.5 py-1 text-xs ${TEMPORAL_TONE[status]}`}
+    >
+      {TEMPORAL_LABELS[status]}
+    </span>
+  );
+}
+
 ```
 
