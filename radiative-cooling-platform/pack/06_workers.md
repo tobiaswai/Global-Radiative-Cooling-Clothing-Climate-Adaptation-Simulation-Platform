@@ -652,6 +652,7 @@ from app.services.surrogate.registry import load_bundle, save_bundle
 from app.services.surrogate.screening import ScreeningInputs, run_screening
 from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
 from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
+from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
 
@@ -823,6 +824,7 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
         simulation_count=output.simulation_count, file_path=file_path, file_sha256=file_sha,
         anchor_file_path=anchor_file, anchor_file_sha256=anchor_sha,
         weather_payload_sha256=output.weather_payload_sha256, skipped_json=output.skipped,
+        anchor_format=ANCHOR_FORMAT_STATE if anchor_file else None,
         elapsed_seconds=round(perf_counter() - started, 3), completed_at=utc_now(),
     )
     finalize_dataset(claim.dataset_id)
@@ -831,11 +833,14 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
 
 @celery_app.task(bind=True, name="surrogate.backfill_anchors", acks_late=True,
                  reject_on_worker_lost=True, max_retries=2)
-def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
-    """Add the physics anchors to a chunk generated before Stage 15 (ADR 0014)."""
+def backfill_chunk_anchors_task(self, chunk_id: str, include_state: bool = False) -> dict:
+    """Add physics anchors and optional Stage 20 state features."""
     with SessionLocal() as session:
         chunk = session.get(SurrogateDatasetChunk, chunk_id)
-        if chunk is None or chunk.status != "completed" or chunk.file_path is None or chunk.anchor_file_path:
+        if chunk is None or chunk.status != "completed" or chunk.file_path is None:
+            return {"chunk_id": chunk_id, "status": "skipped"}
+        has_state = (chunk.anchor_format or 0) >= ANCHOR_FORMAT_STATE
+        if chunk.anchor_file_path and (has_state or not include_state):
             return {"chunk_id": chunk_id, "status": "skipped"}
         dataset = session.get(SurrogateDataset, chunk.dataset_id)
         if dataset.model_version != MODEL_VERSION:
@@ -861,7 +866,8 @@ def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
 
     path = anchor_path(dataset_id, city_id, month, year=year)
     sha = write_frame(output.anchors, path)
-    _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha)
+    _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha,
+                  anchor_format=ANCHOR_FORMAT_STATE)
     _recount_anchors(dataset_id)
     return {"chunk_id": chunk_id, "status": "completed", "anchors": len(output.anchors)}
 
@@ -889,6 +895,7 @@ def train_surrogate_task(self, model_id: str) -> dict:
         )).all()
         files = [c.file_path for c in chunks]
         anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
+        state_missing = sum(1 for c in chunks if (c.anchor_format or 0) < ANCHOR_FORMAT_STATE)
         simulations = sum(c.simulation_count for c in chunks)
         seconds = sum(c.elapsed_seconds or 0.0 for c in chunks)
         dataset_id, fingerprint = model.dataset_id, model.parameter_fingerprint
@@ -907,6 +914,9 @@ def train_surrogate_task(self, model_id: str) -> dict:
         return fail("dataset is stale: physics or parameters changed since generation")
     if training.target_mode == ANCHORED and len(anchor_files) < len(files):
         return fail(f"{len(files) - len(anchor_files)} chunk(s) have no anchors; run backfill-anchors first")
+    if training.feature_set == REGIME_FEATURE_SET and state_missing:
+        return fail(f"{state_missing} chunk(s) have no anchor state features; "
+                    "run backfill-anchors?include_state=true first")
 
     try:
         frame = load_frame(files)

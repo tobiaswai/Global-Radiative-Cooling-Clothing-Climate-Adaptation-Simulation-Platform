@@ -23,6 +23,7 @@ backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md
 backend/docs/decisions/0017-assumption-robustness-studies.md
 backend/docs/decisions/0018-surrogate-climate-atlas.md
 backend/docs/decisions/0019-multi-year-surrogate-and-temporal-validity.md
+backend/docs/decisions/0020-regime-aware-surrogate-and-aggregate-acceptance.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 ```
@@ -738,6 +739,21 @@ Stage 18 used models trained on a single weather year. This could not test tempo
 ## Consequences
 
 No physics model or golden fixture changes. Old single-year datasets and chunk files remain loadable.
+
+```
+
+### File: `backend/docs/decisions/0020-regime-aware-surrogate-and-aggregate-acceptance.md`
+```markdown
+# ADR 0020: anchor state features; aggregate acceptance; error attribution
+
+## Frontend (Stage 20)
+
+- The training form offers `regime_informed` only with anchored residual targets and exposes the four `aggregate_*` options. Defaults mirror the backend and are checked by `test_frontend_mirrors.py`.
+- Dataset chunk panels show `anchor_format` and poll after `backfill-anchors?include_state=true` until format 2 is complete.
+- Model badges show `aggregate`, `prediction`, and `ranking`; uses implied by prediction are outlined.
+- The model detail page renders acceptance by use, per-day versus aggregate error, aggregate tables, and regime error breakdowns.
+- Atlas creation prefills the model's aggregate exposure rules and warns when the selected atlas rules differ.
+- Atlas query values are presented as trusted under aggregate use plus temporal validity.
 
 ```
 

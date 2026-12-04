@@ -28,6 +28,7 @@ frontend/src/app/simulations/weather/page.tsx
 frontend/src/app/surrogate/atlases/[atlasId]/page.tsx
 frontend/src/app/surrogate/atlases/new/page.tsx
 frontend/src/app/surrogate/atlases/page.tsx
+frontend/src/app/surrogate/models/[modelId]/page.tsx
 frontend/src/app/surrogate/page.tsx
 frontend/src/app/surrogate/screenings/[screeningId]/page.tsx
 frontend/src/app/surrogate/screenings/new/page.tsx
@@ -47,7 +48,10 @@ frontend/src/components/global/lease-badge.tsx
 frontend/src/components/optimization/convergence-chart.tsx
 frontend/src/components/optimization/requirement-map-chart.tsx
 frontend/src/components/robustness/cross-evaluation-chart.tsx
+frontend/src/components/surrogate/dataset-chunks-panel.tsx
 frontend/src/components/surrogate/temporal-badge.tsx
+frontend/src/components/surrogate/use-badges.tsx
+frontend/src/components/surrogate/validation-tables.tsx
 ```
 
 ---
@@ -8441,7 +8445,13 @@ import {
   queryAtlas,
   verifyAtlasMaterial,
 } from "@/lib/api-client";
-import { TERMINAL_ATLAS, downloadBlob, duplicateLabels } from "@/lib/atlas";
+import {
+  TERMINAL_ATLAS,
+  aggregateRuleMismatch,
+  describeAggregateRule,
+  downloadBlob,
+  duplicateLabels,
+} from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import type { AtlasDetail, AtlasMaterial, AtlasQueryResponse } from "@/types/atlas";
 import type { SurrogateModelDetail } from "@/types/surrogate";
@@ -8557,6 +8567,8 @@ export default function AtlasDetailPage() {
   const current = result?.materials[Math.min(shown, result.materials.length - 1)] ?? null;
   const cityName = (id: string | null) => current?.cities.find((c) => c.city_id === id)?.city_name ?? id ?? "—";
   const minimumShare = detail.request.minimum_in_domain_share;
+  const mismatch = aggregateRuleMismatch(model?.training, detail.request);
+  const rule = describeAggregateRule(model?.training);
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -8636,6 +8648,12 @@ export default function AtlasDetailPage() {
         {ready && model && (
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="mb-5 text-xl font-semibold">Materials</h2>
+            {mismatch.length > 0 && (
+              <p className="mb-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
+                Aggregate acceptance used {rule}; this atlas differs in{" "}
+                <span className="font-mono">{mismatch.join(", ")}</span>. Query results will carry a warning.
+              </p>
+            )}
             <AtlasMaterialEditor variables={model.variables} base={model.base_parameters}
               materials={materials} disabled={busy !== null} onChange={setMaterials} />
             <div className="mt-6 flex flex-wrap gap-3">
@@ -8654,8 +8672,11 @@ export default function AtlasDetailPage() {
         {result && (
           <>
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}>
-                {result.values_trusted ? "values trusted (prediction use)" : "values indicative (ranking use)"}
+              <span
+                title="ADR 0020: Atlas values are trusted under aggregate or prediction use with temporal validity"
+                className={`rounded-full px-2.5 py-1 ${result.values_trusted ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"}`}
+              >
+                {result.values_trusted ? "values trusted (aggregate use)" : "values indicative (ranking only)"}
               </span>
               <TemporalBadge status={result.temporal_status} />
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
@@ -8664,6 +8685,10 @@ export default function AtlasDetailPage() {
               </span>
               <span className="text-slate-500">{result.elapsed_ms.toFixed(0)} ms</span>
             </div>
+            <p className="text-xs text-slate-500">
+              Accepted uses: {result.accepted_uses.join(", ") || "none"}.
+              City values are trusted under the aggregate use (ADR 0020).
+            </p>
             {result.warnings.map((w) => (
               <div key={w} className="rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">{w}</div>
             ))}
@@ -8755,7 +8780,13 @@ import { Suspense, useEffect, useState } from "react";
 import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import { createAtlas, estimateAtlas, getCities, getSurrogateModel, listSurrogateModels } from "@/lib/api-client";
-import { isAtlasCapable, predictsValues } from "@/lib/atlas";
+import {
+  aggregateRuleMismatch,
+  describeAggregateRule,
+  exposureFromAggregateRule,
+  isAtlasCapable,
+  trustsAggregateValues,
+} from "@/lib/atlas";
 import { acceptedUses } from "@/lib/screening";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
@@ -8763,6 +8794,12 @@ import type { AtlasCreate, AtlasEstimate } from "@/types/atlas";
 import type { ExposureMatchMode } from "@/types/global-batch";
 import type { City } from "@/types/simulation";
 import type { SurrogateModel, SurrogateModelDetail } from "@/types/surrogate";
+
+const FALLBACK_EXPOSURE = {
+  minimum_air_temperature_c: 30,
+  minimum_solar_radiation_w_m2: 300,
+  exposure_match_mode: "all" as const,
+};
 
 function defaultRequest(d: SurrogateModelDetail): AtlasCreate {
   return {
@@ -8774,9 +8811,7 @@ function defaultRequest(d: SurrogateModelDetail): AtlasCreate {
     end_month: 12,
     sample_days_per_month: 3,
     minimum_skin_improvement_c: 0.2,
-    minimum_air_temperature_c: 30,
-    minimum_solar_radiation_w_m2: 300,
-    exposure_match_mode: "all",
+    ...exposureFromAggregateRule(d.training, FALLBACK_EXPOSURE),
     minimum_in_domain_share: 0.8,
   };
 }
@@ -8880,6 +8915,8 @@ function NewAtlasContent() {
   }
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const mismatch = aggregateRuleMismatch(detail.training, request);
+  const rule = describeAggregateRule(detail.training);
   const allCities = request.city_ids === null;
   const selected = request.city_ids ?? [];
 
@@ -8936,7 +8973,7 @@ function NewAtlasContent() {
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2" />
             </label>
             <NumberField label="Weather year" value={request.year} min={1940} max={2100}
-              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year)]} · trained on ${formatYears(detail.training_years)}`}
+              hint={`${TEMPORAL_LABELS[modelTemporalStatus(detail, request.year, "aggregate")]} · trained on ${formatYears(detail.training_years)}`}
               onChange={(v) => update("year", v)} />
             <NumberField label="Start month" value={request.start_month} min={1} max={12}
               onChange={(v) => update("start_month", v)} />
@@ -8952,7 +8989,7 @@ function NewAtlasContent() {
           {request.start_month > request.end_month && (
             <p className="mt-3 text-sm text-amber-300">Start month must not be after end month.</p>
           )}
-          {!predictsValues(detail) && (
+          {!trustsAggregateValues(detail) && (
             <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
               This model is accepted for ranking only. City values will be indicative and every city will be marked
               &quot;physics required&quot;; ranks between materials within a city remain meaningful.
@@ -8974,6 +9011,25 @@ function NewAtlasContent() {
               options={[{ value: "all", label: "All criteria must match" }, { value: "any", label: "Any criterion may match" }]}
               onChange={(v) => update("exposure_match_mode", v)} />
           </div>
+          {mismatch.length > 0 && (
+            <div className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
+              <p>
+                The model&apos;s aggregate acceptance used {rule}. This atlas differs in{" "}
+                <span className="font-mono">{mismatch.join(", ")}</span>, so the aggregate error may not apply exactly.
+              </p>
+              <button
+                type="button"
+                onClick={() => setRequest((current) =>
+                  current
+                    ? { ...current, ...exposureFromAggregateRule(detail.training, current) }
+                    : current,
+                )}
+                className="mt-2 rounded-lg border border-amber-700 px-3 py-1.5 text-amber-200"
+              >
+                Use the model&apos;s exposure rules
+              </button>
+            </div>
+          )}
         </Section>
 
         <Section title={allCities ? `Cities (all ${cities.length})` : `Cities (${selected.length} selected)`}>
@@ -9168,14 +9224,254 @@ export default function AtlasListPage() {
 }
 ```
 
+### File: `frontend/src/app/surrogate/models/[modelId]/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { UseBadges } from "@/components/surrogate/use-badges";
+import {
+  AcceptanceTable,
+  AggregateTable,
+  MetricsTable,
+  PerDayVsAggregate,
+  RankingTable,
+  RegimeBreakdown,
+  targetLabel,
+} from "@/components/surrogate/validation-tables";
+import { getSurrogateModel, getSurrogateReportUrl } from "@/lib/api-client";
+import { describeAggregateRule } from "@/lib/atlas";
+import { formatNumber } from "@/lib/format";
+import { MODEL_USES } from "@/lib/screening";
+import { formatYears } from "@/lib/temporal";
+import type { ModelUse, SurrogateModelDetail } from "@/types/surrogate";
+
+const ACTIVE = new Set(["queued", "training"]);
+
+export default function SurrogateModelPage() {
+  const { modelId } = useParams<{ modelId: string }>();
+  const [detail, setDetail] = useState<SurrogateModelDetail | null>(null);
+  const [error, setError] = useState("");
+  const [splitName, setSplitName] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [use, setUse] = useState<ModelUse | "all">("all");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+    async function load() {
+      try {
+        const next = await getSurrogateModel(modelId);
+        if (disposed) return;
+        setDetail(next);
+        setError("");
+        if (ACTIVE.has(next.status)) timer = window.setTimeout(load, 10000);
+      } catch (caught) {
+        if (disposed) return;
+        setError(caught instanceof Error ? caught.message : "Unable to load model");
+        timer = window.setTimeout(load, 15000);
+      }
+    }
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [modelId]);
+
+  if (!detail) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        {error
+          ? <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+          : <p className="text-slate-400">Loading…</p>}
+      </main>
+    );
+  }
+
+  const report = detail.report;
+  const splits = report?.splits ?? [];
+  const split = splits.find((item) => item.split === splitName) ?? splits[0] ?? null;
+  const focus = target ?? report?.targets[0] ?? null;
+  const checks = (report?.acceptance ?? []).filter((item) => use === "all" || item.use === use);
+  const rule = describeAggregateRule(detail.training);
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/surrogate" className="hover:text-white">Surrogate models</Link> /{" "}
+          <span className="text-slate-200">{detail.name}</span>
+        </nav>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold">{detail.name}</h1>
+              <p className="mt-2 text-sm text-slate-400">
+                {detail.status}
+                {detail.status === "completed" && <UseBadges model={detail} />}
+                {detail.stale && <span className="ml-2 text-red-300">stale</span>}
+                {detail.outdated && <span className="ml-2 text-red-300">outdated</span>}
+              </p>
+            </div>
+            {detail.status === "completed" && (
+              <a href={getSurrogateReportUrl(detail.id)} className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300">
+                report.md
+              </a>
+            )}
+          </div>
+          {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+          {detail.error_message && <p className="mt-3 text-sm text-red-300">{detail.error_message}</p>}
+          <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <Item label="Feature set" value={detail.training.feature_set ?? report?.feature_set ?? "—"} />
+            <Item label="Target mode" value={detail.target_mode} />
+            <Item label="Rows" value={report ? report.row_count.toLocaleString() : "—"} />
+            <Item label="Training years" value={formatYears(detail.training_years)} />
+            <Item label="Temporal validation" value={report?.temporal_validation ? "leave-one-year" : "not evaluated"} />
+            <Item label="Acceptance basis" value={report?.acceptance_basis ?? "—"} />
+            <Item label="Context radius" value={formatNumber(report?.context_domain_threshold, 3)} />
+            <Item label="Aggregate rule" value={rule ?? "not recorded (trained before Stage 20)"} />
+          </dl>
+        </section>
+
+        {!report && (
+          <p className="text-slate-400">
+            {ACTIVE.has(detail.status)
+              ? "Training… the report appears when the model completes."
+              : "No validation report."}
+          </p>
+        )}
+
+        {report && focus && (
+          <>
+            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+                <h2 className="text-xl font-semibold">Per-day vs aggregate error</h2>
+                <Tabs
+                  options={report.targets.map((item) => ({ value: item, label: targetLabel(item) }))}
+                  value={focus}
+                  onChange={setTarget}
+                />
+              </div>
+              <PerDayVsAggregate splits={splits} target={focus} />
+            </section>
+
+            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+                <h2 className="text-xl font-semibold">Acceptance checks</h2>
+                <Tabs
+                  options={[
+                    { value: "all", label: "all" },
+                    ...MODEL_USES.map((item) => ({ value: item, label: item })),
+                  ]}
+                  value={use}
+                  onChange={(value) => setUse(value as ModelUse | "all")}
+                />
+              </div>
+              <AcceptanceTable checks={checks} />
+            </section>
+
+            {split && (
+              <section className="space-y-6 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <h2 className="text-xl font-semibold">{split.split} ({split.fold_count} folds)</h2>
+                  <Tabs
+                    options={splits.map((item) => ({ value: item.split, label: item.split }))}
+                    value={split.split}
+                    onChange={setSplitName}
+                  />
+                </div>
+                <Block title="All rows"><MetricsTable rows={split.metrics} /></Block>
+                {(split.in_domain_metrics?.length ?? 0) > 0 && (
+                  <Block title={`In-domain rows (${formatNumber((split.in_domain_share ?? 0) * 100, 1)} % of all)`}>
+                    <MetricsTable rows={split.in_domain_metrics!} />
+                  </Block>
+                )}
+                {(split.ranking?.length ?? 0) > 0 && (
+                  <Block title="Within-day ranking"><RankingTable rows={split.ranking!} /></Block>
+                )}
+                {(split.aggregate?.length ?? 0) > 0 && (
+                  <Block title="City × year × material aggregates (out-of-fold)">
+                    <AggregateTable rows={split.aggregate!} />
+                  </Block>
+                )}
+                <Block title={`Error by regime – ${targetLabel(focus)}`}>
+                  <RegimeBreakdown rows={split.error_breakdown ?? []} target={focus} />
+                </Block>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Item({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="mt-1 break-words font-mono text-xs text-slate-200">{value}</dd>
+    </div>
+  );
+}
+
+function Block({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-semibold text-slate-300">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function Tabs({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className={`rounded-lg border px-3 py-1.5 text-xs ${
+            option.value === value
+              ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+              : "border-slate-700 text-slate-400"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/app/surrogate/page.tsx`
 ```tsx
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
+import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
+import { DatasetChunksPanel } from "@/components/surrogate/dataset-chunks-panel";
+import { UseBadges } from "@/components/surrogate/use-badges";
 import {
   backfillSurrogateAnchors,
   cancelSurrogateDataset,
@@ -9187,11 +9483,22 @@ import {
 import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { isAtlasCapable } from "@/lib/atlas";
-import { acceptedUses, isUsableModel } from "@/lib/screening";
+import { USE_DESCRIPTIONS, isUsableModel } from "@/lib/screening";
+import {
+  AGGREGATE_DEFAULTS,
+  REGIME_FEATURE_SET,
+  aggregateFactorRelaxed,
+  featureSetOptionsFor,
+  normalizeFeatureSet,
+  trainingRequest,
+  validateAggregateOptions,
+  type AggregateOptions,
+} from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { MetricName } from "@/types/optimization";
 import type {
   FeatureSet,
+  ExposureMatchRule,
   SurrogateDataset,
   SurrogateModel,
   TargetMode,
@@ -9215,8 +9522,11 @@ export default function SurrogatePage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [backfilling, setBackfilling] = useState<string[]>([]);
-  const [featureSet, setFeatureSet] = useState<FeatureSet>("physics_informed");
+  const [stateWatching, setStateWatching] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [featureSet, setFeatureSet] = useState<FeatureSet>(REGIME_FEATURE_SET);
   const [targetMode, setTargetMode] = useState<TargetMode>("anchored_residual");
+  const [aggregate, setAggregate] = useState<AggregateOptions>(AGGREGATE_DEFAULTS);
 
   useEffect(() => {
     let disposed = false;
@@ -9269,15 +9579,13 @@ export default function SurrogatePage() {
   }
 
   function train(dataset: SurrogateDataset) {
-    const suffix =
-      targetMode === "anchored_residual" ? "anchored" : "absolute";
+    const problem = validateAggregateOptions(aggregate);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     return run(dataset.id, () =>
-      trainSurrogateModel({
-        name: `${dataset.name} ${suffix} ${featureSet}`,
-        dataset_id: dataset.id,
-        feature_set: featureSet,
-        target_mode: targetMode,
-      }),
+      trainSurrogateModel(trainingRequest(dataset, featureSet, targetMode, aggregate)),
     );
   }
 
@@ -9286,6 +9594,27 @@ export default function SurrogatePage() {
       current.includes(dataset.id) ? current : [...current, dataset.id],
     );
     return run(dataset.id, () => backfillSurrogateAnchors(dataset.id));
+  }
+
+  function backfillState(dataset: SurrogateDataset) {
+    setStateWatching((current) =>
+      current.includes(dataset.id) ? current : [...current, dataset.id],
+    );
+    setExpanded(dataset.id);
+    return run(dataset.id, () => backfillSurrogateAnchors(dataset.id, true));
+  }
+
+  const stateReady = useCallback(
+    (id: string) =>
+      setStateWatching((current) => current.filter((item) => item !== id)),
+    [],
+  );
+
+  function updateAggregate<K extends keyof AggregateOptions>(
+    key: K,
+    value: AggregateOptions[K],
+  ) {
+    setAggregate((current) => ({ ...current, [key]: value }));
   }
 
   return (
@@ -9347,18 +9676,87 @@ export default function SurrogatePage() {
                 { value: "absolute", label: "Absolute (Stage 13/14)" },
               ]}
               hint="Anchored models need physics anchors on every chunk."
-              onChange={setTargetMode}
+              onChange={(mode) => {
+                setTargetMode(mode);
+                setFeatureSet((current) => normalizeFeatureSet(current, mode));
+              }}
             />
             <SelectField<FeatureSet>
               label="Feature set"
               value={featureSet}
-              options={[
-                { value: "physics_informed", label: "Physics-informed" },
-                { value: "base", label: "Base" },
-              ]}
+              options={featureSetOptionsFor(targetMode)}
+              hint={
+                featureSet === REGIME_FEATURE_SET
+                  ? "Adds 8 anchor state features; needs format 2 state anchors."
+                  : targetMode === "absolute"
+                    ? "Regime-informed requires anchored residual targets."
+                    : undefined
+              }
               onChange={setFeatureSet}
             />
           </div>
+
+          <details className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              Aggregate acceptance (city × year × material, used by atlases)
+            </summary>
+            <p className="mt-2 max-w-4xl text-sm text-slate-400">
+              Out-of-fold predictions are averaged per city, year and material.
+              Cooling targets use only exposure-eligible days.
+            </p>
+            <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+              <NumberField
+                label="Aggregate MAE factor"
+                value={aggregate.aggregate_mae_factor}
+                min={0.1}
+                max={3}
+                step={0.1}
+                hint="Default 1.0 (not relaxed)."
+                onChange={(value) => updateAggregate("aggregate_mae_factor", value)}
+              />
+              <OptionalNumberField
+                label="Minimum air temperature"
+                suffix="°C"
+                value={aggregate.aggregate_minimum_air_temperature_c}
+                placeholder="No threshold"
+                min={-50}
+                max={70}
+                step={0.5}
+                onChange={(value) => updateAggregate("aggregate_minimum_air_temperature_c", value)}
+              />
+              <OptionalNumberField
+                label="Minimum solar radiation"
+                suffix="W/m²"
+                value={aggregate.aggregate_minimum_solar_radiation_w_m2}
+                placeholder="No threshold"
+                min={0}
+                max={1500}
+                step={10}
+                onChange={(value) => updateAggregate("aggregate_minimum_solar_radiation_w_m2", value)}
+              />
+              <SelectField<ExposureMatchRule>
+                label="Exposure match mode"
+                value={aggregate.aggregate_exposure_match_mode}
+                options={[
+                  { value: "all", label: "All criteria must match" },
+                  { value: "any", label: "Any criterion may match" },
+                ]}
+                onChange={(value) => updateAggregate("aggregate_exposure_match_mode", value)}
+              />
+            </div>
+            {aggregateFactorRelaxed(aggregate) && (
+              <p className="mt-3 text-sm text-amber-300">
+                A factor above 1 relaxes the aggregate gate. ADR 0020 requires a recorded justification.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => setAggregate(AGGREGATE_DEFAULTS)}
+              className="mt-3 text-xs text-slate-400 underline hover:text-white"
+            >
+              Reset to defaults
+            </button>
+          </details>
         </section>
 
         <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
@@ -9384,8 +9782,10 @@ export default function SurrogatePage() {
                 const missing = missingAnchors(d);
                 const anchoredBlocked =
                   targetMode === "anchored_residual" && missing > 0;
+                const open = expanded === d.id;
                 return (
-                  <tr key={d.id} className="border-t border-slate-800">
+                  <Fragment key={d.id}>
+                  <tr className="border-t border-slate-800">
                     <td className="px-5 py-3">
                       {d.name}
                       <p className="font-mono text-xs text-slate-500">
@@ -9425,7 +9825,14 @@ export default function SurrogatePage() {
                     <td className="px-5 py-3 text-slate-400">
                       {formatRelativeTime(d.created_at)}
                     </td>
-                    <td className="space-x-2 px-5 py-3 text-right">
+                    <td className="space-x-2 whitespace-nowrap px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(open ? null : d.id)}
+                        className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300"
+                      >
+                        {open ? "Hide chunks" : "Chunks"}
+                      </button>
                       {finished && missing > 0 && (
                         <button
                           type="button"
@@ -9436,6 +9843,19 @@ export default function SurrogatePage() {
                           {backfilling.includes(d.id)
                             ? "Backfilling…"
                             : "Backfill anchors"}
+                        </button>
+                      )}
+                      {finished && (
+                        <button
+                          type="button"
+                          disabled={busy === d.id}
+                          onClick={() => backfillState(d)}
+                          title="Write metrics and state features (format 2)"
+                          className="rounded-lg border border-violet-700 px-3 py-1.5 text-violet-300 disabled:opacity-50"
+                        >
+                          {stateWatching.includes(d.id)
+                            ? "State backfill…"
+                            : "Backfill state anchors"}
                         </button>
                       )}
                       {finished && (
@@ -9467,6 +9887,18 @@ export default function SurrogatePage() {
                       )}
                     </td>
                   </tr>
+                  {open && (
+                    <tr className="border-t border-slate-800">
+                      <td colSpan={9} className="p-0">
+                        <DatasetChunksPanel
+                          datasetId={d.id}
+                          watching={stateWatching.includes(d.id)}
+                          onStateReady={() => stateReady(d.id)}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -9500,7 +9932,9 @@ export default function SurrogatePage() {
               {models.map((m) => (
                 <tr key={m.id} className="border-t border-slate-800">
                   <td className="px-5 py-3">
-                    {m.name}
+                    <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 hover:underline">
+                      {m.name}
+                    </Link>
                     <p className="font-mono text-xs text-slate-500">
                       {m.id.slice(0, 8)}
                     </p>
@@ -9555,6 +9989,9 @@ export default function SurrogatePage() {
                     {formatRelativeTime(m.created_at)}
                   </td>
                   <td className="space-x-3 px-5 py-3 text-right">
+                    <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 underline">
+                      Details
+                    </Link>
                     {m.status === "completed" && (
                       <>
                         <a
@@ -9592,37 +10029,17 @@ export default function SurrogatePage() {
               ))}
             </tbody>
           </table>
+          <ul className="space-y-1 p-5 text-xs text-slate-500">
+            {(Object.entries(USE_DESCRIPTIONS) as [string, string][]).map(([use, text]) => (
+              <li key={use}>
+                <span className="font-mono text-slate-400">{use}</span>: {text}
+              </li>
+            ))}
+            <li>Outlined badges are implied by prediction acceptance.</li>
+          </ul>
         </section>
       </div>
     </main>
-  );
-}
-
-function UseBadges({ model }: { model: SurrogateModel }) {
-  const uses = acceptedUses(model);
-  if (uses.length === 0) {
-    return (
-      <span className="ml-2 rounded-full bg-amber-950 px-2 py-0.5 text-xs text-amber-300">
-        rejected
-      </span>
-    );
-  }
-  return (
-    <>
-      {uses.map((use) => (
-        <span
-          key={use}
-          title={
-            use === "prediction"
-              ? "Trusted interactive values"
-              : "Screening and warm start (physics-verified)"
-          }
-          className="ml-2 rounded-full bg-emerald-950 px-2 py-0.5 text-xs text-emerald-300"
-        >
-          {use}
-        </span>
-      ))}
-    </>
   );
 }
 ```
@@ -12706,6 +13123,121 @@ export function CrossEvaluationChart({ cross }: { cross: CrossEvaluation }) {
 }
 ```
 
+### File: `frontend/src/components/surrogate/dataset-chunks-panel.tsx`
+```tsx
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { getSurrogateDataset } from "@/lib/api-client";
+import {
+  anchorFormatLabel,
+  hasStateAnchors,
+  stateAnchorProgress,
+} from "@/lib/surrogate-training";
+import type { SurrogateDatasetDetail } from "@/types/surrogate";
+
+const POLL_MS = 10000;
+
+export function DatasetChunksPanel({
+  datasetId,
+  watching,
+  onStateReady,
+}: {
+  datasetId: string;
+  watching: boolean;
+  onStateReady?: () => void;
+}) {
+  const [detail, setDetail] = useState<SurrogateDatasetDetail | null>(null);
+  const [error, setError] = useState("");
+  const readyRef = useRef(onStateReady);
+
+  useEffect(() => {
+    readyRef.current = onStateReady;
+  }, [onStateReady]);
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+
+    async function load() {
+      try {
+        const next = await getSurrogateDataset(datasetId);
+        if (disposed) return;
+        setDetail(next);
+        setError("");
+        const progress = stateAnchorProgress(next.chunks ?? []);
+        if (progress.complete) readyRef.current?.();
+        else if (watching) timer = window.setTimeout(load, POLL_MS);
+      } catch (caught) {
+        if (disposed) return;
+        setError(caught instanceof Error ? caught.message : "Unable to load dataset");
+        if (watching) timer = window.setTimeout(load, POLL_MS * 2);
+      }
+    }
+
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [datasetId, watching]);
+
+  if (error) return <p className="p-4 text-sm text-red-300">{error}</p>;
+  if (!detail) return <p className="p-4 text-sm text-slate-500">Loading chunks…</p>;
+
+  const chunks = detail.chunks ?? [];
+  const progress = stateAnchorProgress(chunks);
+
+  return (
+    <div className="space-y-3 bg-slate-950/60 p-4">
+      <p className="text-sm">
+        State anchors (ADR 0020):{" "}
+        <span className={progress.complete ? "text-emerald-300" : "text-amber-300"}>
+          {progress.ready} / {progress.total} chunks
+        </span>
+        {watching && !progress.complete && (
+          <span className="ml-2 text-slate-500">backfilling, refreshing…</span>
+        )}
+      </p>
+      <div className="max-h-80 overflow-auto rounded-lg border border-slate-800">
+        <table className="w-full min-w-[48rem] text-left text-xs">
+          <thead className="sticky top-0 bg-slate-900 text-slate-500">
+            <tr>
+              <th className="px-3 py-2">City</th>
+              <th className="px-3 py-2">Year</th>
+              <th className="px-3 py-2">Month</th>
+              <th className="px-3 py-2">Status</th>
+              <th className="px-3 py-2">Rows</th>
+              <th className="px-3 py-2">Anchors</th>
+              <th className="px-3 py-2">Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            {chunks.map((chunk) => (
+              <tr key={chunk.id} className="border-t border-slate-800">
+                <td className="px-3 py-1.5">{chunk.city_id}</td>
+                <td className="px-3 py-1.5 font-mono">{chunk.year}</td>
+                <td className="px-3 py-1.5 font-mono">{chunk.month}</td>
+                <td className="px-3 py-1.5">{chunk.status}</td>
+                <td className="px-3 py-1.5 font-mono">
+                  {chunk.row_count?.toLocaleString() ?? "—"}
+                </td>
+                <td className={`px-3 py-1.5 ${hasStateAnchors(chunk) ? "text-emerald-300" : "text-amber-300"}`}>
+                  {anchorFormatLabel(chunk)}
+                </td>
+                <td className="px-3 py-1.5 text-red-300">{chunk.error_message ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/components/surrogate/temporal-badge.tsx`
 ```tsx
 import { TEMPORAL_LABELS, TEMPORAL_TONE } from "@/lib/temporal";
@@ -12720,6 +13252,300 @@ export function TemporalBadge({ status }: { status: TemporalStatus | null | unde
     >
       {TEMPORAL_LABELS[status]}
     </span>
+  );
+}
+
+```
+
+### File: `frontend/src/components/surrogate/use-badges.tsx`
+```tsx
+import {
+  MODEL_USES,
+  USE_DESCRIPTIONS,
+  USE_LABELS,
+  acceptedUses,
+} from "@/lib/screening";
+import type { ModelUse, SurrogateModel } from "@/types/surrogate";
+
+const TONE: Record<ModelUse, string> = {
+  prediction: "bg-emerald-950 text-emerald-300",
+  aggregate: "bg-cyan-950 text-cyan-300",
+  ranking: "bg-violet-950 text-violet-300",
+};
+
+export function UseBadges({
+  model,
+}: {
+  model: Pick<SurrogateModel, "accepted" | "accepted_uses">;
+}) {
+  const uses = acceptedUses(model);
+  if (uses.length === 0) {
+    return (
+      <span className="ml-2 rounded-full bg-amber-950 px-2 py-0.5 text-xs text-amber-300">
+        rejected
+      </span>
+    );
+  }
+  const implied = uses.includes("prediction")
+    ? MODEL_USES.filter((use) => !uses.includes(use))
+    : [];
+  return (
+    <>
+      {MODEL_USES.filter((use) => uses.includes(use)).map((use) => (
+        <span
+          key={use}
+          title={USE_DESCRIPTIONS[use]}
+          className={`ml-2 rounded-full px-2 py-0.5 text-xs ${TONE[use]}`}
+        >
+          {USE_LABELS[use]}
+        </span>
+      ))}
+      {implied.map((use) => (
+        <span
+          key={use}
+          title={`${USE_DESCRIPTIONS[use]} (implied by prediction)`}
+          className="ml-2 rounded-full border border-slate-700 px-2 py-0.5 text-xs text-slate-400"
+        >
+          {USE_LABELS[use]}
+        </span>
+      ))}
+    </>
+  );
+}
+
+```
+
+### File: `frontend/src/components/surrogate/validation-tables.tsx`
+```tsx
+import type { ReactNode } from "react";
+
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { METRIC_LABELS } from "@/lib/optimization-labels";
+import type { MetricName } from "@/types/optimization";
+import type {
+  AcceptanceCheck,
+  AggregateMetrics,
+  RankingMetrics,
+  RegimeError,
+  SplitReport,
+  TargetMetrics,
+} from "@/types/surrogate";
+
+export const targetLabel = (target: string) =>
+  METRIC_LABELS[target as MetricName] ?? target;
+
+const FEATURE_LABELS: Record<string, string> = {
+  air_temperature_mean_c: "Window-mean air temperature (°C)",
+  ghi_mean_w_m2: "Window-mean GHI (W/m²)",
+  anchor_mean_skin_temperature_c: "Anchor mean skin temperature (°C)",
+  anchor_state_skin_wettedness_mean: "Anchor skin wettedness (–)",
+};
+
+function Table({
+  head,
+  children,
+  minWidth = "min-w-[40rem]",
+}: {
+  head: string[];
+  children: ReactNode;
+  minWidth?: string;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className={`w-full ${minWidth} text-left text-sm`}>
+        <thead className="border-b border-slate-700 text-slate-400">
+          <tr>
+            {head.map((header) => (
+              <th key={header} className="px-3 py-2">{header}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+const ROW = "border-b border-slate-800";
+const CELL = "px-3 py-2";
+const MONO = "px-3 py-2 font-mono";
+
+export function MetricsTable({ rows }: { rows: TargetMetrics[] }) {
+  return (
+    <Table head={["Target", "n", "MAE", "RMSE", "RMSE/MAE", "R²", "Coverage", "Mean width"]}>
+      {rows.map((metric) => {
+        const ratio = metric.mae > 0 ? metric.rmse / metric.mae : null;
+        return (
+          <tr key={metric.target} className={ROW}>
+            <td className={CELL}>{targetLabel(metric.target)}</td>
+            <td className={MONO}>{metric.count.toLocaleString()}</td>
+            <td className={MONO}>{formatNumber(metric.mae, 4)}</td>
+            <td className={MONO}>{formatNumber(metric.rmse, 4)}</td>
+            <td className={`${MONO} ${ratio !== null && ratio > 1.5 ? "text-amber-300" : ""}`}>
+              {formatNumber(ratio, 2)}
+            </td>
+            <td className={MONO}>{formatNumber(metric.r2, 3)}</td>
+            <td className={MONO}>{formatNumber(metric.interval_coverage, 3)}</td>
+            <td className={MONO}>{formatNumber(metric.mean_interval_width, 4)}</td>
+          </tr>
+        );
+      })}
+    </Table>
+  );
+}
+
+export function RankingTable({ rows }: { rows: RankingMetrics[] }) {
+  return (
+    <Table head={["Target", "Days", "Median Spearman", "Mean top-1 regret", "P90 top-1 regret"]}>
+      {rows.map((row) => (
+        <tr key={row.target} className={ROW}>
+          <td className={CELL}>{targetLabel(row.target)}</td>
+          <td className={MONO}>{row.day_count}</td>
+          <td className={MONO}>{formatNumber(row.median_spearman, 3)}</td>
+          <td className={MONO}>{formatNumber(row.mean_top1_regret, 4)}</td>
+          <td className={MONO}>{formatNumber(row.p90_top1_regret, 4)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export function AggregateTable({ rows }: { rows: AggregateMetrics[] }) {
+  return (
+    <Table head={["Target", "Days used", "Units", "MAE", "Bias", "Max |error|", "Physics spread"]}>
+      {rows.map((row) => (
+        <tr key={row.target} className={ROW}>
+          <td className={CELL}>{targetLabel(row.target)}</td>
+          <td className={CELL}>{row.basis === "eligible" ? "exposure-eligible" : "all"}</td>
+          <td className={MONO}>{row.unit_count}</td>
+          <td className={MONO}>{formatNumber(row.mae, 4)}</td>
+          <td className={MONO}>{formatSignedNumber(row.bias, 4)}</td>
+          <td className={MONO}>{formatNumber(row.max_abs_error, 4)}</td>
+          <td className={MONO}>{formatNumber(row.physics_spread, 4)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export function AcceptanceTable({ checks }: { checks: AcceptanceCheck[] }) {
+  if (checks.length === 0) {
+    return <p className="text-sm text-slate-500">No acceptance check for this use.</p>;
+  }
+  return (
+    <Table minWidth="min-w-[72rem]" head={[
+      "Use", "Split", "Target", "Basis", "In-domain", "MAE", "Limit", "Units",
+      "Coverage", "Spearman", "Top-1 regret", "Regret limit", "Passed",
+    ]}>
+      {checks.map((check) => (
+        <tr key={`${check.use}-${check.split}-${check.target}`} className={ROW}>
+          <td className={CELL}>{check.use}</td>
+          <td className={CELL}>{check.split}</td>
+          <td className={CELL}>{targetLabel(check.target)}</td>
+          <td className={CELL}>{check.basis}</td>
+          <td className={MONO}>{formatNumber(check.in_domain_share, 2)}</td>
+          <td className={MONO}>{formatNumber(check.mae, 4)}</td>
+          <td className={MONO}>{formatNumber(check.mae_threshold, 4)}</td>
+          <td className={MONO}>
+            {check.unit_count == null ? "—" : `${check.unit_count} / >= ${check.minimum_unit_count ?? "—"}`}
+          </td>
+          <td className={MONO}>{formatNumber(check.interval_coverage, 3)}</td>
+          <td className={MONO}>{formatNumber(check.median_spearman, 3)}</td>
+          <td className={MONO}>{formatNumber(check.mean_top1_regret, 4)}</td>
+          <td className={MONO}>{formatNumber(check.regret_threshold, 4)}</td>
+          <td className={`${CELL} ${check.passed ? "text-emerald-300" : "text-red-300"}`}>
+            {check.passed ? "yes" : "NO"}
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export function PerDayVsAggregate({ splits, target }: { splits: SplitReport[]; target: string }) {
+  const rows = splits.flatMap((split) => {
+    const aggregate = split.aggregate?.find((item) => item.target === target);
+    if (!aggregate) return [];
+    const perDayRows = split.in_domain_metrics?.length
+      ? split.in_domain_metrics
+      : split.metrics;
+    const perDay = perDayRows.find((item) => item.target === target);
+    return [{ split: split.split, perDay: perDay?.mae ?? null, aggregate }];
+  });
+  if (rows.length === 0) {
+    return <p className="text-sm text-slate-500">No aggregate metrics in this report (trained before Stage 20).</p>;
+  }
+  return (
+    <Table head={["Split", "Per-day MAE", "Aggregate MAE", "Aggregate / per-day", "|Bias| / aggregate MAE", "Units"]}>
+      {rows.map((row) => {
+        const ratio = row.perDay ? row.aggregate.mae / row.perDay : null;
+        const systematic = row.aggregate.mae > 0
+          ? Math.abs(row.aggregate.bias) / row.aggregate.mae
+          : null;
+        return (
+          <tr key={row.split} className={ROW}>
+            <td className={CELL}>{row.split}</td>
+            <td className={MONO}>{formatNumber(row.perDay, 4)}</td>
+            <td className={MONO}>{formatNumber(row.aggregate.mae, 4)}</td>
+            <td className={MONO}>{formatNumber(ratio, 2)}</td>
+            <td className={`${MONO} ${systematic !== null && systematic > 0.7 ? "text-amber-300" : ""}`}>
+              {formatNumber(systematic, 2)}
+            </td>
+            <td className={MONO}>{row.aggregate.unit_count}</td>
+          </tr>
+        );
+      })}
+    </Table>
+  );
+}
+
+export function RegimeBreakdown({ rows, target }: { rows: RegimeError[]; target: string }) {
+  const selected = rows.filter((row) => row.target === target);
+  if (selected.length === 0) {
+    return <p className="text-sm text-slate-500">No regime breakdown for this split (trained before Stage 20).</p>;
+  }
+  const contribution = (row: RegimeError) => row.mae * row.count;
+  const largest = Math.max(...selected.map(contribution));
+  const hotspots = new Set(
+    [...selected]
+      .sort((a, b) => contribution(b) - contribution(a))
+      .slice(0, 3)
+      .map((row) => `${row.feature}|${row.bin}`),
+  );
+  const features = [...new Set(selected.map((row) => row.feature))];
+  return (
+    <div className="space-y-5">
+      {features.map((feature) => (
+        <div key={feature}>
+          <h4 className="mb-2 text-sm font-semibold text-slate-300">
+            {FEATURE_LABELS[feature] ?? feature}
+          </h4>
+          <Table head={["Bin", "n", "Share", "MAE", "Bias", "P90 |error|", "Error contribution"]}>
+            {selected.filter((row) => row.feature === feature).map((row) => (
+              <tr
+                key={`${row.feature}|${row.bin}`}
+                className={`${ROW} ${hotspots.has(`${row.feature}|${row.bin}`) ? "bg-amber-950/30" : ""}`}
+              >
+                <td className={MONO}>{row.bin}</td>
+                <td className={MONO}>{row.count.toLocaleString()}</td>
+                <td className={MONO}>{(row.share * 100).toFixed(1)} %</td>
+                <td className={MONO}>{formatNumber(row.mae, 4)}</td>
+                <td className={MONO}>{formatSignedNumber(row.bias, 4)}</td>
+                <td className={MONO}>{formatNumber(row.p90_abs_error, 4)}</td>
+                <td className={CELL}>
+                  <div className="h-2 w-32 rounded bg-slate-800">
+                    <div
+                      className="h-2 rounded bg-amber-400"
+                      style={{ width: `${largest > 0 ? (100 * contribution(row)) / largest : 0}%` }}
+                    />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -46,6 +46,7 @@ frontend/src/lib/planck.ts
 frontend/src/lib/relative-time.ts
 frontend/src/lib/robustness.ts
 frontend/src/lib/screening.ts
+frontend/src/lib/surrogate-training.ts
 frontend/src/lib/temporal.ts
 frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
@@ -234,6 +235,12 @@ npm run build
 ## Lint
 
 npm run lint
+
+## Test
+
+npm test
+
+Unit tests (Vitest) cover pure frontend helpers. Constants mirrored from the backend are additionally checked by `backend/tests/test_frontend_mirrors.py`.
 ```
 
 ### File: `frontend/.env.example`
@@ -3254,6 +3261,7 @@ import type {
   ScreeningDetail,
   ScreeningEstimate,
   SurrogateDataset,
+  SurrogateDatasetDetail,
   SurrogateModel,
   SurrogateModelContext,
   SurrogateModelDetail,
@@ -4028,11 +4036,18 @@ export const cancelSurrogateDataset = (id: string) =>
     "Unable to cancel",
   );
 
-export const backfillSurrogateAnchors = (id: string) =>
+export const getSurrogateDataset = (id: string) =>
+  getJson<SurrogateDatasetDetail>(
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}`,
+    "Unable to load dataset",
+  );
+
+export const backfillSurrogateAnchors = (id: string, includeState = false) =>
   postJson<SurrogateDataset>(
-    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/backfill-anchors`,
+    `/api/v1/surrogate/datasets/${encodeURIComponent(id)}/backfill-anchors` +
+      (includeState ? "?include_state=true" : ""),
     {},
-    "Unable to start anchor backfill",
+    includeState ? "Unable to start state anchor backfill" : "Unable to start anchor backfill",
   );
 
 export const predictSurrogate = (body: SurrogatePredictRequest) =>
@@ -4194,9 +4209,13 @@ export const getAtlasVerification = (id: string, batchId: string) =>
 import type * as GeoJSON from "geojson";
 
 import { acceptedUses, isUsableModel } from "./screening";
-import type { AtlasCityPrediction, AtlasMaterial } from "@/types/atlas";
+import type { AtlasCityPrediction, AtlasCreate, AtlasMaterial } from "@/types/atlas";
 import type { MetricName } from "@/types/optimization";
-import type { SurrogateModel, TargetPrediction } from "@/types/surrogate";
+import type {
+  AggregateRuleFields,
+  SurrogateModel,
+  TargetPrediction,
+} from "@/types/surrogate";
 
 export const MAX_ATLAS_MATERIALS = 8;
 export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
@@ -4218,9 +4237,67 @@ export function isAtlasCapable(model: ModelLike): boolean {
   return isUsableModel(model, "ranking") && model.targets.includes(ATLAS_REQUIRED_TARGET);
 }
 
-/** Ranking-only models give indicative values; every city is reported as physics required. */
-export function predictsValues(model: Pick<SurrogateModel, "accepted" | "accepted_uses">): boolean {
-  return acceptedUses(model).includes("prediction");
+export function trustsAggregateValues(
+  model: Pick<SurrogateModel, "accepted" | "accepted_uses">,
+): boolean {
+  const uses = acceptedUses(model);
+  return uses.includes("aggregate") || uses.includes("prediction");
+}
+
+export type AtlasExposure = Pick<
+  AtlasCreate,
+  "minimum_air_temperature_c" | "minimum_solar_radiation_w_m2" | "exposure_match_mode"
+>;
+
+const AGGREGATE_RULE_FIELDS = [
+  ["aggregate_minimum_air_temperature_c", "minimum_air_temperature_c"],
+  ["aggregate_minimum_solar_radiation_w_m2", "minimum_solar_radiation_w_m2"],
+  ["aggregate_exposure_match_mode", "exposure_match_mode"],
+] as const;
+
+export function aggregateRuleMismatch(
+  training: AggregateRuleFields | null | undefined,
+  request: AtlasExposure,
+): (keyof AtlasExposure)[] {
+  if (!training) return [];
+  return AGGREGATE_RULE_FIELDS
+    .filter(([modelField, atlasField]) =>
+      modelField in training && training[modelField] !== request[atlasField],
+    )
+    .map(([, atlasField]) => atlasField);
+}
+
+export function exposureFromAggregateRule(
+  training: AggregateRuleFields | null | undefined,
+  fallback: AtlasExposure,
+): AtlasExposure {
+  if (!training) return fallback;
+  return {
+    minimum_air_temperature_c:
+      "aggregate_minimum_air_temperature_c" in training
+        ? training.aggregate_minimum_air_temperature_c ?? null
+        : fallback.minimum_air_temperature_c,
+    minimum_solar_radiation_w_m2:
+      "aggregate_minimum_solar_radiation_w_m2" in training
+        ? training.aggregate_minimum_solar_radiation_w_m2 ?? null
+        : fallback.minimum_solar_radiation_w_m2,
+    exposure_match_mode:
+      training.aggregate_exposure_match_mode ?? fallback.exposure_match_mode,
+  };
+}
+
+export function describeAggregateRule(
+  training: AggregateRuleFields | null | undefined,
+): string | null {
+  if (!training || !("aggregate_exposure_match_mode" in training)) return null;
+  const air = training.aggregate_minimum_air_temperature_c;
+  const ghi = training.aggregate_minimum_solar_radiation_w_m2;
+  return [
+    air == null ? "no air-temperature threshold" : `T_air >= ${air} C`,
+    ghi == null ? "no GHI threshold" : `GHI >= ${ghi} W/m2`,
+    `match ${training.aggregate_exposure_match_mode}`,
+    `limit ${training.aggregate_mae_factor ?? 1} x MAE threshold`,
+  ].join(", ");
 }
 
 /** Colour domain over non-negative, trusted values. Negative cooling is coloured separately. */
@@ -4831,6 +4908,20 @@ export const ROLE_LABELS: Record<CandidateRole, string> = {
   base: "Base garment",
 };
 
+export const MODEL_USES: readonly ModelUse[] = ["prediction", "ranking", "aggregate"];
+
+export const USE_LABELS: Record<ModelUse, string> = {
+  prediction: "prediction",
+  ranking: "ranking",
+  aggregate: "aggregate",
+};
+
+export const USE_DESCRIPTIONS: Record<ModelUse, string> = {
+  prediction: "Trusted per-day values (/predict, sweep)",
+  aggregate: "Trusted city x year means served by climate atlases (ADR 0020)",
+  ranking: "Screening and warm start; always followed by physics",
+};
+
 export function acceptedUses(
   model: Pick<SurrogateModel, "accepted" | "accepted_uses">,
 ): ModelUse[] {
@@ -4847,7 +4938,8 @@ export function isUsableModel(
 ): boolean {
   const uses = acceptedUses(model);
   const allowed =
-    uses.includes(use) || (use === "ranking" && uses.includes("prediction"));
+    uses.includes(use) ||
+    (use !== "prediction" && uses.includes("prediction"));
   return (
     model.status === "completed" && allowed && !model.stale && !model.outdated
   );
@@ -4869,6 +4961,116 @@ export function simulationBudget(
 export function defaultSense(metric: string): "minimize" | "maximize" {
   return metric.includes("cooling") ? "maximize" : "minimize";
 }
+```
+
+### File: `frontend/src/lib/surrogate-training.ts`
+```typescript
+import type {
+  AggregateRuleFields,
+  FeatureSet,
+  SurrogateDataset,
+  SurrogateDatasetChunk,
+  SurrogateTrainingCreate,
+  TargetMode,
+} from "@/types/surrogate";
+
+export const ANCHORED_TARGET_MODE: TargetMode = "anchored_residual";
+export const REGIME_FEATURE_SET: FeatureSet = "regime_informed";
+export const ANCHOR_FORMAT_STATE = 2;
+
+export type AggregateOptions = Required<AggregateRuleFields>;
+
+export const AGGREGATE_DEFAULTS: AggregateOptions = {
+  aggregate_mae_factor: 1.0,
+  aggregate_minimum_air_temperature_c: 30.0,
+  aggregate_minimum_solar_radiation_w_m2: 300.0,
+  aggregate_exposure_match_mode: "all",
+};
+
+export const FEATURE_SET_OPTIONS: { value: FeatureSet; label: string; anchoredOnly: boolean }[] = [
+  { value: "regime_informed", label: "Regime-informed (anchor state, Stage 20)", anchoredOnly: true },
+  { value: "physics_informed", label: "Physics-informed", anchoredOnly: false },
+  { value: "base", label: "Base", anchoredOnly: false },
+];
+
+export function featureSetAllowed(featureSet: FeatureSet, targetMode: TargetMode): boolean {
+  return featureSet !== REGIME_FEATURE_SET || targetMode === ANCHORED_TARGET_MODE;
+}
+
+export function featureSetOptionsFor(targetMode: TargetMode) {
+  return FEATURE_SET_OPTIONS
+    .filter((option) => !option.anchoredOnly || targetMode === ANCHORED_TARGET_MODE)
+    .map(({ value, label }) => ({ value, label }));
+}
+
+export function normalizeFeatureSet(featureSet: FeatureSet, targetMode: TargetMode): FeatureSet {
+  return featureSetAllowed(featureSet, targetMode) ? featureSet : "physics_informed";
+}
+
+export function validateAggregateOptions(options: AggregateOptions): string | null {
+  if (!(options.aggregate_mae_factor > 0 && options.aggregate_mae_factor <= 3)) {
+    return "Aggregate MAE factor must be in (0, 3].";
+  }
+  const air = options.aggregate_minimum_air_temperature_c;
+  if (air !== null && (air < -50 || air > 70)) {
+    return "Aggregate minimum air temperature must be in [-50, 70] °C.";
+  }
+  const ghi = options.aggregate_minimum_solar_radiation_w_m2;
+  if (ghi !== null && (ghi < 0 || ghi > 1500)) {
+    return "Aggregate minimum GHI must be in [0, 1500] W/m².";
+  }
+  return null;
+}
+
+export function aggregateFactorRelaxed(
+  options: Pick<AggregateOptions, "aggregate_mae_factor">,
+): boolean {
+  return options.aggregate_mae_factor > 1 + 1e-9;
+}
+
+export function trainingRequest(
+  dataset: Pick<SurrogateDataset, "id" | "name">,
+  featureSet: FeatureSet,
+  targetMode: TargetMode,
+  aggregate: AggregateOptions,
+): SurrogateTrainingCreate {
+  const resolved = normalizeFeatureSet(featureSet, targetMode);
+  const suffix = targetMode === ANCHORED_TARGET_MODE ? "anchored" : "absolute";
+  return {
+    name: `${dataset.name} ${suffix} ${resolved}`,
+    dataset_id: dataset.id,
+    feature_set: resolved,
+    target_mode: targetMode,
+    ...aggregate,
+  };
+}
+
+export function hasStateAnchors(chunk: Pick<SurrogateDatasetChunk, "anchor_format">): boolean {
+  return (chunk.anchor_format ?? 0) >= ANCHOR_FORMAT_STATE;
+}
+
+export function anchorFormatLabel(
+  chunk: Pick<SurrogateDatasetChunk, "anchor_format" | "anchor_file_path">,
+): string {
+  if (hasStateAnchors(chunk)) return "metrics + state (v2)";
+  if (chunk.anchor_format === 1 || chunk.anchor_file_path) return "metrics only (v1)";
+  return "none";
+}
+
+export function stateAnchorProgress(
+  chunks: SurrogateDatasetChunk[],
+): { ready: number; total: number; complete: boolean } {
+  const relevant = chunks.filter((chunk) =>
+    chunk.status === "completed" && (chunk.row_count ?? 1) > 0,
+  );
+  const ready = relevant.filter(hasStateAnchors).length;
+  return {
+    ready,
+    total: relevant.length,
+    complete: relevant.length > 0 && ready === relevant.length,
+  };
+}
+
 ```
 
 ### File: `frontend/src/lib/temporal.ts`
@@ -4898,7 +5100,9 @@ export function modelTemporalStatus(
   use: ModelUse = "prediction",
 ): TemporalStatus {
   const uses = model.temporal_validated_uses ?? [];
-  const validated = uses.includes(use) || (use === "ranking" && uses.includes("prediction"));
+  const validated =
+    uses.includes(use) ||
+    (use !== "prediction" && uses.includes("prediction"));
   return temporalStatus(year, model.training_years ?? [], validated);
 }
 
@@ -7126,7 +7330,7 @@ export type SurrogateDatasetStatus =
   | "cancelled";
 export type SurrogateModelStatus = "queued" | "training" | "completed" | "failed";
 export type PredictionSource = "surrogate" | "physics" | "none";
-export type FeatureSet = "base" | "physics_informed";
+export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
 export type ScreeningStatus =
   | "queued"
@@ -7136,7 +7340,15 @@ export type ScreeningStatus =
   | "cancelled";
 export type RankingRule = "point" | "pessimistic";
 export type CandidateRole = "top" | "audit" | "base";
-export type ModelUse = "prediction" | "ranking";
+export type ModelUse = "prediction" | "ranking" | "aggregate";
+export type ExposureMatchRule = "all" | "any";
+
+export type AggregateRuleFields = {
+  aggregate_mae_factor?: number;
+  aggregate_minimum_air_temperature_c?: number | null;
+  aggregate_minimum_solar_radiation_w_m2?: number | null;
+  aggregate_exposure_match_mode?: ExposureMatchRule;
+};
 export type TemporalStatus = "in_training" | "validated_extrapolation" | "unvalidated_extrapolation";
 
 export type SurrogateDataset = {
@@ -7158,6 +7370,22 @@ export type SurrogateDataset = {
   completed_at: string | null;
   years: number[];
 };
+
+export type SurrogateDatasetChunk = {
+  id: string;
+  city_id: string;
+  year: number;
+  month: number;
+  status: string;
+  attempt?: number;
+  row_count?: number;
+  anchor_file_path?: string | null;
+  anchor_format?: number | null;
+  weather_payload_sha256?: string | null;
+  error_message?: string | null;
+};
+
+export type SurrogateDatasetDetail = SurrogateDataset & { chunks: SurrogateDatasetChunk[] };
 
 export type SurrogateModel = {
   id: string;
@@ -7203,10 +7431,56 @@ export type AcceptanceCheck = {
   interval_coverage: number | null;
   minimum_coverage: number | null;
   in_domain_share: number | null;
+  minimum_in_domain_share?: number | null;
   median_spearman: number | null;
+  minimum_spearman?: number | null;
   mean_top1_regret: number | null;
   regret_threshold: number | null;
+  unit_count?: number | null;
+  minimum_unit_count?: number | null;
   passed: boolean;
+};
+
+export type RankingMetrics = {
+  target: string;
+  day_count: number;
+  median_spearman: number;
+  mean_top1_regret: number;
+  p90_top1_regret: number;
+};
+
+export type AggregateMetrics = {
+  target: string;
+  basis: "eligible" | "all";
+  unit_count: number;
+  mae: number;
+  bias: number;
+  max_abs_error: number;
+  physics_spread: number | null;
+};
+
+export type RegimeError = {
+  target: string;
+  feature: string;
+  bin: string;
+  count: number;
+  share: number;
+  mae: number;
+  bias: number;
+  p90_abs_error: number;
+};
+
+export type SplitReport = {
+  split: string;
+  fold_count: number;
+  metrics: TargetMetrics[];
+  group_mae: Record<string, Record<string, number>>;
+  in_domain_share?: number | null;
+  group_in_domain_share?: Record<string, number>;
+  in_domain_metrics?: TargetMetrics[];
+  ranking?: RankingMetrics[];
+  aggregate?: AggregateMetrics[];
+  error_breakdown?: RegimeError[];
 };
 
 export type ValidationReport = {
@@ -7214,12 +7488,7 @@ export type ValidationReport = {
   feature_columns: string[];
   targets: MetricName[];
   training_cities: string[];
-  splits: {
-    split: string;
-    fold_count: number;
-    metrics: TargetMetrics[];
-    group_mae: Record<string, Record<string, number>>;
-  }[];
+  splits: SplitReport[];
   acceptance: AcceptanceCheck[];
   accepted_uses: ModelUse[];
   passed: boolean;
@@ -7233,6 +7502,9 @@ export type ValidationReport = {
   target_mode: TargetMode;
   training_years: number[];
   temporal_validation: boolean;
+  acceptance_basis?: "all" | "in_domain";
+  context_domain_columns?: string[];
+  context_domain_threshold?: number | null;
 };
 
 export type SurrogateTrainingCreate = {
@@ -7244,7 +7516,7 @@ export type SurrogateTrainingCreate = {
   acceptance_basis?: "all" | "in_domain";
   minimum_in_domain_share?: number;
   domain_quantile?: number;
-};
+} & AggregateRuleFields;
 
 export type SurrogateModelDetail = SurrogateModel & {
   training: {
@@ -7253,7 +7525,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     targets: MetricName[];
     feature_set?: FeatureSet;
     target_mode?: TargetMode;
-  };
+  } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];
   base_parameters: Record<string, number>;

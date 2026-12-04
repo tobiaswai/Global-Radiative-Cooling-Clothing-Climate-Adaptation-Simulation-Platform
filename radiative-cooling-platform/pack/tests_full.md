@@ -68,6 +68,7 @@ backend/tests/test_stage16_domain.py
 backend/tests/test_stage16_fixes.py
 backend/tests/test_stage18_atlas.py
 backend/tests/test_stage19_multi_year.py
+backend/tests/test_stage_20_surrogate.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
 backend/tests/test_stage_4_2_sampling.py
@@ -2075,6 +2076,51 @@ def test_temporal_statuses_are_mirrored():
     text = _read("temporal.ts")
     for status in get_args(TemporalStatus):
         assert re.search(rf"\b{status}:", text), f"temporal status {status} missing in frontend"
+
+
+@pytest.mark.unit
+def test_aggregate_training_defaults_are_mirrored():
+    from app.schemas.surrogate import SurrogateTrainingCreate
+
+    text = _read("surrogate-training.ts")
+    block = re.search(r"AGGREGATE_DEFAULTS[^=]*=\s*\{(.*?)\};", text, flags=re.S)
+    assert block, "AGGREGATE_DEFAULTS block not found"
+    pairs = dict(re.findall(r"^\s*(\w+):\s*\"?([\w.\-]+)\"?,?\s*$", block.group(1), flags=re.M))
+    defaults = SurrogateTrainingCreate(dataset_id="d").model_dump()
+    for key in (
+        "aggregate_mae_factor",
+        "aggregate_minimum_air_temperature_c",
+        "aggregate_minimum_solar_radiation_w_m2",
+        "aggregate_exposure_match_mode",
+    ):
+        assert key in pairs, key
+        value = defaults[key]
+        if value is None:
+            assert pairs[key] == "null", key
+        elif isinstance(value, str):
+            assert pairs[key] == value, key
+        else:
+            assert float(pairs[key]) == pytest.approx(value), key
+
+
+@pytest.mark.unit
+def test_model_uses_are_mirrored():
+    from app.schemas.surrogate import MODEL_USES
+
+    text = _read("screening.ts")
+    block = re.search(r"export const MODEL_USES[^=]*=\s*\[(.*?)\]", text, flags=re.S)
+    assert block, "MODEL_USES not found"
+    assert tuple(re.findall(r'"(\w+)"', block.group(1))) == MODEL_USES
+
+
+@pytest.mark.unit
+def test_regime_feature_set_and_anchor_format_are_mirrored():
+    from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
+
+    text = _read("surrogate-training.ts")
+    assert f'"{REGIME_FEATURE_SET}"' in text
+    match = re.search(r"export const ANCHOR_FORMAT_STATE = (\d+)", text)
+    assert match and int(match.group(1)) == ANCHOR_FORMAT_STATE
 ```
 
 ### File: `backend/tests/test_gagge_benchmark.py`
@@ -6118,7 +6164,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.schemas.surrogate import SurrogatePredictRequest
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT, SurrogatePredictRequest
 from app.services.surrogate.domain import (
     ContextDomain, box_mask, bundle_context_domain, day_table, fit_context_domain,
 )
@@ -6191,7 +6237,7 @@ def domain_bundle(person, control_material, rc_material):
 
 @pytest.mark.unit
 def test_bundle_carries_context_domain(domain_bundle):
-    assert domain_bundle["format"] == 4
+    assert domain_bundle["format"] == CURRENT_BUNDLE_FORMAT
     assert set(domain_bundle["context_domain"]["columns"]) <= set(WEATHER_FEATURES)
 
 
@@ -6523,7 +6569,11 @@ def test_leave_one_year_is_an_acceptance_split():
                          group_mae={"2021": {"mean_skin_cooling_c": 0.01}},
                          in_domain_share=1.0, in_domain_metrics=[_metrics(0.01)])
     checks = acceptance_checks([report], SurrogateTrainingCreate(dataset_id="d", targets=["mean_skin_cooling_c"]))
-    assert {(c.split, c.use) for c in checks} == {("leave_one_year", "prediction"), ("leave_one_year", "ranking")}
+    assert {(c.split, c.use) for c in checks} == {
+        ("leave_one_year", "prediction"),
+        ("leave_one_year", "ranking"),
+        ("leave_one_year", "aggregate"),
+    }
 
 
 def _report(passed_prediction: bool, passed_ranking: bool = True) -> dict:
@@ -6587,6 +6637,181 @@ def test_rank_gate_off_below_minimum_city_count():
     comparison, cooling = _compare([0.30, 0.50], [0.50, 0.30], threshold=0.5)
     assert cooling.rank_gated is False
     assert cooling.passed is True and comparison.passed is True
+
+```
+
+### File: `backend/tests/test_stage_20_surrogate.py`
+```python
+"""Stage 20 surrogate state, aggregate acceptance and P0 cancellation tests."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.simulation import EnvironmentInput, MaterialInput, PersonInput
+from app.schemas.surrogate import AggregateMetrics, SplitReport, SurrogateTrainingCreate, TargetMetrics
+from app.services.job_state import BatchStatus, derive_batch_status
+from app.services.surrogate import jobs
+from app.services.surrogate.aggregate import (
+    MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown, exposure_mask,
+)
+from app.services.surrogate.anchors import ANCHOR_STATE_COLUMNS, anchor_state_values, uses_anchor_state
+from app.services.surrogate.temporal import temporal_validation_passed
+from app.services.surrogate.training import (
+    ANCHORED, acceptance_checks, accepted_uses, context_columns, feature_columns_for,
+)
+from app.services.two_node import simulate_material
+
+OPTIONS = SimpleNamespace(
+    aggregate_minimum_air_temperature_c=30.0,
+    aggregate_minimum_solar_radiation_w_m2=300.0,
+    aggregate_exposure_match_mode="all",
+)
+TARGETS = ["mean_skin_cooling_c", "skin_excess_degree_hours"]
+
+
+def _frame(cities: int = 10, days: int = 4, materials: int = 2) -> pd.DataFrame:
+    rows = []
+    for c in range(cities):
+        for d in range(days):
+            for m in range(materials):
+                rows.append({
+                    "city_id": f"c{c}",
+                    "sample_date": f"2023-07-{d + 1:02d}",
+                    "material_index": m,
+                    "weight_days": 10,
+                    "air_temperature_mean_c": 35.0 if c % 2 == 0 else 5.0,
+                    "ghi_mean_w_m2": 700.0,
+                    "mean_skin_cooling_c": 1.0 + 0.1 * m + 0.01 * d,
+                    "skin_excess_degree_hours": 2.0 + 0.1 * d,
+                })
+    return pd.DataFrame(rows)
+
+
+def test_anchor_state_values_are_finite_and_bounded():
+    result = simulate_material(30, 5, EnvironmentInput(), PersonInput(), MaterialInput(name="base"))
+    values = anchor_state_values(result)
+    assert set(values) == set(ANCHOR_STATE_COLUMNS)
+    assert all(np.isfinite(v) for v in values.values())
+    assert 0.0 <= values["anchor_state_skin_below_setpoint_fraction"] <= 1.0
+    assert 0.0 <= values["anchor_state_evaporative_reserve_mean"] <= 1.0
+    assert 0.0 <= values["anchor_state_skin_wettedness_mean"] <= 1.0
+
+
+def test_regime_feature_set_requires_anchored_targets():
+    with pytest.raises(ValidationError):
+        SurrogateTrainingCreate(dataset_id="d", feature_set="regime_informed")
+    SurrogateTrainingCreate(dataset_id="d", feature_set="regime_informed", target_mode=ANCHORED)
+
+
+def test_state_columns_enter_features_and_context_only_for_regime():
+    spec = SimpleNamespace(variable_names=("solar_reflectance",))
+    regime = feature_columns_for(spec, "regime_informed", ANCHORED)
+    physics = feature_columns_for(spec, "physics_informed", ANCHORED)
+    assert set(ANCHOR_STATE_COLUMNS) <= set(regime)
+    assert not set(ANCHOR_STATE_COLUMNS) & set(physics)
+    assert set(ANCHOR_STATE_COLUMNS) <= set(context_columns(ANCHORED, "regime_informed"))
+    assert uses_anchor_state({"feature_set": "regime_informed"})
+    assert not uses_anchor_state({})
+
+
+def test_perfect_aggregate_and_eligibility():
+    frame = _frame()
+    observed = {t: frame[t].to_numpy(dtype=float) for t in TARGETS}
+    result = {a.target: a for a in aggregate_metrics(
+        frame, TARGETS, observed, observed, np.ones(len(frame), bool), OPTIONS,
+    )}
+    assert result["mean_skin_cooling_c"].mae == 0.0
+    assert result["mean_skin_cooling_c"].unit_count == 5 * 2
+    assert result["skin_excess_degree_hours"].unit_count == 10 * 2
+
+
+def test_day_errors_average_out_but_bias_does_not():
+    frame = _frame()
+    observed = {t: frame[t].to_numpy(dtype=float) for t in TARGETS}
+    day = frame["sample_date"].str.slice(-2).astype(int).to_numpy()
+    alternating = {t: observed[t] + np.where(day % 2 == 0, 0.1, -0.1) for t in TARGETS}
+    biased = {t: observed[t] + 0.05 for t in TARGETS}
+    mask = np.ones(len(frame), bool)
+    a = {m.target: m for m in aggregate_metrics(frame, TARGETS, observed, alternating, mask, OPTIONS)}
+    b = {m.target: m for m in aggregate_metrics(frame, TARGETS, observed, biased, mask, OPTIONS)}
+    assert a["mean_skin_cooling_c"].mae == pytest.approx(0.0, abs=1e-9)
+    assert b["mean_skin_cooling_c"].mae == pytest.approx(0.05)
+    assert b["mean_skin_cooling_c"].bias > 0
+
+
+def test_exposure_mask_any_vs_all():
+    frame = pd.DataFrame({
+        "air_temperature_mean_c": [35.0, 5.0],
+        "ghi_mean_w_m2": [100.0, 700.0],
+    })
+    assert exposure_mask(frame, 30.0, 300.0, "all").tolist() == [False, False]
+    assert exposure_mask(frame, 30.0, 300.0, "any").tolist() == [True, True]
+
+
+def test_error_breakdown_bins_cover_rows():
+    frame = _frame()
+    observed = {t: frame[t].to_numpy(dtype=float) for t in TARGETS}
+    point = {t: observed[t] + 0.02 for t in TARGETS}
+    rows = error_breakdown(frame, TARGETS, observed, point, np.ones(len(frame), bool))
+    air = [r for r in rows if r.feature == "air_temperature_mean_c" and r.target == TARGETS[0]]
+    assert sum(r.count for r in air) == len(frame)
+    assert all(r.mae == pytest.approx(0.02) for r in air)
+
+
+def _metrics(mae: float) -> TargetMetrics:
+    return TargetMetrics(
+        target="mean_skin_cooling_c", count=100, mae=mae, rmse=mae, r2=0.9,
+        interval_coverage=0.85, mean_interval_width=0.2,
+    )
+
+
+def test_aggregate_use_is_independent_of_per_day_acceptance():
+    training = SurrogateTrainingCreate(
+        dataset_id="d", targets=["mean_skin_cooling_c"], acceptance_basis="all",
+    )
+    split = SplitReport(
+        split="leave_one_city", fold_count=10, metrics=[_metrics(0.08)], group_mae={},
+        aggregate=[AggregateMetrics(
+            target="mean_skin_cooling_c", basis="eligible",
+            unit_count=MIN_AGGREGATE_UNITS + 2, mae=0.02,
+            bias=0.01, max_abs_error=0.05,
+        )],
+    )
+    uses = accepted_uses(acceptance_checks([split], training))
+    assert "prediction" not in uses
+    assert "aggregate" in uses
+
+
+def test_prediction_implies_aggregate_usability(monkeypatch):
+    monkeypatch.setattr(jobs, "model_is_stale", lambda m: False)
+    model = SimpleNamespace(
+        status="completed", accepted=True, accepted_uses=["prediction"], bundle_format=5,
+    )
+    assert jobs.model_is_usable(model, "aggregate")
+    ranking_only = SimpleNamespace(
+        status="completed", accepted=False, accepted_uses=["ranking"], bundle_format=5,
+    )
+    assert not jobs.model_is_usable(ranking_only, "aggregate")
+
+
+def test_temporal_aggregate_falls_back_to_prediction_checks():
+    report = {"temporal_validation": True, "acceptance": [
+        {"split": "leave_one_year", "use": "prediction", "passed": True},
+    ]}
+    assert temporal_validation_passed(report, "aggregate")
+
+
+def test_cancel_requested_batch_without_completed_cities_is_cancelled():
+    assert derive_batch_status(
+        {"failed": 1, "cancelled": 2}, 3, cancel_requested=True,
+    ) == BatchStatus.CANCELLED
+    assert derive_batch_status(
+        {"failed": 1, "cancelled": 2}, 3, cancel_requested=False,
+    ) == BatchStatus.FAILED
 
 ```
 

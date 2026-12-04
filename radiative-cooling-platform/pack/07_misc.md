@@ -100,6 +100,7 @@ backend/app/services/spectral_summary.py
 backend/app/services/spectrum_parser.py
 backend/app/services/stored_requests.py
 backend/app/services/surrogate/__init__.py
+backend/app/services/surrogate/aggregate.py
 backend/app/services/surrogate/anchors.py
 backend/app/services/surrogate/atlas.py
 backend/app/services/surrogate/context.py
@@ -334,8 +335,8 @@ router = APIRouter(prefix="/api/v1/surrogate/atlases", tags=["surrogate-atlas"])
 SURROGATE_QUEUE = "surrogate"
 
 
-def _temporal(model: SurrogateModel, year: int) -> tuple[str, list[int]]:
-    years, validated = model_temporal(model, "prediction")
+def _temporal(model: SurrogateModel, year: int, use: str = "aggregate") -> tuple[str, list[int]]:
+    years, validated = model_temporal(model, use)
     return temporal_status(year, years, validated), years
 
 
@@ -383,7 +384,7 @@ def _run_query(session: Session, atlas_id: str, items: list[AtlasMaterial]) -> A
     atlas, model, bundle, context = _query_inputs(session, atlas_id)
     request = AtlasCreate.model_validate(atlas.request_json)
     status, years = _temporal(model, request.year)
-    trusted = model_is_usable(model, "prediction") and status != UNVALIDATED
+    trusted = model_is_usable(model, "aggregate") and status != UNVALIDATED
     return query_atlas(
         bundle, context, request, items,
         atlas_id=atlas.id, model_id=model.id, values_trusted=trusted,
@@ -1125,7 +1126,6 @@ def cancel_global_batch(
 
     now = utc_now()
     assert_batch_transition(batch.status, BatchStatus.CANCELLING)
-    batch.status = BatchStatus.CANCELLING
     batch.status = "cancelling"
     batch.stage = (
         "waiting_for_cooperative_cancel"
@@ -2135,6 +2135,7 @@ from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.global_batch import GlobalBatchJob, GlobalCityResult
 from app.schemas.ops import LeaseSummary, OpsStatusResponse, WorkerStatus
+from app.services.leases import db_now
 from app.worker.celery_app import celery_app
 
 
@@ -2168,7 +2169,7 @@ def inspect_workers(timeout: float = INSPECT_TIMEOUT_SECONDS) -> tuple[bool, lis
 
 
 def summarize_leases(session: Session) -> LeaseSummary:
-    now = utc_now()
+    now = db_now(session)
 
     city_counts = dict(
         session.execute(
@@ -3100,7 +3101,7 @@ def export_simulation_result(
 from celery import group
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.cities import get_city
@@ -3118,6 +3119,7 @@ from app.services.material_resolution import resolve_request_materials
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
+from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.surrogate.jobs import (
     dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
     model_to_response, screening_to_detail, screening_to_response,
@@ -3149,12 +3151,16 @@ def _resolved(session: Session, spec: SurrogateDatasetCreate) -> SurrogateDatase
     return spec
 
 
-def _chunks_missing_anchors(session: Session, dataset_id: str) -> list[SurrogateDatasetChunk]:
+def _chunks_missing_anchors(session: Session, dataset_id: str, *, include_state: bool = False
+                            ) -> list[SurrogateDatasetChunk]:
+    missing = SurrogateDatasetChunk.anchor_file_path.is_(None)
+    if include_state:
+        missing = or_(missing, func.coalesce(SurrogateDatasetChunk.anchor_format, 0) < ANCHOR_FORMAT_STATE)
     return list(session.scalars(select(SurrogateDatasetChunk).where(
         SurrogateDatasetChunk.dataset_id == dataset_id,
         SurrogateDatasetChunk.status == "completed",
         SurrogateDatasetChunk.file_path.is_not(None),
-        SurrogateDatasetChunk.anchor_file_path.is_(None),
+        missing,
     )).all())
 
 
@@ -3236,8 +3242,9 @@ def cancel_dataset(dataset_id: str, session: Session = Depends(get_db)):
 
 @router.post("/datasets/{dataset_id}/backfill-anchors", response_model=SurrogateDatasetResponse,
              status_code=status.HTTP_202_ACCEPTED)
-def backfill_anchors(dataset_id: str, session: Session = Depends(get_db)):
-    """Physics anchors for chunks generated before Stage 15 (ADR 0014)."""
+def backfill_anchors(dataset_id: str, include_state: bool = Query(False),
+                     session: Session = Depends(get_db)):
+    """Physics anchors and optional Stage 20 state features."""
     dataset = session.get(SurrogateDataset, dataset_id)
     if dataset is None:
         raise HTTPException(status_code=404, detail="Surrogate dataset not found")
@@ -3245,10 +3252,11 @@ def backfill_anchors(dataset_id: str, session: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail=f"dataset is {dataset.status}")
     if dataset.model_version != MODEL_VERSION:
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
-    chunks = _chunks_missing_anchors(session, dataset_id)
+    chunks = _chunks_missing_anchors(session, dataset_id, include_state=include_state)
     if chunks:
         try:
-            group(backfill_chunk_anchors_task.s(c.id).set(queue=SURROGATE_QUEUE) for c in chunks).apply_async()
+            group(backfill_chunk_anchors_task.s(c.id, include_state).set(queue=SURROGATE_QUEUE)
+                  for c in chunks).apply_async()
         except Exception as error:  # noqa: BLE001
             raise HTTPException(status_code=503, detail=f"Unable to submit backfill: {error}") from error
     return dataset_to_response(dataset)
@@ -3267,10 +3275,13 @@ def train_model(training: SurrogateTrainingCreate, session: Session = Depends(ge
     if dataset.model_version != MODEL_VERSION or dataset.parameter_fingerprint != current_fingerprint(spec):
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
     if training.target_mode == ANCHORED:
-        missing = len(_chunks_missing_anchors(session, dataset.id))
+        include_state = training.feature_set == REGIME_FEATURE_SET
+        missing = len(_chunks_missing_anchors(session, dataset.id, include_state=include_state))
         if missing:
+            hint = "?include_state=true" if include_state else ""
+            kind = "state anchors" if include_state else "physics anchors"
             raise HTTPException(status_code=409, detail=(
-                f"{missing} chunk(s) have no physics anchors; POST /datasets/{dataset.id}/backfill-anchors first"))
+                f"{missing} chunk(s) have no {kind}; POST /datasets/{dataset.id}/backfill-anchors{hint} first"))
 
     model = SurrogateModel(
         name=training.name, dataset_id=dataset.id, status="queued",
@@ -5389,6 +5400,8 @@ class SurrogateDatasetChunk(Base):
     anchor_file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     anchor_file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     weather_payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Stage 20: 1 = metric anchor only; 2 = metrics plus physiology state features.
+    anchor_format: Mapped[int | None] = mapped_column(Integer, nullable=True)
     skipped_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     elapsed_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -8277,20 +8290,21 @@ ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season",
 TemporalStatus = Literal["in_training", "validated_extrapolation", "unvalidated_extrapolation"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
-FeatureSet = Literal["base", "physics_informed"]
+FeatureSet = Literal["base", "physics_informed", "regime_informed"]
 # Stage 15 (ADR 0014)
 TargetMode = Literal["absolute", "anchored_residual"]
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
 CandidateRole = Literal["top", "audit", "base"]
 # Stage 16 (ADR 0016)
-ModelUse = Literal["prediction", "ranking"]
-MODEL_USES: tuple[str, ...] = ("prediction", "ranking")
+ModelUse = Literal["prediction", "aggregate", "ranking"]
+MODEL_USES: tuple[str, ...] = ("prediction", "ranking", "aggregate")
 AcceptanceBasis = Literal["all", "in_domain"]
 
-# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode), 4 = Stage 16 (context domain).
-CURRENT_BUNDLE_FORMAT = 4
-SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4})
+# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode),
+# 4 = Stage 16 (context domain), 5 = Stage 20 (anchor state features).
+CURRENT_BUNDLE_FORMAT = 5
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4, 5})
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -8426,6 +8440,7 @@ class SurrogateDatasetChunkResponse(BaseModel):
     elapsed_seconds: float | None
     error_message: str | None
     has_anchors: bool = False
+    anchor_format: int | None = None
 
 
 class SurrogateDatasetResponse(BaseModel):
@@ -8489,6 +8504,11 @@ class SurrogateTrainingCreate(BaseModel):
     domain_quantile: float = Field(default=0.95, gt=0.5, le=1.0)
     minimum_rank_spearman: float = Field(default=0.8, ge=-1.0, le=1.0)
     regret_factor: float = Field(default=1.0, gt=0.0, le=10.0)
+    # Stage 20 (ADR 0020): aggregate acceptance.
+    aggregate_mae_factor: float = Field(default=1.0, gt=0.0, le=3.0)
+    aggregate_minimum_air_temperature_c: float | None = Field(default=30.0, ge=-50.0, le=70.0)
+    aggregate_minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
+    aggregate_exposure_match_mode: Literal["all", "any"] = "all"
     
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
@@ -8496,6 +8516,9 @@ class SurrogateTrainingCreate(BaseModel):
             raise ValueError("targets must be unique")
         if any(value <= 0 for value in self.mae_thresholds.values()):
             raise ValueError("mae_thresholds must be positive")
+        if self.feature_set == "regime_informed" and self.target_mode != "anchored_residual":
+            raise ValueError("feature_set regime_informed requires target_mode anchored_residual "
+                             "(state features come from the anchor run)")
         return self
 
     @property
@@ -8519,6 +8542,27 @@ class RankingMetrics(BaseModel):
     median_spearman: float
     mean_top1_regret: float
     p90_top1_regret: float
+
+
+class AggregateMetrics(BaseModel):
+    target: str
+    basis: Literal["eligible", "all"]
+    unit_count: int
+    mae: float
+    bias: float
+    max_abs_error: float
+    physics_spread: float | None = None
+
+
+class RegimeError(BaseModel):
+    target: str
+    feature: str
+    bin: str
+    count: int
+    share: float
+    mae: float
+    bias: float
+    p90_abs_error: float
     
 class SplitReport(BaseModel):
     split: str
@@ -8530,6 +8574,8 @@ class SplitReport(BaseModel):
     group_in_domain_share: dict[str, float] = Field(default_factory=dict)
     in_domain_metrics: list[TargetMetrics] = Field(default_factory=list)
     ranking: list[RankingMetrics] = Field(default_factory=list)
+    aggregate: list[AggregateMetrics] = Field(default_factory=list)
+    error_breakdown: list[RegimeError] = Field(default_factory=list)
 
 
 class AcceptanceCheck(BaseModel):
@@ -8547,6 +8593,8 @@ class AcceptanceCheck(BaseModel):
     minimum_spearman: float | None = None
     mean_top1_regret: float | None = None
     regret_threshold: float | None = None
+    unit_count: int | None = None
+    minimum_unit_count: int | None = None
     passed: bool
 
 
@@ -13003,6 +13051,7 @@ from app.schemas.global_batch import (
 )
 from app.services.checkpoints import CheckpointProvenance, load_resume_state
 from app.services.leases import db_now, derive_lease_state  # noqa: F401 (re-exported)
+from app.services.job_state import derive_batch_status
 from app.services.stored_requests import load_stored_request
 from collections import defaultdict
 import hashlib
@@ -13338,7 +13387,12 @@ def refresh_batch_status(
             timezone.utc
         )
 
-    if processed < batch.total_city_count:
+    target = derive_batch_status(
+        status_counts,
+        batch.total_city_count,
+        cancel_requested=batch.cancel_requested_at is not None,
+    )
+    if target is None:
         session.commit()
         return
 
@@ -13346,22 +13400,8 @@ def refresh_batch_status(
     batch.completed_at = datetime.now(
         timezone.utc
     )
-
-    if cancelled == batch.total_city_count:
-        batch.status = "cancelled"
-        batch.stage = "cancelled"
-
-    elif completed == 0:
-        batch.status = "failed"
-        batch.stage = "failed"
-
-    elif failed > 0 or cancelled > 0:
-        batch.status = "partial_completed"
-        batch.stage = "partial_completed"
-
-    else:
-        batch.status = "completed"
-        batch.stage = "completed"
+    batch.status = target.value
+    batch.stage = target.value
 
     completed_results = session.scalars(
         select(GlobalCityResult).where(
@@ -16982,9 +17022,9 @@ from app.services.optimization.evaluator import MaterialEvaluator, PreparedSampl
 from app.services.optimization.objective import ObjectiveFunction
 from app.services.optimization.search_space import build_search_space
 from app.services.optimization.variables import variable_value
-from app.services.surrogate.anchors import anchor_material, anchor_values
+from app.services.surrogate.anchors import anchor_material
 from app.services.surrogate.features import material_quantities, weather_features
-from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import is_anchored, predict_table, with_features
 from app.services.surrogate.screening import Accumulator, required_metrics
@@ -17111,7 +17151,7 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
     for sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
         if anchored:
-            values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+            values.update(anchor_context_values(sample, spec, bundle, anchor))
             anchor_runs += 1
         if sample_domain_violations(bundle, values):
             out_of_domain += 1
@@ -18317,27 +18357,175 @@ def load_stored_request(model: type[ModelT], payload: dict[str, Any] | None) -> 
 """Physics-trained surrogate models (Stage 13)."""
 ```
 
+### File: `backend/app/services/surrogate/aggregate.py`
+```python
+"""Aggregate-level validation and error attribution (Stage 20, ADR 0020)."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from app.schemas.surrogate import AggregateMetrics, RegimeError
+
+MAX_AGGREGATED = frozenset({"peak_skin_temperature_c", "peak_core_temperature_c"})
+MIN_UNIT_DAYS = 3
+MIN_AGGREGATE_UNITS = 8
+ROUND = 6
+
+BREAKDOWN_BINS: dict[str, tuple[float, ...]] = {
+    "air_temperature_mean_c": (-math.inf, 10.0, 20.0, 30.0, 35.0, math.inf),
+    "ghi_mean_w_m2": (-math.inf, 100.0, 300.0, 600.0, math.inf),
+    "anchor_mean_skin_temperature_c": (-math.inf, 33.7, 35.0, math.inf),
+    "anchor_state_skin_wettedness_mean": (-math.inf, 0.2, 0.4, 0.6, math.inf),
+}
+
+
+def is_cooling_target(target: str) -> bool:
+    return "cooling" in target
+
+
+def exposure_mask(frame: pd.DataFrame, minimum_air_temperature_c: float | None,
+                  minimum_solar_radiation_w_m2: float | None, match_mode: str = "all") -> np.ndarray:
+    conditions: list[np.ndarray] = []
+    if minimum_air_temperature_c is not None and "air_temperature_mean_c" in frame.columns:
+        conditions.append(frame["air_temperature_mean_c"].to_numpy(dtype=float) >= minimum_air_temperature_c)
+    if minimum_solar_radiation_w_m2 is not None and "ghi_mean_w_m2" in frame.columns:
+        conditions.append(frame["ghi_mean_w_m2"].to_numpy(dtype=float) >= minimum_solar_radiation_w_m2)
+    if not conditions:
+        return np.ones(len(frame), dtype=bool)
+    stacked = np.vstack(conditions)
+    return stacked.any(axis=0) if match_mode == "any" else stacked.all(axis=0)
+
+
+def aggregation_units(frame: pd.DataFrame) -> np.ndarray:
+    years = frame["sample_date"].astype(str).str.slice(0, 4)
+    return (frame["city_id"].astype(str) + "|" + years + "|" + frame["material_index"].astype(str)).to_numpy()
+
+
+def _aggregate(units: np.ndarray, weights: np.ndarray, y: np.ndarray, p: np.ndarray, target: str) -> pd.DataFrame:
+    table = pd.DataFrame({"unit": units, "w": weights, "y": y, "p": p})
+    sizes = table.groupby("unit")["y"].transform("size")
+    table = table[sizes >= MIN_UNIT_DAYS]
+    if table.empty:
+        return table
+    if target in MAX_AGGREGATED:
+        return table.groupby("unit")[["y", "p"]].max()
+    table = table.assign(wy=table["w"] * table["y"], wp=table["w"] * table["p"])
+    sums = table.groupby("unit")[["w", "wy", "wp"]].sum()
+    return pd.DataFrame({"y": sums["wy"] / sums["w"], "p": sums["wp"] / sums["w"]})
+
+
+def aggregate_metrics(frame: pd.DataFrame, targets: Sequence[str], observed: Mapping[str, np.ndarray],
+                      point: Mapping[str, np.ndarray], mask: np.ndarray, options: Any) -> list[AggregateMetrics]:
+    units = aggregation_units(frame)
+    weights = frame["weight_days"].to_numpy(dtype=float)
+    eligible = exposure_mask(
+        frame,
+        options.aggregate_minimum_air_temperature_c,
+        options.aggregate_minimum_solar_radiation_w_m2,
+        options.aggregate_exposure_match_mode,
+    )
+    out: list[AggregateMetrics] = []
+    for target in targets:
+        y = np.asarray(observed[target], dtype=float)
+        p = np.asarray(point[target], dtype=float)
+        rows = mask & np.isfinite(y) & np.isfinite(p)
+        cooling = is_cooling_target(target)
+        if cooling:
+            rows &= eligible
+        if not rows.any():
+            continue
+        grouped = _aggregate(units[rows], weights[rows], y[rows], p[rows], target)
+        if grouped.empty:
+            continue
+        errors = (grouped["p"] - grouped["y"]).to_numpy(dtype=float)
+        out.append(AggregateMetrics(
+            target=target,
+            basis="eligible" if cooling else "all",
+            unit_count=int(len(grouped)),
+            mae=round(float(np.mean(np.abs(errors))), ROUND),
+            bias=round(float(np.mean(errors)), ROUND),
+            max_abs_error=round(float(np.max(np.abs(errors))), ROUND),
+            physics_spread=round(float(grouped["y"].std(ddof=0)), ROUND),
+        ))
+    return out
+
+
+def _bin_label(edges: Sequence[float], index: int) -> str:
+    low, high = edges[index], edges[index + 1]
+    if math.isinf(low):
+        return f"< {high:g}"
+    if math.isinf(high):
+        return f">= {low:g}"
+    return f"[{low:g}, {high:g})"
+
+
+def error_breakdown(frame: pd.DataFrame, targets: Sequence[str], observed: Mapping[str, np.ndarray],
+                    point: Mapping[str, np.ndarray], mask: np.ndarray) -> list[RegimeError]:
+    total = int(mask.sum())
+    if total == 0:
+        return []
+    out: list[RegimeError] = []
+    for feature, edges in BREAKDOWN_BINS.items():
+        if feature not in frame.columns:
+            continue
+        values = frame[feature].to_numpy(dtype=float)
+        bins = np.digitize(values, np.asarray(edges[1:-1], dtype=float))
+        valid = mask & np.isfinite(values)
+        for target in targets:
+            errors = np.asarray(point[target], dtype=float) - np.asarray(observed[target], dtype=float)
+            finite = valid & np.isfinite(errors)
+            for index in range(len(edges) - 1):
+                selected = finite & (bins == index)
+                count = int(selected.sum())
+                if count == 0:
+                    continue
+                e = errors[selected]
+                out.append(RegimeError(
+                    target=target, feature=feature, bin=_bin_label(edges, index), count=count,
+                    share=round(count / total, 4), mae=round(float(np.mean(np.abs(e))), ROUND),
+                    bias=round(float(np.mean(e)), ROUND),
+                    p90_abs_error=round(float(np.quantile(np.abs(e), 0.9)), ROUND),
+                ))
+    return out
+
+```
+
 ### File: `backend/app/services/surrogate/anchors.py`
 ```python
-"""Physics anchors for residual surrogates (Stage 15, ADR 0014).
+"""Physics anchors for residual surrogates (Stage 15/20).
 
-The anchor of a weather sample is the metric vector of the base garment
-(every decision variable at its base value) simulated by the physics engine.
-An anchored model learns y(material) - y(anchor) for the same sample.
+Anchor runs contain the base-garment metric vector and, for format 2, time-weighted
+thermoregulatory state features.
 """
 
 from __future__ import annotations
 
-from typing import get_args
+import math
+from collections.abc import Mapping
+from typing import Any, get_args
 
 from app.schemas.optimization import MetricName
-from app.schemas.simulation import MaterialInput
+from app.schemas.simulation import MaterialInput, ScenarioResult
 from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.exposure_statistics import time_weighted_mean
+from app.services.model_parameters import get_parameter_value
+from app.services.optimization.metrics import fraction_above
 from app.services.optimization.variables import candidate_material, variable_value
 
 ANCHOR_PREFIX = "anchor_"
 ANCHOR_KEYS: tuple[str, ...] = ("city_id", "sample_date")
 METRICS: tuple[str, ...] = get_args(MetricName)
+
+REGIME_FEATURE_SET = "regime_informed"
+ANCHOR_FORMAT_METRICS = 1
+ANCHOR_FORMAT_STATE = 2
+SKIN_SETPOINT_C = get_parameter_value("skin_setpoint_temperature")
 
 
 def anchor_column(metric: str) -> str:
@@ -18345,6 +18533,21 @@ def anchor_column(metric: str) -> str:
 
 
 ANCHOR_COLUMNS: tuple[str, ...] = tuple(anchor_column(m) for m in METRICS)
+ANCHOR_STATE_COLUMNS: tuple[str, ...] = (
+    "anchor_state_skin_wettedness_mean",
+    "anchor_state_evaporative_reserve_mean",
+    "anchor_state_skin_blood_flow_mean",
+    "anchor_state_skin_below_setpoint_fraction",
+    "anchor_state_convection_mean_w_m2",
+    "anchor_state_longwave_mean_w_m2",
+    "anchor_state_absorbed_solar_mean_w_m2",
+    "anchor_state_core_to_skin_mean_w_m2",
+)
+
+
+def uses_anchor_state(source: Mapping[str, Any] | str | None) -> bool:
+    feature_set = source if isinstance(source, str) or source is None else source.get("feature_set")
+    return feature_set == REGIME_FEATURE_SET
 
 
 def base_parameters(spec: SurrogateDatasetCreate) -> dict[str, float]:
@@ -18356,8 +18559,42 @@ def anchor_material(spec: SurrogateDatasetCreate) -> MaterialInput:
 
 
 def anchor_values(metrics) -> dict[str, float]:
-    """EvaluationMetrics -> {anchor_<metric>: value}."""
     return {anchor_column(m): float(getattr(metrics, m)) for m in METRICS}
+
+
+def _mean(minutes, values) -> float:
+    pairs = [(float(m), float(v)) for m, v in zip(minutes, values)
+             if v is not None and math.isfinite(float(v))]
+    if not pairs:
+        return math.nan
+    return float(time_weighted_mean([m for m, _ in pairs], [v for _, v in pairs]))
+
+
+def _evaporative_reserve(point) -> float | None:
+    maximum = point.maximum_evaporation_w_m2
+    if maximum is None:
+        return None
+    if maximum <= 0.0:
+        return 0.0
+    return min(1.0, max(0.0, 1.0 - point.evaporation_w_m2 / maximum))
+
+
+def anchor_state_values(result: ScenarioResult) -> dict[str, float]:
+    points = result.time_series
+    minutes = [p.minute for p in points]
+    skin = [p.skin_temperature_c for p in points]
+    below = 1.0 - fraction_above(minutes, skin, SKIN_SETPOINT_C) if points else math.nan
+    return {
+        "anchor_state_skin_wettedness_mean": _mean(minutes, [p.skin_wettedness for p in points]),
+        "anchor_state_evaporative_reserve_mean": _mean(minutes, [_evaporative_reserve(p) for p in points]),
+        "anchor_state_skin_blood_flow_mean": _mean(minutes, [p.skin_blood_flow_kg_h_m2 for p in points]),
+        "anchor_state_skin_below_setpoint_fraction": float(below),
+        "anchor_state_convection_mean_w_m2": _mean(minutes, [p.convection_w_m2 for p in points]),
+        "anchor_state_longwave_mean_w_m2": _mean(minutes, [p.longwave_radiation_w_m2 for p in points]),
+        "anchor_state_absorbed_solar_mean_w_m2": _mean(minutes, [p.absorbed_solar_w_m2 for p in points]),
+        "anchor_state_core_to_skin_mean_w_m2": _mean(minutes, [p.core_to_skin_w_m2 for p in points]),
+    }
+
 ```
 
 ### File: `backend/app/services/surrogate/atlas.py`
@@ -18401,7 +18638,8 @@ from app.services.global_batch_export import heat_stress_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
 from app.services.optimization.variables import candidate_material
-from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
+from app.services.surrogate.anchors import anchor_material, base_parameters
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.dataset_io import file_sha256
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
@@ -18485,7 +18723,7 @@ async def build_atlas_context(
             simulations += 1  # control run inside prepare_samples
             values = weather_features(sample.interpolator, spec.duration_minutes)
             if anchored:
-                values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+                values.update(anchor_context_values(sample, spec, bundle, anchor))
                 simulations += 1
             violations = sample_domain_violations(bundle, values)
             air, ghi = window_exposure(sample.interpolator, spec.duration_minutes)
@@ -18668,6 +18906,19 @@ def material_summary(cities: Sequence[AtlasCityPrediction]) -> AtlasMaterialSumm
     )
 
 
+AGGREGATE_RULE_FIELDS = (
+    ("aggregate_minimum_air_temperature_c", "minimum_air_temperature_c"),
+    ("aggregate_minimum_solar_radiation_w_m2", "minimum_solar_radiation_w_m2"),
+    ("aggregate_exposure_match_mode", "exposure_match_mode"),
+)
+
+
+def aggregate_rule_mismatch(bundle: dict, request: AtlasCreate) -> list[str]:
+    training = bundle.get("training") or {}
+    return [atlas_field for model_field, atlas_field in AGGREGATE_RULE_FIELDS
+            if model_field in training and training[model_field] != getattr(request, atlas_field)]
+
+
 def rank_materials(results: Sequence[AtlasMaterialResult]) -> None:
     """Within-city rank by annual mean skin cooling (ranking use, ADR 0016)."""
     valid = [r for r in results if r.cities]
@@ -18714,8 +18965,13 @@ def query_atlas(
     if note:
         warnings.append(note)
     if not values_trusted:
-        warnings.append("model is not accepted for prediction (or is stale): city values are indicative; only "
-                        "the within-city ranks of the queried materials are supported (ADR 0016). Verify with physics.")
+        warnings.append("model is not accepted for aggregate prediction, is stale, or the year is an unvalidated "
+                        "temporal extrapolation: city values are indicative; only within-city ranks are supported "
+                        "(ADR 0016, ADR 0020). Verify with physics.")
+    mismatched = aggregate_rule_mismatch(bundle, request)
+    if mismatched:
+        warnings.append("aggregate acceptance used different exposure rules ("
+                        + ", ".join(mismatched) + "); the aggregate error may not apply exactly")
     untrained = sorted(set(context["city_id"].astype(str)) - set(bundle.get("training_cities", [])))
     if untrained:
         warnings.append("cities not in the training set (generalisation tested only by leave-one-city): "
@@ -19371,19 +19627,22 @@ def derived_features(
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import get_args
+from typing import Any, get_args
 
 import pandas as pd
 
 from app.core.cities import get_city
 from app.schemas.optimization import EvaluationMetrics, MetricName
-from app.schemas.simulation import MaterialInput
+from app.schemas.simulation import MaterialInput, ScenarioResult
 from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateDatasetEstimate
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.metrics import compute_metrics
-from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_material, anchor_values
+from app.services.surrogate.anchors import (
+    ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, anchor_material,
+    anchor_state_values, anchor_values, uses_anchor_state,
+)
 from app.services.surrogate.features import WEATHER_FEATURES, weather_features
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import simulate_material_with_interpolator
@@ -19392,7 +19651,7 @@ LABEL_COLUMNS: tuple[str, ...] = get_args(MetricName)
 CONTEXT_COLUMNS: tuple[str, ...] = (
     "city_id", "latitude", "month", "sample_date", "weight_days", "material_index",
 )
-ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS)
+ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS, *ANCHOR_STATE_COLUMNS)
 CANCEL_CHECK_EVERY = 16
 
 
@@ -19436,28 +19695,48 @@ def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year:
     )
 
 
-def evaluate_material(
+def simulate_and_score(
     sample: PreparedSample, material: MaterialInput, spec: SurrogateDatasetCreate
-) -> EvaluationMetrics:
-    """The single physics evaluation shared by generation, anchors, screening and fallback."""
+) -> tuple[ScenarioResult, EvaluationMetrics]:
     candidate = simulate_material_with_interpolator(
         spec.duration_minutes, spec.output_interval_minutes,
         sample.interpolator, spec.person, material,
     )
-    return compute_metrics(
+    metrics = compute_metrics(
         [(1, sample.control, candidate)],
         skin_threshold_c=spec.skin_threshold_c,
         core_threshold_c=spec.core_threshold_c,
     )
+    return candidate, metrics
+
+
+def evaluate_material(
+    sample: PreparedSample, material: MaterialInput, spec: SurrogateDatasetCreate
+) -> EvaluationMetrics:
+    """The single physics evaluation shared by generation, anchors, screening and fallback."""
+    return simulate_and_score(sample, material, spec)[1]
+
+
+def anchor_context_values(
+    sample: PreparedSample, spec: SurrogateDatasetCreate, bundle: Mapping[str, Any] | str | None,
+    material: MaterialInput | None = None,
+) -> dict[str, float]:
+    result, metrics = simulate_and_score(sample, material or anchor_material(spec), spec)
+    values = anchor_values(metrics)
+    if uses_anchor_state(bundle):
+        values.update(anchor_state_values(result))
+    return values
 
 
 def anchor_record(
     sample: PreparedSample, city_id: str, material: MaterialInput, spec: SurrogateDatasetCreate
 ) -> dict:
+    result, metrics = simulate_and_score(sample, material, spec)
     return {
         "city_id": city_id,
         "sample_date": sample.start_time_local.date().isoformat(),
-        **anchor_values(evaluate_material(sample, material, spec)),
+        **anchor_values(metrics),
+        **anchor_state_values(result),
     }
 
 
@@ -19573,7 +19852,7 @@ from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import required_weather_variables
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
-from app.services.surrogate.anchors import anchor_material, anchor_values
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.context import current_fingerprint
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
@@ -19672,6 +19951,7 @@ class _Context:
     weather_values: dict[str, float]
     sample: PreparedSample | None = None
     anchors: dict[str, float] | None = None
+    lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
 
 
 class _ContextCache:
@@ -19719,22 +19999,25 @@ def _context_for(model_id: str, weather: WeatherTimeSeries, spec: SurrogateDatas
 
 
 def _ensure_sample(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
-    if context.sample is not None:
-        return 0
-    control = simulate_material_with_interpolator(
-        spec.duration_minutes, spec.output_interval_minutes, context.interpolator,
-        spec.person, spec.control_material,
-    )
-    context.sample = PreparedSample(weather.requested_start_time, 1, context.interpolator, control)
-    return 1
+    with context.lock:
+        if context.sample is not None:
+            return 0
+        control = simulate_material_with_interpolator(
+            spec.duration_minutes, spec.output_interval_minutes, context.interpolator,
+            spec.person, spec.control_material,
+        )
+        context.sample = PreparedSample(weather.requested_start_time, 1, context.interpolator, control)
+        return 1
 
 
-def _ensure_anchors(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries) -> int:
-    runs = _ensure_sample(context, spec, weather)
-    if context.anchors is None:
-        context.anchors = anchor_values(evaluate_material(context.sample, anchor_material(spec), spec))
-        runs += 1
-    return runs
+def _ensure_anchors(context: _Context, spec: SurrogateDatasetCreate, weather: WeatherTimeSeries,
+                    bundle: dict) -> int:
+    with context.lock:
+        runs = _ensure_sample(context, spec, weather)
+        if context.anchors is None:
+            context.anchors = anchor_context_values(context.sample, spec, bundle)
+            runs += 1
+        return runs
 
 
 @dataclass
@@ -19789,7 +20072,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     context = _context_for(model_id, weather, spec)
     context_runs = 0
     if anchored and wants_surrogate:
-        context_runs += _ensure_anchors(context, spec, weather)
+        context_runs += _ensure_anchors(context, spec, weather, bundle)
     context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
 
     domain = bundle_context_domain(bundle) if wants_surrogate else None
@@ -19948,6 +20231,7 @@ def chunk_to_response(c: SurrogateDatasetChunk) -> SurrogateDatasetChunkResponse
         row_count=c.row_count, skipped_sample_count=len(c.skipped_json or []),
         elapsed_seconds=c.elapsed_seconds, error_message=c.error_message,
         has_anchors=c.anchor_file_path is not None,
+        anchor_format=getattr(c, "anchor_format", None),
     )
 
 
@@ -19979,7 +20263,7 @@ def model_is_usable(m: SurrogateModel, use: str = "ranking") -> bool:
     a model accepted only for ranking is never served as a trusted prediction.
     """
     uses = model_accepted_uses(m)
-    allowed = use in uses or (use == "ranking" and "prediction" in uses)
+    allowed = use in uses or (use in ("ranking", "aggregate") and "prediction" in uses)
     return (m.status == "completed" and allowed and m.bundle_format in SUPPORTED_BUNDLE_FORMATS
             and not model_is_stale(m))
 
@@ -20206,8 +20490,13 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
         f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
         f"{training.minimum_in_domain_share:g}; context radius {_f(report.context_domain_threshold, '.3f')} "
         f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features)",
-        f"- Accepted for: **{uses}** (prediction = trusted interactive values; ranking = screening and "
-        "warm start, always followed by physics)",
+        f"- Aggregate rule: T_air >= {training.aggregate_minimum_air_temperature_c} C; "
+        f"GHI >= {training.aggregate_minimum_solar_radiation_w_m2} W/m² "
+        f"(mode `{training.aggregate_exposure_match_mode}`); factor "
+        f"{training.aggregate_mae_factor:g} x MAE threshold",
+        f"- Feature set: `{report.feature_set}`; target mode: `{report.target_mode}`",
+        f"- Accepted for: **{uses}** (prediction = trusted per-day values; aggregate = trusted Atlas "
+        "city-year means; ranking = screening and warm start, always followed by physics)",
         f"- Verdict (prediction): **{'ACCEPTED' if report.passed else 'REJECTED'}**", "",
         "## Acceptance checks", "",
         "| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | "
@@ -20231,6 +20520,29 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
                       *_metrics_table(split.in_domain_metrics)]
         if split.ranking:
             lines += ["", "Within-day ranking:", "", *_ranking_table(split.ranking)]
+        if split.aggregate:
+            lines += [
+                "", "City x year x material aggregates (out-of-fold):", "",
+                "| target | basis | units | MAE | bias | max abs error |",
+                "|---|---|---|---|---|---|",
+            ]
+            for aggregate in split.aggregate:
+                lines.append(
+                    f"| {aggregate.target} | {aggregate.basis} | {aggregate.unit_count} | "
+                    f"{aggregate.mae:.4f} | {aggregate.bias:+.4f} | {aggregate.max_abs_error:.4f} |"
+                )
+        if split.error_breakdown:
+            lines += [
+                "", "Error by regime (acceptance-basis rows):", "",
+                "| target | feature | bin | count | share | MAE | bias | p90 abs |",
+                "|---|---|---|---|---|---|---|---|",
+            ]
+            for row in split.error_breakdown:
+                lines.append(
+                    f"| {row.target} | {row.feature} | {row.bin} | {row.count} | "
+                    f"{row.share:.1%} | {row.mae:.4f} | {row.bias:+.4f} | "
+                    f"{row.p90_abs_error:.4f} |"
+                )
         if split.split in GROUP_SPLITS:
             targets = [m.target for m in split.metrics]
             lines += ["", "| held-out group | in-domain share | " + " | ".join(targets) + " |",
@@ -20345,7 +20657,8 @@ from app.schemas.surrogate import (
 )
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.objective import FEASIBILITY_TOLERANCE, constraint_scale, material_demand
-from app.services.surrogate.anchors import anchor_material, anchor_values, base_parameters
+from app.services.surrogate.anchors import anchor_material, base_parameters
+from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.inference import sample_domain_violations
@@ -20579,7 +20892,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     for city_id, sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
         if anchored:
-            values.update(anchor_values(evaluate_material(sample, anchor, spec)))
+            values.update(anchor_context_values(sample, spec, bundle, anchor))
             context_runs += 1
         violations = sample_domain_violations(bundle, values)
         if violations:
@@ -20758,7 +21071,7 @@ def _temporal_checks_pass(report: Mapping[str, Any], use: str) -> bool:
 def temporal_validation_passed(report: Mapping[str, Any] | None, use: str = "prediction") -> bool:
     if not report or not report.get("temporal_validation"):
         return False
-    if use == "ranking" and _temporal_checks_pass(report, "prediction"):
+    if use in ("ranking", "aggregate") and _temporal_checks_pass(report, "prediction"):
         return True
     return _temporal_checks_pass(report, use)
 
@@ -20821,7 +21134,10 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
-from app.services.surrogate.anchors import ANCHOR_COLUMNS, ANCHOR_KEYS, anchor_column
+from app.services.surrogate.anchors import (
+    ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, REGIME_FEATURE_SET, anchor_column,
+)
+from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
 from app.services.surrogate.features import (
@@ -20835,6 +21151,7 @@ from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
 
 ANCHORED = "anchored_residual"
+DERIVED_FEATURE_SETS = frozenset({"physics_informed", REGIME_FEATURE_SET})
 GROUPED_FOLDS = 5
 TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
@@ -20853,9 +21170,19 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def context_columns(target_mode: str = "absolute") -> list[str]:
+def anchor_columns_for(feature_set: str) -> list[str]:
+    columns = list(ANCHOR_COLUMNS)
+    if feature_set == REGIME_FEATURE_SET:
+        columns += list(ANCHOR_STATE_COLUMNS)
+    return columns
+
+
+def context_columns(target_mode: str = "absolute", feature_set: str = "base") -> list[str]:
     """Day-level context: what the domain box and the context domain cover."""
-    return list(WEATHER_FEATURES) + (list(ANCHOR_COLUMNS) if target_mode == ANCHORED else [])
+    columns = list(WEATHER_FEATURES)
+    if target_mode == ANCHORED:
+        columns += anchor_columns_for(feature_set)
+    return columns
 
 
 def target_maximized(target: str) -> bool:
@@ -20867,10 +21194,10 @@ def feature_columns_for(
     spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
 ) -> list[str]:
     columns = [*WEATHER_FEATURES, *spec.variable_names]
-    if feature_set == "physics_informed":
+    if feature_set in DERIVED_FEATURE_SETS:
         columns += list(DERIVED_FEATURES)
     if target_mode == ANCHORED:
-        columns += list(ANCHOR_COLUMNS)
+        columns += anchor_columns_for(feature_set)
     return columns
 
 
@@ -20885,7 +21212,7 @@ def add_feature_set(
     feature_set: str,
     quantities: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    if feature_set == "base":
+    if feature_set not in DERIVED_FEATURE_SETS:
         return frame
     quantities = material_quantity_frame(spec) if quantities is None else quantities
     merged = frame[["material_index"]].merge(quantities, on="material_index", how="left", validate="many_to_one")
@@ -20899,15 +21226,24 @@ def add_feature_set(
     return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
 
 
-def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None) -> pd.DataFrame:
+def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None,
+                   columns: Sequence[str] = ANCHOR_COLUMNS) -> pd.DataFrame:
     if anchors is None or anchors.empty:
         raise ValueError(
             "dataset has no anchor rows; run POST /api/v1/surrogate/datasets/{id}/backfill-anchors first"
         )
-    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS if c in frame.columns])
+    anchor_columns = list(columns)
+    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS + ANCHOR_STATE_COLUMNS if c in frame.columns])
     keys = list(ANCHOR_KEYS)
-    merged = frame.merge(anchors[keys + list(ANCHOR_COLUMNS)], on=keys, how="left", validate="many_to_one")
-    missing = int(merged[list(ANCHOR_COLUMNS)].isna().any(axis=1).sum())
+    available = [c for c in anchor_columns if c in anchors.columns]
+    missing_columns = sorted(set(anchor_columns) - set(available))
+    if missing_columns:
+        raise ValueError(
+            f"dataset anchor chunks lack state features; POST /datasets/{{id}}/backfill-anchors"
+            "?include_state=true first"
+        )
+    merged = frame.merge(anchors[keys + anchor_columns], on=keys, how="left", validate="many_to_one")
+    missing = int(merged[anchor_columns].isna().any(axis=1).sum())
     if missing:
         raise ValueError(f"{missing} row(s) have no anchor for their (city, sample day); backfill anchors")
     merged.index = frame.index
@@ -21131,10 +21467,13 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
     if split in ACCEPTANCE_SPLITS:
         rank_mask = in_domain if training.acceptance_basis == "in_domain" else np.ones(len(frame), dtype=bool)
         keys = day_keys(frame)[rank_mask]
+        points = {t: out_of_fold[t][0] for t in targets}
         report["ranking"] = [
             r for t in targets
-            if (r := ranking_metrics(t, keys, observed[t][rank_mask], out_of_fold[t][0][rank_mask])) is not None
+            if (r := ranking_metrics(t, keys, observed[t][rank_mask], points[t][rank_mask])) is not None
         ]
+        report["aggregate"] = aggregate_metrics(frame, targets, observed, points, rank_mask, training)
+        report["error_breakdown"] = error_breakdown(frame, targets, observed, points, rank_mask)
     return SplitReport(**report)
 
 
@@ -21158,6 +21497,7 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
         share_ok = share >= training.minimum_in_domain_share
         metrics = {m.target: m for m in (report.in_domain_metrics if domain_basis else report.metrics)}
         ranking = {r.target: r for r in report.ranking}
+        aggregate = {a.target: a for a in report.aggregate}
 
         for target in training.targets:
             threshold = _mae_threshold(training, target)
@@ -21189,6 +21529,19 @@ def acceptance_checks(splits: list[SplitReport], training: SurrogateTrainingCrea
                 regret_threshold=regret_threshold,
                 passed=bool(share_ok and coverage_ok and rank_ok), **common,
             ))
+            agg = aggregate.get(target)
+            aggregate_threshold = training.aggregate_mae_factor * threshold
+            aggregate_ok = (agg is not None and agg.unit_count >= MIN_AGGREGATE_UNITS
+                            and agg.mae <= aggregate_threshold)
+            checks.append(AcceptanceCheck(
+                use="aggregate",
+                mae=None if agg is None else agg.mae,
+                mae_threshold=aggregate_threshold,
+                unit_count=None if agg is None else agg.unit_count,
+                minimum_unit_count=MIN_AGGREGATE_UNITS,
+                passed=bool(share_ok and coverage_ok and aggregate_ok),
+                **common,
+            ))
     return checks
 
 
@@ -21202,9 +21555,9 @@ def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
 
 
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
-                   target_mode: str = "absolute") -> dict[str, tuple[float, float]]:
+                   target_mode: str = "absolute", feature_set: str = "base") -> dict[str, tuple[float, float]]:
     ranges: dict[str, tuple[float, float]] = {}
-    for column in context_columns(target_mode):
+    for column in context_columns(target_mode, feature_set):
         values = frame[column].dropna()
         if len(values):
             ranges[column] = (float(values.min()), float(values.max()))
@@ -21242,10 +21595,10 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
     if training.target_mode == ANCHORED:
-        frame = attach_anchors(frame, anchors)
+        frame = attach_anchors(frame, anchors, anchor_columns_for(training.feature_set))
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
     columns = feature_columns_for(spec, training.feature_set, training.target_mode)
-    domain_columns = context_columns(training.target_mode)
+    domain_columns = context_columns(training.target_mode, training.feature_set)
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
     offsets = target_offsets(frame, targets, training.target_mode)
@@ -21293,7 +21646,8 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
-    return TrainingOutcome(report, estimators, columns, feature_ranges(frame, spec, training.target_mode),
+    return TrainingOutcome(report, estimators, columns,
+                           feature_ranges(frame, spec, training.target_mode, training.feature_set),
                            training.target_mode, context_domain)
 
 
@@ -21319,6 +21673,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
         "feature_set": training.feature_set,
+        "anchor_state": training.feature_set == REGIME_FEATURE_SET,
         "target_mode": outcome.target_mode,
         "targets": list(outcome.estimators),
         "estimators": outcome.estimators,
@@ -24031,6 +24386,7 @@ from app.services.surrogate.registry import load_bundle, save_bundle
 from app.services.surrogate.screening import ScreeningInputs, run_screening
 from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
 from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
+from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
 
@@ -24202,6 +24558,7 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
         simulation_count=output.simulation_count, file_path=file_path, file_sha256=file_sha,
         anchor_file_path=anchor_file, anchor_file_sha256=anchor_sha,
         weather_payload_sha256=output.weather_payload_sha256, skipped_json=output.skipped,
+        anchor_format=ANCHOR_FORMAT_STATE if anchor_file else None,
         elapsed_seconds=round(perf_counter() - started, 3), completed_at=utc_now(),
     )
     finalize_dataset(claim.dataset_id)
@@ -24210,11 +24567,14 @@ def generate_dataset_chunk_task(self, chunk_id: str) -> dict:
 
 @celery_app.task(bind=True, name="surrogate.backfill_anchors", acks_late=True,
                  reject_on_worker_lost=True, max_retries=2)
-def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
-    """Add the physics anchors to a chunk generated before Stage 15 (ADR 0014)."""
+def backfill_chunk_anchors_task(self, chunk_id: str, include_state: bool = False) -> dict:
+    """Add physics anchors and optional Stage 20 state features."""
     with SessionLocal() as session:
         chunk = session.get(SurrogateDatasetChunk, chunk_id)
-        if chunk is None or chunk.status != "completed" or chunk.file_path is None or chunk.anchor_file_path:
+        if chunk is None or chunk.status != "completed" or chunk.file_path is None:
+            return {"chunk_id": chunk_id, "status": "skipped"}
+        has_state = (chunk.anchor_format or 0) >= ANCHOR_FORMAT_STATE
+        if chunk.anchor_file_path and (has_state or not include_state):
             return {"chunk_id": chunk_id, "status": "skipped"}
         dataset = session.get(SurrogateDataset, chunk.dataset_id)
         if dataset.model_version != MODEL_VERSION:
@@ -24240,7 +24600,8 @@ def backfill_chunk_anchors_task(self, chunk_id: str) -> dict:
 
     path = anchor_path(dataset_id, city_id, month, year=year)
     sha = write_frame(output.anchors, path)
-    _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha)
+    _update_chunk(chunk_id, anchor_file_path=str(path), anchor_file_sha256=sha,
+                  anchor_format=ANCHOR_FORMAT_STATE)
     _recount_anchors(dataset_id)
     return {"chunk_id": chunk_id, "status": "completed", "anchors": len(output.anchors)}
 
@@ -24268,6 +24629,7 @@ def train_surrogate_task(self, model_id: str) -> dict:
         )).all()
         files = [c.file_path for c in chunks]
         anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
+        state_missing = sum(1 for c in chunks if (c.anchor_format or 0) < ANCHOR_FORMAT_STATE)
         simulations = sum(c.simulation_count for c in chunks)
         seconds = sum(c.elapsed_seconds or 0.0 for c in chunks)
         dataset_id, fingerprint = model.dataset_id, model.parameter_fingerprint
@@ -24286,6 +24648,9 @@ def train_surrogate_task(self, model_id: str) -> dict:
         return fail("dataset is stale: physics or parameters changed since generation")
     if training.target_mode == ANCHORED and len(anchor_files) < len(files):
         return fail(f"{len(files) - len(anchor_files)} chunk(s) have no anchors; run backfill-anchors first")
+    if training.feature_set == REGIME_FEATURE_SET and state_missing:
+        return fail(f"{state_missing} chunk(s) have no anchor state features; "
+                    "run backfill-anchors?include_state=true first")
 
     try:
         frame = load_frame(files)

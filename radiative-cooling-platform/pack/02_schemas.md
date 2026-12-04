@@ -2818,20 +2818,21 @@ ValidationSplit = Literal["grouped_kfold", "leave_one_city", "leave_one_season",
 TemporalStatus = Literal["in_training", "validated_extrapolation", "unvalidated_extrapolation"]
 PredictionMode = Literal["surrogate", "physics", "both"]
 PredictionSource = Literal["surrogate", "physics", "none"]
-FeatureSet = Literal["base", "physics_informed"]
+FeatureSet = Literal["base", "physics_informed", "regime_informed"]
 # Stage 15 (ADR 0014)
 TargetMode = Literal["absolute", "anchored_residual"]
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
 CandidateRole = Literal["top", "audit", "base"]
 # Stage 16 (ADR 0016)
-ModelUse = Literal["prediction", "ranking"]
-MODEL_USES: tuple[str, ...] = ("prediction", "ranking")
+ModelUse = Literal["prediction", "aggregate", "ranking"]
+MODEL_USES: tuple[str, ...] = ("prediction", "ranking", "aggregate")
 AcceptanceBasis = Literal["all", "in_domain"]
 
-# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode), 4 = Stage 16 (context domain).
-CURRENT_BUNDLE_FORMAT = 4
-SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4})
+# Format 2 = Stage 14 (conformal margins), 3 = Stage 15 (target_mode),
+# 4 = Stage 16 (context domain), 5 = Stage 20 (anchor state features).
+CURRENT_BUNDLE_FORMAT = 5
+SUPPORTED_BUNDLE_FORMATS: frozenset[int] = frozenset({2, 3, 4, 5})
 
 DEFAULT_TARGETS: list[MetricName] = [
     "mean_skin_cooling_c",
@@ -2967,6 +2968,7 @@ class SurrogateDatasetChunkResponse(BaseModel):
     elapsed_seconds: float | None
     error_message: str | None
     has_anchors: bool = False
+    anchor_format: int | None = None
 
 
 class SurrogateDatasetResponse(BaseModel):
@@ -3030,6 +3032,11 @@ class SurrogateTrainingCreate(BaseModel):
     domain_quantile: float = Field(default=0.95, gt=0.5, le=1.0)
     minimum_rank_spearman: float = Field(default=0.8, ge=-1.0, le=1.0)
     regret_factor: float = Field(default=1.0, gt=0.0, le=10.0)
+    # Stage 20 (ADR 0020): aggregate acceptance.
+    aggregate_mae_factor: float = Field(default=1.0, gt=0.0, le=3.0)
+    aggregate_minimum_air_temperature_c: float | None = Field(default=30.0, ge=-50.0, le=70.0)
+    aggregate_minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
+    aggregate_exposure_match_mode: Literal["all", "any"] = "all"
     
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
@@ -3037,6 +3044,9 @@ class SurrogateTrainingCreate(BaseModel):
             raise ValueError("targets must be unique")
         if any(value <= 0 for value in self.mae_thresholds.values()):
             raise ValueError("mae_thresholds must be positive")
+        if self.feature_set == "regime_informed" and self.target_mode != "anchored_residual":
+            raise ValueError("feature_set regime_informed requires target_mode anchored_residual "
+                             "(state features come from the anchor run)")
         return self
 
     @property
@@ -3060,6 +3070,27 @@ class RankingMetrics(BaseModel):
     median_spearman: float
     mean_top1_regret: float
     p90_top1_regret: float
+
+
+class AggregateMetrics(BaseModel):
+    target: str
+    basis: Literal["eligible", "all"]
+    unit_count: int
+    mae: float
+    bias: float
+    max_abs_error: float
+    physics_spread: float | None = None
+
+
+class RegimeError(BaseModel):
+    target: str
+    feature: str
+    bin: str
+    count: int
+    share: float
+    mae: float
+    bias: float
+    p90_abs_error: float
     
 class SplitReport(BaseModel):
     split: str
@@ -3071,6 +3102,8 @@ class SplitReport(BaseModel):
     group_in_domain_share: dict[str, float] = Field(default_factory=dict)
     in_domain_metrics: list[TargetMetrics] = Field(default_factory=list)
     ranking: list[RankingMetrics] = Field(default_factory=list)
+    aggregate: list[AggregateMetrics] = Field(default_factory=list)
+    error_breakdown: list[RegimeError] = Field(default_factory=list)
 
 
 class AcceptanceCheck(BaseModel):
@@ -3088,6 +3121,8 @@ class AcceptanceCheck(BaseModel):
     minimum_spearman: float | None = None
     mean_top1_regret: float | None = None
     regret_threshold: float | None = None
+    unit_count: int | None = None
+    minimum_unit_count: int | None = None
     passed: bool
 
 
