@@ -81,3 +81,8 @@ under the prediction acceptance of ADR 0016 and are verified against global batc
 ## Amendment (Stage 19)
 Datasets may span several weather years; leave-one-year is an acceptance split when at least two years
 are present (ADR 0019). Single-year models are valid for other years only as unvalidated extrapolations.
+
+## Amendment (Stage 21)
+
+The third Brief 4.5 use is implemented: surrogate-assisted DE with physics infill and physics polish
+(ADR 0021). Reported optima remain physics results.

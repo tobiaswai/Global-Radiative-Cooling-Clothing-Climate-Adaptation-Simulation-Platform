@@ -8,6 +8,7 @@ import { SelectField } from "@/components/forms/select-field";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
+import { SearchModeFields } from "@/components/optimization/search-mode-fields";
 import {
   createOptimization,
   estimateOptimization,
@@ -16,6 +17,7 @@ import {
   listSurrogateModels,
 } from "@/lib/api-client";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import { DEFAULT_SURROGATE_ASSIST } from "@/lib/optimization-assist";
 import {
   DEFAULT_DEMAND_DIRECTION,
   EMISSIVITY_BAND_VARIABLES,
@@ -25,6 +27,13 @@ import {
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
 import { isUsableModel } from "@/lib/screening";
+import {
+  assistOf,
+  estimateRatio,
+  searchModeOf,
+  validateAssist,
+  withSearchMode,
+} from "@/lib/surrogate-assist";
 import type {
   DecisionVariable,
   DecisionVariableName,
@@ -35,6 +44,7 @@ import type {
   ObjectiveName,
   OptimizationCreate,
   OptimizationEstimate,
+  SearchMode,
   Sense,
 } from "@/types/optimization";
 import type { City } from "@/types/simulation";
@@ -154,6 +164,8 @@ const initialRequest: OptimizationCreate = {
   surrogate_model_id: null,
   surrogate_candidate_count: 1024,
   surrogate_init_fraction: 0.5,
+  search_mode: "physics",
+  surrogate_assist: { ...DEFAULT_SURROGATE_ASSIST },
 };
 
 function blockedReason(
@@ -254,6 +266,8 @@ export default function NewOptimizationPage() {
   }, [request, requestKey]);
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const assisted = searchModeOf(request) === "surrogate_assisted";
+  const assistProblem = assisted ? validateAssist(assistOf(request)) : null;
 
   function update<K extends keyof OptimizationCreate>(
     key: K,
@@ -263,14 +277,23 @@ export default function NewOptimizationPage() {
   }
 
   function setInitialization(initialization: InitializationStrategy) {
-    setRequest((current) => ({
-      ...current,
-      initialization,
-      surrogate_model_id:
-        initialization === "surrogate"
-          ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
-          : current.surrogate_model_id,
-    }));
+    setRequest((current) => {
+      if (initialization === "surrogate" && searchModeOf(current) === "surrogate_assisted") {
+        return current;
+      }
+      return {
+        ...current,
+        initialization,
+        surrogate_model_id:
+          initialization === "surrogate"
+            ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
+            : current.surrogate_model_id,
+      };
+    });
+  }
+
+  function setSearchMode(searchMode: SearchMode) {
+    setRequest((current) => withSearchMode(current, searchMode, surrogates[0]?.id ?? null));
   }
 
   /** Copy the surrogate's fixed context so the warm start is valid (ADR 0015). */
@@ -815,24 +838,36 @@ export default function NewOptimizationPage() {
           )}
         </Section>
 
+        <Section title="Search strategy">
+          <SearchModeFields
+            request={request}
+            surrogates={surrogates}
+            disabled={submitting}
+            onModeChange={setSearchMode}
+            onModelChange={(id) => update("surrogate_model_id", id)}
+            onAssistChange={(spec) => update("surrogate_assist", spec)}
+            onAdoptContext={() => void adoptModelContext()}
+          />
+        </Section>
+
         <Section title="Initialization">
           <p className="mb-4 max-w-4xl text-sm text-slate-400">
-            Differential evolution starts from a Latin hypercube by default.
-            With a surrogate start, part of the first population is chosen by an
-            accepted surrogate model. Every member is still evaluated by
-            physics, so the reported result is a physics result (ADR 0015). The
-            model&apos;s context must equal this request.
+            Surrogate-assisted search keeps a Latin hypercube start. Physics warm start remains available only for physics search.
           </p>
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <SelectField<InitializationStrategy>
               label="Initial population"
               value={request.initialization}
+              disabled={assisted}
+              hint={assisted ? "Locked to Latin hypercube for assisted search." : undefined}
               options={[
                 { value: "latinhypercube", label: "Latin hypercube" },
-                {
-                  value: "surrogate",
-                  label: "Surrogate-proposed + Latin hypercube",
-                },
+                ...(request.search_mode === "physics"
+                  ? [{
+                      value: "surrogate" as InitializationStrategy,
+                      label: "Surrogate-proposed + Latin hypercube",
+                    }]
+                  : []),
               ]}
               onChange={setInitialization}
             />
@@ -876,7 +911,7 @@ export default function NewOptimizationPage() {
               </>
             )}
           </div>
-          {request.initialization === "surrogate" &&
+          {(request.initialization === "surrogate" || request.search_mode === "surrogate_assisted") &&
             request.surrogate_model_id && (
               <button
                 type="button"
@@ -937,6 +972,27 @@ export default function NewOptimizationPage() {
                 label="Optimizer evaluations"
                 value={currentEstimate.data.optimizer_evaluation_budget}
               />
+              {currentEstimate.data.physics_de_evaluation_budget != null && (
+                <Stat
+                  label="Physics DE budget"
+                  value={currentEstimate.data.physics_de_evaluation_budget}
+                />
+              )}
+              {assisted && (() => {
+                const ratio = estimateRatio(currentEstimate.data);
+                return (
+                  <>
+                    <Stat
+                      label="Assisted / physics DE"
+                      value={ratio === null ? "—" : `${(ratio * 100).toFixed(0)} %`}
+                    />
+                    <Stat
+                      label="Surrogate context simulations"
+                      value={currentEstimate.data.surrogate_context_simulations ?? 0}
+                    />
+                  </>
+                );
+              })()}
               <Stat
                 label="Map evaluations"
                 value={currentEstimate.data.requirement_map_evaluations}
@@ -972,7 +1028,7 @@ export default function NewOptimizationPage() {
         <button
           type="button"
           onClick={submit}
-          disabled={submitting || Boolean(currentEstimate?.error)}
+          disabled={submitting || Boolean(currentEstimate?.error) || Boolean(assistProblem)}
           className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {submitting ? "Submitting…" : "Start Search"}
@@ -997,14 +1053,14 @@ function Section({
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
       <dt className="text-xs uppercase tracking-wide text-slate-500">
         {label}
       </dt>
       <dd className="mt-2 text-lg font-semibold text-cyan-300">
-        {value.toLocaleString()}
+        {typeof value === "number" ? value.toLocaleString() : value}
       </dd>
     </div>
   );

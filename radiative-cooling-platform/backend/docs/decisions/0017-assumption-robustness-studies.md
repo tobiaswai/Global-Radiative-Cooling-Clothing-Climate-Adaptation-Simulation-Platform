@@ -15,6 +15,7 @@ hand from optimization-summary.md.
   linked by robustness_study_id / variant_key.
 - Initialization must be Latin hypercube: a surrogate is valid only in its own context
   (ADR 0015) and the variants change that context.
+- `search_mode` must be `physics` (ADR 0021); assisted search is not valid across variants.
 - Aggregation when all children are terminal (robustness.advance, beat safety net):
   * verdict agreement;
   * best parameters per variant; stable if spread <= tolerance x search range (default 0.1);

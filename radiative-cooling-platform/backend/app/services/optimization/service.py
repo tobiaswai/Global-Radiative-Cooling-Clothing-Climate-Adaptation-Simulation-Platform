@@ -20,6 +20,7 @@ from app.schemas.optimization import (
     ParameterSensitivity,
     RequirementMapResult,
     SkippedOptimizationSample,
+    SurrogateSearchReport,
 )
 from app.services.optimization.evaluator import MaterialEvaluator, PreparationReport
 from app.services.optimization.objective import (
@@ -64,25 +65,45 @@ EFFECT_METRICS: tuple[str, ...] = (
 # Estimate
 # --------------------------------------------------------------------------
 
+def physics_de_budget(request: OptimizationCreate) -> int:
+    return request.population_multiplier * len(request.variables) * (request.max_generations + 1)
+
+
+def assisted_budgets(request: OptimizationCreate) -> tuple[int, int]:
+    """(assisted physics evaluations, polish physics evaluations), upper bounds."""
+    assist = request.surrogate_assist
+    assisted = min(assist.physics_budget, assist.max_rounds * assist.infill_per_round)
+    polish = 0 if assist.polish_generations == 0 else (
+        max(5, assist.polish_population_multiplier * len(request.variables)) * (assist.polish_generations + 1)
+    )
+    return assisted, polish
+
+
 def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     n = len(request.variables)
     population = request.population_multiplier * n
-    optimizer = population * (request.max_generations + 1)
+    physics_optimizer = physics_de_budget(request)
+    assisted = request.search_mode == "surrogate_assisted"
+    optimizer = sum(assisted_budgets(request)) if assisted else physics_optimizer
     grid = request.requirement_map.resolution ** 2 if request.requirement_map else 0
     corners = 2 ** n
     sensitivity = 2 * n
     samples = sum(request.samples_per_month(m) for m in request.months)
-    candidates = optimizer + grid + corners + sensitivity + 2  # + baseline + most demanding
+    context = samples if assisted else 0
+    candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
         variable_count=n,
         population_size=population,
         optimizer_evaluation_budget=optimizer,
         requirement_map_evaluations=grid,
         sample_count=samples,
-        thermal_simulation_budget=candidates * samples + samples,  # + control once per sample
+        thermal_simulation_budget=candidates * samples + samples + context,
         weather_requests=len(request.months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
+        search_mode=request.search_mode,
+        physics_de_evaluation_budget=physics_optimizer,
+        surrogate_context_simulations=context,
     )
 
 
@@ -400,6 +421,8 @@ def execute_optimization(
     report: Reporter | None = None,
     initial_population=None,              # Stage 15
     initialization: dict | None = None,   # Stage 15
+    search=None,                          # Stage 21: AssistedSearch | None
+    search_report: SurrogateSearchReport | None = None,
 ) -> OptimizationResult:
     started = perf_counter()
 
@@ -419,16 +442,25 @@ def execute_optimization(
     )
     objective = ObjectiveFunction(request, reference=reference)
 
-    # 2. Differential evolution.
-    generations = request.max_generations
-    outcome = run_differential_evolution(
-        evaluator, request, space=space, objective=objective,
-        on_generation=lambda record: progress(
-            20 + round(64 * min(record.generation, generations) / generations),
+    # 2. Search: physics DE, or surrogate rounds + physics polish.
+    generations = search.planned_generations if search is not None else request.max_generations
+
+    def on_generation(record) -> None:
+        progress(
+            20 + round(64 * min(record.generation, generations) / max(1, generations)),
             f"generation_{record.generation}", history_record=record, force=True,
-        ),
-        init=initial_population,
-    )
+        )
+
+    if search is not None:
+        progress(21, "surrogate_assisted_search", force=True)
+        outcome, search_report = search.run(
+            evaluator, request, space=space, objective=objective, on_generation=on_generation,
+        )
+    else:
+        outcome = run_differential_evolution(
+            evaluator, request, space=space, objective=objective,
+            on_generation=on_generation, init=initial_population,
+        )
 
 
     # 3. Corners and the most demanding design (populate the cache).
@@ -474,6 +506,8 @@ def execute_optimization(
                 else {k: getattr(metrics, k) for k in predicted_best["predicted"]}
             )
         warnings += list(initialization.get("warnings", []))
+    if search_report is not None:
+        warnings += list(search_report.warnings)
     verdict, message = _verdict(request, best, most_demanding)
 
     return OptimizationResult(
@@ -490,7 +524,8 @@ def execute_optimization(
         skipped_samples=[SkippedOptimizationSample.model_validate(s) for s in preparation.skipped],
         weather_payload_sha256=preparation.weather_payload_sha256,
         evaluation_count=evaluator.evaluation_count,
-        simulation_count=evaluator.simulation_count + len(preparation.samples),
+        simulation_count=(evaluator.simulation_count + len(preparation.samples)
+                          + (search_report.anchor_simulations if search_report is not None else 0)),
         generations=outcome.generations,
         algorithm=request.algorithm,
         algorithm_message=outcome.message,
@@ -502,4 +537,5 @@ def execute_optimization(
         objective_reference=reference,
         objective_scale=objective.scale,
         initialization=initialization,
+        search=search_report,
     )

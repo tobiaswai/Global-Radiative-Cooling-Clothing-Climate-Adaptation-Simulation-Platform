@@ -1,0 +1,11 @@
+{
+  "name": "Y2 Guangzhou Aug skin DH",
+  "city_id": "guangzhou",
+  "year": 2023,
+  "months": [8],
+  "sample_days_per_month": 3,
+  "objective": {"metric": "skin_excess_degree_hours", "sense": "minimize"},
+  "constraints": [{"metric": "peak_core_temperature_c", "operator": "<=", "threshold": 38.0}],
+  "population_multiplier": 10,
+  "max_generations": 30
+}

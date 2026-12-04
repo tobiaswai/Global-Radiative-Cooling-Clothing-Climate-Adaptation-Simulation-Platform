@@ -7,12 +7,14 @@ import { useEffect, useState } from "react";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ConvergenceChart } from "@/components/optimization/convergence-chart";
 import { RequirementMapChart } from "@/components/optimization/requirement-map-chart";
+import { SurrogateSearchPanel } from "@/components/optimization/surrogate-search-panel";
 import {
   cancelOptimization,
   getOptimization,
   getOptimizationExportUrl,
 } from "@/lib/api-client";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { SEARCH_MODE_LABELS, searchModeOf } from "@/lib/surrogate-assist";
 import {
   METRIC_LABELS,
   OBJECTIVE_LABELS,
@@ -101,6 +103,8 @@ export default function OptimizationDetailPage() {
   const objective = job.request.objective.metric;
   const result = job.result;
   const terminal = TERMINAL_OPTIMIZATION.has(job.status);
+  const search = result?.search ?? null;
+  const assisted = searchModeOf(job.request) === "surrogate_assisted";
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -120,6 +124,7 @@ export default function OptimizationDetailPage() {
                 {job.city_id} · months {job.request.months.join(", ")} ·{" "}
                 {job.request.variables.length} variable(s) · objective:{" "}
                 {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
+                {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
               </p>
             </div>
             <div className="flex items-center gap-4">
@@ -177,6 +182,11 @@ export default function OptimizationDetailPage() {
             {job.status} · {job.stage} · {job.evaluation_count} evaluations ·{" "}
             {job.progress}%
           </p>
+          {assisted && !terminal && (
+            <p className="mt-2 text-xs text-slate-500">
+              Surrogate rounds are shown as generations until the final round/polish split is available.
+            </p>
+          )}
           {job.error_message && (
             <p className="mt-3 text-sm text-red-300">{job.error_message}</p>
           )}
@@ -188,7 +198,12 @@ export default function OptimizationDetailPage() {
           <WarningsPanel warnings={result.warnings!} />
         )}
         {job.history.length > 0 && (
-          <ConvergenceChart history={job.history} metric={objective} />
+          <ConvergenceChart
+            history={job.history}
+            metric={objective}
+            surrogateRounds={search?.rounds.length ?? 0}
+            restLabel={search?.strategy === "physics_fallback" ? "physics DE (fallback)" : "physics polish"}
+          />
         )}
         {result && (
           <CandidateTable result={result} request={job.request} />
@@ -204,6 +219,9 @@ export default function OptimizationDetailPage() {
         )}
         {result?.initialization && (
           <InitializationPanel report={result.initialization} />
+        )}
+        {result?.search && (
+          <SurrogateSearchPanel report={result.search} />
         )}
         {result && <RunRecord result={result} />}
       </div>
@@ -475,6 +493,7 @@ function SensitivityTable({
     </section>
   );
 }
+
 
 function InitializationPanel({
   report,

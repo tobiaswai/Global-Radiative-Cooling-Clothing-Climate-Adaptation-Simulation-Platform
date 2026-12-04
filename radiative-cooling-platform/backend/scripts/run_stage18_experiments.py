@@ -31,7 +31,7 @@ def materials(client: httpx.Client, atlas_id: str) -> list[dict]:
 
 def markdown(c: dict) -> str:
     lines = [f"# Atlas verification – {c['label']}", "", f"Atlas `{c['atlas_id']}`, batch `{c['batch_id']}` "
-             f"({c['batch_status']}). Verdict: **{ {True: 'PASSED', False: 'FAILED', None: 'NOT EVALUATED'}[c['passed']] }**",
+             f"({c['batch_status']}). Verdict: **{ {True: 'PASSED', False: 'FAILED', None: 'PROVISIONAL'}[c['passed']] }**",
              "", "| metric | n | MAE | bias | max abs error | coverage | Spearman | physics spread | rank gated | limit | pass |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in c["metrics"]:

@@ -1,7 +1,12 @@
 import type * as GeoJSON from "geojson";
 
 import { acceptedUses, isUsableModel } from "./screening";
-import type { AtlasCityPrediction, AtlasCreate, AtlasMaterial } from "@/types/atlas";
+import type {
+  AtlasCityPrediction,
+  AtlasCreate,
+  AtlasMaterial,
+  AtlasVerificationComparison,
+} from "@/types/atlas";
 import type { MetricName } from "@/types/optimization";
 import type {
   AggregateRuleFields,
@@ -26,7 +31,8 @@ type ModelLike = Pick<
 
 /** Same rule as the backend: usable for ranking (or prediction) and predicts skin cooling. */
 export function isAtlasCapable(model: ModelLike): boolean {
-  return isUsableModel(model, "ranking") && model.targets.includes(ATLAS_REQUIRED_TARGET);
+  const usable = isUsableModel(model, "aggregate") || isUsableModel(model, "ranking");
+  return usable && model.targets.includes(ATLAS_REQUIRED_TARGET);
 }
 
 export function trustsAggregateValues(
@@ -184,3 +190,22 @@ export function downloadBlob(blob: Blob, filename: string): void {
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export type VerificationVerdict = "passed" | "failed" | "provisional" | "not_evaluated";
+
+const FINISHED_BATCH = new Set(["completed", "partial_completed"]);
+
+export function verificationVerdict(
+  comparison: Pick<AtlasVerificationComparison, "passed" | "batch_status">,
+): VerificationVerdict {
+  if (comparison.passed === true) return "passed";
+  if (comparison.passed === false) return "failed";
+  return FINISHED_BATCH.has(comparison.batch_status) ? "not_evaluated" : "provisional";
+}
+
+export const VERDICT_LABELS: Record<VerificationVerdict, string> = {
+  passed: "PASSED",
+  failed: "FAILED",
+  provisional: "PROVISIONAL",
+  not_evaluated: "not evaluated",
+};

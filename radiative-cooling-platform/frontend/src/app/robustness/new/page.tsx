@@ -11,6 +11,7 @@ import {
 } from "@/lib/api-client";
 import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
+import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
 import type { OptimizationCreate, OptimizationJob } from "@/types/optimization";
 import type { RobustnessEstimate, RobustnessStudyCreate, VariantPresetCatalog } from "@/types/robustness";
 
@@ -36,6 +37,7 @@ function NewRobustnessContent() {
   const [estimate, setEstimate] = useState<{ key: string; data: RobustnessEstimate | null; error: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [convertedFromAssisted, setConvertedFromAssisted] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -60,7 +62,10 @@ function NewRobustnessContent() {
     getOptimization(sourceId)
       .then((detail) => {
         if (disposed) return;
-        setBase({ ...detail.request, initialization: "latinhypercube", surrogate_model_id: null });
+        setBase(physicsOnlyRequest(detail.request));
+        setConvertedFromAssisted(
+          searchModeOf(detail.request) !== "physics" || detail.request.initialization === "surrogate",
+        );
         setName(`${detail.name} – robustness`);
       })
       .catch((caught: unknown) => {
@@ -146,6 +151,12 @@ function NewRobustnessContent() {
               {base.city_id} · {base.year} · months {base.months.join(", ")} · {base.objective.sense}{" "}
               {OBJECTIVE_LABELS[base.objective.metric]} · variables{" "}
               {base.variables.map((v) => VARIABLE_LABELS[v.name]).join(", ")} · {base.constraints.length} constraint(s)
+            </p>
+          )}
+          {convertedFromAssisted && (
+            <p className="mt-3 text-sm text-amber-300">
+              The source used the surrogate. Every variant runs plain physics differential evolution from a Latin
+              hypercube, because a surrogate is only valid in its own environment context (ADR 0017, ADR 0021).
             </p>
           )}
         </section>

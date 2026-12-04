@@ -540,7 +540,11 @@ def compare_with_batch(
             physics_spread=spread, rank_gated=rank_gated))
 
     gated = [m for m in metrics if m.limit is not None]
-    overall = None if any(m.count == 0 for m in gated) else all(bool(m.passed) for m in gated)
+    finished = batch_status in ("completed", "partial_completed")
+    overall = (
+        None if not finished or any(m.count == 0 for m in gated)
+        else all(bool(m.passed) for m in gated)
+    )
     warnings: list[str] = []
     if batch_status not in ("completed", "partial_completed"):
         warnings.append(f"verification batch is {batch_status}; comparison is provisional")

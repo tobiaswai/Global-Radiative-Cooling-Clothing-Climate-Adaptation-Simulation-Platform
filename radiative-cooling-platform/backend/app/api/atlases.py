@@ -40,9 +40,9 @@ def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, Surro
     model = session.get(SurrogateModel, request.model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
-    if not model_is_usable(model, "ranking"):
-        raise HTTPException(status_code=409, detail="an atlas requires a current model accepted at least "
-                                                    "for ranking (ADR 0016)")
+    if not (model_is_usable(model, "aggregate") or model_is_usable(model, "ranking")):
+        raise HTTPException(status_code=409, detail="an atlas requires a current model accepted for "
+                                                    "aggregate prediction or ranking (ADR 0016, ADR 0020)")
     if REQUIRED_TARGET not in (model.targets_json or []):
         raise HTTPException(status_code=422, detail=f"the model must predict {REQUIRED_TARGET}")
     try:

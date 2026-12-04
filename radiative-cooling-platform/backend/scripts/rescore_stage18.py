@@ -27,7 +27,7 @@ def stage18_verdict(metrics: list[dict]) -> bool | None:
 
 
 def label(value: bool | None) -> str:
-    return {True: "PASSED", False: "FAILED", None: "NOT EVALUATED"}[value]
+    return {True: "PASSED", False: "FAILED", None: "PROVISIONAL"}[value]
 
 
 def main() -> None:

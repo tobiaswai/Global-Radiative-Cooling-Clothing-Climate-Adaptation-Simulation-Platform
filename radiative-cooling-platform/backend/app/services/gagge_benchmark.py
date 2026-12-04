@@ -28,7 +28,7 @@ from app.schemas.simulation import (
     ReferencePortParity,
 )
 from app.services.gagge_reference import run_gagge_reference
-from app.services.two_node import simulate_material,relative_air_speed_m_s, simulate_material
+from app.services.two_node import relative_air_speed_m_s, simulate_material
 
 
 LIBRARY_DURATION_MINUTES = 60
@@ -100,8 +100,7 @@ def run_gagge_benchmark(request: GaggeBenchmarkRequest) -> GaggeBenchmarkRespons
     )
     alignment.append(
         "evaporative_resistance_m2pa_w and clothing_area_factor derived from clo "
-        "(the reference accepts clo only), and the material is treated as gray, "
-        "and the material is treated as a uniform gray emitter"
+        "(the reference accepts clo only); the material is treated as a uniform gray emitter"
     )
 
 # --- relative air speed (ADR 0012) ----------------------------------------

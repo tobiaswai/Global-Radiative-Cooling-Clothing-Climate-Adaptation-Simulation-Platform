@@ -119,3 +119,36 @@ def test_regime_feature_set_and_anchor_format_are_mirrored():
     assert f'"{REGIME_FEATURE_SET}"' in text
     match = re.search(r"export const ANCHOR_FORMAT_STATE = (\d+)", text)
     assert match and int(match.group(1)) == ANCHOR_FORMAT_STATE
+
+
+@pytest.mark.unit
+def test_surrogate_assist_defaults_are_mirrored():
+    from app.schemas.optimization import SurrogateAssistSpec
+
+    text = _read("surrogate-assist.ts")
+    defaults = SurrogateAssistSpec()
+    for key, value in defaults.model_dump().items():
+        match = re.search(rf"\b{key}:\s*(true|false|[0-9.]+|\"[^\"]+\")", text)
+        assert match, f"{key} missing in DEFAULT_SURROGATE_ASSIST"
+        rendered = match.group(1)
+        if isinstance(value, bool):
+            assert rendered == str(value).lower()
+        elif isinstance(value, str):
+            assert rendered == f'"{value}"'
+        else:
+            assert float(rendered) == pytest.approx(value)
+
+
+@pytest.mark.unit
+def test_search_modes_strategies_and_stop_reasons_are_mirrored():
+    from typing import get_args
+
+    from app.schemas.optimization import SearchMode, SearchStrategy
+    from app.services.optimization.surrogate_assist import STOP_REASONS
+
+    text = _read("surrogate-assist.ts")
+    for value in (*get_args(SearchMode), *get_args(SearchStrategy)):
+        assert re.search(rf"\b{value}:", text), f"{value} missing in frontend labels"
+    block = re.search(r"export const STOP_REASONS = \[(.*?)\]", text, flags=re.S)
+    assert block, "STOP_REASONS not found"
+    assert tuple(re.findall(r'"(\w+)"', block.group(1))) == STOP_REASONS

@@ -125,7 +125,7 @@ function NewAtlasContent() {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-white">
         <p className="text-amber-300">
-          No current surrogate model is accepted for ranking or prediction and predicts mean skin cooling. Train one on{" "}
+          No current surrogate model is accepted for aggregate prediction or ranking and predicts mean skin cooling. Train one on{" "}
           <Link href="/surrogate" className="underline">Surrogate models</Link>.
         </p>
       </main>

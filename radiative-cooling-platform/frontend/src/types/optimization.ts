@@ -28,6 +28,26 @@ export type ObjectiveTrend = "improves" | "worsens" | "flat" | "mixed";
 export type Sense = "minimize" | "maximize";
 
 export type InitializationStrategy = "latinhypercube" | "surrogate";
+export type SearchMode = "physics" | "surrogate_assisted";
+export type SurrogateRule = "point" | "pessimistic";
+export type SearchStrategy = "surrogate_assisted" | "physics_fallback";
+
+export type SurrogateAssistSpec = {
+  max_rounds: number;
+  infill_per_round: number;
+  physics_budget: number;
+  initial_radius: number;
+  minimum_radius: number;
+  surrogate_population_multiplier: number;
+  surrogate_generations: number;
+  ranking: SurrogateRule;
+  residual_correction: boolean;
+  minimum_in_domain_share: number;
+  max_infill_error_factor: number;
+  stall_rounds: number;
+  polish_population_multiplier: number;
+  polish_generations: number;
+};
 
 export type DecisionVariable = {
   name: DecisionVariableName;
@@ -81,6 +101,8 @@ export type OptimizationCreate = {
   surrogate_model_id: string | null;
   surrogate_candidate_count: number;
   surrogate_init_fraction: number;
+  search_mode?: SearchMode;
+  surrogate_assist?: SurrogateAssistSpec;
 };
 
 export type OptimizationEstimate = {
@@ -93,6 +115,9 @@ export type OptimizationEstimate = {
   weather_requests: number;
   corner_evaluations: number;
   sensitivity_evaluations: number;
+  search_mode?: SearchMode;
+  physics_de_evaluation_budget?: number | null;
+  surrogate_context_simulations?: number;
 };
 
 export type EvaluationMetrics = { sample_count: number } & Record<MetricName, number | null>;
@@ -171,6 +196,40 @@ export type InitializationReport = {
   predicted_best_physics?: Record<string, number | null> | null;
 };
 
+export type SurrogateRoundRecord = {
+  round: number;
+  radius: number;
+  surrogate_candidates: number;
+  infill_count: number;
+  predicted_best_score: number | null;
+  physics_best_score: number | null;
+  incumbent_score: number;
+  improvement_ratio: number | null;
+  improved: boolean;
+  monitored_metric?: string | null;
+  monitored_mae?: number | null;
+};
+
+export type SurrogateSearchReport = {
+  requested: SearchMode;
+  strategy: SearchStrategy;
+  model_id: string | null;
+  target_mode: string | null;
+  ranking: SurrogateRule | null;
+  in_domain_weight_share: number | null;
+  in_domain_samples: number;
+  out_of_domain_samples: number;
+  anchor_simulations: number;
+  rounds: SurrogateRoundRecord[];
+  assisted_physics_evaluations: number;
+  polish_physics_evaluations: number;
+  surrogate_predictions: number;
+  final_radius: number | null;
+  stop_reason: string;
+  physics_de_equivalent_evaluations: number;
+  warnings: string[];
+};
+
 export type OptimizationResult = {
   verdict: "feasible" | "infeasible" | "unconstrained";
   message: string;
@@ -197,6 +256,7 @@ export type OptimizationResult = {
   objective_reference?: number | null;
   objective_scale?: number | null;
   initialization?: InitializationReport | null;
+  search?: SurrogateSearchReport | null;
 };
 
 export type OptimizationStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";

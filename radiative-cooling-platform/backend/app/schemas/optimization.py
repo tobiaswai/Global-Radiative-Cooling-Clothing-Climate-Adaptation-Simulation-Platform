@@ -85,6 +85,37 @@ OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "co
 LeaseState = Literal["none", "live", "expired"]
 ObjectiveTrend = Literal["improves", "worsens", "flat", "mixed"]
 InitializationStrategy = Literal["latinhypercube", "surrogate"]
+SearchMode = Literal["physics", "surrogate_assisted"]
+SurrogateRule = Literal["point", "pessimistic"]
+SearchStrategy = Literal["surrogate_assisted", "physics_fallback"]
+
+
+class SurrogateAssistSpec(BaseModel):
+    """Trust-region model management around a fixed surrogate (Stage 21, ADR 0021)."""
+
+    max_rounds: int = Field(default=8, ge=1, le=30)
+    infill_per_round: int = Field(default=4, ge=1, le=20)
+    physics_budget: int = Field(
+        default=48, ge=2, le=2000,
+        description="Maximum new physics evaluations in the assisted rounds (polish excluded)",
+    )
+    initial_radius: float = Field(default=0.5, gt=0.0, le=1.0)
+    minimum_radius: float = Field(default=0.05, gt=0.0, le=0.5)
+    surrogate_population_multiplier: int = Field(default=15, ge=4, le=50)
+    surrogate_generations: int = Field(default=60, ge=5, le=500)
+    ranking: SurrogateRule = "pessimistic"
+    residual_correction: bool = True
+    minimum_in_domain_share: float = Field(default=0.5, gt=0.0, le=1.0)
+    max_infill_error_factor: float = Field(default=3.0, gt=0.0, le=50.0)
+    stall_rounds: int = Field(default=2, ge=1, le=10)
+    polish_population_multiplier: int = Field(default=5, ge=2, le=30)
+    polish_generations: int = Field(default=6, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def check_radius(self) -> "SurrogateAssistSpec":
+        if self.minimum_radius >= self.initial_radius:
+            raise ValueError("minimum_radius must be smaller than initial_radius")
+        return self
 
 
 class DecisionVariable(BaseModel):
@@ -166,6 +197,8 @@ class OptimizationCreate(BaseModel):
     surrogate_model_id: str | None = None
     surrogate_candidate_count: int = Field(default=1024, ge=64, le=8192)
     surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
+    search_mode: SearchMode = "physics"
+    surrogate_assist: SurrogateAssistSpec = Field(default_factory=SurrogateAssistSpec)
     
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
@@ -206,12 +239,16 @@ class OptimizationCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_initialization(self):
-        if self.initialization == "surrogate":
+        if self.initialization == "surrogate" or self.search_mode == "surrogate_assisted":
             if not self.surrogate_model_id:
-                raise ValueError("surrogate_model_id is required when initialization is 'surrogate'")
+                raise ValueError("surrogate_model_id is required when the surrogate is used")
+        if self.initialization == "surrogate":
             n = self.surrogate_candidate_count
             if n < 64 or n > 8192 or n & (n - 1):
                 raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
+        if self.search_mode == "surrogate_assisted" and self.initialization != "latinhypercube":
+            raise ValueError("search_mode 'surrogate_assisted' already uses the surrogate; "
+                             "keep initialization 'latinhypercube'")
         return self
 
 
@@ -225,6 +262,9 @@ class OptimizationEstimate(BaseModel):
     weather_requests: int
     corner_evaluations: int = 0
     sensitivity_evaluations: int = 0
+    search_mode: SearchMode = "physics"
+    physics_de_evaluation_budget: int | None = None
+    surrogate_context_simulations: int = 0
 
 
 class EvaluationMetrics(BaseModel):
@@ -312,6 +352,40 @@ class SkippedOptimizationSample(BaseModel):
     message: str
 
 
+class SurrogateRoundRecord(BaseModel):
+    round: int
+    radius: float
+    surrogate_candidates: int
+    infill_count: int
+    predicted_best_score: float | None
+    physics_best_score: float | None
+    incumbent_score: float
+    improvement_ratio: float | None
+    improved: bool
+    monitored_metric: str | None = None
+    monitored_mae: float | None = None
+
+
+class SurrogateSearchReport(BaseModel):
+    requested: SearchMode = "surrogate_assisted"
+    strategy: SearchStrategy
+    model_id: str | None = None
+    target_mode: str | None = None
+    ranking: SurrogateRule | None = None
+    in_domain_weight_share: float | None = None
+    in_domain_samples: int = 0
+    out_of_domain_samples: int = 0
+    anchor_simulations: int = 0
+    rounds: list[SurrogateRoundRecord] = Field(default_factory=list)
+    assisted_physics_evaluations: int = 0
+    polish_physics_evaluations: int = 0
+    surrogate_predictions: int = 0
+    final_radius: float | None = None
+    stop_reason: str = ""
+    physics_de_equivalent_evaluations: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
 class OptimizationResult(BaseModel):
     verdict: Literal["feasible", "infeasible", "unconstrained"]
     message: str
@@ -341,6 +415,7 @@ class OptimizationResult(BaseModel):
     # Stage 16 fix: execute_optimization passed this but the field did not exist,
     # so Pydantic silently dropped it (ADR 0015 report never reached clients).
     initialization: dict | None = None
+    search: SurrogateSearchReport | None = None
 
 class OptimizationJobResponse(BaseModel):
     id: str

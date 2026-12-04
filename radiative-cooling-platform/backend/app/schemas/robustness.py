@@ -78,6 +78,11 @@ class RobustnessStudyCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_study(self) -> "RobustnessStudyCreate":
+        if self.base.search_mode != "physics":
+            raise ValueError(
+                "robustness studies use physics search: a surrogate model is only valid in its own "
+                "environment context (ADR 0015, ADR 0021), which the variants change"
+            )
         keys = [v.key for v in self.variants]
         if len(set(keys)) != len(keys):
             raise ValueError("variant keys must be unique")

@@ -39,6 +39,7 @@ from app.services.optimization.warm_start import build_warm_start, compatibility
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
+from app.services.optimization.surrogate_assist import build_assisted_search, physics_fallback_report
 
 logger = logging.getLogger(__name__)
 
@@ -153,9 +154,14 @@ def run_optimization_task(self: Task, job_id: str) -> dict:
         if request.initialization == "surrogate":
             reporter(stage="building_surrogate_initialization", force=True)
             initial_population, initialization = _surrogate_initialization(request, evaluator, preparation)
+        search, search_report = None, None
+        if request.search_mode == "surrogate_assisted":
+            reporter(stage="building_surrogate_search", force=True)
+            search, search_report = _surrogate_search(request, evaluator, preparation, reporter)
         result = execute_optimization(
             request, evaluator, preparation, report=reporter,
             initial_population=initial_population, initialization=initialization,
+            search=search, search_report=search_report,
         )
         reporter(force=True)  # last cancel check, flush history
 
@@ -259,6 +265,36 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
             "model_id": request.surrogate_model_id,
             "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
         }
+
+
+def _surrogate_search(request: OptimizationCreate, evaluator, preparation, reporter):
+    """(AssistedSearch | None, report). Any problem falls back to physics DE with a warning."""
+    try:
+        with SessionLocal() as session:
+            model = session.get(SurrogateModel, request.surrogate_model_id)
+            if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
+                raise ValueError("surrogate model is missing, stale or not accepted for ranking")
+            path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
+            years, validated = model_temporal(model, "ranking")
+        bundle = load_bundle(path, sha)
+        spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+        issues = compatibility_issues(spec, bundle["targets"], request)
+        if bundle_is_stale(bundle, spec):
+            issues.append("model is stale")
+        if issues:
+            raise ValueError("; ".join(issues))
+        build = build_assisted_search(
+            request, evaluator, preparation.samples, bundle, model_id,
+            tick=lambda: reporter(),
+        )
+        note = temporal_warning(temporal_status(request.year, years, validated), request.year, years)
+        if note:
+            build.report.warnings.append(note)
+        return build.search, build.report
+    except (ValueError, SurrogateArtifactError) as error:
+        return None, physics_fallback_report(
+            request, str(error), model_id=request.surrogate_model_id,
+        )
         
 def _notify_robustness_study(job_id: str) -> None:
     """Advance the parent study, if any. Never fails the optimization task."""

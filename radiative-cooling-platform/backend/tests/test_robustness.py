@@ -86,6 +86,16 @@ def test_surrogate_initialization_is_rejected(person, control_material, rc_mater
         RobustnessStudyCreate(base=base, variants=[REFERENCE, SHADED])
 
 
+@pytest.mark.unit
+def test_surrogate_assisted_search_is_rejected(person, control_material, rc_material):
+    base = make_request(
+        person, control_material, rc_material,
+        search_mode="surrogate_assisted", surrogate_model_id="m",
+    )
+    with pytest.raises(ValidationError, match="physics search"):
+        RobustnessStudyCreate(base=base, variants=[REFERENCE, SHADED])
+
+
 # --- aggregation ------------------------------------------------------------------
 
 @pytest.mark.unit

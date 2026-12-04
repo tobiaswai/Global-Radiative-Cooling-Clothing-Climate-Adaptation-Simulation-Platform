@@ -45,3 +45,8 @@ Warm start (`OptimizationCreate.initialization = surrogate`)
   Q5 measures it.
 - The surrogate is not used inside the DE loop (no surrogate-only generations); this would
   be the next step if Q5 shows the warm start is reliable.
+
+## Amendment (Stage 21)
+
+The surrogate is now also usable inside the search (`search_mode = surrogate_assisted`,
+ADR 0021). Warm start is unchanged and cannot be combined with the assisted search.

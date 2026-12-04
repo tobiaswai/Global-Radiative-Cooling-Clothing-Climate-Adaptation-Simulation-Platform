@@ -42,6 +42,7 @@ def run_differential_evolution(
     objective: ObjectiveFunction | None = None,
     on_generation: Callable[[GenerationRecord], None] | None = None,
     init: np.ndarray | None = None,           # Stage 15
+    max_generations: int | None = None,       # Stage 21: physics polish inside the trust region
 ) -> DifferentialEvolutionOutcome:
     space = space or build_search_space(request)
     objective = objective or ObjectiveFunction(request)
@@ -83,7 +84,7 @@ def run_differential_evolution(
         bounds=list(zip(space.lower, space.upper)),
         constraints=constraints,
         popsize=request.population_multiplier,
-        maxiter=request.max_generations,
+        maxiter=request.max_generations if max_generations is None else max_generations,
         rng=np.random.default_rng(request.seed),
         init=init if init is not None else "latinhypercube",
         updating="immediate",

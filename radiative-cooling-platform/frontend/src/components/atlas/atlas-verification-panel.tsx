@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { getAtlasVerification } from "@/lib/api-client";
-import { ATLAS_METRIC_LABELS } from "@/lib/atlas";
+import {
+  ATLAS_METRIC_LABELS,
+  VERDICT_LABELS,
+  verificationVerdict,
+  type VerificationVerdict,
+} from "@/lib/atlas";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
 import { VARIABLE_LABELS } from "@/lib/optimization-labels";
@@ -12,6 +17,12 @@ import type { AtlasVerificationComparison, AtlasVerificationRecord } from "@/typ
 import type { DecisionVariableName } from "@/types/optimization";
 
 const POLL_MS = 10000;
+const VERDICT_STYLES: Record<VerificationVerdict, string> = {
+  passed: "border-emerald-800 bg-emerald-950 text-emerald-300",
+  failed: "border-red-800 bg-red-950 text-red-300",
+  provisional: "border-amber-800 bg-amber-950 text-amber-300",
+  not_evaluated: "border-slate-700 bg-slate-950 text-slate-400",
+};
 
 export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; record: AtlasVerificationRecord }) {
   const [comparison, setComparison] = useState<AtlasVerificationComparison | null>(null);
@@ -40,7 +51,7 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
     };
   }, [atlasId, record.batch_id]);
 
-  const verdict = comparison?.passed;
+  const verdict = comparison ? verificationVerdict(comparison) : null;
 
   return (
     <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -58,23 +69,23 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
             batch {record.batch_id.slice(0, 8)}
           </Link>
           <span className="text-slate-400">{comparison?.batch_status ?? "loading…"}</span>
-          {comparison && (
+          {verdict && (
             <span
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                verdict === null
-                  ? "border-slate-700 bg-slate-950 text-slate-400"
-                  : verdict
-                    ? "border-emerald-800 bg-emerald-950 text-emerald-300"
-                    : "border-red-800 bg-red-950 text-red-300"
-              }`}
+              title={verdict === "provisional" ? "The batch is still running; no verdict yet" : undefined}
+              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${VERDICT_STYLES[verdict]}`}
             >
-              {verdict === null ? "not evaluated" : verdict ? "PASSED" : "FAILED"}
+              {VERDICT_LABELS[verdict]}
             </span>
           )}
         </div>
       </div>
 
       {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+      {verdict === "provisional" && (
+        <p className="mt-3 text-sm text-amber-200">
+          Provisional comparison over the cities completed so far; it becomes a verdict when the batch finishes.
+        </p>
+      )}
 
       {comparison && comparison.metrics.length > 0 && (
         <table className="mt-4 w-full text-left text-sm">

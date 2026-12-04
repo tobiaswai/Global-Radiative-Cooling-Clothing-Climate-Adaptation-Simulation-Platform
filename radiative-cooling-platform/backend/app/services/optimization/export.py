@@ -76,6 +76,18 @@ def sensitivities_csv(detail: OptimizationJobDetail) -> str:
 
 def readme_markdown(detail: OptimizationJobDetail) -> str:
     request, result = detail.request, detail.result
+    search_lines: list[str] = []
+    if result.search is not None:
+        search = result.search
+        search_lines = [
+            "## Search", "",
+            f"- Strategy: {search.strategy} (requested {search.requested}); stop: {search.stop_reason}",
+            f"- Physics evaluations: {search.assisted_physics_evaluations} assisted + "
+            f"{search.polish_physics_evaluations} polish (physics DE budget "
+            f"{search.physics_de_equivalent_evaluations})",
+            f"- Surrogate `{search.model_id}` ({search.target_mode}, {search.ranking}); in-domain weight "
+            f"share {search.in_domain_weight_share}; {len(search.rounds)} round(s)", "",
+        ]
     lines = [
         f"# {detail.name}", "",
         f"- Job: `{detail.id}`  City: {request.city_id}  Year: {request.year}  Months: {request.months}",
@@ -84,6 +96,7 @@ def readme_markdown(detail: OptimizationJobDetail) -> str:
         f"- Verdict: **{result.verdict}**: {result.message}", "",
         "## Best design", "",
         *[f"- `{k}` = {v:.4f}" for k, v in sorted(result.best.parameters.items())], "",
+        *search_lines,
         "## Warnings", "", *([f"- {w}" for w in result.warnings] or ["- none"]), "",
         "## Provenance", "",
         f"- model_version `{result.model_version}`, parameter_fingerprint `{result.parameter_fingerprint}`",

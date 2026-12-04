@@ -7,6 +7,7 @@ import pytest
 from app.core.time import utc_now
 from app.schemas.optimization import (
     CandidateEvaluation, OptimizationJobDetail, OptimizationResult, ParameterSensitivity,
+    SurrogateSearchReport,
 )
 from app.services.optimization.export import build_optimization_export_zip, candidates_csv
 from app.services.two_node import MODEL_VERSION
@@ -57,3 +58,28 @@ def test_candidates_csv_has_one_row_per_role(detail):
     assert [r["role"] for r in rows] == ["baseline", "best", "most_demanding"]
     assert float(rows[2]["solar_reflectance"]) == pytest.approx(0.98)
     assert "excess: skin_excess_degree_hours <= 0.5" in rows[0]
+
+
+@pytest.mark.unit
+def test_export_readme_has_search_section(detail):
+    report = SurrogateSearchReport(
+        strategy="surrogate_assisted",
+        model_id="model-xyz",
+        target_mode="anchored_residual",
+        ranking="pessimistic",
+        in_domain_weight_share=1.0,
+        stop_reason="stalled",
+        assisted_physics_evaluations=20,
+        polish_physics_evaluations=70,
+        physics_de_equivalent_evaluations=620,
+    )
+    assisted = detail.model_copy(update={"result": detail.result.model_copy(update={"search": report})})
+    with zipfile.ZipFile(io.BytesIO(build_optimization_export_zip(assisted))) as archive:
+        readme = archive.read("README.md").decode()
+    assert "## Search" in readme
+    assert "20 assisted + 70 polish" in readme
+    assert "620" in readme
+    assert "model-xyz" in readme
+
+    with zipfile.ZipFile(io.BytesIO(build_optimization_export_zip(detail))) as archive:
+        assert "## Search" not in archive.read("README.md").decode()

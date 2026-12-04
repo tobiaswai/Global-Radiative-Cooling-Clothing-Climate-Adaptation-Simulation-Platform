@@ -10,6 +10,7 @@ import {
   uniqueLabel,
   aggregateRuleMismatch,
   trustsAggregateValues,
+  verificationVerdict,
 } from "./atlas";
 import type { AtlasCityPrediction } from "@/types/atlas";
 
@@ -48,6 +49,7 @@ describe("atlas helpers", () => {
   it("filters models like the backend", () => {
     expect(isAtlasCapable(model())).toBe(true);
     expect(isAtlasCapable(model({ accepted_uses: ["prediction"] }))).toBe(true);
+    expect(isAtlasCapable(model({ accepted_uses: ["aggregate"] }))).toBe(true);
     expect(isAtlasCapable(model({ accepted_uses: [] }))).toBe(false);
     expect(isAtlasCapable(model({ stale: true }))).toBe(false);
     expect(isAtlasCapable(model({ targets: ["peak_core_temperature_c"] }))).toBe(false);
@@ -102,5 +104,13 @@ describe("atlas helpers", () => {
     expect(trustsAggregateValues({ accepted: false, accepted_uses: ["aggregate", "ranking"] })).toBe(true);
     expect(trustsAggregateValues({ accepted: true, accepted_uses: ["prediction"] })).toBe(true);
     expect(trustsAggregateValues({ accepted: false, accepted_uses: ["ranking"] })).toBe(false);
+  });
+
+  it("reports provisional, pass and no-evidence states", () => {
+    expect(verificationVerdict({ passed: null, batch_status: "running" })).toBe("provisional");
+    expect(verificationVerdict({ passed: null, batch_status: "queued" })).toBe("provisional");
+    expect(verificationVerdict({ passed: true, batch_status: "completed" })).toBe("passed");
+    expect(verificationVerdict({ passed: false, batch_status: "partial_completed" })).toBe("failed");
+    expect(verificationVerdict({ passed: null, batch_status: "completed" })).toBe("not_evaluated");
   });
 });

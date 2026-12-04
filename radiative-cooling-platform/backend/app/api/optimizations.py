@@ -130,15 +130,17 @@ def export_optimization(job_id: str, session: Session = Depends(get_db)) -> Resp
                     headers={"Content-Disposition": f'attachment; filename="optimization-{job_id}.zip"'})
     
 def _validate_initialization(session: Session, request: OptimizationCreate) -> None:
-    if request.initialization != "surrogate":
+    if request.initialization != "surrogate" and request.search_mode != "surrogate_assisted":
         return
+    use = ("surrogate-assisted search" if request.search_mode == "surrogate_assisted"
+           else "surrogate warm start")
     model = session.get(SurrogateModel, request.surrogate_model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
     if not model_is_usable(model, "ranking"):
         raise HTTPException(
             status_code=409,
-            detail="surrogate warm start requires a current model accepted for ranking (ADR 0016)",
+            detail=f"{use} requires a current model accepted for ranking (ADR 0016)",
         )
     issues = compatibility_issues(SurrogateDatasetCreate.model_validate(model.spec_json),
                                   list(model.targets_json), request)
