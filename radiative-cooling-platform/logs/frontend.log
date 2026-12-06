@@ -6,29 +6,9 @@
 - Local:         http://localhost:3000
 - Network:       http://192.168.240.17:3000
 - Environments: .env.local
-✓ Ready in 1439ms
-✓ Running next.config.ts took 133ms
+✓ Ready in 1543ms
+✓ Running next.config.ts took 195ms
 
- GET /simulations 200 in 533ms (next.js: 298ms, application-code: 234ms)
- GET /simulations 200 in 196ms (next.js: 70ms, application-code: 126ms)
- GET /benchmarks/gagge 200 in 196ms (next.js: 156ms, application-code: 40ms)
- GET /optimizations 200 in 123ms (next.js: 83ms, application-code: 40ms)
- GET /surrogate 200 in 127ms (next.js: 99ms, application-code: 28ms)
- GET /ops 200 in 167ms (next.js: 141ms, application-code: 26ms)
- GET /ops 200 in 71ms (next.js: 10ms, application-code: 60ms)
- GET /robustness 200 in 150ms (next.js: 118ms, application-code: 33ms)
- GET /surrogate 200 in 32ms (next.js: 8ms, application-code: 24ms)
- GET /surrogate/screenings 200 in 132ms (next.js: 101ms, application-code: 31ms)
- GET /surrogate 200 in 29ms (next.js: 9ms, application-code: 20ms)
- GET /surrogate/atlases 200 in 112ms (next.js: 79ms, application-code: 33ms)
- GET /surrogate 200 in 33ms (next.js: 9ms, application-code: 25ms)
- GET /surrogate/screenings 200 in 32ms (next.js: 10ms, application-code: 22ms)
- GET /optimizations 200 in 32ms (next.js: 10ms, application-code: 22ms)
- GET /ops 200 in 41ms (next.js: 9ms, application-code: 32ms)
- GET /ops 200 in 62ms (next.js: 11ms, application-code: 51ms)
- GET /ops 200 in 29ms (next.js: 12ms, application-code: 17ms)
- GET /ops 200 in 37ms (next.js: 12ms, application-code: 25ms)
- GET /surrogate 200 in 71ms (next.js: 27ms, application-code: 44ms)
- GET /optimizations 200 in 61ms (next.js: 21ms, application-code: 40ms)
- GET /optimizations/9838a2bd-759f-4d27-9c47-d5c2638242e8 200 in 1685ms (next.js: 1630ms, application-code: 55ms)
- GET /ops 200 in 35ms (next.js: 11ms, application-code: 24ms)
+ GET /simulations/weather 200 in 620ms (next.js: 321ms, application-code: 299ms)
+ GET /benchmarks/gagge 200 in 99ms (next.js: 51ms, application-code: 47ms)
+ GET /optimizations 200 in 65ms (next.js: 45ms, application-code: 20ms)
