@@ -1,0 +1,33 @@
+{
+  "name": "S21-Y4-Lhasa-Jul-material-demand-balanced",
+  "city_id": "lhasa",
+  "year": 2023,
+  "months": [7],
+  "variables": [
+    {"name": "solar_reflectance", "lower": 0.3, "upper": 0.98},
+    {"name": "infrared_emissivity", "lower": 0.5, "upper": 0.99}
+  ],
+  "objective": {"metric": "material_demand", "sense": "minimize"},
+  "constraints": [
+    {"metric": "skin_excess_degree_hours", "operator": "<=", "threshold": 0.0}
+  ],
+  "requirement_map": null,
+  "population_multiplier": 10,
+  "max_generations": 30,
+  "initialization": "latinhypercube",
+  "surrogate_assist": {
+    "max_rounds": 4,
+    "infill_per_round": 4,
+    "physics_budget": 48,
+    "initial_radius": 1.0,
+    "minimum_radius": 0.05,
+    "surrogate_population_multiplier": 15,
+    "surrogate_generations": 60,
+    "residual_correction": true,
+    "minimum_in_domain_share": 0.5,
+    "max_infill_error_factor": 3.0,
+    "stall_rounds": 2,
+    "polish_population_multiplier": 8,
+    "polish_generations": 10
+  }
+}
