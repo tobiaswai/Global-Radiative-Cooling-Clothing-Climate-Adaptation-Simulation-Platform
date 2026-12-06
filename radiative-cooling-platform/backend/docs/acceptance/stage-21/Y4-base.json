@@ -1,0 +1,33 @@
+{
+  "name": "S21-Y4-Lhasa-Jul-material-demand",
+  "city_id": "lhasa",
+  "year": 2023,
+  "months": [7],
+  "variables": [
+    {
+      "name": "solar_reflectance",
+      "lower": 0.3,
+      "upper": 0.98
+    },
+    {
+      "name": "infrared_emissivity",
+      "lower": 0.5,
+      "upper": 0.99
+    }
+  ],
+  "objective": {
+    "metric": "material_demand",
+    "sense": "minimize"
+  },
+  "constraints": [
+    {
+      "metric": "skin_excess_degree_hours",
+      "operator": "<=",
+      "threshold": 0.0
+    }
+  ],
+  "requirement_map": null,
+  "population_multiplier": 10,
+  "max_generations": 30,
+  "initialization": "latinhypercube"
+}
