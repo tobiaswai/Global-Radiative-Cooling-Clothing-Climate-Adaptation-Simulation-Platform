@@ -52,7 +52,7 @@ from app.services.weather_simulation import (
     execute_weather_simulation_with_weather,
 )
 
-from app.services.environment_model import required_weather_variables
+from app.services.environment_model import weather_request_options
 
 __all__ = [
     "analyze_city_climate_adaptation",
@@ -392,7 +392,7 @@ async def analyze_city_climate_adaptation(
         month_weather = await get_historical_weather_range(
             city=city, start_time_local=month_start, end_time_local=prefetch_end,
             padding_hours=1, require_window_coverage=False,
-            extra_variables=required_weather_variables(request.environment_assumptions),
+            **weather_request_options(request.environment_assumptions),
         )
 
         monthly_weather_payload_sha256[f"{month:02d}"] = (

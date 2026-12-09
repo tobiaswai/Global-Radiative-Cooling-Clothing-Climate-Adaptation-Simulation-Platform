@@ -9,6 +9,7 @@ backend/app/worker/optimization_tasks.py
 backend/app/worker/robustness_tasks.py
 backend/app/worker/surrogate_tasks.py
 backend/app/worker/tasks.py
+backend/app/worker/weather_tasks.py
 ```
 
 ---
@@ -128,7 +129,7 @@ celery_app = Celery(
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
     include=["app.worker.tasks", "app.worker.optimization_tasks", "app.worker.surrogate_tasks",
-             "app.worker.robustness_tasks", "app.worker.atlas_tasks"],
+             "app.worker.robustness_tasks", "app.worker.atlas_tasks", "app.worker.weather_tasks"],
 )
 
 celery_app.conf.update(
@@ -154,6 +155,7 @@ celery_app.conf.update(
         "optimization.run": {"queue": "optimization"},
         "surrogate.*": {"queue": "surrogate"},
         "robustness.*": {"queue": "default"},
+        "weather.*": {"queue": "default"},
     },
 )
 
@@ -182,6 +184,12 @@ celery_app.conf.beat_schedule = {
     "advance-robustness-studies": {
         "task": "robustness.advance_all",
         "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
+        "options": {"queue": "default"},
+    },
+    # Stage 22 (ADR 0022). A no-op unless WEATHER_REFRESH_ENABLED is true.
+    "refresh-recent-weather": {
+        "task": "weather.refresh_recent",
+        "schedule": settings.WEATHER_REFRESH_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
 }
@@ -230,6 +238,7 @@ from app.services.optimization.warm_start import build_warm_start, compatibility
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
+from app.services.optimization.surrogate_assist import build_assisted_search, physics_fallback_report
 
 logger = logging.getLogger(__name__)
 
@@ -344,9 +353,14 @@ def run_optimization_task(self: Task, job_id: str) -> dict:
         if request.initialization == "surrogate":
             reporter(stage="building_surrogate_initialization", force=True)
             initial_population, initialization = _surrogate_initialization(request, evaluator, preparation)
+        search, search_report = None, None
+        if request.search_mode == "surrogate_assisted":
+            reporter(stage="building_surrogate_search", force=True)
+            search, search_report = _surrogate_search(request, evaluator, preparation, reporter)
         result = execute_optimization(
             request, evaluator, preparation, report=reporter,
             initial_population=initial_population, initialization=initialization,
+            search=search, search_report=search_report,
         )
         reporter(force=True)  # last cancel check, flush history
 
@@ -450,6 +464,36 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
             "model_id": request.surrogate_model_id,
             "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
         }
+
+
+def _surrogate_search(request: OptimizationCreate, evaluator, preparation, reporter):
+    """(AssistedSearch | None, report). Any problem falls back to physics DE with a warning."""
+    try:
+        with SessionLocal() as session:
+            model = session.get(SurrogateModel, request.surrogate_model_id)
+            if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
+                raise ValueError("surrogate model is missing, stale or not accepted for ranking")
+            path, sha, model_id = model.artifact_path, model.artifact_sha256, model.id
+            years, validated = model_temporal(model, "ranking")
+        bundle = load_bundle(path, sha)
+        spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+        issues = compatibility_issues(spec, bundle["targets"], request)
+        if bundle_is_stale(bundle, spec):
+            issues.append("model is stale")
+        if issues:
+            raise ValueError("; ".join(issues))
+        build = build_assisted_search(
+            request, evaluator, preparation.samples, bundle, model_id,
+            tick=lambda: reporter(),
+        )
+        note = temporal_warning(temporal_status(request.year, years, validated), request.year, years)
+        if note:
+            build.report.warnings.append(note)
+        return build.search, build.report
+    except (ValueError, SurrogateArtifactError) as error:
+        return None, physics_fallback_report(
+            request, str(error), model_id=request.surrogate_model_id,
+        )
         
 def _notify_robustness_study(job_id: str) -> None:
     """Advance the parent study, if any. Never fails the optimization task."""
@@ -1689,5 +1733,77 @@ def reap_expired_leases() -> dict:
         run_global_city_analysis_task.apply_async(args=[city_result_id], queue=queue)
 
     return {"requeued": [c for c, _ in requeued], "batches": sorted(touched_batches)}
+```
+
+### File: `backend/app/worker/weather_tasks.py`
+```python
+"""Weather prefetch and scheduled refresh tasks (Stage 22, ADR 0022)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timezone
+
+from app.core.cities import get_city
+from app.core.config import settings
+from app.schemas.environment import WEATHER_SOURCE_IDS, preset_assumptions
+from app.schemas.weather_pipeline import WeatherPrefetchCreate, WeatherPrefetchItem
+from app.services.environment_model import required_weather_variables
+from app.services.weather_prefetch import (
+    latest_complete_month, prefetch_month, prefetch_plan, preset_extra_variables, summarize,
+)
+from app.services.weather_sources import get_provider
+from app.worker.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
+
+
+@celery_app.task(bind=True, name="weather.prefetch")
+def prefetch_weather(self, request_json: dict) -> dict:
+    """Warm the weather cache month by month. Idempotent: cached months are not downloaded."""
+    request = WeatherPrefetchCreate.model_validate(request_json)
+    plan = prefetch_plan(request)
+    extra_variables = preset_extra_variables(request)
+    items = []
+    for index, (city_id, year, month) in enumerate(plan, start=1):
+        item = asyncio.run(prefetch_month(
+            city_id=city_id, source=request.source, year=year, month=month,
+            extra_variables=extra_variables, local_start_hour=request.local_start_hour,
+            duration_minutes=request.duration_minutes,
+        ))
+        items.append(item.model_dump(mode="json"))
+        if self.request.id:
+            self.update_state(state="PROGRESS", meta={"done": index, "total": len(plan), "items": items})
+    return {"done": len(plan), "total": len(plan), "items": items,
+            "summary": summarize([WeatherPrefetchItem.model_validate(i) for i in items])}
+
+
+@celery_app.task(name="weather.refresh_recent")
+def refresh_recent_weather() -> dict:
+    """Beat task: fetch the latest complete month for the configured sites and sources."""
+    if not settings.WEATHER_REFRESH_ENABLED:
+        return {"enabled": False}
+    extra_variables = required_weather_variables(preset_assumptions("open_ground_physical"))
+    today = datetime.now(timezone.utc).date()
+    results = []
+    for source in settings.weather_refresh_source_list:
+        if source not in WEATHER_SOURCE_IDS:
+            logger.warning("WEATHER_REFRESH_SOURCES contains unknown source %r; skipped", source)
+            continue
+        year, month = latest_complete_month(today, get_provider(source).descriptor.latency_days)
+        for city_id in settings.weather_refresh_city_list:
+            try:
+                get_city(city_id)
+            except ValueError as error:
+                logger.warning("weather refresh skipped %s: %s", city_id, error)
+                continue
+            item = asyncio.run(prefetch_month(
+                city_id=city_id, source=source, year=year, month=month,
+                extra_variables=extra_variables,
+            ))
+            results.append(item.model_dump(mode="json"))
+    return {"enabled": True, "items": results}
+
 ```
 

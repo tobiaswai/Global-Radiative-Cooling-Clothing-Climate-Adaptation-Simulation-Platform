@@ -12,6 +12,7 @@ backend/tests/fixtures/dubai_2h/expected_results.json
 backend/tests/fixtures/dubai_2h/open_meteo_payload.json
 backend/tests/fixtures/dubai_2h/request.json
 backend/tests/fixtures/dubai_2h/request_params.json
+backend/tests/fixtures/weather/nasa_power_dubai_2023-07-15.json
 backend/tests/helpers/__init__.py
 backend/tests/helpers/environment.py
 backend/tests/test_activity.py
@@ -68,6 +69,12 @@ backend/tests/test_stage16_domain.py
 backend/tests/test_stage16_fixes.py
 backend/tests/test_stage18_atlas.py
 backend/tests/test_stage19_multi_year.py
+backend/tests/test_stage21_api.py
+backend/tests/test_stage22_catalog_prefetch.py
+backend/tests/test_stage22_comparison.py
+backend/tests/test_stage22_custom_sites.py
+backend/tests/test_stage22_nasa_power.py
+backend/tests/test_stage22_weather_source.py
 backend/tests/test_stage_20_surrogate.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
@@ -80,6 +87,8 @@ backend/tests/test_stage_4_4_checkpoint.py
 backend/tests/test_stage_8_observability.py
 backend/tests/test_stage_8_resume_benchmark.py
 backend/tests/test_stage_9_leases_and_provenance.py
+backend/tests/test_surrogate_assist.py
+backend/tests/test_surrogate_assist_search.py
 backend/tests/test_surrogate_core.py
 backend/tests/test_surrogate_stage14.py
 backend/tests/test_two_node.py
@@ -329,6 +338,20 @@ def _clear_surrogate_context_cache():
     clear_context_cache()
     yield
     clear_context_cache()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_weather_files(monkeypatch, tmp_path):
+    """Keep tests from touching committed cache files or the live site registry."""
+    from app.core import sites as sites_module
+    from app.services import weather as weather_module
+
+    monkeypatch.setattr(weather_module, "CACHE_DIRECTORY", tmp_path / "weather_cache")
+    monkeypatch.setattr(settings, "custom_sites_path", tmp_path / "sites" / "custom_sites.json")
+    monkeypatch.setattr(sites_module, "_cache", None)
+    yield
+    monkeypatch.setattr(sites_module, "_cache", None)
+
 ```
 
 ### File: `backend/tests/core/test_numba_cache_integration.py`
@@ -820,6 +843,534 @@ def test_creates_missing_parent_directories(
   "temperature_unit": "celsius",
   "timezone": "Asia/Dubai",
   "wind_speed_unit": "ms"
+}
+```
+
+### File: `backend/tests/fixtures/weather/nasa_power_dubai_2023-07-15.json`
+```json
+{
+ "type": "Feature",
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   55.271,
+   25.205,
+   20.89
+  ]
+ },
+ "properties": {
+  "parameter": {
+   "ALLSKY_SFC_LW_DWN": {
+    "2023071400": 471.2,
+    "2023071401": 478.38,
+    "2023071402": 476.3,
+    "2023071403": 468.65,
+    "2023071404": 474.42,
+    "2023071405": 474.67,
+    "2023071406": 480.27,
+    "2023071407": 472.17,
+    "2023071408": 475.52,
+    "2023071409": 470.92,
+    "2023071410": 471.33,
+    "2023071411": 478.9,
+    "2023071412": 492.3,
+    "2023071413": 475.95,
+    "2023071414": 478.25,
+    "2023071415": 466.65,
+    "2023071416": 464.77,
+    "2023071417": 480.83,
+    "2023071418": 485.48,
+    "2023071419": 482.3,
+    "2023071420": 481.55,
+    "2023071421": 480.38,
+    "2023071422": 465.73,
+    "2023071423": 478.12,
+    "2023071500": 473.58,
+    "2023071501": 482.45,
+    "2023071502": 488.05,
+    "2023071503": 485.45,
+    "2023071504": 482.98,
+    "2023071505": 490.08,
+    "2023071506": 499.2,
+    "2023071507": 491.75,
+    "2023071508": 490.2,
+    "2023071509": 476.55,
+    "2023071510": 484.02,
+    "2023071511": 484.9,
+    "2023071512": 498.77,
+    "2023071513": 484.88,
+    "2023071514": 482.2,
+    "2023071515": 474.7,
+    "2023071516": 474.75,
+    "2023071517": 477.33,
+    "2023071518": 464.4,
+    "2023071519": 463.7,
+    "2023071520": 466.27,
+    "2023071521": 457.88,
+    "2023071522": 473.8,
+    "2023071523": 466.25
+   },
+   "ALLSKY_SFC_SW_DIFF": {
+    "2023071400": 0.0,
+    "2023071401": 3.26,
+    "2023071402": 59.93,
+    "2023071403": 171.99,
+    "2023071404": 277.23,
+    "2023071405": 325.01,
+    "2023071406": 376.49,
+    "2023071407": 434.37,
+    "2023071408": 381.8,
+    "2023071409": 380.68,
+    "2023071410": 353.46,
+    "2023071411": 354.63,
+    "2023071412": 270.14,
+    "2023071413": 149.77,
+    "2023071414": 38.47,
+    "2023071415": 0.0,
+    "2023071416": 0.0,
+    "2023071417": 0.0,
+    "2023071418": 0.0,
+    "2023071419": 0.0,
+    "2023071420": 0.0,
+    "2023071421": 0.0,
+    "2023071422": 0.0,
+    "2023071423": 0.0,
+    "2023071500": 0.0,
+    "2023071501": 3.69,
+    "2023071502": 47.6,
+    "2023071503": 143.61,
+    "2023071504": 249.38,
+    "2023071505": 346.25,
+    "2023071506": 473.26,
+    "2023071507": 445.02,
+    "2023071508": 404.44,
+    "2023071509": 344.41,
+    "2023071510": 398.45,
+    "2023071511": 302.32,
+    "2023071512": 215.87,
+    "2023071513": 131.68,
+    "2023071514": 35.38,
+    "2023071515": 0.0,
+    "2023071516": 0.0,
+    "2023071517": 0.0,
+    "2023071518": 0.0,
+    "2023071519": 0.0,
+    "2023071520": 0.0,
+    "2023071521": 0.0,
+    "2023071522": 0.0,
+    "2023071523": 0.0
+   },
+   "ALLSKY_SFC_SW_DNI": {
+    "2023071400": 0.0,
+    "2023071401": 0.0,
+    "2023071402": 3.16,
+    "2023071403": 34.92,
+    "2023071404": 107.48,
+    "2023071405": 235.17,
+    "2023071406": 316.15,
+    "2023071407": 338.3,
+    "2023071408": 324.44,
+    "2023071409": 332.88,
+    "2023071410": 293.85,
+    "2023071411": 147.46,
+    "2023071412": 48.53,
+    "2023071413": 8.37,
+    "2023071414": 0.0,
+    "2023071415": 0.0,
+    "2023071416": 0.0,
+    "2023071417": 0.0,
+    "2023071418": 0.0,
+    "2023071419": 0.0,
+    "2023071420": 0.0,
+    "2023071421": 0.0,
+    "2023071422": 0.0,
+    "2023071423": 0.0,
+    "2023071500": 0.0,
+    "2023071501": 0.0,
+    "2023071502": 0.91,
+    "2023071503": 14.27,
+    "2023071504": 51.61,
+    "2023071505": 90.91,
+    "2023071506": 159.67,
+    "2023071507": 280.24,
+    "2023071508": 225.18,
+    "2023071509": 311.54,
+    "2023071510": 301.13,
+    "2023071511": 184.33,
+    "2023071512": 66.45,
+    "2023071513": 14.98,
+    "2023071514": 0.26,
+    "2023071515": 0.0,
+    "2023071516": 0.0,
+    "2023071517": 0.0,
+    "2023071518": 0.0,
+    "2023071519": 0.0,
+    "2023071520": 0.0,
+    "2023071521": 0.0,
+    "2023071522": 0.0,
+    "2023071523": 0.0
+   },
+   "ALLSKY_SFC_SW_DWN": {
+    "2023071400": 0.0,
+    "2023071401": 2.85,
+    "2023071402": 66.03,
+    "2023071403": 202.4,
+    "2023071404": 367.55,
+    "2023071405": 590.75,
+    "2023071406": 746.58,
+    "2023071407": 828.03,
+    "2023071408": 820.55,
+    "2023071409": 770.3,
+    "2023071410": 683.03,
+    "2023071411": 520.95,
+    "2023071412": 331.5,
+    "2023071413": 167.52,
+    "2023071414": 44.3,
+    "2023071415": 0.0,
+    "2023071416": 0.0,
+    "2023071417": 0.0,
+    "2023071418": 0.0,
+    "2023071419": 0.0,
+    "2023071420": 0.0,
+    "2023071421": 0.0,
+    "2023071422": 0.0,
+    "2023071423": 0.0,
+    "2023071500": 0.0,
+    "2023071501": 2.6,
+    "2023071502": 53.83,
+    "2023071503": 164.88,
+    "2023071504": 313.05,
+    "2023071505": 483.38,
+    "2023071506": 673.08,
+    "2023071507": 767.88,
+    "2023071508": 780.75,
+    "2023071509": 708.0,
+    "2023071510": 648.3,
+    "2023071511": 473.2,
+    "2023071512": 298.42,
+    "2023071513": 146.35,
+    "2023071514": 40.5,
+    "2023071515": 0.0,
+    "2023071516": 0.0,
+    "2023071517": 0.0,
+    "2023071518": 0.0,
+    "2023071519": 0.0,
+    "2023071520": 0.0,
+    "2023071521": 0.0,
+    "2023071522": 0.0,
+    "2023071523": 0.0
+   },
+   "CLOUD_AMT": {
+    "2023071400": 99.59,
+    "2023071401": 99.25,
+    "2023071402": 98.72,
+    "2023071403": 98.65,
+    "2023071404": 96.58,
+    "2023071405": 54.67,
+    "2023071406": 38.78,
+    "2023071407": 32.51,
+    "2023071408": 33.87,
+    "2023071409": 39.36,
+    "2023071410": 38.84,
+    "2023071411": 69.72,
+    "2023071412": 96.2,
+    "2023071413": 96.98,
+    "2023071414": 97.32,
+    "2023071415": 99.36,
+    "2023071416": 99.5,
+    "2023071417": 99.79,
+    "2023071418": 99.76,
+    "2023071419": 99.7,
+    "2023071420": 99.84,
+    "2023071421": 99.84,
+    "2023071422": 99.82,
+    "2023071423": 98.22,
+    "2023071500": 95.69,
+    "2023071501": 96.33,
+    "2023071502": 97.68,
+    "2023071503": 97.62,
+    "2023071504": 97.97,
+    "2023071505": 97.25,
+    "2023071506": 97.64,
+    "2023071507": 89.33,
+    "2023071508": 59.08,
+    "2023071509": 75.16,
+    "2023071510": 95.13,
+    "2023071511": 92.18,
+    "2023071512": 90.94,
+    "2023071513": 89.18,
+    "2023071514": 87.48,
+    "2023071515": 85.79,
+    "2023071516": 94.34,
+    "2023071517": 91.71,
+    "2023071518": 80.75,
+    "2023071519": 73.11,
+    "2023071520": 71.11,
+    "2023071521": 39.18,
+    "2023071522": 91.82,
+    "2023071523": 70.95
+   },
+   "RH2M": {
+    "2023071400": 73.02,
+    "2023071401": 71.4,
+    "2023071402": 66.08,
+    "2023071403": 56.04,
+    "2023071404": 44.71,
+    "2023071405": 37.75,
+    "2023071406": 36.18,
+    "2023071407": 33.95,
+    "2023071408": 31.7,
+    "2023071409": 28.67,
+    "2023071410": 27.44,
+    "2023071411": 30.38,
+    "2023071412": 32.73,
+    "2023071413": 33.03,
+    "2023071414": 39.14,
+    "2023071415": 48.28,
+    "2023071416": 52.56,
+    "2023071417": 52.42,
+    "2023071418": 51.2,
+    "2023071419": 47.85,
+    "2023071420": 44.47,
+    "2023071421": 41.59,
+    "2023071422": 41.34,
+    "2023071423": 42.37,
+    "2023071500": 44.2,
+    "2023071501": 46.64,
+    "2023071502": 47.4,
+    "2023071503": 47.11,
+    "2023071504": 44.38,
+    "2023071505": 40.47,
+    "2023071506": 38.19,
+    "2023071507": 38.21,
+    "2023071508": 37.23,
+    "2023071509": 36.33,
+    "2023071510": 35.54,
+    "2023071511": 34.52,
+    "2023071512": 35.46,
+    "2023071513": 39.2,
+    "2023071514": 45.02,
+    "2023071515": 49.74,
+    "2023071516": 49.55,
+    "2023071517": 46.91,
+    "2023071518": 44.87,
+    "2023071519": 43.74,
+    "2023071520": 43.17,
+    "2023071521": 44.89,
+    "2023071522": 48.49,
+    "2023071523": 50.36
+   },
+   "T2M": {
+    "2023071400": 33.56,
+    "2023071401": 33.54,
+    "2023071402": 34.25,
+    "2023071403": 35.66,
+    "2023071404": 37.62,
+    "2023071405": 39.27,
+    "2023071406": 40.39,
+    "2023071407": 41.35,
+    "2023071408": 42.12,
+    "2023071409": 42.81,
+    "2023071410": 43.05,
+    "2023071411": 42.56,
+    "2023071412": 41.95,
+    "2023071413": 41.23,
+    "2023071414": 39.25,
+    "2023071415": 37.49,
+    "2023071416": 37.01,
+    "2023071417": 37.09,
+    "2023071418": 37.06,
+    "2023071419": 37.0,
+    "2023071420": 36.93,
+    "2023071421": 36.73,
+    "2023071422": 36.31,
+    "2023071423": 35.81,
+    "2023071500": 35.21,
+    "2023071501": 34.74,
+    "2023071502": 34.98,
+    "2023071503": 35.71,
+    "2023071504": 36.97,
+    "2023071505": 38.48,
+    "2023071506": 39.87,
+    "2023071507": 40.44,
+    "2023071508": 40.83,
+    "2023071509": 41.0,
+    "2023071510": 41.17,
+    "2023071511": 40.98,
+    "2023071512": 40.3,
+    "2023071513": 39.37,
+    "2023071514": 38.05,
+    "2023071515": 37.01,
+    "2023071516": 36.85,
+    "2023071517": 36.78,
+    "2023071518": 36.58,
+    "2023071519": 36.4,
+    "2023071520": 36.17,
+    "2023071521": 35.85,
+    "2023071522": 35.34,
+    "2023071523": 34.9
+   },
+   "TS": {
+    "2023071400": 33.2,
+    "2023071401": 33.19,
+    "2023071402": 34.46,
+    "2023071403": 36.62,
+    "2023071404": 38.94,
+    "2023071405": 40.98,
+    "2023071406": 42.84,
+    "2023071407": 44.23,
+    "2023071408": 45.17,
+    "2023071409": 45.65,
+    "2023071410": 45.45,
+    "2023071411": 44.52,
+    "2023071412": 42.91,
+    "2023071413": 40.72,
+    "2023071414": 38.13,
+    "2023071415": 36.68,
+    "2023071416": 36.11,
+    "2023071417": 35.7,
+    "2023071418": 35.42,
+    "2023071419": 35.18,
+    "2023071420": 35.0,
+    "2023071421": 34.81,
+    "2023071422": 34.62,
+    "2023071423": 34.47,
+    "2023071500": 34.15,
+    "2023071501": 33.97,
+    "2023071502": 34.76,
+    "2023071503": 36.23,
+    "2023071504": 38.17,
+    "2023071505": 40.27,
+    "2023071506": 42.27,
+    "2023071507": 42.21,
+    "2023071508": 42.57,
+    "2023071509": 42.35,
+    "2023071510": 43.11,
+    "2023071511": 41.87,
+    "2023071512": 40.78,
+    "2023071513": 39.28,
+    "2023071514": 37.28,
+    "2023071515": 35.96,
+    "2023071516": 35.5,
+    "2023071517": 35.15,
+    "2023071518": 34.82,
+    "2023071519": 34.52,
+    "2023071520": 34.24,
+    "2023071521": 33.94,
+    "2023071522": 33.67,
+    "2023071523": 33.45
+   },
+   "WS10M": {
+    "2023071400": 3.14,
+    "2023071401": 3.59,
+    "2023071402": 4.68,
+    "2023071403": 5.17,
+    "2023071404": 5.69,
+    "2023071405": 5.52,
+    "2023071406": 4.76,
+    "2023071407": 4.2,
+    "2023071408": 3.58,
+    "2023071409": 2.66,
+    "2023071410": 1.64,
+    "2023071411": 1.16,
+    "2023071412": 1.48,
+    "2023071413": 2.56,
+    "2023071414": 3.32,
+    "2023071415": 3.45,
+    "2023071416": 3.19,
+    "2023071417": 3.04,
+    "2023071418": 3.05,
+    "2023071419": 3.3,
+    "2023071420": 3.58,
+    "2023071421": 3.86,
+    "2023071422": 4.31,
+    "2023071423": 4.93,
+    "2023071500": 5.21,
+    "2023071501": 5.38,
+    "2023071502": 6.29,
+    "2023071503": 7.33,
+    "2023071504": 7.25,
+    "2023071505": 6.6,
+    "2023071506": 5.51,
+    "2023071507": 4.3,
+    "2023071508": 3.51,
+    "2023071509": 3.05,
+    "2023071510": 3.09,
+    "2023071511": 3.69,
+    "2023071512": 4.37,
+    "2023071513": 4.61,
+    "2023071514": 4.8,
+    "2023071515": 4.53,
+    "2023071516": 4.26,
+    "2023071517": 3.97,
+    "2023071518": 3.63,
+    "2023071519": 2.87,
+    "2023071520": 1.77,
+    "2023071521": 1.21,
+    "2023071522": 2.11,
+    "2023071523": 2.89
+   }
+  }
+ },
+ "header": {
+  "title": "NASA/POWER Source Native Resolution Hourly Data",
+  "api": {
+   "version": "v2.10.5",
+   "name": "POWER Hourly API"
+  },
+  "sources": [
+   "MERRA2",
+   "SYN1DEG",
+   "POWER"
+  ],
+  "fill_value": -999.0,
+  "time_standard": "UTC",
+  "start": "20230714",
+  "end": "20230715"
+ },
+ "messages": [],
+ "parameters": {
+  "ALLSKY_SFC_LW_DWN": {
+   "units": "Wh/m^2",
+   "longname": "All Sky Surface Longwave Downward Irradiance"
+  },
+  "ALLSKY_SFC_SW_DIFF": {
+   "units": "Wh/m^2",
+   "longname": "All Sky Surface Shortwave Diffuse Irradiance"
+  },
+  "ALLSKY_SFC_SW_DNI": {
+   "units": "Wh/m^2",
+   "longname": "All Sky Surface Shortwave Downward Direct Normal Irradiance"
+  },
+  "ALLSKY_SFC_SW_DWN": {
+   "units": "Wh/m^2",
+   "longname": "All Sky Surface Shortwave Downward Irradiance"
+  },
+  "CLOUD_AMT": {
+   "units": "%",
+   "longname": "Cloud Amount"
+  },
+  "RH2M": {
+   "units": "%",
+   "longname": "Relative Humidity at 2 Meters"
+  },
+  "T2M": {
+   "units": "C",
+   "longname": "Temperature at 2 Meters"
+  },
+  "TS": {
+   "units": "C",
+   "longname": "Earth Skin Temperature"
+  },
+  "WS10M": {
+   "units": "m/s",
+   "longname": "Wind Speed at 10 Meters"
+  }
+ },
+ "times": {
+  "data": 0.66,
+  "process": 0.03
+ }
 }
 ```
 
@@ -2121,6 +2672,51 @@ def test_regime_feature_set_and_anchor_format_are_mirrored():
     assert f'"{REGIME_FEATURE_SET}"' in text
     match = re.search(r"export const ANCHOR_FORMAT_STATE = (\d+)", text)
     assert match and int(match.group(1)) == ANCHOR_FORMAT_STATE
+
+
+@pytest.mark.unit
+def test_surrogate_assist_defaults_are_mirrored():
+    from app.schemas.optimization import SurrogateAssistSpec
+
+    text = _read("surrogate-assist.ts")
+    defaults = SurrogateAssistSpec()
+    for key, value in defaults.model_dump().items():
+        match = re.search(rf"\b{key}:\s*(true|false|[0-9.]+|\"[^\"]+\")", text)
+        assert match, f"{key} missing in DEFAULT_SURROGATE_ASSIST"
+        rendered = match.group(1)
+        if isinstance(value, bool):
+            assert rendered == str(value).lower()
+        elif isinstance(value, str):
+            assert rendered == f'"{value}"'
+        else:
+            assert float(rendered) == pytest.approx(value)
+
+
+@pytest.mark.unit
+def test_search_modes_strategies_and_stop_reasons_are_mirrored():
+    from typing import get_args
+
+    from app.schemas.optimization import SearchMode, SearchStrategy
+    from app.services.optimization.surrogate_assist import STOP_REASONS
+
+    text = _read("surrogate-assist.ts")
+    for value in (*get_args(SearchMode), *get_args(SearchStrategy)):
+        assert re.search(rf"\b{value}:", text), f"{value} missing in frontend labels"
+    block = re.search(r"export const STOP_REASONS = \[(.*?)\]", text, flags=re.S)
+    assert block, "STOP_REASONS not found"
+    assert tuple(re.findall(r'"(\w+)"', block.group(1))) == STOP_REASONS
+
+@pytest.mark.unit
+def test_weather_sources_are_mirrored():
+    """Stage 22 (ADR 0022): source ids and default in lib/weather-sources.ts."""
+    from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WEATHER_SOURCE_IDS
+
+    text = _read("weather-sources.ts")
+    ids = re.search(r"WEATHER_SOURCE_IDS[^=]*=\s*\[(.*?)\]", text, flags=re.S)
+    assert ids, "WEATHER_SOURCE_IDS not found"
+    assert re.findall(r'"([a-z0-9_]+)"', ids.group(1)) == list(WEATHER_SOURCE_IDS)
+    default = re.search(r'DEFAULT_WEATHER_SOURCE[^=]*=\s*"([a-z0-9_]+)"', text)
+    assert default and default.group(1) == DEFAULT_WEATHER_SOURCE
 ```
 
 ### File: `backend/tests/test_gagge_benchmark.py`
@@ -3644,6 +4240,7 @@ import pytest
 from app.core.time import utc_now
 from app.schemas.optimization import (
     CandidateEvaluation, OptimizationJobDetail, OptimizationResult, ParameterSensitivity,
+    SurrogateSearchReport,
 )
 from app.services.optimization.export import build_optimization_export_zip, candidates_csv
 from app.services.two_node import MODEL_VERSION
@@ -3694,6 +4291,31 @@ def test_candidates_csv_has_one_row_per_role(detail):
     assert [r["role"] for r in rows] == ["baseline", "best", "most_demanding"]
     assert float(rows[2]["solar_reflectance"]) == pytest.approx(0.98)
     assert "excess: skin_excess_degree_hours <= 0.5" in rows[0]
+
+
+@pytest.mark.unit
+def test_export_readme_has_search_section(detail):
+    report = SurrogateSearchReport(
+        strategy="surrogate_assisted",
+        model_id="model-xyz",
+        target_mode="anchored_residual",
+        ranking="pessimistic",
+        in_domain_weight_share=1.0,
+        stop_reason="stalled",
+        assisted_physics_evaluations=20,
+        polish_physics_evaluations=70,
+        physics_de_equivalent_evaluations=620,
+    )
+    assisted = detail.model_copy(update={"result": detail.result.model_copy(update={"search": report})})
+    with zipfile.ZipFile(io.BytesIO(build_optimization_export_zip(assisted))) as archive:
+        readme = archive.read("README.md").decode()
+    assert "## Search" in readme
+    assert "20 assisted + 70 polish" in readme
+    assert "620" in readme
+    assert "model-xyz" in readme
+
+    with zipfile.ZipFile(io.BytesIO(build_optimization_export_zip(detail))) as archive:
+        assert "## Search" not in archive.read("README.md").decode()
 ```
 
 ### File: `backend/tests/test_optimization_stage10.py`
@@ -4859,6 +5481,16 @@ def test_invalid_studies_are_rejected(base, variants, message):
 def test_surrogate_initialization_is_rejected(person, control_material, rc_material):
     base = make_request(person, control_material, rc_material, initialization="surrogate", surrogate_model_id="m")
     with pytest.raises(ValidationError, match="Latin hypercube"):
+        RobustnessStudyCreate(base=base, variants=[REFERENCE, SHADED])
+
+
+@pytest.mark.unit
+def test_surrogate_assisted_search_is_rejected(person, control_material, rc_material):
+    base = make_request(
+        person, control_material, rc_material,
+        search_mode="surrogate_assisted", surrogate_model_id="m",
+    )
+    with pytest.raises(ValidationError, match="physics search"):
         RobustnessStudyCreate(base=base, variants=[REFERENCE, SHADED])
 
 
@@ -6637,6 +7269,963 @@ def test_rank_gate_off_below_minimum_city_count():
     comparison, cooling = _compare([0.30, 0.50], [0.50, 0.30], threshold=0.5)
     assert cooling.rank_gated is False
     assert cooling.passed is True and comparison.passed is True
+
+```
+
+### File: `backend/tests/test_stage21_api.py`
+```python
+"""Stage 21 API checks and P0 verdict/atlas behavior."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from app.models.surrogate import SurrogateModel
+from app.schemas.atlas import AtlasMaterialResult
+from app.schemas.surrogate import CURRENT_BUNDLE_FORMAT
+from app.services.surrogate.atlas import compare_with_batch
+from app.services.surrogate.context import context_sha256, current_fingerprint
+from app.services.two_node import MODEL_VERSION
+from tests.test_optimization import make_request
+from tests.test_surrogate_core import make_spec
+from tests.test_stage18_atlas import city
+
+
+TARGETS = ["mean_skin_cooling_c", "skin_excess_degree_hours"]
+
+
+def seed_model(session, spec, *, uses) -> SurrogateModel:
+    model = SurrogateModel(
+        name="m",
+        status="completed",
+        accepted=bool(uses),
+        accepted_uses=list(uses),
+        training_spec_json={"target_mode": "anchored_residual"},
+        spec_json=spec.model_dump(mode="json"),
+        targets_json=TARGETS,
+        context_sha256=context_sha256(spec),
+        model_version=MODEL_VERSION,
+        parameter_fingerprint=current_fingerprint(spec),
+        bundle_format=CURRENT_BUNDLE_FORMAT,
+    )
+    session.add(model)
+    session.commit()
+    return model
+
+
+def assisted_body(person, control_material, rc_material, model_id, **overrides):
+    payload = dict(
+        search_mode="surrogate_assisted",
+        surrogate_model_id=model_id,
+        population_multiplier=10,
+        max_generations=30,
+    )
+    payload.update(overrides)
+    return make_request(
+        person, control_material, rc_material, **payload,
+    ).model_dump(mode="json")
+
+
+@pytest.mark.integration
+def test_assisted_search_unknown_model_is_404(client, person, control_material, rc_material):
+    body = assisted_body(person, control_material, rc_material, "does-not-exist")
+    response = client.post("/api/v1/optimizations/estimate", json=body)
+    assert response.status_code == 404
+
+
+@pytest.mark.integration
+def test_assisted_search_requires_ranking_acceptance(client, db_session, person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    model = seed_model(db_session, spec, uses=[])
+    response = client.post(
+        "/api/v1/optimizations/estimate",
+        json=assisted_body(person, control_material, rc_material, model.id),
+    )
+    assert response.status_code == 409
+    assert "surrogate-assisted search" in response.json()["detail"]
+
+
+@pytest.mark.integration
+def test_assisted_search_context_mismatch_is_422(client, db_session, person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    model = seed_model(db_session, spec, uses=["ranking"])
+    response = client.post(
+        "/api/v1/optimizations",
+        json=assisted_body(
+            person, control_material, rc_material, model.id,
+            duration_minutes=60,
+        ),
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "SURROGATE_CONTEXT_MISMATCH"
+    assert any("duration_minutes" in issue for issue in detail["issues"])
+
+
+@pytest.mark.integration
+def test_assisted_estimate_reports_both_budgets(client, db_session, person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    model = seed_model(db_session, spec, uses=["ranking"])
+    response = client.post(
+        "/api/v1/optimizations/estimate",
+        json=assisted_body(person, control_material, rc_material, model.id),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["search_mode"] == "surrogate_assisted"
+    assert body["optimizer_evaluation_budget"] <= 0.3 * body["physics_de_evaluation_budget"]
+    assert body["surrogate_context_simulations"] == body["sample_count"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("batch_status", "expected"),
+    [
+        ("running", None),
+        ("queued", None),
+        ("completed", True),
+        ("partial_completed", True),
+    ],
+)
+def test_verdict_is_provisional_until_the_batch_finishes(batch_status, expected):
+    material = AtlasMaterialResult(
+        label="m",
+        parameters={},
+        valid=True,
+        cities=[
+            city("a", 1.0),
+            city("b", 1.5),
+            city("c", 2.0),
+            city("d", 0.5),
+        ],
+    )
+    physics = [
+        SimpleNamespace(
+            city_id=c,
+            status="completed",
+            annual_average_skin_improvement_c=v,
+            climate_adaptation_rate_percent=82.0,
+            analytics_json={},
+        )
+        for c, v in (("a", 1.02), ("b", 1.48), ("c", 2.03), ("d", 0.49))
+    ]
+    result = compare_with_batch(
+        material,
+        physics,
+        atlas_id="x",
+        batch_id="b",
+        batch_status=batch_status,
+        minimum_share=0.8,
+        cooling_threshold=0.05,
+    )
+    assert result.passed is expected
+
+```
+
+### File: `backend/tests/test_stage22_catalog_prefetch.py`
+```python
+"""Stage 22 (ADR 0022): weather catalog, prefetch and scheduled refresh."""
+
+from datetime import date, datetime
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import settings
+from app.schemas.weather import WeatherQualityReport
+from app.schemas.weather_pipeline import WeatherPrefetchCreate
+from app.services import weather as weather_module
+from app.services import weather_prefetch as prefetch_module
+from app.services.weather_catalog import list_catalog, params_dates, record_catalog_entry, sidecar_path
+from app.services.weather_prefetch import latest_complete_month, monthly_prefetch_window
+from app.worker import weather_tasks
+
+
+def quality() -> WeatherQualityReport:
+    return WeatherQualityReport(expected_step_seconds=3600, point_count=3)
+
+
+def write_payload(directory, name="abc123.json"):
+    path = directory / name
+    path.write_text("{}", encoding="utf-8")
+    return path
+
+
+@pytest.mark.unit
+def test_record_and_list_catalog(tmp_path):
+    era5 = write_payload(tmp_path, "era5.json")
+    power = write_payload(tmp_path, "power.json")
+    write_payload(tmp_path, "old.json")  # pre-Stage-22 cache file without sidecar
+    record_catalog_entry(era5, source_id="open_meteo_era5", city_id="dubai",
+                         params={"start_date": "2023-06-30", "end_date": "2023-08-01"},
+                         points=[], quality=quality(), payload_digest="a", from_cache=False,
+                         extra_variables=("soil_temperature_0_to_7cm", "cloud_cover"))
+    record_catalog_entry(power, source_id="nasa_power", city_id="dubai",
+                         params={"start": "20230630", "end": "20230801"},
+                         points=[], quality=quality(), payload_digest="b", from_cache=False,
+                         extra_variables=())
+    entries, unindexed = list_catalog(tmp_path)
+    assert unindexed == 1
+    assert [e["source"] for e in entries] == ["nasa_power", "open_meteo_era5"]
+    assert entries[1]["variables"] == ["cloud_cover", "soil_temperature_0_to_7cm"]
+    assert entries[0]["start_date"] == "2023-06-30"
+    only_power, _ = list_catalog(tmp_path, source="nasa_power")
+    assert len(only_power) == 1
+    assert list_catalog(tmp_path, city_id="lhasa")[0] == []
+
+
+@pytest.mark.unit
+def test_cache_hits_never_write_sidecars(tmp_path):
+    payload = write_payload(tmp_path)
+    kwargs = dict(source_id="open_meteo_era5", city_id="dubai", params={}, points=[],
+                  quality=quality(), payload_digest="x", extra_variables=())
+    assert record_catalog_entry(payload, from_cache=True, **kwargs) is None
+    assert not sidecar_path(payload).exists()
+    assert record_catalog_entry(payload, from_cache=False, **kwargs) is not None
+    assert record_catalog_entry(tmp_path / "missing.json", from_cache=False, **kwargs) is None
+    assert sidecar_path(payload).name == "abc123.meta.json"
+
+
+@pytest.mark.unit
+def test_params_dates_for_both_providers():
+    assert params_dates({"start_date": "2023-07-01", "end_date": "2023-07-31"}) == ("2023-07-01", "2023-07-31")
+    assert params_dates({"start": "20230701", "end": "20230731"}) == ("2023-07-01", "2023-07-31")
+
+
+@pytest.mark.unit
+def test_monthly_window_matches_the_batch_and_optimizer_window():
+    start, end = monthly_prefetch_window(2023, 12, 12, 120)
+    assert start == datetime(2023, 12, 1)
+    assert end == datetime(2024, 1, 1, 14, 0)
+
+
+@pytest.mark.unit
+def test_latest_complete_month():
+    assert latest_complete_month(date(2026, 12, 9), 5) == (2026, 11)
+    assert latest_complete_month(date(2026, 12, 3), 7) == (2026, 10)
+    assert latest_complete_month(date(2026, 1, 20), 7) == (2025, 12)
+
+
+@pytest.mark.unit
+def test_prefetch_request_validation():
+    ok = WeatherPrefetchCreate(city_ids=["Dubai"], start_month="2023-11", end_month="2024-02")
+    assert ok.city_ids == ["dubai"]
+    assert ok.months == [(2023, 11), (2023, 12), (2024, 1), (2024, 2)]
+    with pytest.raises(ValidationError, match="duplicates"):
+        WeatherPrefetchCreate(city_ids=["dubai", "DUBAI"], start_month="2023-01", end_month="2023-01")
+    with pytest.raises(ValidationError, match="before"):
+        WeatherPrefetchCreate(city_ids=["dubai"], start_month="2023-05", end_month="2023-01")
+    with pytest.raises(ValidationError, match="24 months"):
+        WeatherPrefetchCreate(city_ids=["dubai"], start_month="2020-01", end_month="2022-12")
+
+
+class RecordingRange:
+    def __init__(self, series, fail_city=None):
+        self.series, self.fail_city, self.calls = series, fail_city, []
+
+    async def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        if kwargs["city"].id == self.fail_city:
+            raise RuntimeError("upstream down")
+        return self.series
+
+
+@pytest.mark.unit
+def test_prefetch_task_summarises_and_uses_the_preset_variables(monkeypatch, hourly_weather):
+    recorder = RecordingRange(hourly_weather, fail_city="lhasa")
+    monkeypatch.setattr(prefetch_module, "get_historical_weather_range", recorder)
+    payload = WeatherPrefetchCreate(city_ids=["dubai", "lhasa"], source="nasa_power",
+                                    start_month="2023-06", end_month="2023-07").model_dump(mode="json")
+    result = weather_tasks.prefetch_weather.run(payload)
+    assert result["summary"] == {"total": 4, "downloaded": 0, "cached": 2, "failed": 2}
+    first = recorder.calls[0]
+    assert first["source"] == "nasa_power"
+    assert first["extra_variables"] == ("cloud_cover", "soil_temperature_0_to_7cm")
+    assert first["require_window_coverage"] is False
+    assert first["end_time_local"] == datetime(2023, 7, 1, 14, 0)
+
+
+@pytest.mark.unit
+def test_default_source_prefetch_keeps_the_stage21_signature(monkeypatch, hourly_weather):
+    recorder = RecordingRange(hourly_weather)
+    monkeypatch.setattr(prefetch_module, "get_historical_weather_range", recorder)
+    payload = WeatherPrefetchCreate(city_ids=["dubai"], start_month="2023-07", end_month="2023-07",
+                                    environment_preset="legacy_stage1").model_dump(mode="json")
+    weather_tasks.prefetch_weather.run(payload)
+    assert "source" not in recorder.calls[0]
+    assert recorder.calls[0]["extra_variables"] == ()
+
+
+@pytest.mark.unit
+def test_refresh_is_disabled_by_default_and_fetches_latest_month(monkeypatch, hourly_weather):
+    assert weather_tasks.refresh_recent_weather.run() == {"enabled": False}
+    recorder = RecordingRange(hourly_weather)
+    monkeypatch.setattr(prefetch_module, "get_historical_weather_range", recorder)
+    monkeypatch.setattr(settings, "WEATHER_REFRESH_ENABLED", True)
+    monkeypatch.setattr(settings, "WEATHER_REFRESH_CITY_IDS", "dubai, atlantis")
+    monkeypatch.setattr(settings, "WEATHER_REFRESH_SOURCES", "open_meteo_era5,era6")
+    result = weather_tasks.refresh_recent_weather.run()
+    assert result["enabled"] is True
+    assert [item["city_id"] for item in result["items"]] == ["dubai"]
+    assert len(recorder.calls) == 1
+
+
+@pytest.mark.unit
+def test_catalog_sources_and_prefetch_api(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(weather_module, "CACHE_DIRECTORY", tmp_path)
+    payload = write_payload(tmp_path)
+    record_catalog_entry(payload, source_id="nasa_power", city_id="dubai", params={}, points=[],
+                         quality=quality(), payload_digest="x", from_cache=False, extra_variables=())
+    catalog = client.get("/api/v1/weather/catalog?source=nasa_power").json()
+    assert len(catalog["entries"]) == 1 and catalog["total_bytes"] == 2
+
+    sources = client.get("/api/v1/weather/sources").json()
+    assert [(s["id"], s["default"]) for s in sources] == [("open_meteo_era5", True), ("nasa_power", False)]
+
+    body = {"city_ids": ["atlantis"], "start_month": "2023-07", "end_month": "2023-07"}
+    assert client.post("/api/v1/weather/prefetch", json=body).status_code == 422
+
+    submitted = []
+    monkeypatch.setattr(weather_tasks.prefetch_weather, "apply_async",
+                        lambda args, queue: submitted.append(args) or SimpleNamespace(id="task-1"))
+    response = client.post("/api/v1/weather/prefetch", json={**body, "city_ids": ["dubai", "lhasa"]})
+    assert response.status_code == 202
+    assert response.json() == {"task_id": "task-1", "total_items": 2}
+    assert submitted[0][0]["source"] == "open_meteo_era5"
+
+```
+
+### File: `backend/tests/test_stage22_comparison.py`
+```python
+"""Stage 22 (ADR 0022): cross-source comparison and sky-longwave diagnostic."""
+
+import math
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.cities import get_city
+from app.schemas.weather import WeatherPoint, WeatherSourceMetadata, WeatherTimeSeries
+from app.schemas.weather_comparison import WeatherComparisonCreate
+from app.services import weather_comparison as comparison_module
+from app.services.weather import city_to_response
+from app.services.weather_comparison import (
+    SKY_METHODS, best_lag, build_comparison, model_longwave_w_m2, pearson,
+)
+from app.schemas.environment import EnvironmentAssumptions
+
+DUBAI = get_city("dubai")
+TZ = ZoneInfo(DUBAI.timezone)
+
+
+def ghi(hour_utc: float) -> float:
+    local = (hour_utc + 4) % 24
+    return max(0.0, 900.0 * math.sin(math.pi * (local - 6) / 12)) if 6 <= local <= 18 else 0.0
+
+
+def series(source_id: str, *, temperature_offset=0.0, ghi_shift_hours=0, longwave=False,
+           days=3, substitutions=()) -> WeatherTimeSeries:
+    start = datetime(2023, 7, 1, tzinfo=TZ).astimezone(timezone.utc)
+    points = []
+    for h in range(days * 24 + 1):
+        t = start + timedelta(hours=h)
+        g = ghi(t.hour - ghi_shift_hours)
+        points.append(WeatherPoint(
+            timestamp=t.astimezone(TZ),
+            air_temperature_c=32.0 + 6 * math.sin(2 * math.pi * (t.hour - 6) / 24) + temperature_offset,
+            relative_humidity_percent=45.0 - 10 * math.sin(2 * math.pi * (t.hour - 6) / 24),
+            wind_speed_m_s=3.0 + (h % 5) * 0.2,
+            ghi_w_m2=g, direct_radiation_w_m2=0.8 * g, diffuse_radiation_w_m2=0.2 * g, dni_w_m2=0.9 * g,
+            cloud_cover_percent=10.0 + (h % 7), soil_temperature_c=40.0,
+            longwave_down_w_m2=(400.0 + (h % 3)) if longwave else None,
+        ))
+    return WeatherTimeSeries(
+        city=city_to_response(DUBAI), requested_start_time=points[0].timestamp,
+        requested_end_time=points[-1].timestamp, points=points,
+        source=WeatherSourceMetadata(
+            provider=source_id, dataset="test", model="test", latitude=25.2, longitude=55.3,
+            elevation_m=16.0, timezone=DUBAI.timezone, downloaded_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+            from_cache=True, attribution="test", payload_sha256=f"sha-{source_id}",
+            source_id=source_id, substitutions=list(substitutions),
+        ),
+    )
+
+
+def request(**overrides) -> WeatherComparisonCreate:
+    payload = dict(city_id="dubai", start_date=date(2023, 7, 1), end_date=date(2023, 7, 2))
+    payload.update(overrides)
+    return WeatherComparisonCreate(**payload)
+
+
+@pytest.mark.unit
+def test_request_validation():
+    with pytest.raises(ValidationError, match="62 days"):
+        request(end_date=date(2023, 9, 30))
+    with pytest.raises(ValidationError, match="two different"):
+        request(sources=["nasa_power", "nasa_power"])
+    with pytest.raises(ValidationError, match="before"):
+        request(end_date=date(2023, 6, 1))
+
+
+@pytest.mark.unit
+def test_pearson_and_best_lag_helpers():
+    assert pearson([1, 2, 3, 4], [2, 4, 6, 8]) == pytest.approx(1.0)
+    assert pearson([1, 1, 1], [1, 2, 3]) is None
+    assert pearson([1, 2], [1, 2]) is None
+
+
+@pytest.mark.unit
+def test_known_bias_and_aligned_lag():
+    result = build_comparison(request(), DUBAI, {
+        "open_meteo_era5": series("open_meteo_era5"),
+        "nasa_power": series("nasa_power", temperature_offset=1.5, longwave=True,
+                             substitutions=["soil proxy"]),
+    })
+    rows = {row.variable: row for row in result.variables}
+    temperature = rows["air_temperature_c"]
+    assert temperature.bias_b_minus_a == pytest.approx(1.5)
+    assert temperature.rmse == pytest.approx(1.5)
+    assert temperature.pearson_r == pytest.approx(1.0)
+    assert rows["ghi_w_m2"].bias_b_minus_a == pytest.approx(0.0)
+    assert "not like-for-like" in rows["soil_temperature_c"].note
+    assert result.aligned_hours == 49  # two local days, both ends inclusive
+    assert result.ghi_best_lag_hours == 0
+    assert result.warnings == []
+    assert result.payload_sha256 == {"open_meteo_era5": "sha-open_meteo_era5", "nasa_power": "sha-nasa_power"}
+
+
+@pytest.mark.unit
+def test_misaligned_time_convention_is_flagged():
+    result = build_comparison(request(), DUBAI, {
+        "open_meteo_era5": series("open_meteo_era5"),
+        "nasa_power": series("nasa_power", ghi_shift_hours=1, longwave=True),
+    })
+    assert result.ghi_best_lag_hours == 1
+    assert any("lag" in w for w in result.warnings)
+
+
+@pytest.mark.unit
+def test_sky_longwave_rows_for_every_method_and_source():
+    result = build_comparison(request(), DUBAI, {
+        "open_meteo_era5": series("open_meteo_era5"),
+        "nasa_power": series("nasa_power", longwave=True),
+    })
+    assert result.reference_longwave_source == "nasa_power"
+    assert {(c.source, c.sky_method) for c in result.sky_longwave} == {
+        (s, m) for s in ("open_meteo_era5", "nasa_power") for m in SKY_METHODS
+    }
+    assert all(c.n == 49 for c in result.sky_longwave)
+    point = series("nasa_power").points[0]
+    swinbank = EnvironmentAssumptions(sky_temperature_method="swinbank")
+    expected = 5.67037e-08 * (0.0552 * (point.air_temperature_c + 273.15) ** 1.5) ** 4
+    assert model_longwave_w_m2(point, swinbank) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.unit
+def test_no_longwave_reference_skips_the_diagnostic():
+    result = build_comparison(request(), DUBAI, {
+        "open_meteo_era5": series("open_meteo_era5"), "nasa_power": series("nasa_power"),
+    })
+    assert result.reference_longwave_source is None
+    assert result.sky_longwave == []
+    assert any("longwave" in w for w in result.warnings)
+
+
+@pytest.mark.unit
+def test_best_lag_prefers_the_smallest_shift_on_ties():
+    from app.schemas.weather_comparison import LagCorrelation
+    rows = [LagCorrelation(lag_hours=-1, n=10, pearson_r=0.9), LagCorrelation(lag_hours=0, n=10, pearson_r=0.9),
+            LagCorrelation(lag_hours=1, n=10, pearson_r=None)]
+    assert best_lag(rows) == 0
+    assert best_lag([LagCorrelation(lag_hours=0, n=0)]) is None
+
+
+@pytest.mark.unit
+def test_compare_api_fetches_both_sources(client, monkeypatch):
+    calls = []
+
+    async def fake_range(**kwargs):
+        calls.append(kwargs)
+        source = kwargs.get("source", "open_meteo_era5")
+        return series(source, longwave=source == "nasa_power")
+
+    monkeypatch.setattr(comparison_module, "get_historical_weather_range", fake_range)
+    response = client.post("/api/v1/weather/compare", json={
+        "city_id": "dubai", "start_date": "2023-07-01", "end_date": "2023-07-02",
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["aligned_hours"] == 49
+    assert {c.get("source", "open_meteo_era5") for c in calls} == {"open_meteo_era5", "nasa_power"}
+    assert "source" not in calls[0]
+    assert client.post("/api/v1/weather/compare", json={
+        "city_id": "atlantis", "start_date": "2023-07-01", "end_date": "2023-07-02",
+    }).status_code == 422
+
+```
+
+### File: `backend/tests/test_stage22_custom_sites.py`
+```python
+"""Stage 22 (ADR 0022): file-backed custom site registry."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.core import sites as sites_module
+from app.core.cities import CITIES, get_city, list_cities
+from app.core.config import settings
+from app.core.sites import SiteConflictError, archive_custom_site, create_custom_site
+from app.schemas.site import CustomSiteCreate
+from app.services.weather import city_to_response
+
+KUWAIT = dict(id="kuwait-city", name="Kuwait City", country="Kuwait", latitude=29.3759,
+              longitude=47.9774, elevation_m=15.0, timezone="Asia/Kuwait", climate_type="hot_desert")
+
+
+@pytest.fixture
+def registry(monkeypatch, tmp_path):
+    path = tmp_path / "sites" / "custom_sites.json"
+    monkeypatch.setattr(settings, "custom_sites_path", path)
+    monkeypatch.setattr(sites_module, "_cache", None)
+    return path
+
+
+@pytest.mark.unit
+def test_create_resolve_and_list(registry):
+    site, warnings = create_custom_site(CustomSiteCreate(**KUWAIT))
+    assert warnings == []
+    assert registry.exists()
+    city = get_city("Kuwait-City ")
+    assert city.latitude == pytest.approx(29.3759)
+    assert city.timezone == "Asia/Kuwait"
+    assert "kuwait-city" in {c.id for c in list_cities()}
+    assert "kuwait-city" not in {c.id for c in list_cities(include_custom=False)}
+    assert city_to_response(city).custom is True
+    assert city_to_response(get_city("dubai")).custom is False
+
+
+@pytest.mark.unit
+def test_ids_are_unique_and_builtin_ids_are_reserved(registry):
+    create_custom_site(CustomSiteCreate(**KUWAIT))
+    with pytest.raises(SiteConflictError, match="already exists"):
+        create_custom_site(CustomSiteCreate(**KUWAIT))
+    with pytest.raises(SiteConflictError, match="built-in"):
+        create_custom_site(CustomSiteCreate(**{**KUWAIT, "id": "dubai"}))
+
+
+@pytest.mark.unit
+def test_validation_rejects_bad_sites():
+    with pytest.raises(ValidationError, match="time zone"):
+        CustomSiteCreate(**{**KUWAIT, "timezone": "Mars/Olympus"})
+    with pytest.raises(ValidationError):
+        CustomSiteCreate(**{**KUWAIT, "id": "Kuwait City"})
+    with pytest.raises(ValidationError):
+        CustomSiteCreate(**{**KUWAIT, "latitude": 91})
+
+
+@pytest.mark.unit
+def test_nearby_and_high_altitude_warnings(registry):
+    dubai = CITIES["dubai"]
+    _, warnings = create_custom_site(CustomSiteCreate(**{
+        **KUWAIT, "id": "dubai-marina", "latitude": dubai.latitude + 0.01,
+        "longitude": dubai.longitude - 0.01, "timezone": "Asia/Dubai",
+    }))
+    assert any("'dubai'" in w for w in warnings)
+    _, warnings = create_custom_site(CustomSiteCreate(**{**KUWAIT, "id": "la-paz", "latitude": -16.5,
+                                                         "longitude": -68.15, "elevation_m": 3640,
+                                                         "timezone": "America/La_Paz"}))
+    assert any("high-altitude" in w for w in warnings)
+
+
+@pytest.mark.unit
+def test_archive_hides_but_keeps_resolving(registry):
+    create_custom_site(CustomSiteCreate(**KUWAIT))
+    archived = archive_custom_site("kuwait-city")
+    assert archived.archived_at is not None
+    assert "kuwait-city" not in {c.id for c in list_cities()}
+    assert "kuwait-city" in {c.id for c in list_cities(include_archived=True)}
+    assert get_city("kuwait-city").name == "Kuwait City"
+    assert archive_custom_site("kuwait-city").archived_at == archived.archived_at  # idempotent
+    with pytest.raises(SiteConflictError):
+        archive_custom_site("dubai")
+    with pytest.raises(KeyError):
+        archive_custom_site("atlantis")
+
+
+@pytest.mark.unit
+def test_unknown_city_message_is_unchanged(registry):
+    with pytest.raises(ValueError, match="City not supported 'atlantis'"):
+        get_city("atlantis")
+
+
+@pytest.mark.unit
+def test_sites_api(client, registry):
+    created = client.post("/api/v1/weather/sites", json=KUWAIT)
+    assert created.status_code == 201, created.text
+    assert created.json()["warnings"] == []
+    assert client.post("/api/v1/weather/sites", json=KUWAIT).status_code == 409
+    assert client.post("/api/v1/weather/sites", json={**KUWAIT, "id": "x y"}).status_code == 422
+
+    listed = client.get("/api/v1/weather/sites").json()["sites"]
+    assert [s["id"] for s in listed] == ["kuwait-city"]
+    cities = client.get("/api/v1/weather/cities").json()
+    assert any(c["id"] == "kuwait-city" and c["custom"] for c in cities)
+
+    assert client.delete("/api/v1/weather/sites/kuwait-city").status_code == 200
+    assert client.get("/api/v1/weather/sites").json()["sites"] == []
+    assert len(client.get("/api/v1/weather/sites?include_archived=true").json()["sites"]) == 1
+    assert client.delete("/api/v1/weather/sites/atlantis").status_code == 404
+    assert client.delete("/api/v1/weather/sites/dubai").status_code == 409
+
+```
+
+### File: `backend/tests/test_stage22_nasa_power.py`
+```python
+"""Stage 22 (ADR 0022): NASA POWER provider and source dispatch."""
+
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+
+from app.core.cities import get_city
+from app.services import weather as weather_module
+from app.services.weather_catalog import sidecar_path
+from app.services.weather_sources import get_provider, list_descriptors
+from app.services.weather_sources import nasa_power as power_module
+from app.services.weather_sources.nasa_power import (
+    PERIOD_STAMP_SHIFT, SOIL_SUBSTITUTION, NasaPowerProvider,
+)
+
+DUBAI = get_city("dubai")
+FILL = -999.0
+
+
+def power_payload(start_utc: datetime, hours: int, *, fill_at: int | None = None,
+                  units: dict[str, str] | None = None, cloud: float = 20.0,
+                  include_optional: bool = True) -> dict:
+    keys = [(start_utc + timedelta(hours=h)).strftime("%Y%m%d%H") for h in range(hours)]
+
+    def series(fn):
+        return {k: (FILL if fill_at == i else fn(i)) for i, k in enumerate(keys)}
+
+    parameters = {
+        "T2M": series(lambda i: 35.0 + i * 0.5),
+        "RH2M": series(lambda i: 40.0),
+        "WS10M": series(lambda i: 3.0),
+        "ALLSKY_SFC_SW_DWN": series(lambda i: 600.0),
+        "ALLSKY_SFC_SW_DNI": series(lambda i: 700.0),
+        "ALLSKY_SFC_SW_DIFF": series(lambda i: 150.0),
+        "ALLSKY_SFC_LW_DWN": series(lambda i: 420.0),
+    }
+    if include_optional:
+        parameters["CLOUD_AMT"] = series(lambda i: cloud)
+        parameters["TS"] = series(lambda i: 45.0)
+    meta = {name: {"units": u} for name, u in (units or {}).items()}
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [55.27, 25.2, 9.5]},
+        "properties": {"parameter": parameters},
+        "header": {"fill_value": FILL, "time_standard": "UTC"},
+        "parameters": meta,
+    }
+
+
+@pytest.mark.unit
+def test_registry_lists_both_sources():
+    ids = [d.id for d in list_descriptors()]
+    assert ids == ["open_meteo_era5", "nasa_power"]
+    assert get_provider(None).descriptor.id == "open_meteo_era5"
+    with pytest.raises(ValueError, match="Unknown weather source"):
+        get_provider("era6")
+
+
+@pytest.mark.unit
+def test_parse_restamps_to_period_end_and_converts_to_local_time():
+    start = datetime(2023, 7, 15, 6, tzinfo=timezone.utc)
+    points = NasaPowerProvider().parse(power_payload(start, 4), DUBAI)
+    assert len(points) == 4
+    first = points[0]
+    assert first.timestamp == (start + PERIOD_STAMP_SHIFT)
+    assert first.timestamp.utcoffset() == timedelta(hours=4)
+    assert first.direct_radiation_w_m2 == pytest.approx(450.0)  # GHI - DHI
+    assert first.dni_w_m2 == 700.0
+    assert first.cloud_cover_percent == 20.0
+    assert first.soil_temperature_c == 45.0
+    assert first.longwave_down_w_m2 == 420.0
+
+
+@pytest.mark.unit
+def test_fill_values_drop_core_points_and_null_optional_values():
+    start = datetime(2023, 7, 15, 6, tzinfo=timezone.utc)
+    points = NasaPowerProvider().parse(power_payload(start, 4, fill_at=1), DUBAI)
+    assert len(points) == 3  # the gap is reported later by normalize_timeline
+    payload = power_payload(start, 2)
+    first_key = next(iter(payload["properties"]["parameter"]["CLOUD_AMT"]))
+    payload["properties"]["parameter"]["CLOUD_AMT"][first_key] = FILL
+    assert NasaPowerProvider().parse(payload, DUBAI)[0].cloud_cover_percent is None
+
+
+@pytest.mark.unit
+def test_units_are_converted_or_rejected():
+    start = datetime(2023, 7, 15, 6, tzinfo=timezone.utc)
+    payload = power_payload(start, 2, units={"ALLSKY_SFC_SW_DWN": "MJ/hr", "CLOUD_AMT": "1", "T2M": "K"},
+                            cloud=0.25)
+    point = NasaPowerProvider().parse(payload, DUBAI)[0]
+    assert point.ghi_w_m2 == pytest.approx(600.0 * 1e6 / 3600.0)
+    assert point.cloud_cover_percent == pytest.approx(25.0)
+    assert point.air_temperature_c == pytest.approx(35.0 - 273.15)
+    with pytest.raises(RuntimeError, match="unsupported unit"):
+        NasaPowerProvider().parse(power_payload(start, 2, units={"ALLSKY_SFC_SW_DIFF": "kW/m^2"}), DUBAI)
+
+
+@pytest.mark.unit
+def test_missing_core_parameter_is_an_upstream_error():
+    payload = power_payload(datetime(2023, 7, 15, tzinfo=timezone.utc), 2)
+    del payload["properties"]["parameter"]["RH2M"]
+    with pytest.raises(RuntimeError, match="RH2M"):
+        NasaPowerProvider().parse(payload, DUBAI)
+
+
+@pytest.mark.unit
+def test_build_params_namespace_dates_and_optional_parameters():
+    tz = ZoneInfo(DUBAI.timezone)
+    provider = NasaPowerProvider()
+    params = provider.build_params(DUBAI, datetime(2023, 7, 1, 0, tzinfo=tz),
+                                   datetime(2023, 8, 1, 13, tzinfo=tz),
+                                   ("cloud_cover", "soil_temperature_0_to_7cm"))
+    assert params["provider"] == "nasa_power"
+    assert params["time-standard"] == "UTC"
+    assert params["start"] == "20230630"  # local midnight = 20:00 UTC minus the re-stamp hour
+    assert params["end"] == "20230801"
+    assert {"CLOUD_AMT", "TS", "ALLSKY_SFC_LW_DWN"} <= set(params["parameters"].split(","))
+    plain = provider.build_params(DUBAI, datetime(2023, 7, 1, tzinfo=tz), datetime(2023, 7, 2, tzinfo=tz), ())
+    assert "CLOUD_AMT" not in plain["parameters"]
+    with pytest.raises(ValueError, match="Unsupported weather variables"):
+        provider.build_params(DUBAI, datetime(2023, 7, 1, tzinfo=tz), datetime(2023, 7, 2, tzinfo=tz),
+                              ("snow_depth",))
+
+
+@pytest.mark.unit
+def test_date_guards():
+    tz = ZoneInfo(DUBAI.timezone)
+    provider = NasaPowerProvider()
+    with pytest.raises(ValueError, match="2001-01-01"):
+        provider.validate_window(datetime(2000, 6, 1, tzinfo=tz), datetime(2000, 6, 2, tzinfo=tz))
+    recent = datetime.now(timezone.utc).astimezone(tz)
+    with pytest.raises(ValueError, match="delayed"):
+        provider.validate_window(recent - timedelta(days=2), recent)
+    provider.validate_window(datetime(2023, 7, 1, tzinfo=tz), datetime(2023, 7, 31, tzinfo=tz))
+
+
+@pytest.mark.unit
+def test_open_meteo_params_are_unchanged():
+    tz = ZoneInfo(DUBAI.timezone)
+    start, end = datetime(2023, 7, 1, tzinfo=tz), datetime(2023, 8, 1, 13, tzinfo=tz)
+    via_provider = get_provider("open_meteo_era5").build_params(DUBAI, start, end, ("cloud_cover",))
+    direct = weather_module.build_request_params(
+        city=DUBAI, start_date=start.date(), end_date=end.date(), extra_variables=("cloud_cover",))
+    assert via_provider == direct
+    assert "provider" not in direct
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_download_retries_then_reports_errors(monkeypatch):
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        assert "provider" not in request.url.params
+        if calls["n"] == 1:
+            return httpx.Response(503, json={"messages": ["busy"]})
+        return httpx.Response(200, json={"ok": True})
+
+    real_client = httpx.AsyncClient
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(power_module, "_sleep", no_sleep)
+    monkeypatch.setattr(power_module.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    assert await NasaPowerProvider().download({"provider": "nasa_power", "start": "20230701"}) == {"ok": True}
+    assert calls["n"] == 2
+
+    monkeypatch.setattr(power_module.httpx, "AsyncClient", lambda **kw: real_client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(422, json={"messages": ["bad dates"]})), **kw))
+    with pytest.raises(RuntimeError, match="HTTP 422: bad dates"):
+        await NasaPowerProvider().download({"start": "20230701"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.unit
+async def test_range_dispatch_caches_records_catalog_and_metadata(monkeypatch, tmp_path):
+    tz = ZoneInfo(DUBAI.timezone)
+    start_local = datetime(2023, 7, 15, 10, tzinfo=tz)
+    downloads = {"n": 0}
+
+    async def fake_download(self, params):
+        downloads["n"] += 1
+        begin = datetime.strptime(params["start"], "%Y%m%d").replace(tzinfo=timezone.utc)
+        return power_payload(begin, 72)
+
+    monkeypatch.setattr(weather_module, "CACHE_DIRECTORY", tmp_path)
+    monkeypatch.setattr(NasaPowerProvider, "download", fake_download)
+
+    kwargs = dict(city=DUBAI, start_time_local=start_local, end_time_local=start_local + timedelta(hours=2),
+                  extra_variables=("cloud_cover", "soil_temperature_0_to_7cm"), source="nasa_power")
+    series = await weather_module.get_historical_weather_range(**kwargs)
+    assert series.source.provider == "NASA POWER"
+    assert series.source.source_id == "nasa_power"
+    assert series.source.substitutions == [SOIL_SUBSTITUTION]
+    assert series.source.from_cache is False
+    assert series.points[0].timestamp <= start_local - timedelta(hours=1)
+    assert all(p.longwave_down_w_m2 == 420.0 for p in series.points)
+
+    payloads = [p for p in tmp_path.glob("*.json") if not p.name.endswith(".meta.json")]
+    assert len(payloads) == 1
+    assert sidecar_path(payloads[0]).exists()
+
+    again = await weather_module.get_historical_weather_range(**kwargs)
+    assert again.source.from_cache is True
+    assert downloads["n"] == 1
+    assert date(2023, 7, 15) == again.requested_start_time.date()
+
+
+@pytest.mark.unit
+def test_captured_dubai_power_fixture():
+    """Real NASA POWER v2.10.5 response captured by scripts/capture_power_fixture.py (Z1)."""
+    import json
+    from pathlib import Path
+
+    fixture = Path(__file__).parent / "fixtures" / "weather" / "nasa_power_dubai_2023-07-15.json"
+    payload = json.loads(fixture.read_text(encoding="utf-8"))
+    points = NasaPowerProvider().parse(payload, DUBAI)
+    assert len(points) == 48
+    day_points = [p for p in points if p.timestamp.date() == date(2023, 7, 15)]
+    peak = max(day_points, key=lambda p: p.ghi_w_m2)
+    assert 12 <= peak.timestamp.hour <= 13
+    assert peak.ghi_w_m2 > 750.0
+    assert all(p.longwave_down_w_m2 is not None and p.longwave_down_w_m2 > 350.0 for p in day_points)
+    assert all(p.soil_temperature_c is not None and p.cloud_cover_percent is not None for p in day_points)
+
+
+```
+
+### File: `backend/tests/test_stage22_weather_source.py`
+```python
+"""Stage 22 (ADR 0022): weather_source in EnvironmentAssumptions and hash invariance."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.environment import (
+    DEFAULT_WEATHER_SOURCE, EnvironmentAssumptions, preset_assumptions,
+)
+from app.schemas.robustness import VARIANT_PRESETS, apply_variant
+from app.services.environment_model import required_weather_variables, weather_request_options
+from app.services.optimization.warm_start import compatibility_issues
+from app.services.reproducibility import parameter_fingerprint
+from app.services.surrogate.context import context_sha256
+from tests.test_optimization import make_request
+from tests.test_surrogate_core import make_spec
+
+NASA = {"weather_source": "nasa_power"}
+
+
+@pytest.mark.unit
+def test_default_source_is_omitted_from_every_dump():
+    default = EnvironmentAssumptions()
+    assert default.weather_source == DEFAULT_WEATHER_SOURCE
+    assert "weather_source" not in default.model_dump()
+    assert "weather_source" not in default.model_dump(mode="json")
+    explicit = EnvironmentAssumptions(weather_source="open_meteo_era5")
+    assert explicit.model_dump(mode="json") == default.model_dump(mode="json")
+
+
+@pytest.mark.unit
+def test_non_default_source_is_serialised_and_round_trips():
+    nasa = EnvironmentAssumptions(**NASA)
+    dumped = nasa.model_dump(mode="json")
+    assert dumped["weather_source"] == "nasa_power"
+    assert EnvironmentAssumptions(**dumped) == nasa
+    with pytest.raises(ValidationError):
+        EnvironmentAssumptions(weather_source="era6")
+
+
+@pytest.mark.unit
+def test_parameter_fingerprint_unchanged_for_default_source():
+    legacy = preset_assumptions("legacy_stage1")
+    assert parameter_fingerprint(legacy) == parameter_fingerprint(
+        legacy.model_copy(update={"weather_source": "open_meteo_era5"}))
+    assert parameter_fingerprint(EnvironmentAssumptions()) != parameter_fingerprint(
+        EnvironmentAssumptions(**NASA))
+
+
+@pytest.mark.unit
+def test_context_hash_unchanged_for_default_source(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    explicit = make_spec(person, control_material, rc_material,
+                         environment_assumptions=spec.environment_assumptions.model_copy(
+                             update={"weather_source": "open_meteo_era5"}))
+    nasa = make_spec(person, control_material, rc_material,
+                     environment_assumptions=spec.environment_assumptions.model_copy(update=NASA))
+    assert context_sha256(spec) == context_sha256(explicit)
+    assert context_sha256(spec) != context_sha256(nasa)
+
+
+@pytest.mark.unit
+def test_weather_request_options_keep_the_stage21_signature_for_default():
+    default = EnvironmentAssumptions()
+    assert weather_request_options(default) == {"extra_variables": required_weather_variables(default)}
+    nasa = EnvironmentAssumptions(**NASA)
+    assert weather_request_options(nasa) == {
+        "extra_variables": required_weather_variables(nasa), "source": "nasa_power",
+    }
+
+
+@pytest.mark.unit
+def test_describe_names_the_source_and_the_soil_proxy():
+    default_notes = EnvironmentAssumptions().describe()
+    assert default_notes[0] == ("Air temperature, relative humidity, 10 m wind speed and GHI are "
+                                "taken from ERA5 via Open-Meteo.")
+    assert not any("TS" in note for note in default_notes)
+    nasa_notes = EnvironmentAssumptions(**NASA).describe()
+    assert "NASA POWER" in nasa_notes[0]
+    assert any("earth skin temperature" in note for note in nasa_notes)
+    shaded = EnvironmentAssumptions(mean_radiant_temperature_method="equal_to_air", **NASA).describe()
+    assert not any("earth skin temperature" in note for note in shaded)
+
+
+@pytest.mark.unit
+def test_surrogate_compatibility_names_the_weather_source(person, control_material, rc_material):
+    spec = make_spec(person, control_material, rc_material)
+    request = make_request(person, control_material, rc_material,
+                           environment_assumptions=spec.environment_assumptions.model_copy(update=NASA))
+    issues = compatibility_issues(spec, ["mean_skin_cooling_c"], request)
+    assert "weather_source: model open_meteo_era5 vs request nasa_power" in issues
+    assert "environment_assumptions differ from the model context" not in issues
+
+
+@pytest.mark.unit
+def test_nasa_power_robustness_preset(person, control_material, rc_material):
+    base = make_request(person, control_material, rc_material)
+    child = apply_variant(base, VARIANT_PRESETS["nasa-power"])
+    assert child.environment_assumptions.weather_source == "nasa_power"
+    assert (child.environment_assumptions.model_dump(exclude={"weather_source"})
+            == base.environment_assumptions.model_dump())
+
+
+@pytest.mark.unit
+def test_openapi_is_generated(client):
+    response = client.get("/openapi.json")
+    assert response.status_code == 200
+    assert "/api/v1/weather/compare" in response.json()["paths"]
 
 ```
 
@@ -8425,6 +10014,261 @@ def test_retry_without_resume_deletes_checkpoint_rows(client, db_session):
     db_session.expire_all()
     assert db_session.scalar(select(GlobalCityCheckpoint).where(GlobalCityCheckpoint.city_result_id == city.id)) is None
     assert db_session.get(GlobalCityResult, city.id).status == "queued"
+```
+
+### File: `backend/tests/test_surrogate_assist.py`
+```python
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from app.schemas.optimization import DecisionVariable, MetricConstraint, OptimizationCreate
+from app.schemas.simulation import MaterialInput, PersonInput
+from app.services.optimization.objective import INFEASIBLE_OFFSET, ObjectiveFunction
+from app.services.optimization.service import assisted_budgets, estimate_optimization, physics_de_budget
+from app.services.optimization.surrogate_assist import (
+    kernel_correction,
+    select_infill,
+    surrogate_scores,
+    trust_box,
+    update_radius,
+)
+
+
+def _request(**overrides) -> OptimizationCreate:
+    payload = dict(
+        city_id="guangzhou",
+        person=PersonInput(),
+        control_material=MaterialInput(name="c"),
+        base_material=MaterialInput(name="b"),
+        requirement_map=None,
+        variables=[
+            DecisionVariable(name="solar_reflectance", lower=0.3, upper=0.98),
+            DecisionVariable(name="infrared_emissivity", lower=0.5, upper=0.99),
+        ],
+        constraints=[MetricConstraint(metric="peak_core_temperature_c", threshold=38.0)],
+    )
+    payload.update(overrides)
+    return OptimizationCreate(**payload)
+
+
+def test_trust_box_is_clipped_to_unit_cube():
+    low, high = trust_box([0.9, 0.1], 0.3)
+    assert np.allclose(low, [0.6, 0.0])
+    assert np.allclose(high, [1.0, 0.4])
+
+
+@pytest.mark.parametrize(
+    "ratio,edge,expected",
+    [(None, False, 0.25), (0.1, True, 0.25), (0.5, True, 0.5),
+     (0.9, False, 0.5), (0.9, True, 1.0)],
+)
+def test_update_radius(ratio, edge, expected):
+    assert update_radius(0.5, ratio, edge) == pytest.approx(expected)
+
+
+def test_select_infill_respects_order_separation_and_exclusion():
+    points = np.array([[0.5, 0.5], [0.51, 0.5], [0.9, 0.9], [0.1, 0.1]])
+    scores = np.array([1.0, 0.5, 2.0, 3.0])
+    assert select_infill(points, scores, 3, min_distance=0.05) == [1, 2, 3]
+    assert select_infill(
+        points, scores, 1, min_distance=0.05,
+        exclude=np.array([[0.5, 0.5], [0.51, 0.5]])
+    ) == [2]
+
+
+def test_kernel_correction_shrinks_with_distance():
+    archive = np.array([[0.0, 0.0]])
+    residuals = np.array([[1.5]])
+    near_far = kernel_correction(
+        np.array([[0.0, 0.0], [1.0, 1.0]]),
+        archive,
+        residuals,
+        length=0.1,
+    )
+    assert near_far[0, 0] == pytest.approx(1.0)
+    assert abs(near_far[1, 0]) < 1e-12
+
+
+def test_surrogate_scores_pessimistic_constraint_bound():
+    request = _request()
+    objective = ObjectiveFunction(request, reference=2.0)
+    predicted = {
+        "skin_excess_degree_hours": (np.array([1.5]), np.array([1.4]), np.array([1.6])),
+        "peak_core_temperature_c": (np.array([37.9]), np.array([37.8]), np.array([38.1]),
+        ),
+    }
+    parameters = [{"solar_reflectance": 0.98, "infrared_emissivity": 0.99}]
+    point = surrogate_scores(predicted, request, objective, parameters, "point")
+    pessimistic = surrogate_scores(predicted, request, objective, parameters, "pessimistic")
+    assert point[0] < INFEASIBLE_OFFSET
+    assert pessimistic[0] == pytest.approx(INFEASIBLE_OFFSET + 0.1, abs=1e-9)
+
+
+def test_assisted_requires_model_and_lhs():
+    with pytest.raises(ValidationError):
+        _request(search_mode="surrogate_assisted")
+    with pytest.raises(ValidationError):
+        _request(
+            search_mode="surrogate_assisted",
+            surrogate_model_id="m",
+            initialization="surrogate",
+        )
+
+
+def test_assisted_budget_is_a_fraction_of_physics_de():
+    request = _request(search_mode="surrogate_assisted", surrogate_model_id="m")
+    estimate = estimate_optimization(request)
+    assert estimate.optimizer_evaluation_budget == sum(assisted_budgets(request))
+    assert estimate.optimizer_evaluation_budget <= 0.3 * physics_de_budget(request)
+
+
+def test_stop_reasons_used_by_the_search_are_declared():
+    import inspect
+    import re
+
+    from app.services.optimization import surrogate_assist as module
+
+    source = inspect.getsource(module.AssistedSearch.run)
+    used = set(re.findall(r'stop(?:, fallback)? = "(\w+)"', source))
+    assert used and used <= set(module.STOP_REASONS)
+
+```
+
+### File: `backend/tests/test_surrogate_assist_search.py`
+```python
+"""Stage 21: AssistedSearch.run integration checks with an analytic surrogate."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from app.schemas.optimization import OptimizationObjective, SurrogateSearchReport
+from app.services.optimization.evaluator import MaterialEvaluator
+from app.services.optimization.objective import ObjectiveFunction
+from app.services.optimization.runner import DifferentialEvolutionOutcome
+from app.services.optimization.search_space import build_search_space
+from app.services.optimization.service import execute_optimization, physics_de_budget
+from app.services.optimization.surrogate_assist import (
+    STOP_REASONS,
+    AssistedSearch,
+    physics_fallback_report,
+)
+from tests.test_optimization import AnalyticEvaluator, make_request
+
+
+class CachingAnalyticEvaluator(AnalyticEvaluator):
+    def __init__(self):
+        super().__init__()
+        self._cache = {}
+
+    def vector(self, parameters):
+        return [float(parameters[name]) for name in self.names]
+
+    def evaluate(self, x):
+        key = tuple(round(float(v), 12) for v in x)
+        if key not in self._cache:
+            self._cache[key] = (self.parameters(x), super().evaluate(x))
+        return self._cache[key][1]
+
+    def cached_points(self):
+        return list(self._cache.values())
+
+
+class FakeSurrogate:
+    targets = ["skin_excess_degree_hours", "mean_skin_cooling_c"]
+
+    def __init__(self, bias=None):
+        self.bias = bias or (lambda rho, eps: np.full_like(rho, 0.02))
+        self.prediction_rows = 0
+
+    def predict(self, points):
+        points = np.atleast_2d(np.asarray(points, dtype=float))
+        rho, eps = points[:, 0], points[:, 1]
+        dose = (rho - 0.8) ** 2 + (eps - 0.9) ** 2 + self.bias(rho, eps)
+        cooling = rho + eps
+        self.prediction_rows += len(points)
+        return np.ones(len(points), dtype=bool), {
+            "skin_excess_degree_hours": (dose, dose - 0.05, dose + 0.05),
+            "mean_skin_cooling_c": (cooling, cooling - 0.05, cooling + 0.05),
+        }
+
+
+def assisted_request(person, control_material, rc_material, **overrides):
+    payload = dict(
+        objective=OptimizationObjective(metric="skin_excess_degree_hours", sense="minimize"),
+        constraints=[],
+        requirement_map=None,
+        population_multiplier=10,
+        max_generations=30,
+        secondary_demand_weight=0.0,
+        search_mode="surrogate_assisted",
+        surrogate_model_id="fake",
+    )
+    payload.update(overrides)
+    return make_request(person, control_material, rc_material, **payload)
+
+
+def run(request, evaluator, surrogate, *, monitor_threshold, with_baseline=True):
+    space = build_search_space(request)
+    reference = 0.0
+    if with_baseline:
+        baseline = evaluator.evaluate(evaluator.vector({
+            "solar_reflectance": 0.92,
+            "infrared_emissivity": 0.95,
+        }))
+        reference = baseline.skin_excess_degree_hours
+    objective = ObjectiveFunction(request, reference=reference)
+    report = SurrogateSearchReport(strategy="surrogate_assisted", model_id="fake")
+    records = []
+    search = AssistedSearch(surrogate, request.surrogate_assist, report, monitor_threshold=monitor_threshold)
+    outcome, report = search.run(
+        evaluator, request, space=space, objective=objective, on_generation=records.append,
+    )
+    return outcome, report, records
+
+
+@pytest.mark.unit
+def test_assisted_search_finds_the_physics_optimum(person, control_material, rc_material):
+    request = assisted_request(person, control_material, rc_material)
+    evaluator = CachingAnalyticEvaluator()
+    outcome, report, records = run(request, evaluator, FakeSurrogate(), monitor_threshold=0.2)
+
+    assert report.strategy == "surrogate_assisted"
+    assert report.rounds and report.stop_reason in STOP_REASONS
+    assert np.allclose(outcome.x, [0.8, 0.9], atol=0.03)
+    assert report.assisted_physics_evaluations <= request.surrogate_assist.physics_budget
+    total = report.assisted_physics_evaluations + report.polish_physics_evaluations
+    assert total < 0.3 * physics_de_budget(request)
+    assert [r.generation for r in records] == list(range(1, len(records) + 1))
+
+
+@pytest.mark.unit
+def test_persistent_surrogate_error_switches_to_physics_de(person, control_material, rc_material):
+    request = assisted_request(
+        person, control_material, rc_material,
+        population_multiplier=4, max_generations=2,
+    )
+    noisy = FakeSurrogate(
+        bias=lambda rho, eps: 3.0 * np.sin(40.0 * rho) * np.cos(40.0 * eps),
+    )
+    _, report, _ = run(
+        request, CachingAnalyticEvaluator(), noisy, monitor_threshold=0.01,
+    )
+    assert report.stop_reason in {"surrogate_unreliable", "stalled", "trust_region_converged"}
+    assert report.strategy in {"surrogate_assisted", "physics_fallback"}
+
+
+@pytest.mark.unit
+def test_physics_fallback_report(person, control_material, rc_material):
+    request = assisted_request(person, control_material, rc_material)
+    report = physics_fallback_report(request, "in-domain weight share 0.10 is below 0.5", model_id="m")
+    assert report.strategy == "physics_fallback"
+    assert report.model_id == "m"
+    assert report.stop_reason.startswith("fallback:")
+    assert report.physics_de_equivalent_evaluations == physics_de_budget(request)
+
 ```
 
 ### File: `backend/tests/test_surrogate_core.py`

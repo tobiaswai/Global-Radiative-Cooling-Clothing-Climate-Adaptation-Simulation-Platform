@@ -1,0 +1,516 @@
+{
+  "id": "23351dc5-22ec-49de-9f00-98f22f12e4ab",
+  "name": "Z8 weather-source robustness: Z8 Guangzhou Aug skin DH",
+  "status": "completed",
+  "stage": "completed",
+  "progress": 100,
+  "variant_count": 2,
+  "error_message": null,
+  "created_at": "2026-12-09T09:18:18.329405Z",
+  "updated_at": "2026-12-09T09:19:07.917228Z",
+  "started_at": "2026-12-09T09:18:18.326524Z",
+  "completed_at": "2026-12-09T09:19:07.917228Z",
+  "cancel_requested_at": null,
+  "request": {
+    "name": "Z8 weather-source robustness: Z8 Guangzhou Aug skin DH",
+    "base": {
+      "name": "Z8 Guangzhou Aug skin DH",
+      "city_id": "guangzhou",
+      "year": 2023,
+      "months": [
+        8
+      ],
+      "sample_days_per_month": 3,
+      "local_start_hour": 12,
+      "duration_minutes": 120,
+      "output_interval_minutes": 5,
+      "skin_threshold_c": 35.0,
+      "core_threshold_c": 38.0,
+      "person": {
+        "met": 2.8,
+        "body_surface_area_m2": 1.8,
+        "body_mass_kg": 70.0,
+        "initial_core_temperature_c": 36.8,
+        "initial_skin_temperature_c": 33.7,
+        "position": "standing",
+        "walking_speed_m_s": 1.11
+      },
+      "control_material": {
+        "name": "Conventional clothing",
+        "clothing_insulation_clo": 0.5,
+        "evaporative_resistance_m2pa_w": null,
+        "clothing_area_factor": null,
+        "solar_reflectance": 0.3,
+        "solar_transmittance": 0.0,
+        "infrared_emissivity": 0.9,
+        "infrared_emissivity_window": null,
+        "infrared_emissivity_ground_facing": null,
+        "infrared_transmittance": 0.0,
+        "projected_solar_area_factor": 0.25,
+        "absorbed_solar_to_body_fraction": 0.35,
+        "material_version_id": null,
+        "source_type": null,
+        "source_reference": null,
+        "parameter_sources": null
+      },
+      "base_material": {
+        "name": "RC candidate",
+        "clothing_insulation_clo": 0.4,
+        "evaporative_resistance_m2pa_w": null,
+        "clothing_area_factor": null,
+        "solar_reflectance": 0.9,
+        "solar_transmittance": 0.0,
+        "infrared_emissivity": 0.95,
+        "infrared_emissivity_window": null,
+        "infrared_emissivity_ground_facing": null,
+        "infrared_transmittance": 0.0,
+        "projected_solar_area_factor": 0.25,
+        "absorbed_solar_to_body_fraction": 0.35,
+        "material_version_id": null,
+        "source_type": null,
+        "source_reference": null,
+        "parameter_sources": null
+      },
+      "environment_assumptions": {
+        "mean_radiant_temperature_method": "ground_energy_balance",
+        "solar_mrt_gain_k_per_w_m2": 0.012,
+        "solar_mrt_gain_cap_k": 15.0,
+        "sky_temperature_method": "brutsaert_cloud",
+        "sky_offset_base_k": 5.0,
+        "sky_offset_humidity_range_k": 10.0,
+        "fixed_sky_offset_k": 15.0,
+        "sky_view_factor": 0.5,
+        "wind_speed_scaling_factor": 1.0,
+        "ground_albedo": 0.2,
+        "radiation_time_convention": "instantaneous_linear",
+        "ground_emissivity": 0.95,
+        "ground_soil_conductance_w_m2k": 15.0,
+        "zone_view_separation": 0.5
+      },
+      "variables": [
+        {
+          "name": "solar_reflectance",
+          "lower": 0.3,
+          "upper": 0.98,
+          "demand_direction": null,
+          "demand_weight": 1.0
+        },
+        {
+          "name": "infrared_emissivity",
+          "lower": 0.5,
+          "upper": 0.99,
+          "demand_direction": null,
+          "demand_weight": 1.0
+        }
+      ],
+      "objective": {
+        "metric": "skin_excess_degree_hours",
+        "sense": "minimize"
+      },
+      "constraints": [
+        {
+          "metric": "peak_core_temperature_c",
+          "operator": "<=",
+          "threshold": 38.0,
+          "scale": null
+        }
+      ],
+      "algorithm": "differential_evolution",
+      "population_multiplier": 8,
+      "max_generations": 20,
+      "seed": 42,
+      "secondary_demand_weight": 0.001,
+      "convergence_tolerance": 0.0001,
+      "requirement_map": {
+        "x_variable": "solar_reflectance",
+        "y_variable": "infrared_emissivity",
+        "resolution": 11
+      },
+      "initialization": "latinhypercube",
+      "surrogate_model_id": null,
+      "surrogate_candidate_count": 1024,
+      "surrogate_init_fraction": 0.5,
+      "search_mode": "physics",
+      "surrogate_assist": {
+        "max_rounds": 8,
+        "infill_per_round": 4,
+        "physics_budget": 48,
+        "initial_radius": 0.5,
+        "minimum_radius": 0.05,
+        "surrogate_population_multiplier": 15,
+        "surrogate_generations": 60,
+        "ranking": "pessimistic",
+        "residual_correction": true,
+        "minimum_in_domain_share": 0.5,
+        "max_infill_error_factor": 3.0,
+        "stall_rounds": 2,
+        "polish_population_multiplier": 5,
+        "polish_generations": 6
+      }
+    },
+    "variants": [
+      {
+        "key": "reference",
+        "label": "As requested (reference)",
+        "environment_overrides": {},
+        "person_overrides": {}
+      },
+      {
+        "key": "nasa-power",
+        "label": "NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
+        "environment_overrides": {
+          "weather_source": "nasa_power"
+        },
+        "person_overrides": {}
+      }
+    ],
+    "stability_tolerance_fraction": 0.1,
+    "cross_evaluate": true
+  },
+  "children": [
+    {
+      "optimization_id": "c1f03a9b-6264-4f4f-9fb6-0881a8daa806",
+      "variant_key": "reference",
+      "label": "As requested (reference)",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 460,
+      "verdict": "infeasible"
+    },
+    {
+      "optimization_id": "7e474182-73c4-4e44-b6f8-c455406cf60e",
+      "variant_key": "nasa-power",
+      "label": "NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
+      "status": "completed",
+      "stage": "completed",
+      "progress": 100,
+      "evaluation_count": 460,
+      "verdict": "infeasible"
+    }
+  ],
+  "result": {
+    "objective_metric": "skin_excess_degree_hours",
+    "objective_sense": "minimize",
+    "outcomes": [
+      {
+        "key": "reference",
+        "label": "As requested (reference)",
+        "optimization_id": "c1f03a9b-6264-4f4f-9fb6-0881a8daa806",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity": 0.5
+        },
+        "best_objective": 2.859612,
+        "best_feasible": false,
+        "best_material_demand": 0.5,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 36.39597,
+          "peak_skin_temperature_c": 37.3387,
+          "peak_core_temperature_c": 38.6009,
+          "skin_exceedance_fraction": 0.944006,
+          "core_exceedance_fraction": 0.27354,
+          "mean_skin_cooling_c": 1.5844,
+          "mean_core_cooling_c": 1.17409,
+          "skin_excess_degree_hours": 2.859612,
+          "core_excess_degree_hours": 0.14381
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 4,
+        "environment_label": "ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.8 met, 1.11 m/s",
+        "parameter_fingerprint": "38ef6d3a2f68eb94b7596c80af61020156ae0b15ec9d6485bde6cefdfd8d4796"
+      },
+      {
+        "key": "nasa-power",
+        "label": "NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
+        "optimization_id": "7e474182-73c4-4e44-b6f8-c455406cf60e",
+        "status": "completed",
+        "verdict": "infeasible",
+        "best_parameters": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity": 0.5
+        },
+        "best_objective": 2.462242,
+        "best_feasible": false,
+        "best_material_demand": 0.5,
+        "best_metrics": {
+          "sample_count": 3,
+          "mean_skin_temperature_c": 36.19199,
+          "peak_skin_temperature_c": 36.9281,
+          "peak_core_temperature_c": 38.2262,
+          "skin_exceedance_fraction": 0.935736,
+          "core_exceedance_fraction": 0.155905,
+          "mean_skin_cooling_c": 1.32275,
+          "mean_core_cooling_c": 0.95808,
+          "skin_excess_degree_hours": 2.462242,
+          "core_excess_degree_hours": 0.029023
+        },
+        "required_x": null,
+        "required_y": null,
+        "warning_count": 4,
+        "environment_label": "ground_energy_balance / brutsaert_cloud, F_sky 0.5; 2.8 met, 1.11 m/s",
+        "parameter_fingerprint": "44b238626f09aab5408ccff50f66ab872e01fc662fd8aa2945f54e2ce68c427f"
+      }
+    ],
+    "completed_variant_count": 2,
+    "verdicts": {
+      "reference": "infeasible",
+      "nasa-power": "infeasible"
+    },
+    "verdict_consistent": true,
+    "parameters": [
+      {
+        "name": "solar_reflectance",
+        "lower": 0.3,
+        "upper": 0.98,
+        "values": {
+          "reference": 0.98,
+          "nasa-power": 0.98
+        },
+        "minimum": 0.98,
+        "maximum": 0.98,
+        "relative_spread": 0.0,
+        "stable": true,
+        "effect_metric": "skin_excess_degree_hours",
+        "effect_signs": {
+          "reference": -1,
+          "nasa-power": -1
+        },
+        "direction": "consistent"
+      },
+      {
+        "name": "infrared_emissivity",
+        "lower": 0.5,
+        "upper": 0.99,
+        "values": {
+          "reference": 0.5,
+          "nasa-power": 0.5
+        },
+        "minimum": 0.5,
+        "maximum": 0.5,
+        "relative_spread": 0.0,
+        "stable": true,
+        "effect_metric": "skin_excess_degree_hours",
+        "effect_signs": {
+          "reference": 1,
+          "nasa-power": 1
+        },
+        "direction": "consistent"
+      }
+    ],
+    "requirements": [
+      {
+        "axis": "x",
+        "variable": "solar_reflectance",
+        "demand_direction": "increasing",
+        "per_variant": {
+          "reference": null,
+          "nasa-power": null
+        },
+        "envelope": null,
+        "unreachable_in": [
+          "nasa-power",
+          "reference"
+        ]
+      },
+      {
+        "axis": "y",
+        "variable": "infrared_emissivity",
+        "demand_direction": "increasing",
+        "per_variant": {
+          "reference": null,
+          "nasa-power": null
+        },
+        "envelope": null,
+        "unreachable_in": [
+          "nasa-power",
+          "reference"
+        ]
+      }
+    ],
+    "cross_evaluation": {
+      "objective_metric": "skin_excess_degree_hours",
+      "objective_scale": 0.5,
+      "designs": [
+        "baseline",
+        "reference",
+        "nasa-power"
+      ],
+      "variants": [
+        "reference",
+        "nasa-power"
+      ],
+      "design_parameters": {
+        "baseline": {
+          "solar_reflectance": 0.9,
+          "infrared_emissivity": 0.95
+        },
+        "reference": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity": 0.5
+        },
+        "nasa-power": {
+          "solar_reflectance": 0.98,
+          "infrared_emissivity": 0.5
+        }
+      },
+      "cells": [
+        {
+          "design": "baseline",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 3.376741,
+          "regret": 1.034258,
+          "constraint_violation": 1.0005,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.66055,
+            "peak_skin_temperature_c": 37.7652,
+            "peak_core_temperature_c": 39.0005,
+            "skin_exceedance_fraction": 0.956386,
+            "core_exceedance_fraction": 0.483203,
+            "mean_skin_cooling_c": 1.31982,
+            "mean_core_cooling_c": 0.98756,
+            "skin_excess_degree_hours": 3.376741,
+            "core_excess_degree_hours": 0.372713
+          }
+        },
+        {
+          "design": "baseline",
+          "variant": "nasa-power",
+          "feasible": false,
+          "objective_value": 2.889159,
+          "regret": 0.853834,
+          "constraint_violation": 0.5511,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.41169,
+            "peak_skin_temperature_c": 37.2833,
+            "peak_core_temperature_c": 38.5511,
+            "skin_exceedance_fraction": 0.946069,
+            "core_exceedance_fraction": 0.301463,
+            "mean_skin_cooling_c": 1.10304,
+            "mean_core_cooling_c": 0.81011,
+            "skin_excess_degree_hours": 2.889159,
+            "core_excess_degree_hours": 0.153454
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 2.859612,
+          "regret": 0.0,
+          "constraint_violation": 0.6009,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.39597,
+            "peak_skin_temperature_c": 37.3387,
+            "peak_core_temperature_c": 38.6009,
+            "skin_exceedance_fraction": 0.944006,
+            "core_exceedance_fraction": 0.27354,
+            "mean_skin_cooling_c": 1.5844,
+            "mean_core_cooling_c": 1.17409,
+            "skin_excess_degree_hours": 2.859612,
+            "core_excess_degree_hours": 0.14381
+          }
+        },
+        {
+          "design": "reference",
+          "variant": "nasa-power",
+          "feasible": false,
+          "objective_value": 2.462242,
+          "regret": 0.0,
+          "constraint_violation": 0.2262,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.19199,
+            "peak_skin_temperature_c": 36.9281,
+            "peak_core_temperature_c": 38.2262,
+            "skin_exceedance_fraction": 0.935736,
+            "core_exceedance_fraction": 0.155905,
+            "mean_skin_cooling_c": 1.32275,
+            "mean_core_cooling_c": 0.95808,
+            "skin_excess_degree_hours": 2.462242,
+            "core_excess_degree_hours": 0.029023
+          }
+        },
+        {
+          "design": "nasa-power",
+          "variant": "reference",
+          "feasible": false,
+          "objective_value": 2.859612,
+          "regret": 0.0,
+          "constraint_violation": 0.6009,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.39597,
+            "peak_skin_temperature_c": 37.3387,
+            "peak_core_temperature_c": 38.6009,
+            "skin_exceedance_fraction": 0.944006,
+            "core_exceedance_fraction": 0.27354,
+            "mean_skin_cooling_c": 1.5844,
+            "mean_core_cooling_c": 1.17409,
+            "skin_excess_degree_hours": 2.859612,
+            "core_excess_degree_hours": 0.14381
+          }
+        },
+        {
+          "design": "nasa-power",
+          "variant": "nasa-power",
+          "feasible": false,
+          "objective_value": 2.462242,
+          "regret": 0.0,
+          "constraint_violation": 0.2262,
+          "metrics": {
+            "sample_count": 3,
+            "mean_skin_temperature_c": 36.19199,
+            "peak_skin_temperature_c": 36.9281,
+            "peak_core_temperature_c": 38.2262,
+            "skin_exceedance_fraction": 0.935736,
+            "core_exceedance_fraction": 0.155905,
+            "mean_skin_cooling_c": 1.32275,
+            "mean_core_cooling_c": 0.95808,
+            "skin_excess_degree_hours": 2.462242,
+            "core_excess_degree_hours": 0.029023
+          }
+        }
+      ],
+      "max_regret": {
+        "baseline": 1.034258,
+        "reference": 0.0,
+        "nasa-power": 0.0
+      },
+      "feasible_everywhere": {
+        "baseline": false,
+        "reference": false,
+        "nasa-power": false
+      },
+      "worst_violation": {
+        "baseline": 1.0005,
+        "reference": 0.6009,
+        "nasa-power": 0.6009
+      },
+      "robust_design": "reference",
+      "robust_basis": "least_violation",
+      "simulation_count": 18
+    },
+    "conclusions": [
+      "Verdict 'infeasible' in all 2 completed variants.",
+      "Best solar_reflectance is stable across variants: 0.980\u20130.980 (0% of its search range).",
+      "Best infrared_emissivity is stable across variants: 0.500\u20130.500 (0% of its search range).",
+      "No variant reaches a feasible solar_reflectance on its requirement map.",
+      "No variant reaches a feasible infrared_emissivity on its requirement map.",
+      "No candidate design is feasible in every variant; 'reference' (solar_reflectance = 0.980, infrared_emissivity = 0.500) has the smallest worst-case constraint violation (0.601)."
+    ],
+    "warnings": [
+      "requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors"
+    ],
+    "model_version": "0.11.0",
+    "elapsed_seconds": 0.595
+  }
+}

@@ -178,22 +178,41 @@ CITIES: dict[str, CityConfig] = {
 
 
 def get_city(city_id: str) -> CityConfig:
+    """Built-in city or registered custom site (Stage 22, ADR 0022).
+
+    Archived custom sites still resolve so stored jobs remain loadable.
+    """
     normalized_id = city_id.strip().lower()
 
-    if normalized_id not in CITIES:
-        supported = ", ".join(sorted(CITIES))
+    if normalized_id in CITIES:
+        return CITIES[normalized_id]
 
-        raise ValueError(
-            f"City not supported '{city_id}'. "
-            f"Currently supported: {supported}"
-        )
+    from app.core.sites import find_custom_city  # lazy: sites imports this module
 
-    return CITIES[normalized_id]
+    custom = find_custom_city(normalized_id)
+    if custom is not None:
+        return custom
+
+    supported = ", ".join(sorted(CITIES))
+
+    raise ValueError(
+        f"City not supported '{city_id}'. "
+        f"Currently supported: {supported}"
+    )
 
 
-def list_cities() -> list[CityConfig]:
+def list_cities(
+    *,
+    include_custom: bool = True,
+    include_archived: bool = False,
+) -> list[CityConfig]:
+    cities = list(CITIES.values())
+    if include_custom:
+        from app.core.sites import list_custom_cities
+
+        cities += list_custom_cities(include_archived=include_archived)
     return sorted(
-        CITIES.values(),
+        cities,
         key=lambda city: (
             city.country,
             city.name,

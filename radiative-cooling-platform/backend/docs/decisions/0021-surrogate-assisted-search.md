@@ -28,3 +28,12 @@ spends most evaluations on points that are never reported.
 - The fixed surrogate can miss local regions outside the trust region.
 - Out-of-domain sample days are excluded from surrogate scoring; physics correction and infill
   still use every prepared sample.
+
+## Amendment (Stage 22)
+
+Stage 21 Y4 (Lhasa July, material_demand, skin DH <= 0) FAILED with the default assisted settings
+(median evaluation ratio 0.419, objective delta up to +0.62) and PASSED with the balanced settings
+(max_rounds 4, infill_per_round 4, physics_budget 48, initial_radius 1.0, surrogate_population_multiplier 15,
+surrogate_generations 60, stall_rounds 2, polish_generations 10, ranking point: ratio 0.313, delta <= 0.035).
+The defaults are not changed; material_demand objectives should use the balanced settings. A weather-source
+mismatch between model and request is reported as its own compatibility issue (ADR 0022).

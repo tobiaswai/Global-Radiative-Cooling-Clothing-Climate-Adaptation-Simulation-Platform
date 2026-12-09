@@ -41,3 +41,8 @@ hand from optimization-summary.md.
 - Requirement maps are anchored at each variant's own optimum, so the envelope mixes
   maps with different fixed parameters (reported as a warning).
 - City, months and garments are not varied; climate robustness is covered by global batches.
+
+## Amendment (Stage 22)
+
+Preset `nasa-power` overrides `weather_source` only, so a study measures whether a material
+conclusion depends on the public reanalysis (ADR 0022).

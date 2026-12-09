@@ -222,3 +222,16 @@ def _clear_surrogate_context_cache():
     clear_context_cache()
     yield
     clear_context_cache()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_weather_files(monkeypatch, tmp_path):
+    """Keep tests from touching committed cache files or the live site registry."""
+    from app.core import sites as sites_module
+    from app.services import weather as weather_module
+
+    monkeypatch.setattr(weather_module, "CACHE_DIRECTORY", tmp_path / "weather_cache")
+    monkeypatch.setattr(settings, "custom_sites_path", tmp_path / "sites" / "custom_sites.json")
+    monkeypatch.setattr(sites_module, "_cache", None)
+    yield
+    monkeypatch.setattr(sites_module, "_cache", None)

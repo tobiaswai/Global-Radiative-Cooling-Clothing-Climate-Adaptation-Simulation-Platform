@@ -12,6 +12,8 @@ class CityResponse(BaseModel):
     elevation_m: float
     timezone: str
     climate_type: str
+    # Stage 22 (ADR 0022): True for user-registered sites (data/sites/custom_sites.json).
+    custom: bool = False
 
 
 class WeatherPoint(BaseModel):
@@ -28,6 +30,9 @@ class WeatherPoint(BaseModel):
     # Stage 11. Only present when requested (see environment_model.required_weather_variables).
     cloud_cover_percent: float | None = None
     soil_temperature_c: float | None = None
+    # Stage 22 (ADR 0022). Downwelling longwave reported by the source (NASA POWER
+    # ALLSKY_SFC_LW_DWN). Diagnostic only: the physics never reads it.
+    longwave_down_w_m2: float | None = None
 
 
 class WeatherGap(BaseModel):
@@ -66,6 +71,11 @@ class WeatherSourceMetadata(BaseModel):
     # Stage 1 additions. Optional so previously stored results still load.
     payload_sha256: str | None = None
     quality: WeatherQualityReport | None = None
+
+    # Stage 22 additions (ADR 0022). Optional so stored results still load.
+    source_id: str | None = None
+    time_convention: str | None = None
+    substitutions: list[str] = Field(default_factory=list)
 
 
 class WeatherTimeSeries(BaseModel):

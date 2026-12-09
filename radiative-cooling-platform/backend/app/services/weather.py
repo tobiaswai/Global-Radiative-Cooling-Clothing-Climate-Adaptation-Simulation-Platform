@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.core.cities import CityConfig
+from app.core.cities import CITIES, CityConfig
 from app.schemas.weather import (
     CityResponse,
     WeatherPoint,
@@ -29,9 +29,9 @@ from uuid import uuid4
 
 from redis.asyncio import Redis
 
-from redis.exceptions import RedisError  # add near the redis import
+from redis.exceptions import RedisError
 
-from app.core.config import BACKEND_DIRECTORY, settings   # 合併原本的 settings import
+from app.core.config import BACKEND_DIRECTORY, settings
 
 from app.services.weather_quality import (
     DEFAULT_STEP_SECONDS,
@@ -40,6 +40,8 @@ from app.services.weather_quality import (
     normalize_timeline,
     payload_sha256,
 )
+from app.services.weather_catalog import record_catalog_entry
+from app.services.weather_sources import DEFAULT_WEATHER_SOURCE, get_provider
 
 OPEN_METEO_ARCHIVE_URL = (
     "https://archive-api.open-meteo.com/v1/archive"
@@ -76,6 +78,7 @@ def city_to_response(
         elevation_m=city.elevation_m,
         timezone=city.timezone,
         climate_type=city.climate_type,
+        custom=city.id not in CITIES,
     )
 
 
@@ -96,7 +99,7 @@ def normalize_local_datetime(
 def validate_archive_date(
     end_time: datetime,
 ) -> None:
-    # ERA5 通常約有五天延遲。
+    # ERA5 historical archive typically lags by ~5 days.
     latest_safe_date = (
         datetime.now(timezone.utc).date()
         - timedelta(days=5)
@@ -204,6 +207,21 @@ def build_weather_lock_name(
 async def request_open_meteo(
     params: dict[str, str | float],
 ) -> tuple[dict, bool]:
+    # The global name is resolved at call time so tests can patch the downloader.
+    return await request_cached_payload(
+        params, lambda p: download_open_meteo_payload(p)
+    )
+
+
+async def request_cached_payload(
+    params: dict[str, str | float],
+    downloader,
+) -> tuple[dict, bool]:
+    """Disk cache + Redis lock shared by every weather source (Stage 22).
+
+    ``params`` is the cache key material; non-default providers include a
+    ``provider`` entry so their keys never collide with Open-Meteo keys.
+    """
     cache_path = build_cache_path(
         params
     )
@@ -257,7 +275,7 @@ async def request_open_meteo(
         if cached_payload is not None:
             return cached_payload, True
 
-        payload = await download_open_meteo_payload(
+        payload = await downloader(
             params
         )
 
@@ -275,7 +293,7 @@ async def request_open_meteo(
         cached_payload = read_cached_payload(cache_path)
         if cached_payload is not None:
             return cached_payload, True
-        payload = await download_open_meteo_payload(params)
+        payload = await downloader(params)
         write_cached_payload_atomic(cache_path, payload)
         return payload, False
 
@@ -414,8 +432,8 @@ def parse_weather_points(
     points: list[WeatherPoint] = []
 
     for index, timestamp_text in enumerate(times):
-        # Open-Meteo 在指定 timezone 時返回當地時間，
-        # 字符串本身通常不附帶 UTC offset。
+        # Open-Meteo returns local timestamps without an embedded UTC offset
+        # when a timezone parameter is requested.
         timestamp = datetime.fromisoformat(timestamp_text).replace(tzinfo=tz)
 
         points.append(
@@ -483,17 +501,22 @@ async def get_historical_weather(
     start_time_local: datetime,
     duration_minutes: int,
     extra_variables: tuple[str, ...] = (),
+    source: str | None = None,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
         ZoneInfo(city.timezone)
     )
+    # ``source`` is forwarded only when set so patched range functions with the
+    # Stage 21 signature keep working.
+    source_kwargs = {} if source in (None, DEFAULT_WEATHER_SOURCE) else {"source": source}
     return await get_historical_weather_range(
         city=city,
         start_time_local=start_time,
         end_time_local=end_time,
         padding_hours=1,
         extra_variables=extra_variables,
+        **source_kwargs,
     )
 
 async def get_historical_weather_range(
@@ -504,9 +527,12 @@ async def get_historical_weather_range(
     padding_hours: int = 1,
     require_window_coverage: bool = True,
     extra_variables: tuple[str, ...] = (),
+    source: str | None = None,
 ) -> WeatherTimeSeries:
-    """Fetch, normalise and validate an ERA5 series for a local time range.
+    """Fetch, normalise and validate an hourly series for a local time range.
 
+    ``source`` selects the public data source (ADR 0022); None means ERA5 via
+    Open-Meteo, whose request parameters and cache keys are those of Stage 21.
     ``require_window_coverage=True`` (default) rejects any response that does
     not fully bracket ``[start, end]`` or that has a gap inside it. Callers
     that prefetch a long range and slice it later (monthly analysis) pass
@@ -527,21 +553,24 @@ async def get_historical_weather_range(
             "end_time_local must be after start_time_local"
         )
 
-    validate_archive_date(end_time)
+    provider = get_provider(source)
+    is_default_source = provider.descriptor.id == DEFAULT_WEATHER_SOURCE
+    label = provider.descriptor.short_label
+    extra_variables = tuple(extra_variables)
+
+    provider.validate_window(start_time, end_time)
 
     query_start = start_time - timedelta(hours=padding_hours)
     query_end = end_time + timedelta(hours=padding_hours)
 
-    params = build_request_params(
-        city=city,
-        start_date=query_start.date(),
-        end_date=query_end.date(),
-        extra_variables=extra_variables,
-    )
-    
-    payload, from_cache = await request_open_meteo(params)
+    params = provider.build_params(city, query_start, query_end, extra_variables)
 
-    raw_points = parse_weather_points(payload, city)
+    if is_default_source:
+        payload, from_cache = await request_open_meteo(params)
+    else:
+        payload, from_cache = await request_cached_payload(params, provider.download)
+
+    raw_points = provider.parse(payload, city)
 
     cleaned_points, quality = normalize_timeline(
         raw_points,
@@ -554,7 +583,7 @@ async def get_historical_weather_range(
             window_start=start_time,
             window_end=end_time,
             step_seconds=quality.expected_step_seconds,
-            label=f"Open-Meteo weather for {city.name}",
+            label=f"{label} weather for {city.name}",
         )
 
     selected_points = [
@@ -565,34 +594,41 @@ async def get_historical_weather_range(
 
     if not require_window_coverage and len(selected_points) < 2:
         raise WeatherInsufficientCoverageError(
-            f"Open-Meteo returned fewer than two weather points for "
+            f"{label} returned fewer than two weather points for "
             f"{city.name} between {query_start.isoformat()} and "
             f"{query_end.isoformat()}"
         )
+
+    digest = payload_sha256(payload)
+    _record_catalog(
+        params=params, city=city, source_id=provider.descriptor.id,
+        points=cleaned_points, quality=quality, digest=digest,
+        from_cache=from_cache, extra_variables=extra_variables,
+    )
 
     return WeatherTimeSeries(
         city=city_to_response(city),
         requested_start_time=start_time,
         requested_end_time=end_time,
         points=selected_points,
-        source=WeatherSourceMetadata(
-            provider="Open-Meteo",
-            dataset="Historical Weather API",
-            model="ERA5",
-            latitude=float(payload.get("latitude", city.latitude)),
-            longitude=float(payload.get("longitude", city.longitude)),
-            elevation_m=float(payload.get("elevation", city.elevation_m)),
-            timezone=payload.get("timezone", city.timezone),
-            downloaded_at=datetime.now(timezone.utc),
-            from_cache=from_cache,
-            attribution=(
-                "Weather data by Open-Meteo.com; "
-                "underlying reanalysis: ERA5."
-            ),
-            payload_sha256=payload_sha256(payload),
-            quality=quality,
+        source=provider.source_metadata(
+            payload, city, from_cache=from_cache, payload_sha256=digest,
+            quality=quality, extra_variables=extra_variables,
         ),
     )
+
+
+def _record_catalog(*, params, city, source_id, points, quality, digest, from_cache,
+                    extra_variables) -> None:
+    """Best effort: the catalog must never fail a weather request (ADR 0022)."""
+    try:
+        record_catalog_entry(
+            build_cache_path(params), source_id=source_id, city_id=city.id, params=params,
+            points=points, quality=quality, payload_digest=digest,
+            from_cache=from_cache, extra_variables=extra_variables,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not record weather catalog entry", exc_info=True)
 
 def slice_weather_time_series(
     *,

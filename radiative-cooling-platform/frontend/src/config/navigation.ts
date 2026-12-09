@@ -11,5 +11,6 @@ export const NAV_LINKS: NavLink[] = [
   { href: "/optimizations", label: "Inverse Design" },
   { href: "/surrogate", label: "Surrogate" },
   { href: "/robustness", label: "Robustness" },
+  { href: "/weather", label: "Weather Data" },
   { href: "/ops", label: "Operations" },
 ];

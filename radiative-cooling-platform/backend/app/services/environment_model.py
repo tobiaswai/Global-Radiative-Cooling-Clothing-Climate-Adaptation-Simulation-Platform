@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, EnvironmentAssumptions
 from app.schemas.simulation import EnvironmentInput
 from app.services.ground_surface import (
     brutsaert_cloud_sky_temperature_c,
@@ -30,6 +30,18 @@ def required_weather_variables(assumptions: EnvironmentAssumptions) -> tuple[str
     return tuple(needed)
 
 
+def weather_request_options(assumptions: EnvironmentAssumptions) -> dict:
+    """kwargs for get_historical_weather[_range] (Stage 22, ADR 0022).
+
+    ``source`` is included only for a non-default source, so default calls keep
+    the exact Stage 21 signature (and every patched weather function in tests).
+    """
+    options: dict = {"extra_variables": required_weather_variables(assumptions)}
+    if assumptions.weather_source != DEFAULT_WEATHER_SOURCE:
+        options["source"] = assumptions.weather_source
+    return options
+
+
 def _require(value: float | None, name: str) -> float:
     if value is None:
         raise WeatherMissingVariableError(
@@ -52,6 +64,16 @@ def _sky_temperature_c(
     if a.sky_temperature_method == "brutsaert_cloud":
         return brutsaert_cloud_sky_temperature_c(air, relative_humidity, _require(cloud, CLOUD_COVER))
     return SWINBANK_COEFFICIENT * (air + KELVIN_OFFSET) ** 1.5 - KELVIN_OFFSET
+
+
+def sky_temperature_c(
+    air_temperature_c: float, relative_humidity_percent: float,
+    cloud_cover_percent: float | None, assumptions: EnvironmentAssumptions,
+) -> float:
+    """Public form of the configured sky temperature rule (used by the Stage 22
+    longwave diagnostic; identical to what derive_environment uses)."""
+    relative_humidity = min(100.0, max(0.0, float(relative_humidity_percent)))
+    return _sky_temperature_c(float(air_temperature_c), relative_humidity, cloud_cover_percent, assumptions)
 
 
 def derive_environment(

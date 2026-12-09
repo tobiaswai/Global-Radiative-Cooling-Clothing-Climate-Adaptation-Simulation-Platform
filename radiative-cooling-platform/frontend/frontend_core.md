@@ -18,6 +18,7 @@ frontend/src/components/charts/temperature-chart.tsx
 frontend/src/components/charts/weather-chart.tsx
 frontend/src/components/forms/number-field.tsx
 frontend/src/components/forms/select-field.tsx
+frontend/src/components/forms/text-field.tsx
 frontend/src/components/layout/NavBar.tsx
 frontend/src/components/materials/material-header.tsx
 frontend/src/components/materials/material-version-fields.tsx
@@ -41,16 +42,19 @@ frontend/src/lib/date-defaults.ts
 frontend/src/lib/environment-assumptions.ts
 frontend/src/lib/format.ts
 frontend/src/lib/global-batch-progress.ts
+frontend/src/lib/optimization-assist.ts
 frontend/src/lib/optimization-labels.ts
 frontend/src/lib/planck.ts
 frontend/src/lib/relative-time.ts
 frontend/src/lib/robustness.ts
 frontend/src/lib/screening.ts
+frontend/src/lib/surrogate-assist.ts
 frontend/src/lib/surrogate-training.ts
 frontend/src/lib/temporal.ts
 frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
 frontend/src/lib/use-simulation-job.ts
+frontend/src/lib/weather-sources.ts
 frontend/src/locales/en.ts
 frontend/src/types/atlas.ts
 frontend/src/types/benchmark.ts
@@ -62,6 +66,7 @@ frontend/src/types/optimization.ts
 frontend/src/types/robustness.ts
 frontend/src/types/simulation.ts
 frontend/src/types/surrogate.ts
+frontend/src/types/weather.ts
 
 # public/ (names only)
 frontend/public/file.svg
@@ -971,7 +976,7 @@ export function WeatherChart({
 
       <div className="mt-4 border-t border-slate-800 pt-4 text-sm text-slate-400">
         <p>
-          Data source:{weather.source.provider} /{" "}
+          Data source: {weather.source.provider} /{" "}
           {weather.source.model}
         </p>
         <p>
@@ -986,8 +991,16 @@ export function WeatherChart({
             : "Current API Download"}
         </p>
 
+        {(weather.source.substitutions ?? []).length > 0 && (
+          <ul className="mt-2 list-inside list-disc text-amber-300">
+            {(weather.source.substitutions ?? []).map((item) => (
+              <li key={item}>Substitution: {item}</li>
+            ))}
+          </ul>
+        )}
+
         <p className="mt-2">
-          Weather data by Open-Meteo.com
+          {weather.source.attribution || "Weather data by Open-Meteo.com"}
         </p>
       </div>
     </section>
@@ -1168,6 +1181,68 @@ export function SelectField<T extends string>({
     </label>
   );
 }
+```
+
+### File: `frontend/src/components/forms/text-field.tsx`
+```tsx
+"use client";
+
+type TextFieldProps = {
+  label: string;
+  value: string;
+  type?: "text" | "number" | "month" | "date";
+  placeholder?: string;
+  hint?: string;
+  error?: string;
+  disabled?: boolean;
+  min?: string | number;
+  max?: string | number;
+  step?: string | number;
+  onChange: (value: string) => void;
+};
+
+/** Plain controlled input that keeps the raw string (validated by the caller). */
+export function TextField({
+  label,
+  value,
+  type = "text",
+  placeholder,
+  hint,
+  error,
+  disabled = false,
+  min,
+  max,
+  step,
+  onChange,
+}: TextFieldProps) {
+  return (
+    <label className="block">
+      <span className="mb-2 block text-sm text-slate-300">{label}</span>
+
+      <input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        disabled={disabled}
+        min={min}
+        max={max}
+        step={step}
+        aria-invalid={error ? true : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        className={`w-full rounded-lg border bg-slate-950 px-3 py-2 text-white outline-none focus:border-cyan-500 disabled:cursor-not-allowed disabled:opacity-50 ${
+          error ? "border-red-700" : "border-slate-700"
+        }`}
+      />
+
+      {error ? (
+        <span className="mt-1 block text-xs text-red-300">{error}</span>
+      ) : (
+        hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>
+      )}
+    </label>
+  );
+}
+
 ```
 
 ### File: `frontend/src/components/layout/NavBar.tsx`
@@ -1972,12 +2047,19 @@ function Pair({ label, value }: { label: string; value: string }) {
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { WeatherSourceId } from "@/types/weather";
 import {
   ENVIRONMENT_PRESETS,
   type EnvironmentPresetName,
+  applyPreset,
   matchPreset,
-  presetAssumptions,
 } from "@/lib/environment-assumptions";
+import {
+  WEATHER_SOURCE_IDS,
+  WEATHER_SOURCE_LABELS,
+  effectiveWeatherSource,
+  withWeatherSource,
+} from "@/lib/weather-sources";
 
 type Props = {
   value: EnvironmentAssumptions;
@@ -1985,7 +2067,7 @@ type Props = {
   onChange: (value: EnvironmentAssumptions) => void;
 };
 
-/** Rules that turn ERA5 variables into model boundary conditions (Stage 2, 5, 11). */
+/** Rules that turn reanalysis variables into model boundary conditions (Stage 2, 5, 11, 22). */
 export function EnvironmentAssumptionsFields({ value, disabled = false, onChange }: Props) {
   function update<K extends keyof EnvironmentAssumptions>(key: K, next: EnvironmentAssumptions[K]) {
     onChange({ ...value, [key]: next });
@@ -1993,16 +2075,26 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
 
   const mrt = value.mean_radiant_temperature_method;
   const sky = value.sky_temperature_method;
+  const weatherSource = effectiveWeatherSource(value);
 
   return (
     <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
       <summary className="cursor-pointer text-lg font-semibold">Environment assumptions</summary>
 
       <p className="mt-2 text-sm text-slate-400">
-        How ERA5 variables become the longwave temperatures of the sky and of the non-sky
-        surroundings, and body-height wind. The default is the open-ground physical environment
-        (ADR 0009); choose the legacy preset only to reproduce results stored before Stage 12.
+        Which reanalysis supplies the weather, and how its variables become the longwave
+        temperatures of the sky and of the non-sky surroundings, and body-height wind. The default
+        is ERA5 with the open-ground physical environment (ADR 0009); choose the legacy preset only
+        to reproduce results stored before Stage 12.
       </p>
+
+      {weatherSource === "nasa_power" && (
+        <p className="mt-2 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-300">
+          NASA POWER has no 0-7 cm soil layer; the ground balance uses the POWER earth skin
+          temperature (TS) as a proxy. Surrogate models trained on ERA5 do not apply to NASA POWER
+          requests (422 SURROGATE_CONTEXT_MISMATCH).
+        </p>
+      )}
 
       {mrt === "air_plus_solar_linear" && (
         <p className="mt-2 text-sm text-amber-300">
@@ -2013,6 +2105,14 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
       )}
 
       <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <SelectField<WeatherSourceId>
+          label="Weather data source"
+          value={weatherSource}
+          disabled={disabled}
+          options={WEATHER_SOURCE_IDS.map((id) => ({ value: id, label: WEATHER_SOURCE_LABELS[id] }))}
+          hint="Hourly reanalysis behind the run; recorded in the weather provenance."
+          onChange={(next) => onChange(withWeatherSource(value, next))}
+        />
         <SelectField<EnvironmentPresetName | "custom">
           label="Preset"
           value={matchPreset(value)}
@@ -2025,7 +2125,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "custom" as const, label: "Custom (edited below)" },
           ]}
           onChange={(name) => {
-            if (name !== "custom") onChange(presetAssumptions(name));
+            if (name !== "custom") onChange(applyPreset(name, value));
           }}
         />
         <SelectField
@@ -2058,7 +2158,11 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
               onChange={(v) => update("ground_emissivity", v)} />
             <NumberField label="Surface–soil conductance" suffix="W/(m²·K)"
               value={value.ground_soil_conductance_w_m2k} min={2} max={200} step={1} disabled={disabled}
-              hint="Couples the surface to ERA5 0–7 cm soil temperature. Assumed, not measured."
+              hint={
+                weatherSource === "nasa_power"
+                  ? "Couples the surface to the POWER earth skin temperature (TS proxy). Assumed, not measured."
+                  : "Couples the surface to ERA5 0–7 cm soil temperature. Assumed, not measured."
+              }
               onChange={(v) => update("ground_soil_conductance_w_m2k", v)} />
           </>
         )}
@@ -2071,7 +2175,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "humidity_offset", label: "Humidity-dependent offset" },
             { value: "fixed_offset", label: "Fixed offset" },
             { value: "swinbank", label: "Swinbank clear sky" },
-            { value: "brutsaert_cloud", label: "Brutsaert + ERA5 cloud cover" },
+            { value: "brutsaert_cloud", label: "Brutsaert + reanalysis cloud cover" },
           ]}
           onChange={(v) => update("sky_temperature_method", v)}
         />
@@ -2110,7 +2214,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "preceding_hour_mean_step", label: "Preceding-hour mean (energy-conserving)" },
             { value: "instantaneous_linear", label: "Instantaneous, linear (legacy approximation)" },
           ]}
-          hint="Open-Meteo stamps each hourly value as the mean over the preceding hour."
+          hint="Every source is re-stamped so each hourly value is the mean over the preceding hour."
           onChange={(v) => update("radiation_time_convention", v)}
         />
 
@@ -3105,6 +3209,7 @@ export function PersonInputFields({
 ### File: `frontend/src/components/simulation/weather-quality-panel.tsx`
 ```tsx
 import { formatRelativeTime } from "@/lib/relative-time";
+import { weatherSourceLabel } from "@/lib/weather-sources";
 import type { WeatherTimeSeries } from "@/types/simulation";
 
 export function WeatherQualityPanel({ weather }: { weather: WeatherTimeSeries }) {
@@ -3114,8 +3219,10 @@ export function WeatherQualityPanel({ weather }: { weather: WeatherTimeSeries })
     <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
       <h2 className="text-xl font-semibold">Weather Data Quality</h2>
       <p className="mt-2 text-sm text-slate-400">
-        Provenance and timeline audit of the ERA5 series that drove this run.
+        Provenance and timeline audit of the weather series that drove this run.
       </p>
+
+      <WeatherSourceBadge source={weather.source} />
 
       <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <Item label="Payload SHA-256">
@@ -3160,6 +3267,43 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
     </div>
   );
 }
+
+/**
+ * Stage 22 (ADR 0022): which reanalysis produced the series, and which variables were
+ * replaced by a proxy. Results stored before Stage 22 have no source_id (always ERA5).
+ */
+export function WeatherSourceBadge({ source }: { source: WeatherTimeSeries["source"] }) {
+  const substitutions = source.substitutions ?? [];
+
+  return (
+    <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/50 p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full border border-cyan-800 bg-cyan-950/50 px-2.5 py-0.5 text-xs font-medium text-cyan-300">
+          {weatherSourceLabel(source.source_id)}
+        </span>
+        <span className="text-slate-300">
+          {source.provider} / {source.model}
+        </span>
+        <span className="text-slate-500">{source.dataset}</span>
+      </div>
+
+      {source.time_convention && (
+        <p className="mt-2 text-xs text-slate-500">Time convention: {source.time_convention}</p>
+      )}
+
+      {substitutions.length > 0 && (
+        <div className="mt-3 rounded-md border border-amber-800 bg-amber-950/40 p-3">
+          <p className="text-xs font-semibold text-amber-300">Substituted variables</p>
+          <ul className="mt-1 list-inside list-disc space-y-1 text-xs text-amber-200">
+            {substitutions.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 ```
 
 ### File: `frontend/src/config/navigation.ts`
@@ -3177,6 +3321,7 @@ export const NAV_LINKS: NavLink[] = [
   { href: "/optimizations", label: "Inverse Design" },
   { href: "/surrogate", label: "Surrogate" },
   { href: "/robustness", label: "Robustness" },
+  { href: "/weather", label: "Weather Data" },
   { href: "/ops", label: "Operations" },
 ];
 ```
@@ -3274,12 +3419,12 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 /**
- * 嘗試從後端回應中取得可讀的錯誤訊息。
+ * Extract a human-readable error message from a FastAPI error response.
  *
- * FastAPI 的 detail 可能是：
- * 1. 字串
- * 2. Pydantic 驗證錯誤陣列
- * 3. 其他 JSON 物件
+ * FastAPI `detail` may be:
+ * 1. A plain string
+ * 2. A Pydantic validation error array
+ * 3. A structured JSON object (`{code, message}`)
  */
 async function getErrorMessage(
   response: Response,
@@ -4202,6 +4347,68 @@ export const getAtlasVerification = (id: string, batchId: string) =>
     atlasPath(id, `/verifications/${encodeURIComponent(batchId)}`),
     "Unable to load verification",
   );
+
+// Stage 22 (ADR 0022): multi-source weather pipeline.
+import type {
+  CustomSite,
+  CustomSiteCreate,
+  CustomSiteCreated,
+  CustomSiteList,
+  WeatherCatalogFilters,
+  WeatherCatalogResponse,
+  WeatherComparisonCreate,
+  WeatherComparisonResponse,
+  WeatherPrefetchCreate,
+  WeatherPrefetchStatus,
+  WeatherPrefetchSubmitted,
+  WeatherSourceInfo,
+} from "@/types/weather";
+
+const WEATHER = "/api/v1/weather";
+
+export const getWeatherSources = () =>
+  getJson<WeatherSourceInfo[]>(`${WEATHER}/sources`, "Unable to load weather sources");
+
+export const getCustomSites = (includeArchived = false) =>
+  getJson<CustomSiteList>(
+    `${WEATHER}/sites?include_archived=${includeArchived ? "true" : "false"}`,
+    "Unable to load custom sites",
+  );
+
+export const createCustomSite = (body: CustomSiteCreate) =>
+  postJson<CustomSiteCreated>(`${WEATHER}/sites`, body, "Unable to register site");
+
+export async function archiveCustomSite(siteId: string): Promise<CustomSite> {
+  const response = await fetch(
+    `${API_BASE_URL}${WEATHER}/sites/${encodeURIComponent(siteId)}`,
+    { method: "DELETE" },
+  );
+  await ensureOk(response, "Unable to archive site");
+  return response.json() as Promise<CustomSite>;
+}
+
+export function getWeatherCatalog(filters: WeatherCatalogFilters = {}) {
+  const parameters = new URLSearchParams();
+  if (filters.cityId) parameters.set("city_id", filters.cityId);
+  if (filters.source) parameters.set("source", filters.source);
+  const query = parameters.toString();
+  return getJson<WeatherCatalogResponse>(
+    `${WEATHER}/catalog${query ? `?${query}` : ""}`,
+    "Unable to load weather catalog",
+  );
+}
+
+export const startWeatherPrefetch = (body: WeatherPrefetchCreate) =>
+  postJson<WeatherPrefetchSubmitted>(`${WEATHER}/prefetch`, body, "Unable to start prefetch");
+
+export const getWeatherPrefetch = (taskId: string) =>
+  getJson<WeatherPrefetchStatus>(
+    `${WEATHER}/prefetch/${encodeURIComponent(taskId)}`,
+    "Unable to load prefetch status",
+  );
+
+export const compareWeatherSources = (body: WeatherComparisonCreate) =>
+  postJson<WeatherComparisonResponse>(`${WEATHER}/compare`, body, "Weather source comparison failed");
 ```
 
 ### File: `frontend/src/lib/atlas.ts`
@@ -4209,7 +4416,12 @@ export const getAtlasVerification = (id: string, batchId: string) =>
 import type * as GeoJSON from "geojson";
 
 import { acceptedUses, isUsableModel } from "./screening";
-import type { AtlasCityPrediction, AtlasCreate, AtlasMaterial } from "@/types/atlas";
+import type {
+  AtlasCityPrediction,
+  AtlasCreate,
+  AtlasMaterial,
+  AtlasVerificationComparison,
+} from "@/types/atlas";
 import type { MetricName } from "@/types/optimization";
 import type {
   AggregateRuleFields,
@@ -4234,7 +4446,8 @@ type ModelLike = Pick<
 
 /** Same rule as the backend: usable for ranking (or prediction) and predicts skin cooling. */
 export function isAtlasCapable(model: ModelLike): boolean {
-  return isUsableModel(model, "ranking") && model.targets.includes(ATLAS_REQUIRED_TARGET);
+  const usable = isUsableModel(model, "aggregate") || isUsableModel(model, "ranking");
+  return usable && model.targets.includes(ATLAS_REQUIRED_TARGET);
 }
 
 export function trustsAggregateValues(
@@ -4392,6 +4605,25 @@ export function downloadBlob(blob: Blob, filename: string): void {
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export type VerificationVerdict = "passed" | "failed" | "provisional" | "not_evaluated";
+
+const FINISHED_BATCH = new Set(["completed", "partial_completed"]);
+
+export function verificationVerdict(
+  comparison: Pick<AtlasVerificationComparison, "passed" | "batch_status">,
+): VerificationVerdict {
+  if (comparison.passed === true) return "passed";
+  if (comparison.passed === false) return "failed";
+  return FINISHED_BATCH.has(comparison.batch_status) ? "not_evaluated" : "provisional";
+}
+
+export const VERDICT_LABELS: Record<VerificationVerdict, string> = {
+  passed: "PASSED",
+  failed: "FAILED",
+  provisional: "PROVISIONAL",
+  not_evaluated: "not evaluated",
+};
 ```
 
 ### File: `frontend/src/lib/checkpoint-cells.ts`
@@ -4505,7 +4737,11 @@ export function getDefaultSimulationDateTime(now: Date = new Date()): string {
 ```typescript
 import type { EnvironmentAssumptions } from "@/types/simulation";
 
-/** Mirrors the backend defaults (ADR 0009): open-ground physical environment. */
+/**
+ * Mirrors the backend defaults (ADR 0009): open-ground physical environment.
+ * Deliberately without `weather_source`: the backend omits the default source from its
+ * schema dump and a backend test compares these keys with it.
+ */
 export const DEFAULT_ENVIRONMENT_ASSUMPTIONS: EnvironmentAssumptions = {
   mean_radiant_temperature_method: "ground_energy_balance",
   solar_mrt_gain_k_per_w_m2: 0.012,
@@ -4544,6 +4780,19 @@ export function presetAssumptions(name: EnvironmentPresetName): EnvironmentAssum
   return { ...DEFAULT_ENVIRONMENT_ASSUMPTIONS, ...ENVIRONMENT_PRESETS[name].overrides };
 }
 
+/**
+ * Preset values that keep the caller's weather source (Stage 22): a preset describes how
+ * weather becomes boundary conditions, not where the weather comes from.
+ */
+export function applyPreset(
+  name: EnvironmentPresetName,
+  current: EnvironmentAssumptions,
+): EnvironmentAssumptions {
+  const next = presetAssumptions(name);
+  return current.weather_source ? { ...next, weather_source: current.weather_source } : next;
+}
+
+/** Only preset keys are compared, so `weather_source` never makes a preset "custom". */
 export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetName | "custom" {
   for (const name of Object.keys(ENVIRONMENT_PRESETS) as EnvironmentPresetName[]) {
     const preset = presetAssumptions(name);
@@ -4637,6 +4886,29 @@ export function progressRequiresDetailReload(
 
   return processedNow !== processedBefore || isTerminalBatchStatus(event.batch.status);
 }
+```
+
+### File: `frontend/src/lib/optimization-assist.ts`
+```typescript
+import type { SurrogateAssistSpec } from "@/types/optimization";
+
+export const DEFAULT_SURROGATE_ASSIST: SurrogateAssistSpec = {
+  max_rounds: 8,
+  infill_per_round: 4,
+  physics_budget: 48,
+  initial_radius: 0.5,
+  minimum_radius: 0.05,
+  surrogate_population_multiplier: 15,
+  surrogate_generations: 60,
+  ranking: "pessimistic",
+  residual_correction: true,
+  minimum_in_domain_share: 0.5,
+  max_infill_error_factor: 3,
+  stall_rounds: 2,
+  polish_population_multiplier: 5,
+  polish_generations: 6,
+};
+
 ```
 
 ### File: `frontend/src/lib/optimization-labels.ts`
@@ -4961,6 +5233,184 @@ export function simulationBudget(
 export function defaultSense(metric: string): "minimize" | "maximize" {
   return metric.includes("cooling") ? "maximize" : "minimize";
 }
+```
+
+### File: `frontend/src/lib/surrogate-assist.ts`
+```typescript
+import type {
+  GenerationRecord,
+  OptimizationCreate,
+  OptimizationEstimate,
+  SearchMode,
+  SearchStrategy,
+  SurrogateAssistSpec,
+  SurrogateSearchReport,
+} from "@/types/optimization";
+
+export const DEFAULT_SURROGATE_ASSIST: SurrogateAssistSpec = {
+  max_rounds: 8,
+  infill_per_round: 4,
+  physics_budget: 48,
+  initial_radius: 0.5,
+  minimum_radius: 0.05,
+  surrogate_population_multiplier: 15,
+  surrogate_generations: 60,
+  ranking: "pessimistic",
+  residual_correction: true,
+  minimum_in_domain_share: 0.5,
+  max_infill_error_factor: 3.0,
+  stall_rounds: 2,
+  polish_population_multiplier: 5,
+  polish_generations: 6,
+};
+
+type NumericKey = Exclude<keyof SurrogateAssistSpec, "ranking" | "residual_correction">;
+
+export const ASSIST_BOUNDS: Record<NumericKey, readonly [number, number]> = {
+  max_rounds: [1, 30],
+  infill_per_round: [1, 20],
+  physics_budget: [2, 2000],
+  initial_radius: [0, 1],
+  minimum_radius: [0, 0.5],
+  surrogate_population_multiplier: [4, 50],
+  surrogate_generations: [5, 500],
+  minimum_in_domain_share: [0, 1],
+  max_infill_error_factor: [0, 50],
+  stall_rounds: [1, 10],
+  polish_population_multiplier: [2, 30],
+  polish_generations: [0, 100],
+};
+
+const EXCLUSIVE_LOWER = new Set<NumericKey>([
+  "initial_radius",
+  "minimum_radius",
+  "minimum_in_domain_share",
+  "max_infill_error_factor",
+]);
+const FLOAT_FIELDS = new Set<NumericKey>([...EXCLUSIVE_LOWER]);
+
+export const SEARCH_MODE_LABELS: Record<SearchMode, string> = {
+  physics: "Physics differential evolution",
+  surrogate_assisted: "Surrogate-assisted (trust region, physics infill)",
+};
+
+export const STRATEGY_LABELS: Record<SearchStrategy, string> = {
+  surrogate_assisted: "Surrogate-assisted",
+  physics_fallback: "Physics fallback",
+};
+
+export const STOP_REASONS = [
+  "max_rounds",
+  "physics_budget",
+  "no_new_candidate",
+  "trust_region_converged",
+  "stalled",
+  "surrogate_unreliable",
+  "no_physics_start_point",
+] as const;
+export type StopReason = (typeof STOP_REASONS)[number];
+
+export const STOP_REASON_LABELS: Record<StopReason, string> = {
+  max_rounds: "Maximum number of rounds reached",
+  physics_budget: "Physics evaluation budget used",
+  no_new_candidate: "No new distinct candidate inside the trust region",
+  trust_region_converged: "Trust region shrank below the minimum radius",
+  stalled: "No physics improvement for consecutive rounds",
+  surrogate_unreliable: "Surrogate error too large; switched to physics DE",
+  no_physics_start_point: "No physics start point; ran physics DE",
+};
+
+export function stopReasonLabel(reason: string | null | undefined): string {
+  if (!reason) return "—";
+  if (reason.startsWith("fallback:")) return `Physics fallback: ${reason.slice("fallback:".length).trim()}`;
+  return (STOP_REASON_LABELS as Record<string, string>)[reason] ?? reason;
+}
+
+export function searchModeOf(request: Pick<OptimizationCreate, "search_mode">): SearchMode {
+  return request.search_mode ?? "physics";
+}
+
+export function assistOf(request: Pick<OptimizationCreate, "surrogate_assist">): SurrogateAssistSpec {
+  return request.surrogate_assist ?? DEFAULT_SURROGATE_ASSIST;
+}
+
+export function withSearchMode(
+  request: OptimizationCreate,
+  mode: SearchMode,
+  fallbackModelId: string | null,
+): OptimizationCreate {
+  if (mode === "physics") return { ...request, search_mode: "physics" };
+  return {
+    ...request,
+    search_mode: "surrogate_assisted",
+    initialization: "latinhypercube",
+    surrogate_model_id: request.surrogate_model_id ?? fallbackModelId,
+    surrogate_assist: assistOf(request),
+  };
+}
+
+export function physicsOnlyRequest(request: OptimizationCreate): OptimizationCreate {
+  return { ...request, search_mode: "physics", initialization: "latinhypercube", surrogate_model_id: null };
+}
+
+export function validateAssist(spec: SurrogateAssistSpec): string | null {
+  for (const key of Object.keys(ASSIST_BOUNDS) as NumericKey[]) {
+    const [low, high] = ASSIST_BOUNDS[key];
+    const value = spec[key];
+    if (typeof value !== "number" || !Number.isFinite(value)) return `${key} must be a number.`;
+    if ((EXCLUSIVE_LOWER.has(key) ? value <= low : value < low) || value > high) {
+      return `${key} must be in ${EXCLUSIVE_LOWER.has(key) ? "(" : "["}${low}, ${high}].`;
+    }
+    if (!FLOAT_FIELDS.has(key) && !Number.isInteger(value)) return `${key} must be an integer.`;
+  }
+  if (spec.minimum_radius >= spec.initial_radius) {
+    return "minimum_radius must be smaller than initial_radius.";
+  }
+  return null;
+}
+
+export function physicsDeBudget(
+  request: Pick<OptimizationCreate, "population_multiplier" | "variables" | "max_generations">,
+): number {
+  return request.population_multiplier * request.variables.length * (request.max_generations + 1);
+}
+
+export function assistedBudgets(request: Pick<OptimizationCreate, "variables" | "surrogate_assist">) {
+  const a = assistOf(request);
+  const n = request.variables.length;
+  const assisted = Math.min(a.physics_budget, a.max_rounds * a.infill_per_round);
+  const polish = a.polish_generations === 0
+    ? 0
+    : Math.max(5, a.polish_population_multiplier * n) * (a.polish_generations + 1);
+  return { assisted, polish, total: assisted + polish };
+}
+
+export function estimateRatio(
+  estimate: Pick<OptimizationEstimate, "search_mode" | "optimizer_evaluation_budget" | "physics_de_evaluation_budget">,
+): number | null {
+  if (estimate.search_mode !== "surrogate_assisted") return null;
+  const reference = estimate.physics_de_evaluation_budget ?? 0;
+  return reference > 0 ? estimate.optimizer_evaluation_budget / reference : null;
+}
+
+export function searchEvaluationSummary(
+  report: Pick<SurrogateSearchReport, "assisted_physics_evaluations" | "polish_physics_evaluations" | "physics_de_equivalent_evaluations">,
+) {
+  const used = report.assisted_physics_evaluations + report.polish_physics_evaluations;
+  const physicsDe = report.physics_de_equivalent_evaluations;
+  return { used, physicsDe, ratio: physicsDe > 0 ? used / physicsDe : null };
+}
+
+export function splitHistory(
+  history: GenerationRecord[],
+  report: Pick<SurrogateSearchReport, "rounds" | "strategy"> | null | undefined,
+) {
+  const count = report ? Math.min(report.rounds.length, history.length) : 0;
+  const restLabel =
+    report?.strategy === "physics_fallback" ? "Physics DE (fallback)" : count > 0 ? "Physics polish" : "Physics DE";
+  return { rounds: history.slice(0, count), rest: history.slice(count), restLabel };
+}
+
 ```
 
 ### File: `frontend/src/lib/surrogate-training.ts`
@@ -5479,6 +5929,279 @@ export function useSimulationJob(jobId: string) {
 
   return { job, result, error, resultError, transport, refresh, cancel, resubscribe, retryResult: loadResult };
 }
+```
+
+### File: `frontend/src/lib/weather-sources.ts`
+```typescript
+/**
+ * Stage 22 (ADR 0022): pure helpers for the multi-source weather pipeline.
+ * No React and no network access, so everything here is unit-tested.
+ */
+import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { CustomSiteCreate, WeatherPrefetchStatus, WeatherSourceId } from "@/types/weather";
+
+/** Mirrors DEFAULT_WEATHER_SOURCE in the backend. */
+export const DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5";
+
+export const WEATHER_SOURCE_IDS: WeatherSourceId[] = ["open_meteo_era5", "nasa_power"];
+
+export const WEATHER_SOURCE_LABELS: Record<WeatherSourceId, string> = {
+  open_meteo_era5: "ERA5 via Open-Meteo (default)",
+  nasa_power: "NASA POWER (MERRA-2 / CERES)",
+};
+
+/** Label for any source id, including ids the frontend does not know yet. */
+export function weatherSourceLabel(source: string | null | undefined): string {
+  if (!source) return WEATHER_SOURCE_LABELS[DEFAULT_WEATHER_SOURCE];
+  return WEATHER_SOURCE_LABELS[source as WeatherSourceId] ?? source;
+}
+
+/** The backend omits `weather_source` when it is the default; missing means ERA5. */
+export function effectiveWeatherSource(
+  assumptions: Partial<EnvironmentAssumptions> | null | undefined,
+): WeatherSourceId {
+  return assumptions?.weather_source ?? DEFAULT_WEATHER_SOURCE;
+}
+
+/**
+ * Copy of `assumptions` with the given source. The key is removed for the default source so
+ * that requests (and stored defaults) look exactly like those made before Stage 22.
+ */
+export function withWeatherSource<T extends Partial<EnvironmentAssumptions>>(
+  assumptions: T,
+  source: WeatherSourceId,
+): T {
+  const copy = { ...assumptions };
+  if (source === DEFAULT_WEATHER_SOURCE) {
+    delete copy.weather_source;
+  } else {
+    copy.weather_source = source;
+  }
+  return copy;
+}
+
+// ---------------------------------------------------------------------------
+// Custom sites
+// ---------------------------------------------------------------------------
+
+export const SITE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const CLIMATE_TYPE_PATTERN = /^[a-z0-9_]{1,40}$/;
+export const SITE_ID_MAX_LENGTH = 40;
+
+/** "São Paulo (Centro)" -> "sao-paulo-centro"; at most 40 characters. */
+export function slugifySiteId(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, SITE_ID_MAX_LENGTH)
+    .replace(/-+$/g, "");
+}
+
+/** Form state of the add-site form; numeric inputs are kept as strings while editing. */
+export type SiteForm = {
+  id: string;
+  name: string;
+  country: string;
+  latitude: string;
+  longitude: string;
+  elevation_m: string;
+  timezone: string;
+  climate_type: string;
+  note: string;
+};
+
+export type SiteFormErrors = Partial<Record<keyof SiteForm, string>>;
+
+export const EMPTY_SITE_FORM: SiteForm = {
+  id: "",
+  name: "",
+  country: "",
+  latitude: "",
+  longitude: "",
+  elevation_m: "0",
+  timezone: "",
+  climate_type: "unspecified",
+  note: "",
+};
+
+function parseNumber(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
+
+function checkRange(
+  raw: string,
+  label: string,
+  min: number,
+  max: number,
+): string | undefined {
+  if (raw.trim() === "") return `${label} is required.`;
+  const value = parseNumber(raw);
+  if (value === null) return `${label} must be a number.`;
+  if (value < min || value > max) return `${label} must be between ${min} and ${max}.`;
+  return undefined;
+}
+
+/** Client-side mirror of CustomSiteCreate validation. Empty object = valid. */
+export function validateSiteForm(form: SiteForm): SiteFormErrors {
+  const errors: SiteFormErrors = {};
+  const id = form.id.trim();
+
+  if (!id) errors.id = "Site id is required.";
+  else if (id.length < 2 || id.length > SITE_ID_MAX_LENGTH) {
+    errors.id = `Site id must be 2–${SITE_ID_MAX_LENGTH} characters.`;
+  } else if (!SITE_ID_PATTERN.test(id)) {
+    errors.id = "Use lowercase letters and digits separated by single hyphens.";
+  }
+
+  if (!form.name.trim()) errors.name = "Name is required.";
+  if (!form.country.trim()) errors.country = "Country is required.";
+
+  const latitude = checkRange(form.latitude, "Latitude", -90, 90);
+  if (latitude) errors.latitude = latitude;
+  const longitude = checkRange(form.longitude, "Longitude", -180, 180);
+  if (longitude) errors.longitude = longitude;
+  const elevation = checkRange(form.elevation_m, "Elevation", -430, 8850);
+  if (elevation) errors.elevation_m = elevation;
+
+  const timezone = form.timezone.trim();
+  if (!timezone) errors.timezone = "Timezone is required.";
+  else if (!/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/.test(timezone) && timezone !== "UTC") {
+    errors.timezone = "Use an IANA timezone such as Europe/Berlin.";
+  }
+
+  const climate = form.climate_type.trim();
+  if (climate && !CLIMATE_TYPE_PATTERN.test(climate)) {
+    errors.climate_type = "Use lowercase letters, digits and underscores (max 40).";
+  }
+
+  return errors;
+}
+
+/** Converts a valid form into the request body. Call validateSiteForm first. */
+export function siteFormToCreate(form: SiteForm): CustomSiteCreate {
+  const note = form.note.trim();
+  return {
+    id: form.id.trim(),
+    name: form.name.trim(),
+    country: form.country.trim(),
+    latitude: Number(form.latitude),
+    longitude: Number(form.longitude),
+    elevation_m: Number(form.elevation_m),
+    timezone: form.timezone.trim(),
+    climate_type: form.climate_type.trim() || "unspecified",
+    note: note ? note : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Prefetch and catalog
+// ---------------------------------------------------------------------------
+
+export const PREFETCH_MAX_MONTHS = 24;
+export const PREFETCH_MAX_CITIES = 30;
+
+function parseMonth(value: string): number | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  return Number(match[1]) * 12 + (month - 1);
+}
+
+/** Number of months in the inclusive range "YYYY-MM".."YYYY-MM"; 0 if invalid or reversed. */
+export function monthRange(start: string, end: string): number {
+  const a = parseMonth(start);
+  const b = parseMonth(end);
+  if (a === null || b === null || b < a) return 0;
+  return b - a + 1;
+}
+
+/** 1536 -> "1.5 KB" (binary units). */
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${units[unit]}`;
+}
+
+const TERMINAL_PREFETCH_STATES = new Set(["SUCCESS", "FAILURE", "REVOKED"]);
+
+export function isPrefetchTerminal(state: string | null | undefined): boolean {
+  return !!state && TERMINAL_PREFETCH_STATES.has(state.toUpperCase());
+}
+
+/** Percent complete, 0–100. A finished task always reports 100. */
+export function prefetchProgress(
+  status: Pick<WeatherPrefetchStatus, "done" | "total" | "state"> | null | undefined,
+): number {
+  if (!status) return 0;
+  if (isPrefetchTerminal(status.state) && status.state.toUpperCase() === "SUCCESS") return 100;
+  if (!status.total || status.total <= 0) return 0;
+  const percent = Math.round((status.done / status.total) * 100);
+  return Math.min(100, Math.max(0, percent));
+}
+
+// ---------------------------------------------------------------------------
+// Source comparison
+// ---------------------------------------------------------------------------
+
+export type AgreementTone = "good" | "fair" | "poor" | "none";
+
+/** Classify agreement by |r|: ≥ 0.9 good, ≥ 0.7 fair, otherwise poor; no r -> none. */
+export function agreementTone(row: { pearson_r: number | null | undefined }): AgreementTone {
+  const r = row.pearson_r;
+  if (r == null || !Number.isFinite(r)) return "none";
+  const magnitude = Math.abs(r);
+  if (magnitude >= 0.9) return "good";
+  if (magnitude >= 0.7) return "fair";
+  return "poor";
+}
+
+export const AGREEMENT_TONE_CLASS: Record<AgreementTone, string> = {
+  good: "text-emerald-300",
+  fair: "text-amber-300",
+  poor: "text-red-300",
+  none: "text-slate-500",
+};
+
+function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** July 1–31 of the previous calendar year: complete in every reanalysis source. */
+export function defaultComparisonWindow(now: Date = new Date()): { start: string; end: string } {
+  if (Number.isNaN(now.getTime())) throw new Error("Invalid date");
+  const year = now.getFullYear() - 1;
+  return { start: `${year}-07-01`, end: `${year}-07-31` };
+}
+
+/** Months of the previous calendar year for the prefetch form, e.g. 2025-06..2025-08. */
+export function defaultPrefetchMonths(now: Date = new Date()): { start: string; end: string } {
+  if (Number.isNaN(now.getTime())) throw new Error("Invalid date");
+  const year = now.getFullYear() - 1;
+  return { start: `${year}-${pad(6)}`, end: `${year}-${pad(8)}` };
+}
+
+/** Inclusive day count between two "YYYY-MM-DD" dates; 0 if invalid or reversed. */
+export function daySpan(start: string, end: string): number {
+  const a = Date.parse(`${start}T00:00:00Z`);
+  const b = Date.parse(`${end}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return 0;
+  return Math.round((b - a) / 86_400_000) + 1;
+}
+
+export const COMPARISON_MAX_DAYS = 62;
+
 ```
 
 ### File: `frontend/src/locales/en.ts`
@@ -6644,6 +7367,26 @@ export type ObjectiveTrend = "improves" | "worsens" | "flat" | "mixed";
 export type Sense = "minimize" | "maximize";
 
 export type InitializationStrategy = "latinhypercube" | "surrogate";
+export type SearchMode = "physics" | "surrogate_assisted";
+export type SurrogateRule = "point" | "pessimistic";
+export type SearchStrategy = "surrogate_assisted" | "physics_fallback";
+
+export type SurrogateAssistSpec = {
+  max_rounds: number;
+  infill_per_round: number;
+  physics_budget: number;
+  initial_radius: number;
+  minimum_radius: number;
+  surrogate_population_multiplier: number;
+  surrogate_generations: number;
+  ranking: SurrogateRule;
+  residual_correction: boolean;
+  minimum_in_domain_share: number;
+  max_infill_error_factor: number;
+  stall_rounds: number;
+  polish_population_multiplier: number;
+  polish_generations: number;
+};
 
 export type DecisionVariable = {
   name: DecisionVariableName;
@@ -6697,6 +7440,8 @@ export type OptimizationCreate = {
   surrogate_model_id: string | null;
   surrogate_candidate_count: number;
   surrogate_init_fraction: number;
+  search_mode?: SearchMode;
+  surrogate_assist?: SurrogateAssistSpec;
 };
 
 export type OptimizationEstimate = {
@@ -6709,6 +7454,9 @@ export type OptimizationEstimate = {
   weather_requests: number;
   corner_evaluations: number;
   sensitivity_evaluations: number;
+  search_mode?: SearchMode;
+  physics_de_evaluation_budget?: number | null;
+  surrogate_context_simulations?: number;
 };
 
 export type EvaluationMetrics = { sample_count: number } & Record<MetricName, number | null>;
@@ -6787,6 +7535,40 @@ export type InitializationReport = {
   predicted_best_physics?: Record<string, number | null> | null;
 };
 
+export type SurrogateRoundRecord = {
+  round: number;
+  radius: number;
+  surrogate_candidates: number;
+  infill_count: number;
+  predicted_best_score: number | null;
+  physics_best_score: number | null;
+  incumbent_score: number;
+  improvement_ratio: number | null;
+  improved: boolean;
+  monitored_metric?: string | null;
+  monitored_mae?: number | null;
+};
+
+export type SurrogateSearchReport = {
+  requested: SearchMode;
+  strategy: SearchStrategy;
+  model_id: string | null;
+  target_mode: string | null;
+  ranking: SurrogateRule | null;
+  in_domain_weight_share: number | null;
+  in_domain_samples: number;
+  out_of_domain_samples: number;
+  anchor_simulations: number;
+  rounds: SurrogateRoundRecord[];
+  assisted_physics_evaluations: number;
+  polish_physics_evaluations: number;
+  surrogate_predictions: number;
+  final_radius: number | null;
+  stop_reason: string;
+  physics_de_equivalent_evaluations: number;
+  warnings: string[];
+};
+
 export type OptimizationResult = {
   verdict: "feasible" | "infeasible" | "unconstrained";
   message: string;
@@ -6813,6 +7595,7 @@ export type OptimizationResult = {
   objective_reference?: number | null;
   objective_scale?: number | null;
   initialization?: InitializationReport | null;
+  search?: SurrogateSearchReport | null;
 };
 
 export type OptimizationStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
@@ -6946,6 +7729,8 @@ export type RobustnessStudyList = { items: RobustnessStudy[]; total: number; lim
 
 ### File: `frontend/src/types/simulation.ts`
 ```typescript
+import type { WeatherSourceId } from "@/types/weather";
+
 export type ParameterSourceType =
   | "measured"
   | "manufacturer"
@@ -6993,6 +7778,11 @@ export type EnvironmentAssumptions = {
   ground_emissivity: number;
   ground_soil_conductance_w_m2k: number;
   zone_view_separation: number;
+  /**
+   * Stage 22 (ADR 0022). The backend omits the key when it equals the default
+   * "open_meteo_era5"; treat a missing value as the default.
+   */
+  weather_source?: WeatherSourceId;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -7179,6 +7969,8 @@ export type City = {
   elevation_m: number;
   timezone: string;
   climate_type: string;
+  /** Stage 22: true for user-registered sites. */
+  custom?: boolean;
 };
 
 export type WeatherPoint = {
@@ -7192,6 +7984,28 @@ export type WeatherPoint = {
   dni_w_m2: number;
   cloud_cover_percent?: number | null;
   soil_temperature_c?: number | null;
+  /** Stage 22: downwelling longwave, only from sources that provide it. */
+  longwave_down_w_m2?: number | null;
+};
+
+export type WeatherSourceMetadata = {
+  provider: string;
+  dataset: string;
+  model: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  timezone: string;
+  downloaded_at: string;
+  from_cache: boolean;
+  attribution: string;
+  payload_sha256?: string | null;
+  quality?: WeatherQualityReport | null;
+  /** Stage 22 (ADR 0022). Absent on results stored before Stage 22. */
+  source_id?: string | null;
+  time_convention?: string | null;
+  /** Variables replaced by a proxy, e.g. soil temperature by earth skin temperature. */
+  substitutions?: string[];
 };
 
 export type WeatherTimeSeries = {
@@ -7199,20 +8013,7 @@ export type WeatherTimeSeries = {
   requested_start_time: string;
   requested_end_time: string;
   points: WeatherPoint[];
-  source: {
-    provider: string;
-    dataset: string;
-    model: string;
-    latitude: number;
-    longitude: number;
-    elevation_m: number;
-    timezone: string;
-    downloaded_at: string;
-    from_cache: boolean;
-    attribution: string;
-    payload_sha256?: string | null;
-    quality?: WeatherQualityReport | null;
-  };
+  source: WeatherSourceMetadata;
 };
 
 export type LeaseState = "none" | "live" | "expired";
@@ -7719,5 +8520,199 @@ export type Paged<T> = {
   limit: number;
   offset: number;
 };
+```
+
+### File: `frontend/src/types/weather.ts`
+```typescript
+/**
+ * Stage 22 (ADR 0022): multi-source weather pipeline.
+ * Mirrors app/schemas/weather_pipeline.py, site.py and weather_comparison.py.
+ */
+import type { City, EnvironmentAssumptions } from "@/types/simulation";
+
+export type WeatherSourceId = "open_meteo_era5" | "nasa_power";
+
+export type WeatherSourceInfo = {
+  id: WeatherSourceId;
+  label: string;
+  short_label: string;
+  provider: string;
+  dataset: string;
+  model: string;
+  attribution: string;
+  first_date: string | null;
+  latency_days: number;
+  native_resolution: string;
+  time_convention: string;
+  provides_longwave: boolean;
+  notes: string[];
+  default: boolean;
+};
+
+export type CustomSite = {
+  id: string;
+  name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  timezone: string;
+  climate_type: string;
+  note: string | null;
+  created_at: string;
+  archived_at: string | null;
+};
+
+export type CustomSiteCreate = {
+  id: string;
+  name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  timezone: string;
+  climate_type: string;
+  note?: string | null;
+};
+
+export type CustomSiteCreated = CustomSite & { warnings: string[] };
+
+export type CustomSiteList = { sites: CustomSite[] };
+
+export type WeatherCatalogEntry = {
+  cache_file: string;
+  source: string;
+  city_id: string;
+  start_date: string | null;
+  end_date: string | null;
+  variables: string[];
+  payload_sha256: string | null;
+  point_count: number;
+  gap_count: number;
+  missing_steps: number;
+  first_timestamp: string | null;
+  last_timestamp: string | null;
+  byte_size: number;
+  recorded_at: string;
+};
+
+export type WeatherCatalogResponse = {
+  entries: WeatherCatalogEntry[];
+  total_bytes: number;
+  unindexed_payloads: number;
+};
+
+export type WeatherCatalogFilters = {
+  cityId?: string;
+  source?: string;
+};
+
+export type PrefetchEnvironmentPreset = "open_ground_physical" | "legacy_stage1";
+
+export type WeatherPrefetchCreate = {
+  city_ids: string[];
+  source: WeatherSourceId;
+  /** "YYYY-MM" */
+  start_month: string;
+  /** "YYYY-MM" */
+  end_month: string;
+  environment_preset?: PrefetchEnvironmentPreset;
+  local_start_hour?: number;
+  duration_minutes?: number;
+};
+
+export type WeatherPrefetchSubmitted = {
+  task_id: string;
+  total_items: number;
+};
+
+export type WeatherPrefetchItemStatus = "downloaded" | "cached" | "failed";
+
+export type WeatherPrefetchItem = {
+  city_id: string;
+  source: string;
+  year: number;
+  month: number;
+  status: WeatherPrefetchItemStatus;
+  point_count: number | null;
+  gap_count: number | null;
+  payload_sha256: string | null;
+  error: string | null;
+};
+
+export type WeatherPrefetchSummary = {
+  total?: number;
+  downloaded?: number;
+  cached?: number;
+  failed?: number;
+};
+
+export type WeatherPrefetchStatus = {
+  task_id: string;
+  /** Celery state: PENDING, STARTED, PROGRESS, SUCCESS, FAILURE, REVOKED, ... */
+  state: string;
+  done: number;
+  total: number;
+  items: WeatherPrefetchItem[];
+  summary: WeatherPrefetchSummary;
+  error: string | null;
+};
+
+export type WeatherComparisonCreate = {
+  city_id: string;
+  /** "YYYY-MM-DD" */
+  start_date: string;
+  /** "YYYY-MM-DD", at most 62 days after start_date. */
+  end_date: string;
+  sources?: [WeatherSourceId, WeatherSourceId];
+  environment_assumptions?: EnvironmentAssumptions;
+};
+
+export type VariableAgreement = {
+  variable: string;
+  unit: string;
+  n: number;
+  mean_a: number | null;
+  mean_b: number | null;
+  bias_b_minus_a: number | null;
+  mae: number | null;
+  rmse: number | null;
+  pearson_r: number | null;
+  note: string | null;
+};
+
+export type LagCorrelation = {
+  lag_hours: number;
+  n: number;
+  pearson_r: number | null;
+};
+
+export type SkyLongwaveCheck = {
+  source: string;
+  sky_method: string;
+  n: number;
+  mean_model_w_m2: number | null;
+  mean_reference_w_m2: number | null;
+  bias_w_m2: number | null;
+  rmse_w_m2: number | null;
+  pearson_r: number | null;
+};
+
+export type WeatherComparisonResponse = {
+  city: City;
+  start_date: string;
+  end_date: string;
+  sources: string[];
+  aligned_hours: number;
+  variables: VariableAgreement[];
+  ghi_lag: LagCorrelation[];
+  ghi_best_lag_hours: number | null;
+  reference_longwave_source: string | null;
+  sky_longwave: SkyLongwaveCheck[];
+  payload_sha256: Record<string, string | null>;
+  substitutions: Record<string, string[]>;
+  warnings: string[];
+};
+
 ```
 

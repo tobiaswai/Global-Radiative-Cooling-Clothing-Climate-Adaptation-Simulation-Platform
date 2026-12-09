@@ -14,8 +14,11 @@ backend/app/schemas/optimization.py
 backend/app/schemas/provenance.py
 backend/app/schemas/robustness.py
 backend/app/schemas/simulation.py
+backend/app/schemas/site.py
 backend/app/schemas/surrogate.py
 backend/app/schemas/weather.py
+backend/app/schemas/weather_comparison.py
+backend/app/schemas/weather_pipeline.py
 ```
 
 ---
@@ -330,7 +333,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 
 MeanRadiantTemperatureMethod = Literal[
@@ -350,6 +353,22 @@ RadiationTimeConvention = Literal[
     "instantaneous_linear",
     "preceding_hour_mean_step",
 ]
+
+# Stage 22 (ADR 0022): public weather data source of the hourly boundary conditions.
+WeatherSourceId = Literal["open_meteo_era5", "nasa_power"]
+DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5"
+WEATHER_SOURCE_IDS: tuple[str, ...] = ("open_meteo_era5", "nasa_power")
+_SOURCE_LABEL = {"open_meteo_era5": "ERA5", "nasa_power": "NASA POWER"}
+_SOURCE_SENTENCE = {
+    "open_meteo_era5": (
+        "Air temperature, relative humidity, 10 m wind speed and GHI are "
+        "taken from ERA5 via Open-Meteo."
+    ),
+    "nasa_power": (
+        "Air temperature, relative humidity, 10 m wind speed and GHI are "
+        "taken from the NASA POWER hourly API (MERRA-2 meteorology, CERES radiation)."
+    ),
+}
 
 _STAGE1 = {"source_type": "assumed", "reference": "Stage 1 prototype"}
 
@@ -458,7 +477,23 @@ class EnvironmentAssumptions(BaseModel):
             "reference": "ADR 0010; idealised two-zone garment, not measured",
         },
     )
-    
+
+    # Stage 22 (ADR 0022). Omitted from serialisation when it equals the default, so
+    # surrogate context hashes, parameter fingerprints and stored request hashes of
+    # every ERA5 request stay byte-identical to Stage 21.
+    weather_source: WeatherSourceId = Field(
+        default=DEFAULT_WEATHER_SOURCE,
+        description="Public weather data source of the hourly boundary conditions",
+        json_schema_extra={"source_type": "assumed", "reference": "ADR 0022"},
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_weather_source(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("weather_source") == DEFAULT_WEATHER_SOURCE:
+            data.pop("weather_source", None)
+        return data
+
     def describe(self) -> list[str]:
         """Human-readable summary written into ``environment_model_note``."""
         if self.mean_radiant_temperature_method == "air_plus_solar_linear":
@@ -487,7 +522,7 @@ class EnvironmentAssumptions(BaseModel):
         elif self.sky_temperature_method == "brutsaert_cloud":
             sky = (
                 "T_sky = eps_sky^0.25 T_air, eps_sky = c + (1 - c) * 1.24 "
-                "(e_a/T_air)^(1/7), c = ERA5 total cloud cover "
+                f"(e_a/T_air)^(1/7), c = {_SOURCE_LABEL[self.weather_source]} total cloud cover "
                 "(Brutsaert 1975; Crawford & Duchon 1999 form)"
             )
         else:
@@ -505,21 +540,28 @@ class EnvironmentAssumptions(BaseModel):
                 "shifts the solar profile by up to 30 min)."
             )
 
-        return [
-            "Air temperature, relative humidity, 10 m wind speed and GHI are "
-            "taken from ERA5 via Open-Meteo.",
+        label = _SOURCE_LABEL[self.weather_source]
+        notes = [
+            _SOURCE_SENTENCE[self.weather_source],
             mrt,
             sky,
             f"Sky view factor = {self.sky_view_factor}",
-            f"Body-height wind = {self.wind_speed_scaling_factor} * ERA5 10 m wind",
+            f"Body-height wind = {self.wind_speed_scaling_factor} * {label} 10 m wind",
             "Direct normal and diffuse horizontal irradiance are taken from "
-            "ERA5; the body-incident shortwave follows ASHRAE 55 Appendix C "
+            f"{label}; the body-incident shortwave follows ASHRAE 55 Appendix C "
             "geometry (ADR 0006).",
             f"Ground albedo = {self.ground_albedo}",
             radiation,
             f"Zone view separation = {self.zone_view_separation} "
             "(two-zone garments only, ADR 0010)",
         ]
+        if (self.weather_source == "nasa_power"
+                and self.mean_radiant_temperature_method == "ground_energy_balance"):
+            notes.append(
+                "NASA POWER has no 0-7 cm soil layer: T_soil is the POWER earth skin "
+                "temperature (TS), a proxy recorded in the weather source substitutions (ADR 0022)."
+            )
+        return notes
 
 EnvironmentPresetName = Literal["open_ground_physical", "legacy_stage1"]
 
@@ -1622,6 +1664,37 @@ OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "co
 LeaseState = Literal["none", "live", "expired"]
 ObjectiveTrend = Literal["improves", "worsens", "flat", "mixed"]
 InitializationStrategy = Literal["latinhypercube", "surrogate"]
+SearchMode = Literal["physics", "surrogate_assisted"]
+SurrogateRule = Literal["point", "pessimistic"]
+SearchStrategy = Literal["surrogate_assisted", "physics_fallback"]
+
+
+class SurrogateAssistSpec(BaseModel):
+    """Trust-region model management around a fixed surrogate (Stage 21, ADR 0021)."""
+
+    max_rounds: int = Field(default=8, ge=1, le=30)
+    infill_per_round: int = Field(default=4, ge=1, le=20)
+    physics_budget: int = Field(
+        default=48, ge=2, le=2000,
+        description="Maximum new physics evaluations in the assisted rounds (polish excluded)",
+    )
+    initial_radius: float = Field(default=0.5, gt=0.0, le=1.0)
+    minimum_radius: float = Field(default=0.05, gt=0.0, le=0.5)
+    surrogate_population_multiplier: int = Field(default=15, ge=4, le=50)
+    surrogate_generations: int = Field(default=60, ge=5, le=500)
+    ranking: SurrogateRule = "pessimistic"
+    residual_correction: bool = True
+    minimum_in_domain_share: float = Field(default=0.5, gt=0.0, le=1.0)
+    max_infill_error_factor: float = Field(default=3.0, gt=0.0, le=50.0)
+    stall_rounds: int = Field(default=2, ge=1, le=10)
+    polish_population_multiplier: int = Field(default=5, ge=2, le=30)
+    polish_generations: int = Field(default=6, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def check_radius(self) -> "SurrogateAssistSpec":
+        if self.minimum_radius >= self.initial_radius:
+            raise ValueError("minimum_radius must be smaller than initial_radius")
+        return self
 
 
 class DecisionVariable(BaseModel):
@@ -1703,6 +1776,8 @@ class OptimizationCreate(BaseModel):
     surrogate_model_id: str | None = None
     surrogate_candidate_count: int = Field(default=1024, ge=64, le=8192)
     surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
+    search_mode: SearchMode = "physics"
+    surrogate_assist: SurrogateAssistSpec = Field(default_factory=SurrogateAssistSpec)
     
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
@@ -1743,12 +1818,16 @@ class OptimizationCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_initialization(self):
-        if self.initialization == "surrogate":
+        if self.initialization == "surrogate" or self.search_mode == "surrogate_assisted":
             if not self.surrogate_model_id:
-                raise ValueError("surrogate_model_id is required when initialization is 'surrogate'")
+                raise ValueError("surrogate_model_id is required when the surrogate is used")
+        if self.initialization == "surrogate":
             n = self.surrogate_candidate_count
             if n < 64 or n > 8192 or n & (n - 1):
                 raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
+        if self.search_mode == "surrogate_assisted" and self.initialization != "latinhypercube":
+            raise ValueError("search_mode 'surrogate_assisted' already uses the surrogate; "
+                             "keep initialization 'latinhypercube'")
         return self
 
 
@@ -1762,6 +1841,9 @@ class OptimizationEstimate(BaseModel):
     weather_requests: int
     corner_evaluations: int = 0
     sensitivity_evaluations: int = 0
+    search_mode: SearchMode = "physics"
+    physics_de_evaluation_budget: int | None = None
+    surrogate_context_simulations: int = 0
 
 
 class EvaluationMetrics(BaseModel):
@@ -1849,6 +1931,40 @@ class SkippedOptimizationSample(BaseModel):
     message: str
 
 
+class SurrogateRoundRecord(BaseModel):
+    round: int
+    radius: float
+    surrogate_candidates: int
+    infill_count: int
+    predicted_best_score: float | None
+    physics_best_score: float | None
+    incumbent_score: float
+    improvement_ratio: float | None
+    improved: bool
+    monitored_metric: str | None = None
+    monitored_mae: float | None = None
+
+
+class SurrogateSearchReport(BaseModel):
+    requested: SearchMode = "surrogate_assisted"
+    strategy: SearchStrategy
+    model_id: str | None = None
+    target_mode: str | None = None
+    ranking: SurrogateRule | None = None
+    in_domain_weight_share: float | None = None
+    in_domain_samples: int = 0
+    out_of_domain_samples: int = 0
+    anchor_simulations: int = 0
+    rounds: list[SurrogateRoundRecord] = Field(default_factory=list)
+    assisted_physics_evaluations: int = 0
+    polish_physics_evaluations: int = 0
+    surrogate_predictions: int = 0
+    final_radius: float | None = None
+    stop_reason: str = ""
+    physics_de_equivalent_evaluations: int = 0
+    warnings: list[str] = Field(default_factory=list)
+
+
 class OptimizationResult(BaseModel):
     verdict: Literal["feasible", "infeasible", "unconstrained"]
     message: str
@@ -1878,6 +1994,7 @@ class OptimizationResult(BaseModel):
     # Stage 16 fix: execute_optimization passed this but the field did not exist,
     # so Pydantic silently dropped it (ADR 0015 report never reached clients).
     initialization: dict | None = None
+    search: SurrogateSearchReport | None = None
 
 class OptimizationJobResponse(BaseModel):
     id: str
@@ -2121,6 +2238,11 @@ class RobustnessStudyCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_study(self) -> "RobustnessStudyCreate":
+        if self.base.search_mode != "physics":
+            raise ValueError(
+                "robustness studies use physics search: a surrogate model is only valid in its own "
+                "environment context (ADR 0015, ADR 0021), which the variants change"
+            )
         keys = [v.key for v in self.variants]
         if len(set(keys)) != len(keys):
             raise ValueError("variant keys must be unique")
@@ -2165,6 +2287,9 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
                           person_overrides=_activity("standing")),
         AssumptionVariant(key="brisk-walk", label="Brisk walk, 5 km/h",
                           person_overrides=_activity("brisk_walk")),
+        # Stage 22 (ADR 0022): the same study on another public reanalysis.
+        AssumptionVariant(key="nasa-power", label="NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
+                          environment_overrides={"weather_source": "nasa_power"}),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")
@@ -2789,6 +2914,67 @@ class WeatherSimulationResponse(
     environment_assumptions: EnvironmentAssumptions | None = None
 ```
 
+### File: `backend/app/schemas/site.py`
+```python
+"""User-registered sites (Stage 22, ADR 0022)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+SITE_ID_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+CLIMATE_TYPE_PATTERN = r"^[a-z0-9_]{1,40}$"
+
+
+class CustomSiteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=2, max_length=40, pattern=SITE_ID_PATTERN,
+                    description="Lower-case slug, e.g. kuwait-city; immutable")
+    name: str = Field(min_length=1, max_length=80)
+    country: str = Field(min_length=1, max_length=80)
+    latitude: float = Field(ge=-90.0, le=90.0)
+    longitude: float = Field(ge=-180.0, le=180.0)
+    elevation_m: float = Field(ge=-430.0, le=8850.0,
+                               description="Site elevation; Open-Meteo uses it for downscaling")
+    timezone: str = Field(min_length=1, max_length=64, description="IANA time zone, e.g. Asia/Kuwait")
+    climate_type: str = Field(default="unspecified", pattern=CLIMATE_TYPE_PATTERN)
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _normalise_id(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"unknown IANA time zone '{value}'") from error
+        return value
+
+
+class CustomSite(CustomSiteCreate):
+    model_config = ConfigDict(extra="ignore")
+
+    created_at: datetime
+    archived_at: datetime | None = None
+
+
+class CustomSiteResponse(CustomSite):
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CustomSiteList(BaseModel):
+    sites: list[CustomSite]
+
+```
+
 ### File: `backend/app/schemas/surrogate.py`
 ```python
 """Surrogate models trained on physics simulations (Stage 13-15, ADR 0011, 0014, 0015)."""
@@ -3406,6 +3592,8 @@ class CityResponse(BaseModel):
     elevation_m: float
     timezone: str
     climate_type: str
+    # Stage 22 (ADR 0022): True for user-registered sites (data/sites/custom_sites.json).
+    custom: bool = False
 
 
 class WeatherPoint(BaseModel):
@@ -3422,6 +3610,9 @@ class WeatherPoint(BaseModel):
     # Stage 11. Only present when requested (see environment_model.required_weather_variables).
     cloud_cover_percent: float | None = None
     soil_temperature_c: float | None = None
+    # Stage 22 (ADR 0022). Downwelling longwave reported by the source (NASA POWER
+    # ALLSKY_SFC_LW_DWN). Diagnostic only: the physics never reads it.
+    longwave_down_w_m2: float | None = None
 
 
 class WeatherGap(BaseModel):
@@ -3461,6 +3652,11 @@ class WeatherSourceMetadata(BaseModel):
     payload_sha256: str | None = None
     quality: WeatherQualityReport | None = None
 
+    # Stage 22 additions (ADR 0022). Optional so stored results still load.
+    source_id: str | None = None
+    time_convention: str | None = None
+    substitutions: list[str] = Field(default_factory=list)
+
 
 class WeatherTimeSeries(BaseModel):
     city: CityResponse
@@ -3496,5 +3692,225 @@ class WeatherHistoryQuery(BaseModel):
         ge=1,
         le=1440,
     )
+```
+
+### File: `backend/app/schemas/weather_comparison.py`
+```python
+"""Cross-source weather comparison schemas (Stage 22, ADR 0022)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.environment import EnvironmentAssumptions, WeatherSourceId
+from app.schemas.weather import CityResponse
+
+MAX_COMPARISON_DAYS = 62
+
+
+class WeatherComparisonCreate(BaseModel):
+    city_id: str = Field(min_length=1, max_length=40)
+    start_date: date
+    end_date: date
+    sources: list[WeatherSourceId] = Field(
+        default_factory=lambda: ["open_meteo_era5", "nasa_power"], min_length=2, max_length=2,
+    )
+    # Supplies the offsets of the sky-temperature rules evaluated by the longwave diagnostic.
+    environment_assumptions: EnvironmentAssumptions = Field(default_factory=EnvironmentAssumptions)
+
+    @model_validator(mode="after")
+    def _check(self) -> "WeatherComparisonCreate":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must not be before start_date")
+        if (self.end_date - self.start_date).days + 1 > MAX_COMPARISON_DAYS:
+            raise ValueError(f"a comparison covers at most {MAX_COMPARISON_DAYS} days")
+        if len(set(self.sources)) != 2:
+            raise ValueError("sources must be two different weather sources")
+        return self
+
+
+class VariableAgreement(BaseModel):
+    variable: str
+    unit: str
+    n: int
+    mean_a: float | None = None
+    mean_b: float | None = None
+    bias_b_minus_a: float | None = None
+    mae: float | None = None
+    rmse: float | None = None
+    pearson_r: float | None = None
+    note: str | None = None
+
+
+class LagCorrelation(BaseModel):
+    lag_hours: int
+    n: int
+    pearson_r: float | None = None
+
+
+class SkyLongwaveCheck(BaseModel):
+    source: str
+    sky_method: str
+    n: int
+    mean_model_w_m2: float | None = None
+    mean_reference_w_m2: float | None = None
+    bias_w_m2: float | None = None
+    rmse_w_m2: float | None = None
+    pearson_r: float | None = None
+
+
+class WeatherComparisonResponse(BaseModel):
+    city: CityResponse
+    start_date: date
+    end_date: date
+    sources: list[str]
+    aligned_hours: int
+    variables: list[VariableAgreement]
+    ghi_lag: list[LagCorrelation]
+    ghi_best_lag_hours: int | None = None
+    reference_longwave_source: str | None = None
+    sky_longwave: list[SkyLongwaveCheck] = Field(default_factory=list)
+    payload_sha256: dict[str, str | None] = Field(default_factory=dict)
+    substitutions: dict[str, list[str]] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+
+```
+
+### File: `backend/app/schemas/weather_pipeline.py`
+```python
+"""Weather data pipeline schemas: sources, catalog, prefetch (Stage 22, ADR 0022)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, EnvironmentPresetName, WeatherSourceId
+
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+MAX_PREFETCH_CITIES = 30
+MAX_PREFETCH_MONTHS = 24
+
+
+class WeatherSourceInfo(BaseModel):
+    id: str
+    label: str
+    short_label: str
+    provider: str
+    dataset: str
+    model: str
+    attribution: str
+    first_date: str | None = None
+    latency_days: int
+    native_resolution: str
+    time_convention: str
+    provides_longwave: bool
+    notes: list[str] = Field(default_factory=list)
+    default: bool = False
+
+
+class WeatherCatalogEntry(BaseModel):
+    cache_file: str
+    source: str = DEFAULT_WEATHER_SOURCE
+    city_id: str
+    start_date: str | None = None
+    end_date: str | None = None
+    variables: list[str] = Field(default_factory=list)
+    payload_sha256: str | None = None
+    point_count: int = 0
+    gap_count: int = 0
+    missing_steps: int = 0
+    first_timestamp: str | None = None
+    last_timestamp: str | None = None
+    byte_size: int = 0
+    recorded_at: str | None = None
+
+
+class WeatherCatalogResponse(BaseModel):
+    entries: list[WeatherCatalogEntry]
+    total_bytes: int
+    unindexed_payloads: int = Field(
+        description="Cached payloads without a sidecar (written before Stage 22); "
+                    "run scripts/backfill_weather_catalog.py or re-request them",
+    )
+
+
+def parse_month(text: str) -> tuple[int, int]:
+    year, month = text.split("-")
+    return int(year), int(month)
+
+
+def month_range(start: str, end: str) -> list[tuple[int, int]]:
+    year, month = parse_month(start)
+    last = parse_month(end)
+    months = []
+    while (year, month) <= last:
+        months.append((year, month))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return months
+
+
+class WeatherPrefetchCreate(BaseModel):
+    city_ids: list[str] = Field(min_length=1, max_length=MAX_PREFETCH_CITIES)
+    source: WeatherSourceId = DEFAULT_WEATHER_SOURCE
+    start_month: str = Field(pattern=MONTH_PATTERN)
+    end_month: str = Field(pattern=MONTH_PATTERN)
+    environment_preset: EnvironmentPresetName = Field(
+        default="open_ground_physical",
+        description="Decides the optional variables (cloud cover, soil temperature) and thus the cache key",
+    )
+    # The monthly cache key of batches/optimizations ends on the day the last exposure
+    # window ends; use the same values as the jobs that should hit the cache.
+    local_start_hour: int = Field(default=12, ge=0, le=23)
+    duration_minutes: int = Field(default=120, ge=1, le=1440)
+
+    @model_validator(mode="after")
+    def _check(self) -> "WeatherPrefetchCreate":
+        self.city_ids = [c.strip().lower() for c in self.city_ids]
+        if len(set(self.city_ids)) != len(self.city_ids):
+            raise ValueError("city_ids cannot contain duplicates")
+        if parse_month(self.end_month) < parse_month(self.start_month):
+            raise ValueError("end_month must not be before start_month")
+        if len(self.months) > MAX_PREFETCH_MONTHS:
+            raise ValueError(f"a prefetch covers at most {MAX_PREFETCH_MONTHS} months")
+        return self
+
+    @property
+    def months(self) -> list[tuple[int, int]]:
+        return month_range(self.start_month, self.end_month)
+
+
+PrefetchItemStatus = Literal["downloaded", "cached", "failed"]
+
+
+class WeatherPrefetchItem(BaseModel):
+    city_id: str
+    source: str
+    year: int
+    month: int
+    status: PrefetchItemStatus
+    point_count: int = 0
+    gap_count: int = 0
+    payload_sha256: str | None = None
+    error: str | None = None
+
+
+class WeatherPrefetchSubmitted(BaseModel):
+    task_id: str
+    total_items: int
+
+
+class WeatherPrefetchStatus(BaseModel):
+    task_id: str
+    state: str
+    done: int = 0
+    total: int = 0
+    items: list[WeatherPrefetchItem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+
 ```
 

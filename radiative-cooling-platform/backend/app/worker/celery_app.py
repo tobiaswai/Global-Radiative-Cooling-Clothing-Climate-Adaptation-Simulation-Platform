@@ -9,7 +9,7 @@ celery_app = Celery(
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
     include=["app.worker.tasks", "app.worker.optimization_tasks", "app.worker.surrogate_tasks",
-             "app.worker.robustness_tasks", "app.worker.atlas_tasks"],
+             "app.worker.robustness_tasks", "app.worker.atlas_tasks", "app.worker.weather_tasks"],
 )
 
 celery_app.conf.update(
@@ -35,6 +35,7 @@ celery_app.conf.update(
         "optimization.run": {"queue": "optimization"},
         "surrogate.*": {"queue": "surrogate"},
         "robustness.*": {"queue": "default"},
+        "weather.*": {"queue": "default"},
     },
 )
 
@@ -63,6 +64,12 @@ celery_app.conf.beat_schedule = {
     "advance-robustness-studies": {
         "task": "robustness.advance_all",
         "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
+        "options": {"queue": "default"},
+    },
+    # Stage 22 (ADR 0022). A no-op unless WEATHER_REFRESH_ENABLED is true.
+    "refresh-recent-weather": {
+        "task": "weather.refresh_recent",
+        "schedule": settings.WEATHER_REFRESH_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
 }

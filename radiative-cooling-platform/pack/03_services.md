@@ -39,6 +39,7 @@ backend/app/services/optimization/robustness_jobs.py
 backend/app/services/optimization/runner.py
 backend/app/services/optimization/search_space.py
 backend/app/services/optimization/service.py
+backend/app/services/optimization/surrogate_assist.py
 backend/app/services/optimization/variables.py
 backend/app/services/optimization/warm_start.py
 backend/app/services/planck.py
@@ -71,9 +72,16 @@ backend/app/services/surrogate/temporal.py
 backend/app/services/surrogate/training.py
 backend/app/services/two_node.py
 backend/app/services/weather.py
+backend/app/services/weather_catalog.py
+backend/app/services/weather_comparison.py
 backend/app/services/weather_interpolation.py
+backend/app/services/weather_prefetch.py
 backend/app/services/weather_quality.py
 backend/app/services/weather_simulation.py
+backend/app/services/weather_sources/__init__.py
+backend/app/services/weather_sources/base.py
+backend/app/services/weather_sources/nasa_power.py
+backend/app/services/weather_sources/open_meteo.py
 ```
 
 ---
@@ -771,7 +779,7 @@ from app.services.weather_simulation import (
     execute_weather_simulation_with_weather,
 )
 
-from app.services.environment_model import required_weather_variables
+from app.services.environment_model import weather_request_options
 
 __all__ = [
     "analyze_city_climate_adaptation",
@@ -1111,7 +1119,7 @@ async def analyze_city_climate_adaptation(
         month_weather = await get_historical_weather_range(
             city=city, start_time_local=month_start, end_time_local=prefetch_end,
             padding_hours=1, require_window_coverage=False,
-            extra_variables=required_weather_variables(request.environment_assumptions),
+            **weather_request_options(request.environment_assumptions),
         )
 
         monthly_weather_payload_sha256[f"{month:02d}"] = (
@@ -1885,7 +1893,7 @@ def assumptions_applied(
 
 from __future__ import annotations
 
-from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, EnvironmentAssumptions
 from app.schemas.simulation import EnvironmentInput
 from app.services.ground_surface import (
     brutsaert_cloud_sky_temperature_c,
@@ -1913,6 +1921,18 @@ def required_weather_variables(assumptions: EnvironmentAssumptions) -> tuple[str
     return tuple(needed)
 
 
+def weather_request_options(assumptions: EnvironmentAssumptions) -> dict:
+    """kwargs for get_historical_weather[_range] (Stage 22, ADR 0022).
+
+    ``source`` is included only for a non-default source, so default calls keep
+    the exact Stage 21 signature (and every patched weather function in tests).
+    """
+    options: dict = {"extra_variables": required_weather_variables(assumptions)}
+    if assumptions.weather_source != DEFAULT_WEATHER_SOURCE:
+        options["source"] = assumptions.weather_source
+    return options
+
+
 def _require(value: float | None, name: str) -> float:
     if value is None:
         raise WeatherMissingVariableError(
@@ -1935,6 +1955,16 @@ def _sky_temperature_c(
     if a.sky_temperature_method == "brutsaert_cloud":
         return brutsaert_cloud_sky_temperature_c(air, relative_humidity, _require(cloud, CLOUD_COVER))
     return SWINBANK_COEFFICIENT * (air + KELVIN_OFFSET) ** 1.5 - KELVIN_OFFSET
+
+
+def sky_temperature_c(
+    air_temperature_c: float, relative_humidity_percent: float,
+    cloud_cover_percent: float | None, assumptions: EnvironmentAssumptions,
+) -> float:
+    """Public form of the configured sky temperature rule (used by the Stage 22
+    longwave diagnostic; identical to what derive_environment uses)."""
+    relative_humidity = min(100.0, max(0.0, float(relative_humidity_percent)))
+    return _sky_temperature_c(float(air_temperature_c), relative_humidity, cloud_cover_percent, assumptions)
 
 
 def derive_environment(
@@ -2230,7 +2260,7 @@ from app.schemas.simulation import (
     ReferencePortParity,
 )
 from app.services.gagge_reference import run_gagge_reference
-from app.services.two_node import simulate_material,relative_air_speed_m_s, simulate_material
+from app.services.two_node import relative_air_speed_m_s, simulate_material
 
 
 LIBRARY_DURATION_MINUTES = 60
@@ -2302,8 +2332,7 @@ def run_gagge_benchmark(request: GaggeBenchmarkRequest) -> GaggeBenchmarkRespons
     )
     alignment.append(
         "evaporative_resistance_m2pa_w and clothing_area_factor derived from clo "
-        "(the reference accepts clo only), and the material is treated as gray, "
-        "and the material is treated as a uniform gray emitter"
+        "(the reference accepts clo only); the material is treated as a uniform gray emitter"
     )
 
 # --- relative air speed (ADR 0012) ----------------------------------------
@@ -6043,7 +6072,7 @@ from app.services.two_node import simulate_material_with_interpolator
 from app.services.weather import get_historical_weather_range, slice_weather_time_series
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.weather_quality import WeatherDataError
-from app.services.environment_model import required_weather_variables
+from app.services.environment_model import weather_request_options
 
 CACHE_DECIMALS = 6
 
@@ -6097,7 +6126,7 @@ async def prepare_samples(
         month_weather = await get_historical_weather_range(
             city=city, start_time_local=month_start, end_time_local=prefetch_end,
             padding_hours=1, require_window_coverage=False,
-            extra_variables=required_weather_variables(request.environment_assumptions),
+            **weather_request_options(request.environment_assumptions),
         )
         report.weather_payload_sha256[f"{month:02d}"] = month_weather.source.payload_sha256
 
@@ -6298,6 +6327,18 @@ def sensitivities_csv(detail: OptimizationJobDetail) -> str:
 
 def readme_markdown(detail: OptimizationJobDetail) -> str:
     request, result = detail.request, detail.result
+    search_lines: list[str] = []
+    if result.search is not None:
+        search = result.search
+        search_lines = [
+            "## Search", "",
+            f"- Strategy: {search.strategy} (requested {search.requested}); stop: {search.stop_reason}",
+            f"- Physics evaluations: {search.assisted_physics_evaluations} assisted + "
+            f"{search.polish_physics_evaluations} polish (physics DE budget "
+            f"{search.physics_de_equivalent_evaluations})",
+            f"- Surrogate `{search.model_id}` ({search.target_mode}, {search.ranking}); in-domain weight "
+            f"share {search.in_domain_weight_share}; {len(search.rounds)} round(s)", "",
+        ]
     lines = [
         f"# {detail.name}", "",
         f"- Job: `{detail.id}`  City: {request.city_id}  Year: {request.year}  Months: {request.months}",
@@ -6306,6 +6347,7 @@ def readme_markdown(detail: OptimizationJobDetail) -> str:
         f"- Verdict: **{result.verdict}**: {result.message}", "",
         "## Best design", "",
         *[f"- `{k}` = {v:.4f}" for k, v in sorted(result.best.parameters.items())], "",
+        *search_lines,
         "## Warnings", "", *([f"- {w}" for w in result.warnings] or ["- none"]), "",
         "## Provenance", "",
         f"- model_version `{result.model_version}`, parameter_fingerprint `{result.parameter_fingerprint}`",
@@ -7347,6 +7389,7 @@ def run_differential_evolution(
     objective: ObjectiveFunction | None = None,
     on_generation: Callable[[GenerationRecord], None] | None = None,
     init: np.ndarray | None = None,           # Stage 15
+    max_generations: int | None = None,       # Stage 21: physics polish inside the trust region
 ) -> DifferentialEvolutionOutcome:
     space = space or build_search_space(request)
     objective = objective or ObjectiveFunction(request)
@@ -7388,7 +7431,7 @@ def run_differential_evolution(
         bounds=list(zip(space.lower, space.upper)),
         constraints=constraints,
         popsize=request.population_multiplier,
-        maxiter=request.max_generations,
+        maxiter=request.max_generations if max_generations is None else max_generations,
         rng=np.random.default_rng(request.seed),
         init=init if init is not None else "latinhypercube",
         updating="immediate",
@@ -7548,6 +7591,7 @@ from app.schemas.optimization import (
     ParameterSensitivity,
     RequirementMapResult,
     SkippedOptimizationSample,
+    SurrogateSearchReport,
 )
 from app.services.optimization.evaluator import MaterialEvaluator, PreparationReport
 from app.services.optimization.objective import (
@@ -7592,25 +7636,45 @@ EFFECT_METRICS: tuple[str, ...] = (
 # Estimate
 # --------------------------------------------------------------------------
 
+def physics_de_budget(request: OptimizationCreate) -> int:
+    return request.population_multiplier * len(request.variables) * (request.max_generations + 1)
+
+
+def assisted_budgets(request: OptimizationCreate) -> tuple[int, int]:
+    """(assisted physics evaluations, polish physics evaluations), upper bounds."""
+    assist = request.surrogate_assist
+    assisted = min(assist.physics_budget, assist.max_rounds * assist.infill_per_round)
+    polish = 0 if assist.polish_generations == 0 else (
+        max(5, assist.polish_population_multiplier * len(request.variables)) * (assist.polish_generations + 1)
+    )
+    return assisted, polish
+
+
 def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     n = len(request.variables)
     population = request.population_multiplier * n
-    optimizer = population * (request.max_generations + 1)
+    physics_optimizer = physics_de_budget(request)
+    assisted = request.search_mode == "surrogate_assisted"
+    optimizer = sum(assisted_budgets(request)) if assisted else physics_optimizer
     grid = request.requirement_map.resolution ** 2 if request.requirement_map else 0
     corners = 2 ** n
     sensitivity = 2 * n
     samples = sum(request.samples_per_month(m) for m in request.months)
-    candidates = optimizer + grid + corners + sensitivity + 2  # + baseline + most demanding
+    context = samples if assisted else 0
+    candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
         variable_count=n,
         population_size=population,
         optimizer_evaluation_budget=optimizer,
         requirement_map_evaluations=grid,
         sample_count=samples,
-        thermal_simulation_budget=candidates * samples + samples,  # + control once per sample
+        thermal_simulation_budget=candidates * samples + samples + context,
         weather_requests=len(request.months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
+        search_mode=request.search_mode,
+        physics_de_evaluation_budget=physics_optimizer,
+        surrogate_context_simulations=context,
     )
 
 
@@ -7928,6 +7992,8 @@ def execute_optimization(
     report: Reporter | None = None,
     initial_population=None,              # Stage 15
     initialization: dict | None = None,   # Stage 15
+    search=None,                          # Stage 21: AssistedSearch | None
+    search_report: SurrogateSearchReport | None = None,
 ) -> OptimizationResult:
     started = perf_counter()
 
@@ -7947,16 +8013,25 @@ def execute_optimization(
     )
     objective = ObjectiveFunction(request, reference=reference)
 
-    # 2. Differential evolution.
-    generations = request.max_generations
-    outcome = run_differential_evolution(
-        evaluator, request, space=space, objective=objective,
-        on_generation=lambda record: progress(
-            20 + round(64 * min(record.generation, generations) / generations),
+    # 2. Search: physics DE, or surrogate rounds + physics polish.
+    generations = search.planned_generations if search is not None else request.max_generations
+
+    def on_generation(record) -> None:
+        progress(
+            20 + round(64 * min(record.generation, generations) / max(1, generations)),
             f"generation_{record.generation}", history_record=record, force=True,
-        ),
-        init=initial_population,
-    )
+        )
+
+    if search is not None:
+        progress(21, "surrogate_assisted_search", force=True)
+        outcome, search_report = search.run(
+            evaluator, request, space=space, objective=objective, on_generation=on_generation,
+        )
+    else:
+        outcome = run_differential_evolution(
+            evaluator, request, space=space, objective=objective,
+            on_generation=on_generation, init=initial_population,
+        )
 
 
     # 3. Corners and the most demanding design (populate the cache).
@@ -8002,6 +8077,8 @@ def execute_optimization(
                 else {k: getattr(metrics, k) for k in predicted_best["predicted"]}
             )
         warnings += list(initialization.get("warnings", []))
+    if search_report is not None:
+        warnings += list(search_report.warnings)
     verdict, message = _verdict(request, best, most_demanding)
 
     return OptimizationResult(
@@ -8018,7 +8095,8 @@ def execute_optimization(
         skipped_samples=[SkippedOptimizationSample.model_validate(s) for s in preparation.skipped],
         weather_payload_sha256=preparation.weather_payload_sha256,
         evaluation_count=evaluator.evaluation_count,
-        simulation_count=evaluator.simulation_count + len(preparation.samples),
+        simulation_count=(evaluator.simulation_count + len(preparation.samples)
+                          + (search_report.anchor_simulations if search_report is not None else 0)),
         generations=outcome.generations,
         algorithm=request.algorithm,
         algorithm_message=outcome.message,
@@ -8030,7 +8108,540 @@ def execute_optimization(
         objective_reference=reference,
         objective_scale=objective.scale,
         initialization=initialization,
+        search=search_report,
     )
+```
+
+### File: `backend/app/services/optimization/surrogate_assist.py`
+```python
+"""Surrogate-assisted inverse design (Stage 21, ADR 0021)."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import differential_evolution
+from scipy.stats import qmc
+
+from app.schemas.optimization import (
+    EvaluationMetrics,
+    GenerationRecord,
+    OptimizationCreate,
+    SurrogateAssistSpec,
+    SurrogateRoundRecord,
+    SurrogateSearchReport,
+)
+from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate
+from app.services.optimization.evaluator import MaterialEvaluator, PreparedSample
+from app.services.optimization.objective import (
+    FEASIBILITY_TOLERANCE,
+    INFEASIBLE_OFFSET,
+    INVALID_OBJECTIVE,
+    ObjectiveFunction,
+    constraint_scale,
+    is_feasible,
+    material_demand,
+    objective_value,
+)
+from app.services.optimization.requirement_map import map_metric
+from app.services.optimization.runner import DifferentialEvolutionOutcome, run_differential_evolution
+from app.services.optimization.search_space import SearchSpace
+from app.services.optimization.service import physics_de_budget
+from app.services.optimization.variables import variable_value
+from app.services.surrogate.anchors import anchor_material
+from app.services.surrogate.features import material_quantities, weather_features
+from app.services.surrogate.generation import anchor_context_values
+from app.services.surrogate.inference import sample_domain_violations
+from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
+from app.services.surrogate.screening import Accumulator
+
+Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
+Tick = Callable[[], None]
+
+SHRINK_RATIO = 0.25
+EXPAND_RATIO = 0.75
+SHRINK_FACTOR = 0.5
+EXPAND_FACTOR = 2.0
+EDGE_FRACTION = 0.2
+MIN_SEPARATION_FRACTION = 0.1
+PRIOR_WEIGHT = 0.5
+IMPROVEMENT_TOLERANCE = 1e-9
+UNRELIABLE_ROUNDS = 2
+MIN_POPULATION = 5
+SHARE_TOLERANCE = 1e-12
+STOP_REASONS = (
+    "max_rounds",
+    "physics_budget",
+    "no_new_candidate",
+    "trust_region_converged",
+    "stalled",
+    "surrogate_unreliable",
+    "no_physics_start_point",
+)
+
+
+def to_unit(x, lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
+    return (np.asarray(x, dtype=float) - lower) / (upper - lower)
+
+
+def from_unit(u, lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
+    return lower + np.asarray(u, dtype=float) * (upper - lower)
+
+
+def trust_box(center, radius: float) -> tuple[np.ndarray, np.ndarray]:
+    c = np.clip(np.asarray(center, dtype=float), 0.0, 1.0)
+    return np.maximum(0.0, c - radius), np.minimum(1.0, c + radius)
+
+
+def update_radius(radius: float, ratio: float | None, on_edge: bool, *, maximum: float = 1.0) -> float:
+    if ratio is None or ratio < SHRINK_RATIO:
+        return radius * SHRINK_FACTOR
+    if ratio > EXPAND_RATIO and on_edge:
+        return min(radius * EXPAND_FACTOR, maximum)
+    return radius
+
+
+def select_infill(points: np.ndarray, scores: np.ndarray, count: int, *, min_distance: float,
+                  exclude: np.ndarray | None = None) -> list[int]:
+    taken: list[np.ndarray] = [] if exclude is None else [row for row in np.atleast_2d(exclude)]
+    chosen: list[int] = []
+    for i in np.argsort(scores, kind="stable"):
+        if not np.isfinite(scores[i]) or scores[i] >= INVALID_OBJECTIVE:
+            break
+        if any(np.linalg.norm(points[i] - q) < min_distance for q in taken):
+            continue
+        chosen.append(int(i))
+        taken.append(points[i])
+        if len(chosen) >= count:
+            break
+    return chosen
+
+
+def kernel_correction(points: np.ndarray, archive: np.ndarray, residuals: np.ndarray, *,
+                      length: float, prior_weight: float = PRIOR_WEIGHT) -> np.ndarray:
+    points = np.atleast_2d(points)
+    residuals = np.asarray(residuals, dtype=float)
+    if residuals.ndim == 1:
+        residuals = residuals[:, None]
+    archive = np.asarray(archive, dtype=float)
+    if archive.size == 0:
+        return np.zeros((len(points), residuals.shape[1]))
+    d2 = ((points[:, None, :] - archive[None, :, :]) ** 2).sum(axis=-1)
+    weights = np.exp(-0.5 * d2 / max(length, 1e-6) ** 2)
+    return (weights @ np.nan_to_num(residuals)) / (prior_weight + weights.sum(axis=1, keepdims=True))
+
+
+def surrogate_scores(predicted: dict[str, Triple], request: OptimizationCreate, objective: ObjectiveFunction,
+                     parameters: Sequence[dict[str, float]], rule: str) -> np.ndarray:
+    size = len(parameters)
+    violation = np.zeros(size)
+    for constraint in request.constraints:
+        point, lower, upper = predicted[constraint.metric]
+        value = point if rule == "point" else (
+            upper if constraint.operator == "<=" else lower
+        )
+        excess = value - constraint.threshold if constraint.operator == "<=" else constraint.threshold - value
+        violation += np.maximum(0.0, excess) / constraint_scale(constraint)
+    demand = np.asarray([material_demand(p, request) for p in parameters], dtype=float)
+    if request.objective.metric == "material_demand":
+        value = demand
+    else:
+        value = np.asarray(predicted[request.objective.metric][0], dtype=float)
+    score = objective.sign * (value - objective.reference) / objective.scale + objective.demand_weight * demand
+    score = np.minimum(score, INFEASIBLE_OFFSET - 1.0)
+    return np.where(violation > FEASIBILITY_TOLERANCE, INFEASIBLE_OFFSET + violation, score)
+
+
+def _lhs(dimension: int, size: int, seed: int) -> np.ndarray:
+    try:
+        engine = qmc.LatinHypercube(d=dimension, rng=np.random.default_rng(seed))
+    except TypeError:
+        engine = qmc.LatinHypercube(d=dimension, seed=seed)
+    return engine.random(size)
+
+
+@dataclass(frozen=True)
+class DayContext:
+    weight: float
+    values: dict[str, float]
+
+
+class SurrogateMetricModel:
+    """Aggregated surrogate metrics of candidate garments over in-domain sample days."""
+
+    def __init__(self, bundle: dict, evaluator: MaterialEvaluator, days: Sequence[DayContext]) -> None:
+        self.bundle = bundle
+        self.spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+        self.targets = list(bundle["targets"])
+        self.evaluator = evaluator
+        self.days = list(days)
+        self.prediction_rows = 0
+
+    def predict(self, points: np.ndarray) -> tuple[np.ndarray, dict[str, Triple]]:
+        points = np.atleast_2d(np.asarray(points, dtype=float))
+        size = len(points)
+        valid = np.zeros(size, dtype=bool)
+        rows: list[dict] = []
+        quantities: list[dict] = []
+        for i, x in enumerate(points):
+            material = self.evaluator.material_for(self.evaluator.parameters(x))
+            if material is None:
+                continue
+            valid[i] = True
+            k = len(rows)
+            rows.append({"material_index": k,
+                         **{n: variable_value(material, n) for n in self.spec.variable_names}})
+            quantities.append({"material_index": k, **material_quantities(material)})
+
+        out = {t: (np.full(size, np.nan), np.full(size, np.nan), np.full(size, np.nan))
+               for t in self.targets}
+        if not rows:
+            return valid, out
+        table = pd.DataFrame(rows)
+        quantity_table = pd.DataFrame(quantities)
+        accumulator = Accumulator(self.targets, len(rows))
+        for day in self.days:
+            frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+            accumulator.add(day.weight, predict_table(self.bundle, frame))
+        self.prediction_rows += len(rows) * len(self.days)
+        index = np.flatnonzero(valid)
+        for target, triple in accumulator.result().items():
+            for full, part in zip(out[target], triple):
+                full[index] = part
+        return valid, out
+
+
+@dataclass
+class ArchivePoint:
+    unit: np.ndarray
+    parameters: dict[str, float]
+    metrics: EvaluationMetrics
+    score: float
+    residual: np.ndarray
+
+
+class AssistedSearch:
+    def __init__(self, model: SurrogateMetricModel, spec: SurrogateAssistSpec,
+                 report: SurrogateSearchReport, *, monitor_threshold: float | None,
+                 tick: Tick | None = None) -> None:
+        self.model = model
+        self.spec = spec
+        self.report = report
+        self.monitor_threshold = monitor_threshold
+        self.tick = tick
+
+    @property
+    def planned_generations(self) -> int:
+        return self.spec.max_rounds + self.spec.polish_generations
+
+    def _corrected(self, units: np.ndarray, points: np.ndarray, archive: list[ArchivePoint],
+                   length: float) -> tuple[np.ndarray, dict[str, Triple]]:
+        valid, predicted = self.model.predict(points)
+        if not self.spec.residual_correction or not archive:
+            return valid, predicted
+        residual_units = np.vstack([a.unit for a in archive])
+        residuals = np.vstack([a.residual for a in archive])
+        shift = kernel_correction(units, residual_units, residuals, length=length)
+        return valid, {t: tuple(arr + shift[:, j] for arr in predicted[t])
+                       for j, t in enumerate(self.model.targets)}
+
+    def _score(self, valid: np.ndarray, predicted: dict[str, Triple], points: np.ndarray,
+               request: OptimizationCreate, objective: ObjectiveFunction,
+               evaluator: MaterialEvaluator) -> np.ndarray:
+        scores = np.full(len(points), INVALID_OBJECTIVE)
+        index = np.flatnonzero(valid)
+        if index.size:
+            subset = {t: tuple(a[index] for a in triple) for t, triple in predicted.items()}
+            parameters = [evaluator.parameters(points[i]) for i in index]
+            scores[index] = surrogate_scores(subset, request, objective, parameters, self.spec.ranking)
+        return scores
+
+    def _archive_point(self, evaluator, objective, lower, upper, parameters, metrics) -> ArchivePoint:
+        x = np.asarray(evaluator.vector(parameters), dtype=float)
+        _, predicted = self.model.predict(x[None, :])
+        residual = []
+        for target in self.model.targets:
+            value = getattr(metrics, target, None)
+            guess = float(predicted[target][0][0])
+            residual.append(0.0 if value is None or not math.isfinite(guess) else float(value) - guess)
+        return ArchivePoint(to_unit(x, lower, upper), dict(parameters), metrics,
+                            float(objective(metrics, parameters)), np.asarray(residual))
+
+    def _surrogate_de(self, evaluator, request, objective, lower, upper, low, high,
+                      archive, length, seed) -> tuple[np.ndarray, np.ndarray]:
+        logged_points: list[np.ndarray] = []
+        logged_scores: list[np.ndarray] = []
+
+        def score_units(units: np.ndarray) -> np.ndarray:
+            units = np.asarray(units, dtype=float)
+            if units.ndim == 1:
+                units = units[:, None]
+            unit_points = units.T
+            points = from_unit(unit_points, lower, upper)
+            valid, predicted = self._corrected(unit_points, points, archive, length)
+            scores = self._score(valid, predicted, points, request, objective, evaluator)
+            logged_points.append(unit_points.copy())
+            logged_scores.append(scores.copy())
+            if self.tick is not None:
+                self.tick()
+            return scores
+
+        differential_evolution(
+            score_units, bounds=list(zip(low, high)),
+            popsize=self.spec.surrogate_population_multiplier,
+            maxiter=self.spec.surrogate_generations,
+            rng=np.random.default_rng(seed), init="latinhypercube",
+            updating="deferred", vectorized=True, polish=False,
+            tol=0.0, atol=request.convergence_tolerance,
+        )
+        return np.vstack(logged_points), np.concatenate(logged_scores)
+
+    def run(self, evaluator: MaterialEvaluator, request: OptimizationCreate, *,
+            space: SearchSpace, objective: ObjectiveFunction,
+            on_generation: Callable[[GenerationRecord], None] | None = None,
+            ) -> tuple[DifferentialEvolutionOutcome, SurrogateSearchReport]:
+        assist = self.spec
+        report = self.report
+        lower, upper = space.lower, space.upper
+        dimension = len(space.names)
+        seed = request.seed or 0
+        history: list[GenerationRecord] = []
+
+        def emit(record: GenerationRecord) -> None:
+            record = record.model_copy(update={"generation": len(history) + 1})
+            history.append(record)
+            if on_generation is not None:
+                on_generation(record)
+
+        archive = [self._archive_point(evaluator, objective, lower, upper, p, m)
+                   for p, m in evaluator.cached_points()]
+        start = evaluator.evaluation_count
+        fallback = not archive
+        stop = "no_physics_start_point" if fallback else "max_rounds"
+        radius = assist.initial_radius
+        monitored, _ = map_metric(request)
+        monitored = monitored if monitored in self.model.targets else None
+        limit = None if monitored is None or self.monitor_threshold is None else (
+            self.monitor_threshold * assist.max_infill_error_factor
+        )
+        incumbent = 0 if fallback else min(range(len(archive)), key=lambda i: archive[i].score)
+        stall = unreliable = 0
+
+        for round_number in range(1, (0 if fallback else assist.max_rounds) + 1):
+            left = assist.physics_budget - (evaluator.evaluation_count - start)
+            if left <= 0:
+                stop = "physics_budget"
+                break
+            center = archive[incumbent].unit
+            low, high = trust_box(center, radius)
+            length = max(radius, assist.minimum_radius)
+            points, scores = self._surrogate_de(
+                evaluator, request, objective, lower, upper, low, high,
+                archive, length, seed + round_number,
+            )
+            chosen = select_infill(
+                points, scores, min(assist.infill_per_round, left),
+                min_distance=MIN_SEPARATION_FRACTION * radius,
+                exclude=np.vstack([p.unit for p in archive]),
+            )
+            if not chosen:
+                stop = "no_new_candidate"
+                break
+
+            chosen_units = points[chosen]
+            chosen_points = from_unit(chosen_units, lower, upper)
+            _, chosen_predicted = self._corrected(chosen_units, chosen_points, archive, length)
+            center_point = from_unit(center[None, :], lower, upper)
+            valid_center, predicted_center = self._corrected(
+                center[None, :], center_point, archive, length,
+            )
+            predicted_incumbent = float(self._score(
+                valid_center, predicted_center, center_point, request, objective, evaluator,
+            )[0])
+            predicted_best = float(scores[chosen[0]])
+            before = archive[incumbent].score
+
+            new_indices: list[int] = []
+            errors: list[float] = []
+            for j, x in enumerate(chosen_points):
+                metrics = evaluator.evaluate(x)
+                if metrics is None:
+                    continue
+                archive.append(self._archive_point(
+                    evaluator, objective, lower, upper, evaluator.parameters(x), metrics,
+                ))
+                new_indices.append(len(archive) - 1)
+                if monitored is not None:
+                    value = getattr(metrics, monitored)
+                    guess = float(chosen_predicted[monitored][0][j])
+                    if value is not None and math.isfinite(guess):
+                        errors.append(abs(float(value) - guess))
+
+            best_new = min(new_indices, key=lambda i: archive[i].score, default=None)
+            best_score = math.inf if best_new is None else archive[best_new].score
+            actual = before - best_score
+            gain = predicted_incumbent - predicted_best
+            ratio = None if gain <= IMPROVEMENT_TOLERANCE or not math.isfinite(actual) else actual / gain
+            improved = best_new is not None and best_score < before - IMPROVEMENT_TOLERANCE
+            on_edge = best_new is not None and (
+                float(np.max(np.abs(archive[best_new].unit - center))) >= (1.0 - EDGE_FRACTION) * radius
+            )
+            if improved:
+                incumbent, stall = best_new, 0
+            else:
+                stall += 1
+            round_radius = radius
+            radius = update_radius(radius, ratio, on_edge)
+            mae = float(np.mean(errors)) if errors else None
+            unreliable = unreliable + 1 if (
+                mae is not None and limit is not None and mae > limit
+            ) else 0
+
+            report.rounds.append(SurrogateRoundRecord(
+                round=round_number, radius=round(round_radius, 6),
+                surrogate_candidates=int(len(points)), infill_count=len(new_indices),
+                predicted_best_score=round(predicted_best, 6),
+                physics_best_score=None if best_new is None else round(best_score, 6),
+                incumbent_score=round(archive[incumbent].score, 6),
+                improvement_ratio=None if ratio is None else round(ratio, 4),
+                improved=improved, monitored_metric=monitored,
+                monitored_mae=None if mae is None else round(mae, 6),
+            ))
+            best = archive[incumbent]
+            emit(GenerationRecord(
+                generation=0, penalised_objective=best.score,
+                best_parameters=best.parameters,
+                best_metric_value=objective_value(best.metrics, best.parameters, request),
+                best_feasible=is_feasible(best.metrics, request),
+                evaluation_count=evaluator.evaluation_count,
+            ))
+
+            if unreliable >= UNRELIABLE_ROUNDS:
+                stop, fallback = "surrogate_unreliable", True
+                break
+            if radius < assist.minimum_radius:
+                stop = "trust_region_converged"
+                break
+            if stall >= assist.stall_rounds:
+                stop = "stalled"
+                break
+
+        report.assisted_physics_evaluations = evaluator.evaluation_count - start
+        report.final_radius = round(radius, 6)
+        report.stop_reason = stop
+
+        polish_start = evaluator.evaluation_count
+        if fallback:
+            report.strategy = "physics_fallback"
+            report.warnings.append(
+                f"surrogate-assisted search stopped ({stop}); continued with plain physics "
+                "differential evolution over the full search range"
+            )
+            run_differential_evolution(
+                evaluator, request, space=space, objective=objective, on_generation=emit,
+            )
+        elif assist.polish_generations > 0:
+            best = archive[incumbent]
+            low, high = trust_box(best.unit, max(radius, assist.minimum_radius))
+            sub = replace(space, lower=from_unit(low, lower, upper),
+                          upper=from_unit(high, lower, upper))
+            size = max(MIN_POPULATION, assist.polish_population_multiplier * dimension)
+            init = qmc.scale(_lhs(dimension, size, seed), sub.lower, sub.upper)
+            init[0] = np.clip(from_unit(best.unit, lower, upper), sub.lower, sub.upper)
+            run_differential_evolution(
+                evaluator, request, space=sub, objective=objective,
+                on_generation=emit, init=init, max_generations=assist.polish_generations,
+            )
+        report.polish_physics_evaluations = evaluator.evaluation_count - polish_start
+        report.surrogate_predictions = self.model.prediction_rows
+
+        best_parameters, best_score = min(
+            ((p, objective(m, p)) for p, m in evaluator.cached_points()),
+            key=lambda item: item[1],
+        )
+        outcome = DifferentialEvolutionOutcome(
+            x=np.asarray(evaluator.vector(best_parameters), dtype=float),
+            fun=float(best_score),
+            message=f"surrogate-assisted search ({report.strategy}): {stop}",
+            generations=len(history), history=history,
+        )
+        return outcome, report
+
+
+@dataclass
+class AssistBuild:
+    search: AssistedSearch | None
+    report: SurrogateSearchReport
+
+
+def physics_fallback_report(request: OptimizationCreate, reason: str, *,
+                            model_id: str | None = None,
+                            report: SurrogateSearchReport | None = None) -> SurrogateSearchReport:
+    report = report or SurrogateSearchReport(
+        strategy="physics_fallback", model_id=model_id,
+        physics_de_equivalent_evaluations=physics_de_budget(request),
+    )
+    report.strategy = "physics_fallback"
+    report.stop_reason = f"fallback: {reason}"[:300]
+    report.warnings.append(
+        f"surrogate-assisted search unavailable, ran physics differential evolution: {reason}"
+    )
+    return report
+
+
+def build_assisted_search(request: OptimizationCreate, evaluator: MaterialEvaluator,
+                          samples: Sequence[PreparedSample], bundle: dict, model_id: str,
+                          *, tick: Tick | None = None) -> AssistBuild:
+    spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+    assist = request.surrogate_assist
+    report = SurrogateSearchReport(
+        strategy="surrogate_assisted", model_id=model_id,
+        target_mode=bundle_target_mode(bundle), ranking=assist.ranking,
+        physics_de_equivalent_evaluations=physics_de_budget(request),
+    )
+    anchored = is_anchored(bundle)
+    anchor = anchor_material(spec) if anchored else None
+    days: list[DayContext] = []
+    total = inside = 0.0
+    for sample in samples:
+        values = weather_features(sample.interpolator, spec.duration_minutes)
+        if anchored:
+            values.update(anchor_context_values(sample, spec, bundle, anchor))
+            report.anchor_simulations += 1
+        total += sample.weight_days
+        if tick is not None:
+            tick()
+        if sample_domain_violations(bundle, values):
+            report.out_of_domain_samples += 1
+            continue
+        report.in_domain_samples += 1
+        inside += sample.weight_days
+        days.append(DayContext(float(sample.weight_days), values))
+
+    share = inside / total if total > 0 else 0.0
+    report.in_domain_weight_share = round(share, 4)
+    if not days or share < assist.minimum_in_domain_share - SHARE_TOLERANCE:
+        reason = (f"in-domain weight share {share:.2f} is below "
+                  f"{assist.minimum_in_domain_share:g} (box + context distance, ADR 0016)")
+        return AssistBuild(None, physics_fallback_report(request, reason, model_id=model_id, report=report))
+    if report.out_of_domain_samples:
+        report.warnings.append(
+            f"{report.out_of_domain_samples} sample day(s) outside the surrogate domain are ignored by "
+            "the surrogate score"
+        )
+
+    thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
+    monitored, _ = map_metric(request)
+    model = SurrogateMetricModel(bundle, evaluator, days)
+    search = AssistedSearch(
+        model, assist, report, monitor_threshold=thresholds.get(monitored), tick=tick,
+    )
+    return AssistBuild(search, report)
+
 ```
 
 ### File: `backend/app/services/optimization/variables.py`
@@ -8163,8 +8774,12 @@ def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[s
         issues.append("control_material differs from the model context")
     if _physical(model_spec.base_material) != _physical(request.base_material):
         issues.append("base_material differs from the model context")
-    if (model_spec.environment_assumptions.model_dump(mode="json")
-            != request.environment_assumptions.model_dump(mode="json")):
+    model_source = model_spec.environment_assumptions.weather_source
+    request_source = request.environment_assumptions.weather_source
+    if model_source != request_source:  # Stage 22 (ADR 0022): named explicitly
+        issues.append(f"weather_source: model {model_source} vs request {request_source}")
+    if (model_spec.environment_assumptions.model_dump(mode="json", exclude={"weather_source"})
+            != request.environment_assumptions.model_dump(mode="json", exclude={"weather_source"})):
         issues.append("environment_assumptions differ from the model context")
 
     model_vars = {v.name: v for v in model_spec.variables}
@@ -10251,7 +10866,11 @@ def compare_with_batch(
             physics_spread=spread, rank_gated=rank_gated))
 
     gated = [m for m in metrics if m.limit is not None]
-    overall = None if any(m.count == 0 for m in gated) else all(bool(m.passed) for m in gated)
+    finished = batch_status in ("completed", "partial_completed")
+    overall = (
+        None if not finished or any(m.count == 0 for m in gated)
+        else all(bool(m.passed) for m in gated)
+    )
     warnings: list[str] = []
     if batch_status not in ("completed", "partial_completed"):
         warnings.append(f"verification batch is {batch_status}; comparison is provisional")
@@ -10959,7 +11578,7 @@ from app.schemas.surrogate import (
     TargetPrediction,
 )
 from app.schemas.weather import WeatherTimeSeries
-from app.services.environment_model import required_weather_variables
+from app.services.environment_model import weather_request_options
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
 from app.services.surrogate.generation import anchor_context_values
@@ -11278,7 +11897,7 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         city=city,
         start_time_local=datetime.combine(request.sample_date, time(spec.local_start_hour)),
         duration_minutes=spec.duration_minutes,
-        extra_variables=required_weather_variables(spec.environment_assumptions),
+        **weather_request_options(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
     response = await anyio.to_thread.run_sync(lambda: predict_from_weather(
@@ -13558,7 +14177,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.core.cities import CityConfig
+from app.core.cities import CITIES, CityConfig
 from app.schemas.weather import (
     CityResponse,
     WeatherPoint,
@@ -13572,9 +14191,9 @@ from uuid import uuid4
 
 from redis.asyncio import Redis
 
-from redis.exceptions import RedisError  # add near the redis import
+from redis.exceptions import RedisError
 
-from app.core.config import BACKEND_DIRECTORY, settings   # 合併原本的 settings import
+from app.core.config import BACKEND_DIRECTORY, settings
 
 from app.services.weather_quality import (
     DEFAULT_STEP_SECONDS,
@@ -13583,6 +14202,8 @@ from app.services.weather_quality import (
     normalize_timeline,
     payload_sha256,
 )
+from app.services.weather_catalog import record_catalog_entry
+from app.services.weather_sources import DEFAULT_WEATHER_SOURCE, get_provider
 
 OPEN_METEO_ARCHIVE_URL = (
     "https://archive-api.open-meteo.com/v1/archive"
@@ -13619,6 +14240,7 @@ def city_to_response(
         elevation_m=city.elevation_m,
         timezone=city.timezone,
         climate_type=city.climate_type,
+        custom=city.id not in CITIES,
     )
 
 
@@ -13639,7 +14261,7 @@ def normalize_local_datetime(
 def validate_archive_date(
     end_time: datetime,
 ) -> None:
-    # ERA5 通常約有五天延遲。
+    # ERA5 historical archive typically lags by ~5 days.
     latest_safe_date = (
         datetime.now(timezone.utc).date()
         - timedelta(days=5)
@@ -13747,6 +14369,21 @@ def build_weather_lock_name(
 async def request_open_meteo(
     params: dict[str, str | float],
 ) -> tuple[dict, bool]:
+    # The global name is resolved at call time so tests can patch the downloader.
+    return await request_cached_payload(
+        params, lambda p: download_open_meteo_payload(p)
+    )
+
+
+async def request_cached_payload(
+    params: dict[str, str | float],
+    downloader,
+) -> tuple[dict, bool]:
+    """Disk cache + Redis lock shared by every weather source (Stage 22).
+
+    ``params`` is the cache key material; non-default providers include a
+    ``provider`` entry so their keys never collide with Open-Meteo keys.
+    """
     cache_path = build_cache_path(
         params
     )
@@ -13800,7 +14437,7 @@ async def request_open_meteo(
         if cached_payload is not None:
             return cached_payload, True
 
-        payload = await download_open_meteo_payload(
+        payload = await downloader(
             params
         )
 
@@ -13818,7 +14455,7 @@ async def request_open_meteo(
         cached_payload = read_cached_payload(cache_path)
         if cached_payload is not None:
             return cached_payload, True
-        payload = await download_open_meteo_payload(params)
+        payload = await downloader(params)
         write_cached_payload_atomic(cache_path, payload)
         return payload, False
 
@@ -13957,8 +14594,8 @@ def parse_weather_points(
     points: list[WeatherPoint] = []
 
     for index, timestamp_text in enumerate(times):
-        # Open-Meteo 在指定 timezone 時返回當地時間，
-        # 字符串本身通常不附帶 UTC offset。
+        # Open-Meteo returns local timestamps without an embedded UTC offset
+        # when a timezone parameter is requested.
         timestamp = datetime.fromisoformat(timestamp_text).replace(tzinfo=tz)
 
         points.append(
@@ -14026,17 +14663,22 @@ async def get_historical_weather(
     start_time_local: datetime,
     duration_minutes: int,
     extra_variables: tuple[str, ...] = (),
+    source: str | None = None,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
         ZoneInfo(city.timezone)
     )
+    # ``source`` is forwarded only when set so patched range functions with the
+    # Stage 21 signature keep working.
+    source_kwargs = {} if source in (None, DEFAULT_WEATHER_SOURCE) else {"source": source}
     return await get_historical_weather_range(
         city=city,
         start_time_local=start_time,
         end_time_local=end_time,
         padding_hours=1,
         extra_variables=extra_variables,
+        **source_kwargs,
     )
 
 async def get_historical_weather_range(
@@ -14047,9 +14689,12 @@ async def get_historical_weather_range(
     padding_hours: int = 1,
     require_window_coverage: bool = True,
     extra_variables: tuple[str, ...] = (),
+    source: str | None = None,
 ) -> WeatherTimeSeries:
-    """Fetch, normalise and validate an ERA5 series for a local time range.
+    """Fetch, normalise and validate an hourly series for a local time range.
 
+    ``source`` selects the public data source (ADR 0022); None means ERA5 via
+    Open-Meteo, whose request parameters and cache keys are those of Stage 21.
     ``require_window_coverage=True`` (default) rejects any response that does
     not fully bracket ``[start, end]`` or that has a gap inside it. Callers
     that prefetch a long range and slice it later (monthly analysis) pass
@@ -14070,21 +14715,24 @@ async def get_historical_weather_range(
             "end_time_local must be after start_time_local"
         )
 
-    validate_archive_date(end_time)
+    provider = get_provider(source)
+    is_default_source = provider.descriptor.id == DEFAULT_WEATHER_SOURCE
+    label = provider.descriptor.short_label
+    extra_variables = tuple(extra_variables)
+
+    provider.validate_window(start_time, end_time)
 
     query_start = start_time - timedelta(hours=padding_hours)
     query_end = end_time + timedelta(hours=padding_hours)
 
-    params = build_request_params(
-        city=city,
-        start_date=query_start.date(),
-        end_date=query_end.date(),
-        extra_variables=extra_variables,
-    )
-    
-    payload, from_cache = await request_open_meteo(params)
+    params = provider.build_params(city, query_start, query_end, extra_variables)
 
-    raw_points = parse_weather_points(payload, city)
+    if is_default_source:
+        payload, from_cache = await request_open_meteo(params)
+    else:
+        payload, from_cache = await request_cached_payload(params, provider.download)
+
+    raw_points = provider.parse(payload, city)
 
     cleaned_points, quality = normalize_timeline(
         raw_points,
@@ -14097,7 +14745,7 @@ async def get_historical_weather_range(
             window_start=start_time,
             window_end=end_time,
             step_seconds=quality.expected_step_seconds,
-            label=f"Open-Meteo weather for {city.name}",
+            label=f"{label} weather for {city.name}",
         )
 
     selected_points = [
@@ -14108,34 +14756,41 @@ async def get_historical_weather_range(
 
     if not require_window_coverage and len(selected_points) < 2:
         raise WeatherInsufficientCoverageError(
-            f"Open-Meteo returned fewer than two weather points for "
+            f"{label} returned fewer than two weather points for "
             f"{city.name} between {query_start.isoformat()} and "
             f"{query_end.isoformat()}"
         )
+
+    digest = payload_sha256(payload)
+    _record_catalog(
+        params=params, city=city, source_id=provider.descriptor.id,
+        points=cleaned_points, quality=quality, digest=digest,
+        from_cache=from_cache, extra_variables=extra_variables,
+    )
 
     return WeatherTimeSeries(
         city=city_to_response(city),
         requested_start_time=start_time,
         requested_end_time=end_time,
         points=selected_points,
-        source=WeatherSourceMetadata(
-            provider="Open-Meteo",
-            dataset="Historical Weather API",
-            model="ERA5",
-            latitude=float(payload.get("latitude", city.latitude)),
-            longitude=float(payload.get("longitude", city.longitude)),
-            elevation_m=float(payload.get("elevation", city.elevation_m)),
-            timezone=payload.get("timezone", city.timezone),
-            downloaded_at=datetime.now(timezone.utc),
-            from_cache=from_cache,
-            attribution=(
-                "Weather data by Open-Meteo.com; "
-                "underlying reanalysis: ERA5."
-            ),
-            payload_sha256=payload_sha256(payload),
-            quality=quality,
+        source=provider.source_metadata(
+            payload, city, from_cache=from_cache, payload_sha256=digest,
+            quality=quality, extra_variables=extra_variables,
         ),
     )
+
+
+def _record_catalog(*, params, city, source_id, points, quality, digest, from_cache,
+                    extra_variables) -> None:
+    """Best effort: the catalog must never fail a weather request (ADR 0022)."""
+    try:
+        record_catalog_entry(
+            build_cache_path(params), source_id=source_id, city_id=city.id, params=params,
+            points=points, quality=quality, payload_digest=digest,
+            from_cache=from_cache, extra_variables=extra_variables,
+        )
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not record weather catalog entry", exc_info=True)
 
 def slice_weather_time_series(
     *,
@@ -14214,6 +14869,359 @@ async def download_open_meteo_payload(
         )
 
     return response.json()
+```
+
+### File: `backend/app/services/weather_catalog.py`
+```python
+"""Weather cache catalog (Stage 22, ADR 0022).
+
+Every cached payload ``<digest>.json`` may have a sidecar ``<digest>.meta.json``
+describing what it contains (source, site, dates, variables, quality). The
+sidecar is written by the process that holds the payload, never shared between
+writers, and replaced atomically, so no database table or lock is needed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Iterable, Sequence
+from datetime import date, datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from app.schemas.weather import WeatherPoint, WeatherQualityReport
+
+CATALOG_FORMAT = 1
+SIDECAR_SUFFIX = ".meta.json"
+DEFAULT_SOURCE_ID = "open_meteo_era5"
+
+
+def sidecar_path(cache_path: Path) -> Path:
+    return cache_path.with_name(f"{cache_path.stem}{SIDECAR_SUFFIX}")
+
+
+def _iso_date(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value)
+    if len(text) == 8 and text.isdigit():  # NASA POWER YYYYMMDD
+        return date(int(text[:4]), int(text[4:6]), int(text[6:])).isoformat()
+    return text
+
+
+def params_dates(params: dict) -> tuple[str | None, str | None]:
+    """(start, end) ISO dates of the request, for either provider's parameter names."""
+    return (_iso_date(params.get("start_date", params.get("start"))),
+            _iso_date(params.get("end_date", params.get("end"))))
+
+
+def _write_atomic(path: Path, payload: dict) -> None:
+    temporary = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def record_catalog_entry(
+    cache_path: Path,
+    *,
+    source_id: str,
+    city_id: str,
+    params: dict,
+    points: Sequence[WeatherPoint],
+    quality: WeatherQualityReport,
+    payload_digest: str,
+    from_cache: bool,
+    extra_variables: Iterable[str],
+) -> dict | None:
+    """Write the sidecar after a download. Cache hits never write (older files are
+    indexed by scripts/backfill_weather_catalog.py), so reading a cache has no side effects."""
+    if not cache_path.exists():
+        return None
+    side = sidecar_path(cache_path)
+    if from_cache:
+        return None
+    start, end = params_dates(params)
+    entry = {
+        "catalog_format": CATALOG_FORMAT,
+        "cache_file": cache_path.name,
+        "source": source_id,
+        "city_id": city_id,
+        "start_date": start,
+        "end_date": end,
+        "variables": sorted(set(extra_variables)),
+        "payload_sha256": payload_digest,
+        "point_count": len(points),
+        "gap_count": len(quality.gaps),
+        "missing_steps": sum(gap.missing_steps for gap in quality.gaps),
+        "first_timestamp": None if quality.first_timestamp is None else quality.first_timestamp.isoformat(),
+        "last_timestamp": None if quality.last_timestamp is None else quality.last_timestamp.isoformat(),
+        "byte_size": cache_path.stat().st_size,
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _write_atomic(side, entry)
+    return entry
+
+
+def _is_payload(path: Path) -> bool:
+    return path.suffix == ".json" and not path.name.endswith(SIDECAR_SUFFIX)
+
+
+def list_catalog(
+    directory: Path,
+    *,
+    city_id: str | None = None,
+    source: str | None = None,
+) -> tuple[list[dict], int]:
+    """Entries matching the filters and the number of payloads without a sidecar."""
+    if not directory.exists():
+        return [], 0
+    entries: list[dict] = []
+    indexed: set[str] = set()
+    for side in directory.glob(f"*{SIDECAR_SUFFIX}"):
+        try:
+            entry = json.loads(side.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        indexed.add(str(entry.get("cache_file")))
+        if not (directory / str(entry.get("cache_file"))).exists():
+            continue  # payload removed by hand; ignore the stale sidecar
+        if city_id and entry.get("city_id") != city_id:
+            continue
+        if source and entry.get("source", DEFAULT_SOURCE_ID) != source:
+            continue
+        entries.append(entry)
+    unindexed = sum(1 for path in directory.glob("*.json") if _is_payload(path) and path.name not in indexed)
+    entries.sort(key=lambda e: (str(e.get("city_id")), str(e.get("source")), str(e.get("start_date"))))
+    return entries, unindexed
+
+```
+
+### File: `backend/app/services/weather_comparison.py`
+```python
+"""Agreement between two weather sources; sky-longwave diagnostic (Stage 22, ADR 0022).
+
+The comparison is descriptive: it quantifies how much the boundary conditions
+depend on the chosen reanalysis, and how far each configured sky-temperature
+rule is from the downwelling longwave reported by NASA POWER (CERES). Neither
+result changes the physics.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from collections.abc import Sequence
+from datetime import datetime, time, timedelta, timezone
+
+from app.core.cities import CityConfig
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE
+from app.schemas.weather import WeatherPoint, WeatherTimeSeries
+from app.schemas.weather_comparison import (
+    LagCorrelation, SkyLongwaveCheck, VariableAgreement, WeatherComparisonCreate,
+    WeatherComparisonResponse,
+)
+from app.services.environment_model import sky_temperature_c
+from app.services.model_parameters import get_parameter_value
+from app.services.weather import city_to_response, get_historical_weather_range
+from app.services.weather_quality import WeatherDataError
+
+KELVIN_OFFSET = 273.15
+STEFAN_BOLTZMANN = get_parameter_value("stefan_boltzmann_constant")
+COMPARED_VARIABLES: tuple[tuple[str, str], ...] = (
+    ("air_temperature_c", "C"),
+    ("relative_humidity_percent", "%"),
+    ("wind_speed_m_s", "m/s"),
+    ("ghi_w_m2", "W/m2"),
+    ("dni_w_m2", "W/m2"),
+    ("diffuse_radiation_w_m2", "W/m2"),
+    ("cloud_cover_percent", "%"),
+    ("soil_temperature_c", "C"),
+)
+EXTRA_VARIABLES = ("cloud_cover", "soil_temperature_0_to_7cm")
+SKY_METHODS = ("humidity_offset", "fixed_offset", "swinbank", "brutsaert_cloud")
+MAX_LAG_HOURS = 3
+ROUND = 4
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(float(value), ROUND)
+
+
+def pearson(a: Sequence[float], b: Sequence[float]) -> float | None:
+    n = len(a)
+    if n < 3:
+        return None
+    mean_a, mean_b = sum(a) / n, sum(b) / n
+    cov = sum((x - mean_a) * (y - mean_b) for x, y in zip(a, b))
+    var_a = sum((x - mean_a) ** 2 for x in a)
+    var_b = sum((y - mean_b) ** 2 for y in b)
+    if var_a <= 0.0 or var_b <= 0.0:
+        return None
+    return cov / math.sqrt(var_a * var_b)
+
+
+def agreement(name: str, unit: str, a: Sequence[float], b: Sequence[float],
+              note: str | None = None) -> VariableAgreement:
+    n = len(a)
+    if n == 0:
+        return VariableAgreement(variable=name, unit=unit, n=0, note=note or "no common values")
+    diffs = [y - x for x, y in zip(a, b)]
+    return VariableAgreement(
+        variable=name, unit=unit, n=n,
+        mean_a=_round(sum(a) / n), mean_b=_round(sum(b) / n),
+        bias_b_minus_a=_round(sum(diffs) / n),
+        mae=_round(sum(abs(d) for d in diffs) / n),
+        rmse=_round(math.sqrt(sum(d * d for d in diffs) / n)),
+        pearson_r=_round(pearson(a, b)),
+        note=note,
+    )
+
+
+def _index(series: WeatherTimeSeries, start: datetime, end: datetime) -> dict[datetime, WeatherPoint]:
+    return {p.timestamp.astimezone(timezone.utc): p for p in series.points
+            if start <= p.timestamp.astimezone(timezone.utc) <= end}
+
+
+def ghi_lag_correlations(a: dict[datetime, WeatherPoint], b: dict[datetime, WeatherPoint],
+                         max_lag: int = MAX_LAG_HOURS) -> list[LagCorrelation]:
+    """r(GHI_a(t), GHI_b(t + lag)). The best lag is 0 h when both sources use the
+    same time convention (acceptance Z3)."""
+    rows = []
+    for lag in range(-max_lag, max_lag + 1):
+        shift = timedelta(hours=lag)
+        pairs = [(pa.ghi_w_m2, b[t + shift].ghi_w_m2) for t, pa in a.items() if t + shift in b]
+        xs, ys = [x for x, _ in pairs], [y for _, y in pairs]
+        rows.append(LagCorrelation(lag_hours=lag, n=len(pairs), pearson_r=_round(pearson(xs, ys))))
+    return rows
+
+
+def best_lag(rows: Sequence[LagCorrelation]) -> int | None:
+    scored = [r for r in rows if r.pearson_r is not None]
+    if not scored:
+        return None
+    return max(scored, key=lambda r: (r.pearson_r, -abs(r.lag_hours))).lag_hours
+
+
+def model_longwave_w_m2(point: WeatherPoint, assumptions) -> float:
+    sky = sky_temperature_c(point.air_temperature_c, point.relative_humidity_percent,
+                            point.cloud_cover_percent, assumptions)
+    return STEFAN_BOLTZMANN * (sky + KELVIN_OFFSET) ** 4
+
+
+def sky_longwave_checks(source_id: str, points: dict[datetime, WeatherPoint],
+                        reference: dict[datetime, float], base_assumptions) -> list[SkyLongwaveCheck]:
+    checks = []
+    for method in SKY_METHODS:
+        assumptions = base_assumptions.model_copy(update={"sky_temperature_method": method})
+        model, observed = [], []
+        for t, point in points.items():
+            if t not in reference:
+                continue
+            try:
+                model.append(model_longwave_w_m2(point, assumptions))
+            except WeatherDataError:
+                continue  # e.g. brutsaert_cloud without cloud cover at this hour
+            observed.append(reference[t])
+        n = len(model)
+        if n == 0:
+            checks.append(SkyLongwaveCheck(source=source_id, sky_method=method, n=0))
+            continue
+        diffs = [m - o for m, o in zip(model, observed)]
+        checks.append(SkyLongwaveCheck(
+            source=source_id, sky_method=method, n=n,
+            mean_model_w_m2=_round(sum(model) / n), mean_reference_w_m2=_round(sum(observed) / n),
+            bias_w_m2=_round(sum(diffs) / n),
+            rmse_w_m2=_round(math.sqrt(sum(d * d for d in diffs) / n)),
+            pearson_r=_round(pearson(model, observed)),
+        ))
+    return checks
+
+
+def window_bounds(request: WeatherComparisonCreate, city: CityConfig) -> tuple[datetime, datetime]:
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo(city.timezone)
+    start = datetime.combine(request.start_date, time(0), tzinfo=tz)
+    end = datetime.combine(request.end_date + timedelta(days=1), time(0), tzinfo=tz)
+    return start, end
+
+
+def build_comparison(request: WeatherComparisonCreate, city: CityConfig,
+                     series: dict[str, WeatherTimeSeries]) -> WeatherComparisonResponse:
+    source_a, source_b = request.sources
+    start, end = window_bounds(request, city)
+    start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    a = _index(series[source_a], start_utc, end_utc)
+    b = _index(series[source_b], start_utc, end_utc)
+    common = sorted(set(a) & set(b))
+    warnings: list[str] = []
+    substitutions = {s: list(series[s].source.substitutions) for s in request.sources}
+
+    variables = []
+    for name, unit in COMPARED_VARIABLES:
+        pairs = [(getattr(a[t], name), getattr(b[t], name)) for t in common]
+        pairs = [(x, y) for x, y in pairs if x is not None and y is not None]
+        note = None
+        if name == "soil_temperature_c" and any(substitutions.values()):
+            note = "not like-for-like: " + "; ".join(s for subs in substitutions.values() for s in subs)
+        variables.append(agreement(name, unit, [x for x, _ in pairs], [y for _, y in pairs], note))
+
+    lags = ghi_lag_correlations(a, b)
+    lag = best_lag(lags)
+    if lag not in (0, None):
+        warnings.append(
+            f"GHI agrees best at a {lag:+d} h lag: the time conventions of the two sources "
+            "are not aligned (check PERIOD_STAMP_SHIFT, ADR 0022)"
+        )
+
+    reference_source = next(
+        (s for s in request.sources
+         if any(p.longwave_down_w_m2 is not None for p in series[s].points)), None,
+    )
+    checks: list[SkyLongwaveCheck] = []
+    if reference_source is None:
+        warnings.append("neither source reports downwelling longwave; sky diagnostic skipped")
+    else:
+        indexed = a if reference_source == source_a else b
+        reference = {t: p.longwave_down_w_m2 for t, p in indexed.items()
+                     if p.longwave_down_w_m2 is not None}
+        for source_id, points in ((source_a, a), (source_b, b)):
+            checks.extend(sky_longwave_checks(source_id, points, reference,
+                                              request.environment_assumptions))
+    if len(common) < 24:
+        warnings.append(f"only {len(common)} common hours; statistics are not meaningful")
+
+    return WeatherComparisonResponse(
+        city=city_to_response(city),
+        start_date=request.start_date,
+        end_date=request.end_date,
+        sources=list(request.sources),
+        aligned_hours=len(common),
+        variables=variables,
+        ghi_lag=lags,
+        ghi_best_lag_hours=lag,
+        reference_longwave_source=reference_source,
+        sky_longwave=checks,
+        payload_sha256={s: series[s].source.payload_sha256 for s in request.sources},
+        substitutions=substitutions,
+        warnings=warnings,
+    )
+
+
+async def compare_weather_sources(request: WeatherComparisonCreate,
+                                  city: CityConfig) -> WeatherComparisonResponse:
+    start, end = window_bounds(request, city)
+
+    async def fetch(source_id: str) -> WeatherTimeSeries:
+        source_kwargs = {} if source_id == DEFAULT_WEATHER_SOURCE else {"source": source_id}
+        return await get_historical_weather_range(
+            city=city, start_time_local=start, end_time_local=end, padding_hours=0,
+            require_window_coverage=False, extra_variables=EXTRA_VARIABLES, **source_kwargs,
+        )
+
+    results = await asyncio.gather(*(fetch(s) for s in request.sources))
+    return build_comparison(request, city, dict(zip(request.sources, results)))
+
 ```
 
 ### File: `backend/app/services/weather_interpolation.py`
@@ -14402,6 +15410,88 @@ class WeatherInterpolator:
             soil_temperature_c=self._interpolate_optional(self.soil_values, elapsed_seconds),
             assumptions=self.assumptions,
         )
+```
+
+### File: `backend/app/services/weather_prefetch.py`
+```python
+"""On-demand and scheduled weather prefetch (Stage 22, ADR 0022).
+
+A prefetch warms exactly the cache entries that global batches, optimizations
+and surrogate datasets request: one call per (site, month) with the monthly
+window ``[month start, next month start + start hour + duration]`` and the
+optional variables of the chosen environment preset.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from datetime import date, datetime, timedelta
+
+from app.core.cities import get_city
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, preset_assumptions
+from app.schemas.weather_pipeline import WeatherPrefetchCreate, WeatherPrefetchItem
+from app.services.climate_adaptation import get_next_month_start
+from app.services.environment_model import required_weather_variables
+from app.services.weather import get_historical_weather_range
+from app.services.weather_quality import WeatherDataError
+
+
+def monthly_prefetch_window(year: int, month: int, local_start_hour: int,
+                            duration_minutes: int) -> tuple[datetime, datetime]:
+    """Same window as optimization.evaluator and climate_adaptation (cache-key parity)."""
+    start = datetime(year, month, 1)
+    end = get_next_month_start(year=year, month=month) + timedelta(
+        hours=local_start_hour, minutes=duration_minutes,
+    )
+    return start, end
+
+
+def prefetch_plan(request: WeatherPrefetchCreate) -> list[tuple[str, int, int]]:
+    for city_id in request.city_ids:
+        get_city(city_id)  # fail fast on unknown sites
+    return [(city_id, year, month) for city_id in request.city_ids for year, month in request.months]
+
+
+async def prefetch_month(*, city_id: str, source: str, year: int, month: int,
+                         extra_variables: tuple[str, ...], local_start_hour: int = 12,
+                         duration_minutes: int = 120) -> WeatherPrefetchItem:
+    start, end = monthly_prefetch_window(year, month, local_start_hour, duration_minutes)
+    source_kwargs = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+    try:
+        series = await get_historical_weather_range(
+            city=get_city(city_id), start_time_local=start, end_time_local=end, padding_hours=1,
+            require_window_coverage=False, extra_variables=extra_variables, **source_kwargs,
+        )
+    except (WeatherDataError, ValueError, RuntimeError) as error:
+        return WeatherPrefetchItem(city_id=city_id, source=source, year=year, month=month,
+                                   status="failed", error=str(error)[:500])
+    quality = series.source.quality
+    return WeatherPrefetchItem(
+        city_id=city_id, source=source, year=year, month=month,
+        status="cached" if series.source.from_cache else "downloaded",
+        point_count=len(series.points),
+        gap_count=0 if quality is None else len(quality.gaps),
+        payload_sha256=series.source.payload_sha256,
+    )
+
+
+def preset_extra_variables(request: WeatherPrefetchCreate) -> tuple[str, ...]:
+    return required_weather_variables(preset_assumptions(request.environment_preset))
+
+
+def summarize(items: list[WeatherPrefetchItem]) -> dict:
+    counts = Counter(item.status for item in items)
+    return {"total": len(items), **{k: counts.get(k, 0) for k in ("downloaded", "cached", "failed")}}
+
+
+def latest_complete_month(today: date, latency_days: int) -> tuple[int, int]:
+    """Latest month whose prefetch window (which ends on the 1st of the next month)
+    is older than the source latency."""
+    cutoff = today - timedelta(days=latency_days + 1)
+    first_of_cutoff_month = cutoff.replace(day=1)
+    previous = first_of_cutoff_month - timedelta(days=1)
+    return previous.year, previous.month
+
 ```
 
 ### File: `backend/app/services/weather_quality.py`
@@ -14718,7 +15808,7 @@ from app.services.weather import (
 
 from app.services.model_parameters import build_model_metadata
 
-from app.services.environment_model import required_weather_variables
+from app.services.environment_model import weather_request_options
 
 MODEL_NAME = "Weather-driven transient two-node prototype"
 
@@ -14813,7 +15903,7 @@ async def execute_weather_simulation(
         city=city,
         start_time_local=request.start_time_local,
         duration_minutes=request.duration_minutes,
-        extra_variables=required_weather_variables(request.environment_assumptions),
+        **weather_request_options(request.environment_assumptions),
     )
 
     return execute_weather_simulation_with_weather(
@@ -14822,5 +15912,519 @@ async def execute_weather_simulation(
         city_name=city.name,
         progress_callback=progress_callback,
     )
+```
+
+### File: `backend/app/services/weather_sources/__init__.py`
+```python
+"""Registry of public weather sources (Stage 22, ADR 0022)."""
+
+from __future__ import annotations
+
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WEATHER_SOURCE_IDS
+from app.services.weather_sources.base import WeatherProvider, WeatherSourceDescriptor
+from app.services.weather_sources.nasa_power import NasaPowerProvider
+from app.services.weather_sources.open_meteo import OpenMeteoEra5Provider
+
+_PROVIDERS: dict[str, WeatherProvider] = {
+    "open_meteo_era5": OpenMeteoEra5Provider(),
+    "nasa_power": NasaPowerProvider(),
+}
+assert tuple(_PROVIDERS) == WEATHER_SOURCE_IDS, "registry and WeatherSourceId must agree"
+
+
+def get_provider(source_id: str | None) -> WeatherProvider:
+    key = source_id or DEFAULT_WEATHER_SOURCE
+    try:
+        return _PROVIDERS[key]
+    except KeyError as error:
+        raise ValueError(
+            f"Unknown weather source '{source_id}'. Known: {sorted(_PROVIDERS)}"
+        ) from error
+
+
+def list_descriptors() -> list[WeatherSourceDescriptor]:
+    return [provider.descriptor for provider in _PROVIDERS.values()]
+
+
+__all__ = ["DEFAULT_WEATHER_SOURCE", "get_provider", "list_descriptors"]
+
+```
+
+### File: `backend/app/services/weather_sources/base.py`
+```python
+"""Weather source abstraction (Stage 22, ADR 0022).
+
+A provider turns (site, local time window, logical extra variables) into a
+cacheable request, downloads it, and parses it into ``WeatherPoint`` objects
+whose timestamps are aware datetimes and whose hourly radiation values mean
+"average over the preceding hour" (the Open-Meteo convention the engine was
+built on). Normalisation, gap checks and window coverage stay in
+``weather_quality`` and are shared by every provider.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from typing import Protocol
+
+from app.core.cities import CityConfig
+from app.schemas.weather import WeatherPoint, WeatherQualityReport, WeatherSourceMetadata
+
+
+@dataclass(frozen=True)
+class WeatherSourceDescriptor:
+    id: str
+    label: str
+    short_label: str
+    provider: str
+    dataset: str
+    model: str
+    attribution: str
+    first_date: date | None
+    latency_days: int
+    native_resolution: str
+    time_convention: str
+    provides_longwave: bool
+    notes: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict:
+        payload = asdict(self)
+        payload["first_date"] = None if self.first_date is None else self.first_date.isoformat()
+        payload["notes"] = list(self.notes)
+        return payload
+
+
+class WeatherProvider(Protocol):
+    descriptor: WeatherSourceDescriptor
+
+    def validate_window(self, start_local: datetime, end_local: datetime) -> None:
+        """Raise ValueError when the source cannot serve the window."""
+
+    def build_params(
+        self, city: CityConfig, query_start: datetime, query_end: datetime,
+        extra_variables: tuple[str, ...],
+    ) -> dict[str, str | float]:
+        """Cache key material. Must be JSON-serialisable and deterministic."""
+
+    async def download(self, params: dict[str, str | float]) -> dict:
+        """Fetch the raw payload. Raise RuntimeError on upstream failures."""
+
+    def parse(self, payload: dict, city: CityConfig) -> list[WeatherPoint]:
+        """Raw payload -> aware, provider-normalised points (may contain gaps)."""
+
+    def source_metadata(
+        self, payload: dict, city: CityConfig, *, from_cache: bool,
+        payload_sha256: str, quality: WeatherQualityReport,
+        extra_variables: tuple[str, ...],
+    ) -> WeatherSourceMetadata:
+        """Provenance block written into every WeatherTimeSeries."""
+
+```
+
+### File: `backend/app/services/weather_sources/nasa_power.py`
+```python
+"""NASA POWER hourly point API (Stage 22, ADR 0022).
+
+Meteorology comes from MERRA-2 and all-sky radiation from CERES SYN1deg, on a
+coarser grid than ERA5 (about 0.5 x 0.625 deg). Conventions applied here:
+
+* Requests use ``time-standard=UTC``; keys are ``YYYYMMDDHH`` UTC strings.
+* A value is treated as the mean over the hour that STARTS at its key and is
+  re-stamped at the period END (``PERIOD_STAMP_SHIFT``) so that, as with
+  Open-Meteo, a point means "mean over the preceding hour". Acceptance Z3
+  (GHI cross-correlation lag against ERA5) verifies this choice.
+* ``header.fill_value`` (normally -999) marks missing data. A missing core
+  variable drops the point, which the shared gap check then reports; a missing
+  optional variable becomes None (WEATHER_MISSING_VARIABLE when required).
+* POWER has no 0-7 cm soil layer. ``soil_temperature_0_to_7cm`` is served by
+  ``TS`` (earth skin temperature) and recorded as a substitution.
+* ``ALLSKY_SFC_LW_DWN`` is always requested as a diagnostic of the sky models;
+  the physics never reads it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from datetime import date, datetime, timedelta
+from datetime import timezone as dt_timezone
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from app.core.cities import CityConfig
+from app.core.config import settings
+from app.schemas.weather import WeatherPoint, WeatherQualityReport, WeatherSourceMetadata
+from app.services.weather_sources.base import WeatherSourceDescriptor
+
+POWER_HOURLY_URL = "https://power.larc.nasa.gov/api/temporal/hourly/point"
+POWER_FIRST_DATE = date(2001, 1, 1)
+DEFAULT_FILL_VALUE = -999.0
+PERIOD_STAMP_SHIFT = timedelta(hours=1)
+MAX_ATTEMPTS = 3
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+REQUEST_TIMEOUT_SECONDS = 120.0
+
+CORE_PARAMETERS: dict[str, str] = {
+    "T2M": "air_temperature_c",
+    "RH2M": "relative_humidity_percent",
+    "WS10M": "wind_speed_m_s",
+    "ALLSKY_SFC_SW_DWN": "ghi_w_m2",
+    "ALLSKY_SFC_SW_DNI": "dni_w_m2",
+    "ALLSKY_SFC_SW_DIFF": "diffuse_radiation_w_m2",
+}
+DIAGNOSTIC_PARAMETERS: dict[str, str] = {"ALLSKY_SFC_LW_DWN": "longwave_down_w_m2"}
+# Logical (Open-Meteo) optional variable -> POWER parameter -> WeatherPoint field.
+OPTIONAL_PARAMETERS: dict[str, str] = {
+    "cloud_cover": "CLOUD_AMT",
+    "soil_temperature_0_to_7cm": "TS",
+}
+OPTIONAL_FIELDS: dict[str, str] = {"CLOUD_AMT": "cloud_cover_percent", "TS": "soil_temperature_c"}
+FLUX_PARAMETERS = frozenset({
+    "ALLSKY_SFC_SW_DWN", "ALLSKY_SFC_SW_DNI", "ALLSKY_SFC_SW_DIFF", "ALLSKY_SFC_LW_DWN",
+})
+TEMPERATURE_PARAMETERS = frozenset({"T2M", "TS"})
+SOIL_SUBSTITUTION = (
+    "soil_temperature_c <- NASA POWER TS (earth skin temperature); "
+    "ERA5 provides the 0-7 cm soil layer"
+)
+POWER_TIME_CONVENTION = (
+    "UTC hourly means stamped at the period start by POWER, re-stamped at the period end "
+    "(mean over the preceding hour) and converted to the site time zone"
+)
+
+_FLUX_FACTORS = {
+    "w/m2": 1.0, "wm-2": 1.0, "w/m^2": 1.0,
+    # An hourly energy sum in Wh/m^2 equals the mean flux in W/m^2.
+    "wh/m2": 1.0, "w-hr/m2": 1.0, "whr/m2": 1.0, "wh/m^2": 1.0, "w-hr/m^2": 1.0,
+    "mj/hr": 1e6 / 3600.0, "mj/m2/hr": 1e6 / 3600.0, "mj/m^2/hr": 1e6 / 3600.0,
+}
+_PERCENT_UNITS = {"%", "percent"}
+_FRACTION_UNITS = {"1", "-", "fraction", "0-1"}
+_CELSIUS_UNITS = {"c", "degc", "°c", "deg c", "celsius"}
+_KELVIN_UNITS = {"k", "kelvin"}
+
+# Indirection so tests can skip the back-off.
+_sleep = asyncio.sleep
+
+
+def _to_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValueError("NASA POWER windows require aware datetimes")
+    return value.astimezone(dt_timezone.utc)
+
+
+def _units(payload: dict, parameter: str) -> str | None:
+    info = (payload.get("parameters") or {}).get(parameter) or {}
+    units = info.get("units")
+    return None if units is None else str(units).strip().lower()
+
+
+def _flux_factor(payload: dict, parameter: str) -> float:
+    units = _units(payload, parameter)
+    if units is None:
+        return 1.0  # POWER hourly fluxes are W/m^2; Z1 records the actual header
+    key = units.replace(" ", "")
+    if key not in _FLUX_FACTORS:
+        raise RuntimeError(f"NASA POWER {parameter} has unsupported unit {units!r}")
+    return _FLUX_FACTORS[key]
+
+
+def _temperature_offset(payload: dict, parameter: str) -> float:
+    units = _units(payload, parameter)
+    if units is None or units in _CELSIUS_UNITS:
+        return 0.0
+    if units in _KELVIN_UNITS:
+        return -273.15
+    raise RuntimeError(f"NASA POWER {parameter} has unsupported unit {units!r}")
+
+
+def _cloud_factor(payload: dict) -> float:
+    units = _units(payload, "CLOUD_AMT")
+    if units is None or units in _PERCENT_UNITS:
+        return 1.0
+    if units in _FRACTION_UNITS:
+        return 100.0
+    raise RuntimeError(f"NASA POWER CLOUD_AMT has unsupported unit {units!r}")
+
+
+def _value(raw: object, fill_value: float) -> float | None:
+    if raw is None:
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(value) or abs(value - fill_value) < 1e-6 or value <= -998.0:
+        return None
+    return value
+
+
+def _error_reason(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text[:500]
+    if isinstance(body, dict):
+        for key in ("messages", "message", "detail", "errors"):
+            if body.get(key):
+                value = body[key]
+                return "; ".join(map(str, value)) if isinstance(value, list) else str(value)
+    return str(body)[:500]
+
+
+class NasaPowerProvider:
+    descriptor = WeatherSourceDescriptor(
+        id="nasa_power",
+        label="NASA POWER hourly (MERRA-2 meteorology, CERES radiation)",
+        short_label="NASA POWER",
+        provider="NASA POWER",
+        dataset="POWER Hourly API (point)",
+        model="MERRA-2 / CERES SYN1deg",
+        attribution=(
+            "These data were obtained from the NASA Langley Research Center (LaRC) POWER "
+            "Project funded through the NASA Earth Science/Applied Science Program."
+        ),
+        first_date=POWER_FIRST_DATE,
+        latency_days=settings.NASA_POWER_LATENCY_DAYS,
+        native_resolution="about 0.5 x 0.625 deg (MERRA-2); 1 deg (CERES SYN1deg)",
+        time_convention=POWER_TIME_CONVENTION,
+        provides_longwave=True,
+        notes=(
+            "0-7 cm soil temperature is not available; TS (earth skin temperature) is used.",
+            "Downwelling longwave (ALLSKY_SFC_LW_DWN) is recorded for sky-model diagnostics only.",
+            "No elevation downscaling: high-altitude sites may differ from ERA5 by several K.",
+        ),
+    )
+
+    def validate_window(self, start_local: datetime, end_local: datetime) -> None:
+        if _to_utc(start_local).date() < POWER_FIRST_DATE:
+            raise ValueError(
+                "NASA POWER hourly data start on "
+                f"{POWER_FIRST_DATE.isoformat()}; choose a later start date."
+            )
+        latest = datetime.now(dt_timezone.utc).date() - timedelta(days=settings.NASA_POWER_LATENCY_DAYS)
+        if end_local.date() > latest:
+            raise ValueError(
+                f"NASA POWER hourly data are typically delayed by about "
+                f"{settings.NASA_POWER_LATENCY_DAYS} days. Please select a date no later than "
+                f"{latest.isoformat()}."
+            )
+
+    def build_params(self, city: CityConfig, query_start: datetime, query_end: datetime,
+                     extra_variables: tuple[str, ...]) -> dict[str, str | float]:
+        unknown = set(extra_variables) - set(OPTIONAL_PARAMETERS)
+        if unknown:
+            raise ValueError(f"Unsupported weather variables: {sorted(unknown)}")
+        names = set(CORE_PARAMETERS) | set(DIAGNOSTIC_PARAMETERS)
+        names |= {OPTIONAL_PARAMETERS[v] for v in extra_variables}
+        # The first re-stamped point comes from the key one hour earlier.
+        start_utc = _to_utc(query_start) - PERIOD_STAMP_SHIFT - timedelta(hours=1)
+        end_utc = _to_utc(query_end)
+        return {
+            "provider": "nasa_power",  # cache-key namespace; never sent upstream
+            "parameters": ",".join(sorted(names)),
+            "community": settings.NASA_POWER_COMMUNITY,
+            "latitude": round(float(city.latitude), 4),
+            "longitude": round(float(city.longitude), 4),
+            "start": start_utc.strftime("%Y%m%d"),
+            "end": end_utc.strftime("%Y%m%d"),
+            "format": "JSON",
+            "time-standard": "UTC",
+        }
+
+    async def download(self, params: dict[str, str | float]) -> dict:
+        query = {key: value for key, value in params.items() if key != "provider"}
+        response: httpx.Response | None = None
+        async with httpx.AsyncClient(timeout=httpx.Timeout(REQUEST_TIMEOUT_SECONDS)) as client:
+            for attempt in range(1, MAX_ATTEMPTS + 1):
+                try:
+                    response = await client.get(POWER_HOURLY_URL, params=query)
+                except httpx.HTTPError as error:
+                    if attempt == MAX_ATTEMPTS:
+                        raise RuntimeError(f"NASA POWER request failed: {error}") from error
+                    await _sleep(2 ** attempt)
+                    continue
+                if response.status_code in RETRY_STATUS and attempt < MAX_ATTEMPTS:
+                    await _sleep(2 ** attempt)
+                    continue
+                break
+        assert response is not None
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"NASA POWER request failed: HTTP {response.status_code}: {_error_reason(response)}"
+            )
+        return response.json()
+
+    def parse(self, payload: dict, city: CityConfig) -> list[WeatherPoint]:
+        try:
+            series: dict[str, dict] = payload["properties"]["parameter"]
+        except (KeyError, TypeError) as error:
+            raise RuntimeError("NASA POWER response is missing properties.parameter") from error
+        for name in CORE_PARAMETERS:
+            if name not in series:
+                raise RuntimeError(f"NASA POWER response is missing parameter {name}")
+
+        header = payload.get("header") or {}
+        fill_value = float(header.get("fill_value", DEFAULT_FILL_VALUE))
+        flux = {name: _flux_factor(payload, name) for name in FLUX_PARAMETERS if name in series}
+        offsets = {name: _temperature_offset(payload, name)
+                   for name in TEMPERATURE_PARAMETERS if name in series}
+        cloud_factor = _cloud_factor(payload) if "CLOUD_AMT" in series else 1.0
+        tz = ZoneInfo(city.timezone)
+
+        def scaled(name: str, key: str) -> float | None:
+            value = _value(series[name].get(key), fill_value)
+            if value is None:
+                return None
+            if name in flux:
+                return value * flux[name]
+            if name in offsets:
+                return value + offsets[name]
+            if name == "CLOUD_AMT":
+                return min(100.0, max(0.0, value * cloud_factor))
+            return value
+
+        points: list[WeatherPoint] = []
+        for key in sorted(series["T2M"]):
+            try:
+                stamp = datetime.strptime(key, "%Y%m%d%H").replace(tzinfo=dt_timezone.utc)
+            except ValueError as error:
+                raise RuntimeError(f"NASA POWER time key {key!r} is not YYYYMMDDHH") from error
+            core = {field: scaled(name, key) for name, field in CORE_PARAMETERS.items()}
+            if any(value is None for value in core.values()):
+                continue  # reported as a gap by normalize_timeline
+            ghi = max(0.0, core["ghi_w_m2"])
+            dhi = max(0.0, core["diffuse_radiation_w_m2"])
+            optional = {field: scaled(name, key)
+                        for name, field in OPTIONAL_FIELDS.items() if name in series}
+            longwave = (scaled("ALLSKY_SFC_LW_DWN", key)
+                        if "ALLSKY_SFC_LW_DWN" in series else None)
+            points.append(WeatherPoint(
+                timestamp=(stamp + PERIOD_STAMP_SHIFT).astimezone(tz),
+                air_temperature_c=core["air_temperature_c"],
+                relative_humidity_percent=core["relative_humidity_percent"],
+                wind_speed_m_s=max(0.0, core["wind_speed_m_s"]),
+                ghi_w_m2=ghi,
+                direct_radiation_w_m2=max(0.0, ghi - dhi),
+                diffuse_radiation_w_m2=dhi,
+                dni_w_m2=max(0.0, core["dni_w_m2"]),
+                longwave_down_w_m2=None if longwave is None else max(0.0, longwave),
+                **optional,
+            ))
+        return points
+
+    def source_metadata(self, payload: dict, city: CityConfig, *, from_cache: bool,
+                        payload_sha256: str, quality: WeatherQualityReport,
+                        extra_variables: tuple[str, ...]) -> WeatherSourceMetadata:
+        d = self.descriptor
+        coordinates = ((payload.get("geometry") or {}).get("coordinates")) or []
+        longitude = float(coordinates[0]) if len(coordinates) > 0 else city.longitude
+        latitude = float(coordinates[1]) if len(coordinates) > 1 else city.latitude
+        elevation = (float(coordinates[2]) if len(coordinates) > 2 and coordinates[2] is not None
+                     else city.elevation_m)
+        substitutions = ([SOIL_SUBSTITUTION] if "soil_temperature_0_to_7cm" in extra_variables else [])
+        return WeatherSourceMetadata(
+            provider=d.provider,
+            dataset=d.dataset,
+            model=d.model,
+            latitude=latitude,
+            longitude=longitude,
+            elevation_m=elevation,
+            timezone=city.timezone,
+            downloaded_at=datetime.now(dt_timezone.utc),
+            from_cache=from_cache,
+            attribution=d.attribution,
+            payload_sha256=payload_sha256,
+            quality=quality,
+            source_id=d.id,
+            time_convention=d.time_convention,
+            substitutions=substitutions,
+        )
+
+```
+
+### File: `backend/app/services/weather_sources/open_meteo.py`
+```python
+"""Open-Meteo historical archive (ERA5): the Stage 1-21 source (ADR 0022).
+
+Every method delegates to ``app.services.weather`` at call time, so request
+parameters, cache keys and payload hashes are exactly those of Stage 21 and
+existing monkeypatches of that module keep working.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from app.core.cities import CityConfig
+from app.schemas.weather import WeatherPoint, WeatherQualityReport, WeatherSourceMetadata
+from app.services.weather_sources.base import WeatherSourceDescriptor
+
+OPEN_METEO_TIME_CONVENTION = (
+    "local time stamps; temperature, humidity and wind instantaneous at the stamp, "
+    "radiation = mean over the preceding hour"
+)
+
+
+class OpenMeteoEra5Provider:
+    descriptor = WeatherSourceDescriptor(
+        id="open_meteo_era5",
+        label="ERA5 reanalysis via Open-Meteo (default)",
+        short_label="Open-Meteo",
+        provider="Open-Meteo",
+        dataset="Historical Weather API",
+        model="ERA5",
+        attribution="Weather data by Open-Meteo.com; underlying reanalysis: ERA5.",
+        first_date=None,
+        latency_days=5,
+        native_resolution="0.25 deg (ERA5), elevation-adjusted by Open-Meteo",
+        time_convention=OPEN_METEO_TIME_CONVENTION,
+        provides_longwave=False,
+        notes=("Cloud cover and 0-7 cm soil temperature are native ERA5 variables.",),
+    )
+
+    def validate_window(self, start_local: datetime, end_local: datetime) -> None:
+        from app.services import weather
+        weather.validate_archive_date(end_local)
+
+    def build_params(self, city: CityConfig, query_start: datetime, query_end: datetime,
+                     extra_variables: tuple[str, ...]) -> dict[str, str | float]:
+        from app.services import weather
+        return weather.build_request_params(
+            city=city, start_date=query_start.date(), end_date=query_end.date(),
+            extra_variables=extra_variables,
+        )
+
+    async def download(self, params: dict[str, str | float]) -> dict:
+        from app.services import weather
+        return await weather.download_open_meteo_payload(params)
+
+    def parse(self, payload: dict, city: CityConfig) -> list[WeatherPoint]:
+        from app.services import weather
+        return weather.parse_weather_points(payload, city)
+
+    def source_metadata(self, payload: dict, city: CityConfig, *, from_cache: bool,
+                        payload_sha256: str, quality: WeatherQualityReport,
+                        extra_variables: tuple[str, ...]) -> WeatherSourceMetadata:
+        d = self.descriptor
+        return WeatherSourceMetadata(
+            provider=d.provider,
+            dataset=d.dataset,
+            model=d.model,
+            latitude=float(payload.get("latitude", city.latitude)),
+            longitude=float(payload.get("longitude", city.longitude)),
+            elevation_m=float(payload.get("elevation", city.elevation_m)),
+            timezone=payload.get("timezone", city.timezone),
+            downloaded_at=datetime.now(timezone.utc),
+            from_cache=from_cache,
+            attribution=d.attribution,
+            payload_sha256=payload_sha256,
+            quality=quality,
+            source_id=d.id,
+            time_convention=d.time_convention,
+        )
+
 ```
 

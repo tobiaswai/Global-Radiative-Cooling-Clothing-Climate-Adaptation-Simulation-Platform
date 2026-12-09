@@ -1,6 +1,10 @@
 import type { EnvironmentAssumptions } from "@/types/simulation";
 
-/** Mirrors the backend defaults (ADR 0009): open-ground physical environment. */
+/**
+ * Mirrors the backend defaults (ADR 0009): open-ground physical environment.
+ * Deliberately without `weather_source`: the backend omits the default source from its
+ * schema dump and a backend test compares these keys with it.
+ */
 export const DEFAULT_ENVIRONMENT_ASSUMPTIONS: EnvironmentAssumptions = {
   mean_radiant_temperature_method: "ground_energy_balance",
   solar_mrt_gain_k_per_w_m2: 0.012,
@@ -39,6 +43,19 @@ export function presetAssumptions(name: EnvironmentPresetName): EnvironmentAssum
   return { ...DEFAULT_ENVIRONMENT_ASSUMPTIONS, ...ENVIRONMENT_PRESETS[name].overrides };
 }
 
+/**
+ * Preset values that keep the caller's weather source (Stage 22): a preset describes how
+ * weather becomes boundary conditions, not where the weather comes from.
+ */
+export function applyPreset(
+  name: EnvironmentPresetName,
+  current: EnvironmentAssumptions,
+): EnvironmentAssumptions {
+  const next = presetAssumptions(name);
+  return current.weather_source ? { ...next, weather_source: current.weather_source } : next;
+}
+
+/** Only preset keys are compared, so `weather_source` never makes a preset "custom". */
 export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetName | "custom" {
   for (const name of Object.keys(ENVIRONMENT_PRESETS) as EnvironmentPresetName[]) {
     const preset = presetAssumptions(name);
