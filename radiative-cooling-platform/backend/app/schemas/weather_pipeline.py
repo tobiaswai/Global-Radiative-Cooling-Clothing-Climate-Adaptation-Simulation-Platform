@@ -1,0 +1,131 @@
+"""Weather data pipeline schemas: sources, catalog, prefetch (Stage 22, ADR 0022)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, EnvironmentPresetName, WeatherSourceId
+
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+MAX_PREFETCH_CITIES = 30
+MAX_PREFETCH_MONTHS = 24
+
+
+class WeatherSourceInfo(BaseModel):
+    id: str
+    label: str
+    short_label: str
+    provider: str
+    dataset: str
+    model: str
+    attribution: str
+    first_date: str | None = None
+    latency_days: int
+    native_resolution: str
+    time_convention: str
+    provides_longwave: bool
+    notes: list[str] = Field(default_factory=list)
+    default: bool = False
+
+
+class WeatherCatalogEntry(BaseModel):
+    cache_file: str
+    source: str = DEFAULT_WEATHER_SOURCE
+    city_id: str
+    start_date: str | None = None
+    end_date: str | None = None
+    variables: list[str] = Field(default_factory=list)
+    payload_sha256: str | None = None
+    point_count: int = 0
+    gap_count: int = 0
+    missing_steps: int = 0
+    first_timestamp: str | None = None
+    last_timestamp: str | None = None
+    byte_size: int = 0
+    recorded_at: str | None = None
+
+
+class WeatherCatalogResponse(BaseModel):
+    entries: list[WeatherCatalogEntry]
+    total_bytes: int
+    unindexed_payloads: int = Field(
+        description="Cached payloads without a sidecar (written before Stage 22); "
+                    "run scripts/backfill_weather_catalog.py or re-request them",
+    )
+
+
+def parse_month(text: str) -> tuple[int, int]:
+    year, month = text.split("-")
+    return int(year), int(month)
+
+
+def month_range(start: str, end: str) -> list[tuple[int, int]]:
+    year, month = parse_month(start)
+    last = parse_month(end)
+    months = []
+    while (year, month) <= last:
+        months.append((year, month))
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    return months
+
+
+class WeatherPrefetchCreate(BaseModel):
+    city_ids: list[str] = Field(min_length=1, max_length=MAX_PREFETCH_CITIES)
+    source: WeatherSourceId = DEFAULT_WEATHER_SOURCE
+    start_month: str = Field(pattern=MONTH_PATTERN)
+    end_month: str = Field(pattern=MONTH_PATTERN)
+    environment_preset: EnvironmentPresetName = Field(
+        default="open_ground_physical",
+        description="Decides the optional variables (cloud cover, soil temperature) and thus the cache key",
+    )
+    # The monthly cache key of batches/optimizations ends on the day the last exposure
+    # window ends; use the same values as the jobs that should hit the cache.
+    local_start_hour: int = Field(default=12, ge=0, le=23)
+    duration_minutes: int = Field(default=120, ge=1, le=1440)
+
+    @model_validator(mode="after")
+    def _check(self) -> "WeatherPrefetchCreate":
+        self.city_ids = [c.strip().lower() for c in self.city_ids]
+        if len(set(self.city_ids)) != len(self.city_ids):
+            raise ValueError("city_ids cannot contain duplicates")
+        if parse_month(self.end_month) < parse_month(self.start_month):
+            raise ValueError("end_month must not be before start_month")
+        if len(self.months) > MAX_PREFETCH_MONTHS:
+            raise ValueError(f"a prefetch covers at most {MAX_PREFETCH_MONTHS} months")
+        return self
+
+    @property
+    def months(self) -> list[tuple[int, int]]:
+        return month_range(self.start_month, self.end_month)
+
+
+PrefetchItemStatus = Literal["downloaded", "cached", "failed"]
+
+
+class WeatherPrefetchItem(BaseModel):
+    city_id: str
+    source: str
+    year: int
+    month: int
+    status: PrefetchItemStatus
+    point_count: int = 0
+    gap_count: int = 0
+    payload_sha256: str | None = None
+    error: str | None = None
+
+
+class WeatherPrefetchSubmitted(BaseModel):
+    task_id: str
+    total_items: int
+
+
+class WeatherPrefetchStatus(BaseModel):
+    task_id: str
+    state: str
+    done: int = 0
+    total: int = 0
+    items: list[WeatherPrefetchItem] = Field(default_factory=list)
+    summary: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None

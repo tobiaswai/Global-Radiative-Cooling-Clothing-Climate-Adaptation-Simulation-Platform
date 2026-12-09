@@ -66,12 +66,12 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 /**
- * 嘗試從後端回應中取得可讀的錯誤訊息。
+ * Extract a human-readable error message from a FastAPI error response.
  *
- * FastAPI 的 detail 可能是：
- * 1. 字串
- * 2. Pydantic 驗證錯誤陣列
- * 3. 其他 JSON 物件
+ * FastAPI `detail` may be:
+ * 1. A plain string
+ * 2. A Pydantic validation error array
+ * 3. A structured JSON object (`{code, message}`)
  */
 async function getErrorMessage(
   response: Response,
@@ -994,3 +994,65 @@ export const getAtlasVerification = (id: string, batchId: string) =>
     atlasPath(id, `/verifications/${encodeURIComponent(batchId)}`),
     "Unable to load verification",
   );
+
+// Stage 22 (ADR 0022): multi-source weather pipeline.
+import type {
+  CustomSite,
+  CustomSiteCreate,
+  CustomSiteCreated,
+  CustomSiteList,
+  WeatherCatalogFilters,
+  WeatherCatalogResponse,
+  WeatherComparisonCreate,
+  WeatherComparisonResponse,
+  WeatherPrefetchCreate,
+  WeatherPrefetchStatus,
+  WeatherPrefetchSubmitted,
+  WeatherSourceInfo,
+} from "@/types/weather";
+
+const WEATHER = "/api/v1/weather";
+
+export const getWeatherSources = () =>
+  getJson<WeatherSourceInfo[]>(`${WEATHER}/sources`, "Unable to load weather sources");
+
+export const getCustomSites = (includeArchived = false) =>
+  getJson<CustomSiteList>(
+    `${WEATHER}/sites?include_archived=${includeArchived ? "true" : "false"}`,
+    "Unable to load custom sites",
+  );
+
+export const createCustomSite = (body: CustomSiteCreate) =>
+  postJson<CustomSiteCreated>(`${WEATHER}/sites`, body, "Unable to register site");
+
+export async function archiveCustomSite(siteId: string): Promise<CustomSite> {
+  const response = await fetch(
+    `${API_BASE_URL}${WEATHER}/sites/${encodeURIComponent(siteId)}`,
+    { method: "DELETE" },
+  );
+  await ensureOk(response, "Unable to archive site");
+  return response.json() as Promise<CustomSite>;
+}
+
+export function getWeatherCatalog(filters: WeatherCatalogFilters = {}) {
+  const parameters = new URLSearchParams();
+  if (filters.cityId) parameters.set("city_id", filters.cityId);
+  if (filters.source) parameters.set("source", filters.source);
+  const query = parameters.toString();
+  return getJson<WeatherCatalogResponse>(
+    `${WEATHER}/catalog${query ? `?${query}` : ""}`,
+    "Unable to load weather catalog",
+  );
+}
+
+export const startWeatherPrefetch = (body: WeatherPrefetchCreate) =>
+  postJson<WeatherPrefetchSubmitted>(`${WEATHER}/prefetch`, body, "Unable to start prefetch");
+
+export const getWeatherPrefetch = (taskId: string) =>
+  getJson<WeatherPrefetchStatus>(
+    `${WEATHER}/prefetch/${encodeURIComponent(taskId)}`,
+    "Unable to load prefetch status",
+  );
+
+export const compareWeatherSources = (body: WeatherComparisonCreate) =>
+  postJson<WeatherComparisonResponse>(`${WEATHER}/compare`, body, "Weather source comparison failed");

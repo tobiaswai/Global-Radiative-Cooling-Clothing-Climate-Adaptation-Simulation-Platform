@@ -27,7 +27,7 @@ from app.schemas.surrogate import (
     TargetPrediction,
 )
 from app.schemas.weather import WeatherTimeSeries
-from app.services.environment_model import required_weather_variables
+from app.services.environment_model import weather_request_options
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
 from app.services.surrogate.generation import anchor_context_values
@@ -346,7 +346,7 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         city=city,
         start_time_local=datetime.combine(request.sample_date, time(spec.local_start_hour)),
         duration_minutes=spec.duration_minutes,
-        extra_variables=required_weather_variables(spec.environment_assumptions),
+        **weather_request_options(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
     response = await anyio.to_thread.run_sync(lambda: predict_from_weather(

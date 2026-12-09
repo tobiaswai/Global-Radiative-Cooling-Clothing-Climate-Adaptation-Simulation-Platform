@@ -16,6 +16,7 @@ for the default physical environment, total cloud cover and 0-7 cm soil temperat
 | zone_view_separation | 0.5 | hemisphere separation of two-zone garments | assumed (ADR 0010) |
 | wind_speed_scaling_factor | 1.0 | 10 m wind -> body height | assumed |
 | radiation_time_convention | instantaneous_linear | hourly irradiance interpolation | approximation |
+| weather_source | open_meteo_era5 | public data source of the hourly boundary conditions; `nasa_power` uses MERRA-2 / CERES and the TS soil proxy | ADR 0022 |
 
 Presets: `open_ground_physical` (default) and `legacy_stage1`
 (air_plus_solar_linear + humidity_offset). Requests stored without
@@ -25,4 +26,6 @@ Walking (Stage 13, ADR 0012) changes the relative air speed at the body only;
 the ground balance keeps using the ambient wind.
 
 Not represented: urban canyons and shading, ground thermal inertia below 0-7 cm,
-measured downwelling longwave, angle-dependent projected area factor.
+angle-dependent projected area factor. Downwelling longwave from NASA POWER
+(CERES) is recorded and compared with the sky rules (`POST /weather/compare`,
+ADR 0022) but never drives the physics.

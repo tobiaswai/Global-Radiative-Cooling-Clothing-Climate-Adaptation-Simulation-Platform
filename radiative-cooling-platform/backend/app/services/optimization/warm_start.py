@@ -53,8 +53,12 @@ def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[s
         issues.append("control_material differs from the model context")
     if _physical(model_spec.base_material) != _physical(request.base_material):
         issues.append("base_material differs from the model context")
-    if (model_spec.environment_assumptions.model_dump(mode="json")
-            != request.environment_assumptions.model_dump(mode="json")):
+    model_source = model_spec.environment_assumptions.weather_source
+    request_source = request.environment_assumptions.weather_source
+    if model_source != request_source:  # Stage 22 (ADR 0022): named explicitly
+        issues.append(f"weather_source: model {model_source} vs request {request_source}")
+    if (model_spec.environment_assumptions.model_dump(mode="json", exclude={"weather_source"})
+            != request.environment_assumptions.model_dump(mode="json", exclude={"weather_source"})):
         issues.append("environment_assumptions differ from the model context")
 
     model_vars = {v.name: v for v in model_spec.variables}

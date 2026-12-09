@@ -152,3 +152,15 @@ def test_search_modes_strategies_and_stop_reasons_are_mirrored():
     block = re.search(r"export const STOP_REASONS = \[(.*?)\]", text, flags=re.S)
     assert block, "STOP_REASONS not found"
     assert tuple(re.findall(r'"(\w+)"', block.group(1))) == STOP_REASONS
+
+@pytest.mark.unit
+def test_weather_sources_are_mirrored():
+    """Stage 22 (ADR 0022): source ids and default in lib/weather-sources.ts."""
+    from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WEATHER_SOURCE_IDS
+
+    text = _read("weather-sources.ts")
+    ids = re.search(r"WEATHER_SOURCE_IDS[^=]*=\s*\[(.*?)\]", text, flags=re.S)
+    assert ids, "WEATHER_SOURCE_IDS not found"
+    assert re.findall(r'"([a-z0-9_]+)"', ids.group(1)) == list(WEATHER_SOURCE_IDS)
+    default = re.search(r'DEFAULT_WEATHER_SOURCE[^=]*=\s*"([a-z0-9_]+)"', text)
+    assert default and default.group(1) == DEFAULT_WEATHER_SOURCE

@@ -1,3 +1,5 @@
+import type { WeatherSourceId } from "@/types/weather";
+
 export type ParameterSourceType =
   | "measured"
   | "manufacturer"
@@ -45,6 +47,11 @@ export type EnvironmentAssumptions = {
   ground_emissivity: number;
   ground_soil_conductance_w_m2k: number;
   zone_view_separation: number;
+  /**
+   * Stage 22 (ADR 0022). The backend omits the key when it equals the default
+   * "open_meteo_era5"; treat a missing value as the default.
+   */
+  weather_source?: WeatherSourceId;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -231,6 +238,8 @@ export type City = {
   elevation_m: number;
   timezone: string;
   climate_type: string;
+  /** Stage 22: true for user-registered sites. */
+  custom?: boolean;
 };
 
 export type WeatherPoint = {
@@ -244,6 +253,28 @@ export type WeatherPoint = {
   dni_w_m2: number;
   cloud_cover_percent?: number | null;
   soil_temperature_c?: number | null;
+  /** Stage 22: downwelling longwave, only from sources that provide it. */
+  longwave_down_w_m2?: number | null;
+};
+
+export type WeatherSourceMetadata = {
+  provider: string;
+  dataset: string;
+  model: string;
+  latitude: number;
+  longitude: number;
+  elevation_m: number;
+  timezone: string;
+  downloaded_at: string;
+  from_cache: boolean;
+  attribution: string;
+  payload_sha256?: string | null;
+  quality?: WeatherQualityReport | null;
+  /** Stage 22 (ADR 0022). Absent on results stored before Stage 22. */
+  source_id?: string | null;
+  time_convention?: string | null;
+  /** Variables replaced by a proxy, e.g. soil temperature by earth skin temperature. */
+  substitutions?: string[];
 };
 
 export type WeatherTimeSeries = {
@@ -251,20 +282,7 @@ export type WeatherTimeSeries = {
   requested_start_time: string;
   requested_end_time: string;
   points: WeatherPoint[];
-  source: {
-    provider: string;
-    dataset: string;
-    model: string;
-    latitude: number;
-    longitude: number;
-    elevation_m: number;
-    timezone: string;
-    downloaded_at: string;
-    from_cache: boolean;
-    attribution: string;
-    payload_sha256?: string | null;
-    quality?: WeatherQualityReport | null;
-  };
+  source: WeatherSourceMetadata;
 };
 
 export type LeaseState = "none" | "live" | "expired";

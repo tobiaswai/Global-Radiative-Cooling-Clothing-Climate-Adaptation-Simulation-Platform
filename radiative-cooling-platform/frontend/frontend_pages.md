@@ -34,6 +34,8 @@ frontend/src/app/surrogate/screenings/[screeningId]/page.tsx
 frontend/src/app/surrogate/screenings/new/page.tsx
 frontend/src/app/surrogate/screenings/page.tsx
 frontend/src/app/surrogate/sweep/page.tsx
+frontend/src/app/weather/compare/page.tsx
+frontend/src/app/weather/page.tsx
 frontend/src/components/atlas/atlas-map.tsx
 frontend/src/components/atlas/atlas-material-editor.tsx
 frontend/src/components/atlas/atlas-results-table.tsx
@@ -47,11 +49,17 @@ frontend/src/components/global/heat-stress-panel.tsx
 frontend/src/components/global/lease-badge.tsx
 frontend/src/components/optimization/convergence-chart.tsx
 frontend/src/components/optimization/requirement-map-chart.tsx
+frontend/src/components/optimization/search-mode-fields.tsx
+frontend/src/components/optimization/surrogate-search-panel.tsx
 frontend/src/components/robustness/cross-evaluation-chart.tsx
 frontend/src/components/surrogate/dataset-chunks-panel.tsx
 frontend/src/components/surrogate/temporal-badge.tsx
 frontend/src/components/surrogate/use-badges.tsx
 frontend/src/components/surrogate/validation-tables.tsx
+frontend/src/components/weather/custom-sites-panel.tsx
+frontend/src/components/weather/weather-catalog-panel.tsx
+frontend/src/components/weather/weather-prefetch-panel.tsx
+frontend/src/components/weather/weather-sources-table.tsx
 ```
 
 ---
@@ -5090,12 +5098,14 @@ import { useEffect, useState } from "react";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ConvergenceChart } from "@/components/optimization/convergence-chart";
 import { RequirementMapChart } from "@/components/optimization/requirement-map-chart";
+import { SurrogateSearchPanel } from "@/components/optimization/surrogate-search-panel";
 import {
   cancelOptimization,
   getOptimization,
   getOptimizationExportUrl,
 } from "@/lib/api-client";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { SEARCH_MODE_LABELS, searchModeOf } from "@/lib/surrogate-assist";
 import {
   METRIC_LABELS,
   OBJECTIVE_LABELS,
@@ -5184,6 +5194,8 @@ export default function OptimizationDetailPage() {
   const objective = job.request.objective.metric;
   const result = job.result;
   const terminal = TERMINAL_OPTIMIZATION.has(job.status);
+  const search = result?.search ?? null;
+  const assisted = searchModeOf(job.request) === "surrogate_assisted";
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -5203,6 +5215,7 @@ export default function OptimizationDetailPage() {
                 {job.city_id} · months {job.request.months.join(", ")} ·{" "}
                 {job.request.variables.length} variable(s) · objective:{" "}
                 {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
+                {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
               </p>
             </div>
             <div className="flex items-center gap-4">
@@ -5260,6 +5273,11 @@ export default function OptimizationDetailPage() {
             {job.status} · {job.stage} · {job.evaluation_count} evaluations ·{" "}
             {job.progress}%
           </p>
+          {assisted && !terminal && (
+            <p className="mt-2 text-xs text-slate-500">
+              Surrogate rounds are shown as generations until the final round/polish split is available.
+            </p>
+          )}
           {job.error_message && (
             <p className="mt-3 text-sm text-red-300">{job.error_message}</p>
           )}
@@ -5271,7 +5289,12 @@ export default function OptimizationDetailPage() {
           <WarningsPanel warnings={result.warnings!} />
         )}
         {job.history.length > 0 && (
-          <ConvergenceChart history={job.history} metric={objective} />
+          <ConvergenceChart
+            history={job.history}
+            metric={objective}
+            surrogateRounds={search?.rounds.length ?? 0}
+            restLabel={search?.strategy === "physics_fallback" ? "physics DE (fallback)" : "physics polish"}
+          />
         )}
         {result && (
           <CandidateTable result={result} request={job.request} />
@@ -5287,6 +5310,9 @@ export default function OptimizationDetailPage() {
         )}
         {result?.initialization && (
           <InitializationPanel report={result.initialization} />
+        )}
+        {result?.search && (
+          <SurrogateSearchPanel report={result.search} />
         )}
         {result && <RunRecord result={result} />}
       </div>
@@ -5559,6 +5585,7 @@ function SensitivityTable({
   );
 }
 
+
 function InitializationPanel({
   report,
 }: {
@@ -5653,6 +5680,7 @@ import { SelectField } from "@/components/forms/select-field";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
+import { SearchModeFields } from "@/components/optimization/search-mode-fields";
 import {
   createOptimization,
   estimateOptimization,
@@ -5661,6 +5689,7 @@ import {
   listSurrogateModels,
 } from "@/lib/api-client";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import { DEFAULT_SURROGATE_ASSIST } from "@/lib/optimization-assist";
 import {
   DEFAULT_DEMAND_DIRECTION,
   EMISSIVITY_BAND_VARIABLES,
@@ -5670,6 +5699,13 @@ import {
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
 import { isUsableModel } from "@/lib/screening";
+import {
+  assistOf,
+  estimateRatio,
+  searchModeOf,
+  validateAssist,
+  withSearchMode,
+} from "@/lib/surrogate-assist";
 import type {
   DecisionVariable,
   DecisionVariableName,
@@ -5680,6 +5716,7 @@ import type {
   ObjectiveName,
   OptimizationCreate,
   OptimizationEstimate,
+  SearchMode,
   Sense,
 } from "@/types/optimization";
 import type { City } from "@/types/simulation";
@@ -5799,6 +5836,8 @@ const initialRequest: OptimizationCreate = {
   surrogate_model_id: null,
   surrogate_candidate_count: 1024,
   surrogate_init_fraction: 0.5,
+  search_mode: "physics",
+  surrogate_assist: { ...DEFAULT_SURROGATE_ASSIST },
 };
 
 function blockedReason(
@@ -5899,6 +5938,8 @@ export default function NewOptimizationPage() {
   }, [request, requestKey]);
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const assisted = searchModeOf(request) === "surrogate_assisted";
+  const assistProblem = assisted ? validateAssist(assistOf(request)) : null;
 
   function update<K extends keyof OptimizationCreate>(
     key: K,
@@ -5908,14 +5949,23 @@ export default function NewOptimizationPage() {
   }
 
   function setInitialization(initialization: InitializationStrategy) {
-    setRequest((current) => ({
-      ...current,
-      initialization,
-      surrogate_model_id:
-        initialization === "surrogate"
-          ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
-          : current.surrogate_model_id,
-    }));
+    setRequest((current) => {
+      if (initialization === "surrogate" && searchModeOf(current) === "surrogate_assisted") {
+        return current;
+      }
+      return {
+        ...current,
+        initialization,
+        surrogate_model_id:
+          initialization === "surrogate"
+            ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
+            : current.surrogate_model_id,
+      };
+    });
+  }
+
+  function setSearchMode(searchMode: SearchMode) {
+    setRequest((current) => withSearchMode(current, searchMode, surrogates[0]?.id ?? null));
   }
 
   /** Copy the surrogate's fixed context so the warm start is valid (ADR 0015). */
@@ -6460,24 +6510,36 @@ export default function NewOptimizationPage() {
           )}
         </Section>
 
+        <Section title="Search strategy">
+          <SearchModeFields
+            request={request}
+            surrogates={surrogates}
+            disabled={submitting}
+            onModeChange={setSearchMode}
+            onModelChange={(id) => update("surrogate_model_id", id)}
+            onAssistChange={(spec) => update("surrogate_assist", spec)}
+            onAdoptContext={() => void adoptModelContext()}
+          />
+        </Section>
+
         <Section title="Initialization">
           <p className="mb-4 max-w-4xl text-sm text-slate-400">
-            Differential evolution starts from a Latin hypercube by default.
-            With a surrogate start, part of the first population is chosen by an
-            accepted surrogate model. Every member is still evaluated by
-            physics, so the reported result is a physics result (ADR 0015). The
-            model&apos;s context must equal this request.
+            Surrogate-assisted search keeps a Latin hypercube start. Physics warm start remains available only for physics search.
           </p>
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <SelectField<InitializationStrategy>
               label="Initial population"
               value={request.initialization}
+              disabled={assisted}
+              hint={assisted ? "Locked to Latin hypercube for assisted search." : undefined}
               options={[
                 { value: "latinhypercube", label: "Latin hypercube" },
-                {
-                  value: "surrogate",
-                  label: "Surrogate-proposed + Latin hypercube",
-                },
+                ...(request.search_mode === "physics"
+                  ? [{
+                      value: "surrogate" as InitializationStrategy,
+                      label: "Surrogate-proposed + Latin hypercube",
+                    }]
+                  : []),
               ]}
               onChange={setInitialization}
             />
@@ -6521,7 +6583,7 @@ export default function NewOptimizationPage() {
               </>
             )}
           </div>
-          {request.initialization === "surrogate" &&
+          {(request.initialization === "surrogate" || request.search_mode === "surrogate_assisted") &&
             request.surrogate_model_id && (
               <button
                 type="button"
@@ -6582,6 +6644,27 @@ export default function NewOptimizationPage() {
                 label="Optimizer evaluations"
                 value={currentEstimate.data.optimizer_evaluation_budget}
               />
+              {currentEstimate.data.physics_de_evaluation_budget != null && (
+                <Stat
+                  label="Physics DE budget"
+                  value={currentEstimate.data.physics_de_evaluation_budget}
+                />
+              )}
+              {assisted && (() => {
+                const ratio = estimateRatio(currentEstimate.data);
+                return (
+                  <>
+                    <Stat
+                      label="Assisted / physics DE"
+                      value={ratio === null ? "—" : `${(ratio * 100).toFixed(0)} %`}
+                    />
+                    <Stat
+                      label="Surrogate context simulations"
+                      value={currentEstimate.data.surrogate_context_simulations ?? 0}
+                    />
+                  </>
+                );
+              })()}
               <Stat
                 label="Map evaluations"
                 value={currentEstimate.data.requirement_map_evaluations}
@@ -6617,7 +6700,7 @@ export default function NewOptimizationPage() {
         <button
           type="button"
           onClick={submit}
-          disabled={submitting || Boolean(currentEstimate?.error)}
+          disabled={submitting || Boolean(currentEstimate?.error) || Boolean(assistProblem)}
           className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {submitting ? "Submitting…" : "Start Search"}
@@ -6642,14 +6725,14 @@ function Section({
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
       <dt className="text-xs uppercase tracking-wide text-slate-500">
         {label}
       </dt>
       <dd className="mt-2 text-lg font-semibold text-cyan-300">
-        {value.toLocaleString()}
+        {typeof value === "number" ? value.toLocaleString() : value}
       </dd>
     </div>
   );
@@ -7052,6 +7135,7 @@ import {
 } from "@/lib/api-client";
 import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
+import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
 import type { OptimizationCreate, OptimizationJob } from "@/types/optimization";
 import type { RobustnessEstimate, RobustnessStudyCreate, VariantPresetCatalog } from "@/types/robustness";
 
@@ -7077,6 +7161,7 @@ function NewRobustnessContent() {
   const [estimate, setEstimate] = useState<{ key: string; data: RobustnessEstimate | null; error: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [convertedFromAssisted, setConvertedFromAssisted] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -7101,7 +7186,10 @@ function NewRobustnessContent() {
     getOptimization(sourceId)
       .then((detail) => {
         if (disposed) return;
-        setBase({ ...detail.request, initialization: "latinhypercube", surrogate_model_id: null });
+        setBase(physicsOnlyRequest(detail.request));
+        setConvertedFromAssisted(
+          searchModeOf(detail.request) !== "physics" || detail.request.initialization === "surrogate",
+        );
         setName(`${detail.name} – robustness`);
       })
       .catch((caught: unknown) => {
@@ -7187,6 +7275,12 @@ function NewRobustnessContent() {
               {base.city_id} · {base.year} · months {base.months.join(", ")} · {base.objective.sense}{" "}
               {OBJECTIVE_LABELS[base.objective.metric]} · variables{" "}
               {base.variables.map((v) => VARIABLE_LABELS[v.name]).join(", ")} · {base.constraints.length} constraint(s)
+            </p>
+          )}
+          {convertedFromAssisted && (
+            <p className="mt-3 text-sm text-amber-300">
+              The source used the surrogate. Every variant runs plain physics differential evolution from a Latin
+              hypercube, because a surrogate is only valid in its own environment context (ADR 0017, ADR 0021).
             </p>
           )}
         </section>
@@ -8898,7 +8992,7 @@ function NewAtlasContent() {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-white">
         <p className="text-amber-300">
-          No current surrogate model is accepted for ranking or prediction and predicts mean skin cooling. Train one on{" "}
+          No current surrogate model is accepted for aggregate prediction or ranking and predicts mean skin cooling. Train one on{" "}
           <Link href="/surrogate" className="underline">Surrogate models</Link>.
         </p>
       </main>
@@ -11389,6 +11483,496 @@ function SweepContent() {
 }
 ```
 
+### File: `frontend/src/app/weather/compare/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+
+import { SelectField } from "@/components/forms/select-field";
+import { TextField } from "@/components/forms/text-field";
+import { compareWeatherSources, getCities } from "@/lib/api-client";
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+import {
+  AGREEMENT_TONE_CLASS,
+  COMPARISON_MAX_DAYS,
+  WEATHER_SOURCE_IDS,
+  agreementTone,
+  daySpan,
+  defaultComparisonWindow,
+  weatherSourceLabel,
+} from "@/lib/weather-sources";
+import type { City } from "@/types/simulation";
+import type {
+  SkyLongwaveCheck,
+  WeatherComparisonResponse,
+  WeatherSourceId,
+} from "@/types/weather";
+
+/** Stage 22 (ADR 0022): hour-by-hour agreement of two reanalysis sources at one site. */
+export default function WeatherComparePage() {
+  const window0 = useMemo(() => defaultComparisonWindow(), []);
+  const [cities, setCities] = useState<City[]>([]);
+  const [cityId, setCityId] = useState("");
+  const [startDate, setStartDate] = useState(window0.start);
+  const [endDate, setEndDate] = useState(window0.end);
+  const [sourceA, setSourceA] = useState<WeatherSourceId>("open_meteo_era5");
+  const [sourceB, setSourceB] = useState<WeatherSourceId>("nasa_power");
+  const [result, setResult] = useState<WeatherComparisonResponse | null>(null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    getCities()
+      .then((response) => {
+        if (disposed) return;
+        setCities(response);
+        setCityId((current) => current || response[0]?.id || "");
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load cities");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  const span = daySpan(startDate, endDate);
+  const problems: string[] = [];
+  if (!cityId) problems.push("Select a city.");
+  if (span === 0) problems.push("End date must not be before start date.");
+  if (span > COMPARISON_MAX_DAYS) problems.push(`A comparison covers at most ${COMPARISON_MAX_DAYS} days.`);
+  if (sourceA === sourceB) problems.push("Choose two different sources.");
+
+  async function submit() {
+    if (problems.length > 0) return;
+    setRunning(true);
+    setError("");
+    try {
+      setResult(
+        await compareWeatherSources({
+          city_id: cityId,
+          start_date: startDate,
+          end_date: endDate,
+          sources: [sourceA, sourceB],
+        }),
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Comparison failed");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const sourceOptions = WEATHER_SOURCE_IDS.map((id) => ({ value: id, label: weatherSourceLabel(id) }));
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-6xl space-y-6 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/weather" className="hover:text-white">Weather data</Link> /{" "}
+          <span className="text-slate-200">Compare sources</span>
+        </nav>
+        <header>
+          <h1 className="text-3xl font-bold">Compare Weather Sources</h1>
+          <p className="mt-2 max-w-4xl text-slate-400">
+            Aligns two sources hour by hour at one site and reports bias, error and correlation per
+            variable, the GHI timing lag, and how well the model sky longwave matches a source that
+            provides measured-style downwelling longwave.
+          </p>
+        </header>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-5">
+            <SelectField
+              label="City"
+              value={cityId}
+              options={
+                cities.length
+                  ? cities.map((city) => ({
+                      value: city.id,
+                      label: `${city.name}${city.custom ? " (custom)" : ""}`,
+                    }))
+                  : [{ value: "", label: "Loading…" }]
+              }
+              onChange={setCityId}
+            />
+            <TextField label="Start date" type="date" value={startDate} onChange={setStartDate} />
+            <TextField label="End date" type="date" value={endDate}
+              hint={span > 0 ? `${span} day(s), max ${COMPARISON_MAX_DAYS}` : undefined}
+              onChange={setEndDate} />
+            <SelectField<WeatherSourceId> label="Source A" value={sourceA} options={sourceOptions} onChange={setSourceA} />
+            <SelectField<WeatherSourceId> label="Source B" value={sourceB} options={sourceOptions} onChange={setSourceB} />
+          </div>
+
+          {problems.length > 0 && cities.length > 0 && (
+            <ul className="mt-4 list-inside list-disc text-sm text-amber-300">
+              {problems.map((problem) => <li key={problem}>{problem}</li>)}
+            </ul>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void submit()}
+            disabled={running || problems.length > 0}
+            className="mt-5 rounded-xl bg-cyan-400 px-6 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {running ? "Comparing…" : "Compare"}
+          </button>
+          {running && (
+            <p className="mt-2 text-xs text-slate-500">
+              Uncached months are downloaded from both providers first; this can take a while.
+            </p>
+          )}
+        </section>
+
+        {error && (
+          <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
+
+        {result && <ComparisonResult result={result} />}
+      </div>
+    </main>
+  );
+}
+
+function ComparisonResult({ result }: { result: WeatherComparisonResponse }) {
+  const [a, b] = result.sources;
+  const best = result.ghi_best_lag_hours;
+  const substitutionEntries = Object.entries(result.substitutions).filter(([, items]) => items.length > 0);
+  const skyGroups = groupBySource(result.sky_longwave);
+
+  return (
+    <>
+      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        <h2 className="text-xl font-semibold">
+          {result.city.name} · {result.start_date} → {result.end_date}
+        </h2>
+        <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <Pair label="Aligned hours" value={String(result.aligned_hours)} />
+          <Pair label="Source A" value={weatherSourceLabel(a)} />
+          <Pair label="Source B" value={weatherSourceLabel(b)} />
+          <Pair
+            label="Best GHI lag"
+            value={best == null ? "—" : `${best > 0 ? "+" : ""}${best} h`}
+            tone={best == null ? undefined : best === 0 ? "text-emerald-300" : "text-amber-300"}
+          />
+        </dl>
+
+        <dl className="mt-4 grid gap-2 text-xs sm:grid-cols-2">
+          {Object.entries(result.payload_sha256).map(([source, sha]) => (
+            <div key={source}>
+              <dt className="inline text-slate-500">{weatherSourceLabel(source)} payload: </dt>
+              <dd className="inline font-mono text-slate-400" title={sha ?? undefined}>
+                {sha ? `${sha.slice(0, 16)}…` : "—"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        {result.warnings.length > 0 && (
+          <ul className="mt-4 list-inside list-disc space-y-1 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-300">
+            {result.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+          </ul>
+        )}
+
+        {substitutionEntries.length > 0 && (
+          <div className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm">
+            <p className="font-semibold text-amber-300">Substituted variables</p>
+            {substitutionEntries.map(([source, items]) => (
+              <div key={source} className="mt-2">
+                <p className="text-xs text-amber-200">{weatherSourceLabel(source)}</p>
+                <ul className="list-inside list-disc text-xs text-amber-300">
+                  {items.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        <h2 className="text-xl font-semibold">Variable agreement</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Bias is B − A. Correlation colour: |r| ≥ 0.9 good, ≥ 0.7 fair, otherwise poor.
+        </p>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-200 text-left text-sm">
+            <thead className="border-b border-slate-700 text-slate-400">
+              <tr>
+                <th className="px-3 py-2">Variable</th>
+                <th className="px-3 py-2">n</th>
+                <th className="px-3 py-2">Mean A</th>
+                <th className="px-3 py-2">Mean B</th>
+                <th className="px-3 py-2">Bias (B − A)</th>
+                <th className="px-3 py-2">MAE</th>
+                <th className="px-3 py-2">RMSE</th>
+                <th className="px-3 py-2">r</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.variables.map((row) => (
+                <tr key={row.variable} className="border-b border-slate-800 align-top">
+                  <td className="px-3 py-2">
+                    <span className="block text-slate-200">
+                      {row.variable} <span className="text-xs text-slate-500">[{row.unit}]</span>
+                    </span>
+                    {row.note && <span className="block text-xs text-slate-500">{row.note}</span>}
+                  </td>
+                  <td className="px-3 py-2 text-slate-300">{row.n}</td>
+                  <td className="px-3 py-2 text-slate-300">{formatNumber(row.mean_a, 2)}</td>
+                  <td className="px-3 py-2 text-slate-300">{formatNumber(row.mean_b, 2)}</td>
+                  <td className="px-3 py-2 text-slate-300">{formatSignedNumber(row.bias_b_minus_a, 2)}</td>
+                  <td className="px-3 py-2 text-slate-300">{formatNumber(row.mae, 2)}</td>
+                  <td className="px-3 py-2 text-slate-300">{formatNumber(row.rmse, 2)}</td>
+                  <td className={`px-3 py-2 font-semibold ${AGREEMENT_TONE_CLASS[agreementTone(row)]}`}>
+                    {formatNumber(row.pearson_r, 3)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-[2fr_3fr]">
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">GHI timing lag</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Correlation r(GHI_A(t), GHI_B(t + lag)). A best lag other than 0 h points to a
+            time-stamp convention mismatch.
+          </p>
+          <table className="mt-4 w-full text-left text-sm">
+            <thead className="border-b border-slate-700 text-slate-400">
+              <tr>
+                <th className="px-3 py-2">Lag</th>
+                <th className="px-3 py-2">n</th>
+                <th className="px-3 py-2">r</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.ghi_lag.map((row) => {
+                const isBest = best != null && row.lag_hours === best;
+                const highlight = isBest
+                  ? best === 0
+                    ? "bg-emerald-950/50 text-emerald-300"
+                    : "bg-amber-950/50 text-amber-300"
+                  : "text-slate-300";
+                return (
+                  <tr key={row.lag_hours} className={`border-b border-slate-800 ${highlight}`}>
+                    <td className="px-3 py-2 font-mono">
+                      {row.lag_hours > 0 ? "+" : ""}
+                      {row.lag_hours} h{isBest && " (best)"}
+                    </td>
+                    <td className="px-3 py-2">{row.n}</td>
+                    <td className="px-3 py-2">{formatNumber(row.pearson_r, 3)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">Sky longwave check</h2>
+          <p className="mt-1 text-sm text-slate-400">
+            {result.reference_longwave_source
+              ? `Model downwelling longwave from each source's weather, per sky method, against the longwave reported by ${weatherSourceLabel(result.reference_longwave_source)}.`
+              : "Neither source provides downwelling longwave, so there is no reference."}
+          </p>
+          {skyGroups.length > 0 && (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-160 text-left text-sm">
+                <thead className="border-b border-slate-700 text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Sky method</th>
+                    <th className="px-3 py-2">n</th>
+                    <th className="px-3 py-2">Model</th>
+                    <th className="px-3 py-2">Reference</th>
+                    <th className="px-3 py-2">Bias</th>
+                    <th className="px-3 py-2">RMSE</th>
+                    <th className="px-3 py-2">r</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {skyGroups.map(([source, rows]) => (
+                    <SkyGroup key={source} source={source} rows={rows} />
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-slate-500">Fluxes in W/m².</p>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function SkyGroup({ source, rows }: { source: string; rows: SkyLongwaveCheck[] }) {
+  return (
+    <>
+      <tr className="border-b border-slate-800 bg-slate-950/60">
+        <td colSpan={7} className="px-3 py-2 text-xs font-semibold text-cyan-300">
+          Weather from {weatherSourceLabel(source)}
+        </td>
+      </tr>
+      {rows.map((row) => (
+        <tr key={`${source}-${row.sky_method}`} className="border-b border-slate-800 text-slate-300">
+          <td className="px-3 py-2 font-mono text-xs">{row.sky_method}</td>
+          <td className="px-3 py-2">{row.n}</td>
+          <td className="px-3 py-2">{formatNumber(row.mean_model_w_m2, 1)}</td>
+          <td className="px-3 py-2">{formatNumber(row.mean_reference_w_m2, 1)}</td>
+          <td className="px-3 py-2">{formatSignedNumber(row.bias_w_m2, 1)}</td>
+          <td className="px-3 py-2">{formatNumber(row.rmse_w_m2, 1)}</td>
+          <td className={`px-3 py-2 font-semibold ${AGREEMENT_TONE_CLASS[agreementTone(row)]}`}>
+            {formatNumber(row.pearson_r, 3)}
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function groupBySource(rows: SkyLongwaveCheck[]): [string, SkyLongwaveCheck[]][] {
+  const groups = new Map<string, SkyLongwaveCheck[]>();
+  for (const row of rows) {
+    const list = groups.get(row.source) ?? [];
+    list.push(row);
+    groups.set(row.source, list);
+  }
+  return [...groups.entries()];
+}
+
+function Pair({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={`mt-1 ${tone ?? "text-slate-200"}`}>{value}</dd>
+    </div>
+  );
+}
+
+```
+
+### File: `frontend/src/app/weather/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import { CustomSitesPanel } from "@/components/weather/custom-sites-panel";
+import { WeatherCatalogPanel } from "@/components/weather/weather-catalog-panel";
+import { WeatherPrefetchPanel } from "@/components/weather/weather-prefetch-panel";
+import { WeatherSourcesTable } from "@/components/weather/weather-sources-table";
+import { getCities, getWeatherSources } from "@/lib/api-client";
+import type { City } from "@/types/simulation";
+import type { WeatherSourceInfo } from "@/types/weather";
+
+/** Stage 22 (ADR 0022): weather sources, custom sites, cache prefetch and catalog. */
+export default function WeatherDataPage() {
+  const [sources, setSources] = useState<WeatherSourceInfo[] | null>(null);
+  const [cities, setCities] = useState<City[]>([]);
+  const [citiesVersion, setCitiesVersion] = useState(0);
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    getWeatherSources()
+      .then((response) => {
+        if (!disposed) setSources(response);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load sources");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    getCities()
+      .then((response) => {
+        if (!disposed) setCities(response);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load cities");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [citiesVersion]);
+
+  const refreshCities = useCallback(() => setCitiesVersion((value) => value + 1), []);
+  const refreshCatalog = useCallback(() => setCatalogVersion((value) => value + 1), []);
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-6xl space-y-8 px-6 py-10">
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm text-cyan-400">Stage 22 · ADR 0022</p>
+            <h1 className="mt-2 text-3xl font-bold">Weather Data</h1>
+            <p className="mt-3 max-w-3xl text-slate-400">
+              Reanalysis sources behind every simulation, user-registered sites, bulk cache
+              prefetch and the index of cached payloads.
+            </p>
+          </div>
+          <Link
+            href="/weather/compare"
+            className="rounded-xl border border-cyan-700 px-5 py-2.5 text-sm font-semibold text-cyan-300 hover:bg-cyan-950"
+          >
+            Compare sources →
+          </Link>
+        </header>
+
+        {error && (
+          <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="mb-4 text-xl font-semibold">Sources</h2>
+          {sources === null ? (
+            <p className="text-sm text-slate-400">Loading…</p>
+          ) : (
+            <WeatherSourcesTable sources={sources} />
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="mb-4 text-xl font-semibold">Custom sites</h2>
+          <CustomSitesPanel onSitesChanged={refreshCities} />
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">Prefetch</h2>
+          <p className="mb-5 mt-1 text-sm text-slate-400">
+            Downloads whole months per city into the local cache so later batches, optimizations
+            and screenings start without network access. Already cached months are skipped.
+          </p>
+          <WeatherPrefetchPanel cities={cities} onFinished={refreshCatalog} />
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="mb-4 text-xl font-semibold">Cache catalog</h2>
+          <WeatherCatalogPanel cities={cities} version={catalogVersion} />
+        </section>
+      </div>
+    </main>
+  );
+}
+
+```
+
 ### File: `frontend/src/components/atlas/atlas-map.tsx`
 ```tsx
 "use client";
@@ -11719,7 +12303,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { getAtlasVerification } from "@/lib/api-client";
-import { ATLAS_METRIC_LABELS } from "@/lib/atlas";
+import {
+  ATLAS_METRIC_LABELS,
+  VERDICT_LABELS,
+  verificationVerdict,
+  type VerificationVerdict,
+} from "@/lib/atlas";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
 import { VARIABLE_LABELS } from "@/lib/optimization-labels";
@@ -11727,6 +12316,12 @@ import type { AtlasVerificationComparison, AtlasVerificationRecord } from "@/typ
 import type { DecisionVariableName } from "@/types/optimization";
 
 const POLL_MS = 10000;
+const VERDICT_STYLES: Record<VerificationVerdict, string> = {
+  passed: "border-emerald-800 bg-emerald-950 text-emerald-300",
+  failed: "border-red-800 bg-red-950 text-red-300",
+  provisional: "border-amber-800 bg-amber-950 text-amber-300",
+  not_evaluated: "border-slate-700 bg-slate-950 text-slate-400",
+};
 
 export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; record: AtlasVerificationRecord }) {
   const [comparison, setComparison] = useState<AtlasVerificationComparison | null>(null);
@@ -11755,7 +12350,7 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
     };
   }, [atlasId, record.batch_id]);
 
-  const verdict = comparison?.passed;
+  const verdict = comparison ? verificationVerdict(comparison) : null;
 
   return (
     <article className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -11773,23 +12368,23 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
             batch {record.batch_id.slice(0, 8)}
           </Link>
           <span className="text-slate-400">{comparison?.batch_status ?? "loading…"}</span>
-          {comparison && (
+          {verdict && (
             <span
-              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
-                verdict === null
-                  ? "border-slate-700 bg-slate-950 text-slate-400"
-                  : verdict
-                    ? "border-emerald-800 bg-emerald-950 text-emerald-300"
-                    : "border-red-800 bg-red-950 text-red-300"
-              }`}
+              title={verdict === "provisional" ? "The batch is still running; no verdict yet" : undefined}
+              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${VERDICT_STYLES[verdict]}`}
             >
-              {verdict === null ? "not evaluated" : verdict ? "PASSED" : "FAILED"}
+              {VERDICT_LABELS[verdict]}
             </span>
           )}
         </div>
       </div>
 
       {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
+      {verdict === "provisional" && (
+        <p className="mt-3 text-sm text-amber-200">
+          Provisional comparison over the cities completed so far; it becomes a verdict when the batch finishes.
+        </p>
+      )}
 
       {comparison && comparison.metrics.length > 0 && (
         <table className="mt-4 w-full text-left text-sm">
@@ -12957,16 +13552,33 @@ import type { GenerationRecord, ObjectiveName } from "@/types/optimization";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
 
-export function ConvergenceChart({ history, metric }: { history: GenerationRecord[]; metric: ObjectiveName }) {
+export function ConvergenceChart({
+  history,
+  metric,
+  surrogateRounds = 0,
+  restLabel = "physics polish",
+}: {
+  history: GenerationRecord[];
+  metric: ObjectiveName;
+  surrogateRounds?: number;
+  restLabel?: string;
+}) {
+  const rounds = Math.min(Math.max(0, surrogateRounds), history.length);
+  const x = history.map((r) => r.generation);
+  const symbol = history.map((_, i): "diamond" | "circle" => (i < rounds ? "diamond" : "circle"));
   const data: Data[] = [
     {
-      x: history.map((r) => r.generation),
+      x,
       y: history.map((r) => r.best_metric_value),
       type: "scatter",
       mode: "lines+markers",
       name: OBJECTIVE_LABELS[metric],
       line: { color: "#22d3ee", width: 3 },
-      marker: { size: 8, color: history.map((r) => (r.best_feasible ? "#10b981" : "#ef4444")) },
+      marker: {
+        size: history.map((_, i) => (i < rounds ? 11 : 8)),
+        symbol,
+        color: history.map((r) => (r.best_feasible ? "#10b981" : "#ef4444")),
+      },
     },
     {
       x: history.map((r) => r.generation),
@@ -12978,6 +13590,10 @@ export function ConvergenceChart({ history, metric }: { history: GenerationRecor
       line: { color: "#94a3b8", dash: "dot" },
     },
   ];
+  const boundary =
+    rounds > 0 && rounds < history.length
+      ? (history[rounds - 1].generation + history[rounds].generation) / 2
+      : null;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
@@ -12991,6 +13607,16 @@ export function ConvergenceChart({ history, metric }: { history: GenerationRecor
           yaxis: { title: { text: "Best objective value" }, gridcolor: "#334155" },
           yaxis2: { title: { text: "Evaluations" }, overlaying: "y", side: "right", showgrid: false },
           legend: { orientation: "h", y: -0.25 }, hovermode: "x unified",
+          shapes: boundary === null ? [] : [{
+            type: "line", xref: "x", yref: "paper",
+            x0: boundary, x1: boundary, y0: 0, y1: 1,
+            line: { color: "#a78bfa", dash: "dash", width: 2 },
+          }],
+          annotations: boundary === null ? [] : [{
+            x: boundary, y: 1, xref: "x", yref: "paper", yanchor: "bottom",
+            showarrow: false, text: `surrogate rounds <- | -> ${restLabel}`,
+            font: { color: "#c4b5fd", size: 11 },
+          }],
         }}
         config={{ responsive: true, displaylogo: false }}
         useResizeHandler
@@ -13070,6 +13696,290 @@ export function RequirementMapChart({ map, metric }: { map: RequirementMapResult
     </div>
   );
 }
+```
+
+### File: `frontend/src/components/optimization/search-mode-fields.tsx`
+```tsx
+"use client";
+
+import { NumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import {
+  ASSIST_BOUNDS,
+  DEFAULT_SURROGATE_ASSIST,
+  SEARCH_MODE_LABELS,
+  assistOf,
+  searchModeOf,
+  validateAssist,
+} from "@/lib/surrogate-assist";
+import type { OptimizationCreate, SearchMode, SurrogateAssistSpec, SurrogateRule } from "@/types/optimization";
+import type { SurrogateModel } from "@/types/surrogate";
+
+type Props = {
+  request: OptimizationCreate;
+  surrogates: SurrogateModel[];
+  disabled?: boolean;
+  onModeChange: (mode: SearchMode) => void;
+  onModelChange: (id: string | null) => void;
+  onAssistChange: (spec: SurrogateAssistSpec) => void;
+  onAdoptContext: () => void;
+};
+
+type NumericField = {
+  key: keyof typeof ASSIST_BOUNDS;
+  label: string;
+  step: number;
+  hint?: string;
+};
+
+const ROUND_FIELDS: NumericField[] = [
+  { key: "max_rounds", label: "Maximum rounds", step: 1 },
+  { key: "infill_per_round", label: "Physics infill per round", step: 1 },
+  { key: "physics_budget", label: "Physics budget (assisted rounds)", step: 1, hint: "Polish excluded." },
+  { key: "stall_rounds", label: "Stop after rounds without improvement", step: 1 },
+];
+
+const TRUST_REGION_FIELDS: NumericField[] = [
+  { key: "initial_radius", label: "Initial radius", step: 0.05 },
+  { key: "minimum_radius", label: "Minimum radius", step: 0.01 },
+  { key: "surrogate_population_multiplier", label: "Surrogate DE population multiplier", step: 1 },
+  { key: "surrogate_generations", label: "Surrogate DE generations", step: 5 },
+];
+
+const SAFETY_FIELDS: NumericField[] = [
+  { key: "minimum_in_domain_share", label: "Minimum in-domain weight share", step: 0.05 },
+  { key: "max_infill_error_factor", label: "Infill error limit (x MAE threshold)", step: 0.5 },
+  { key: "polish_population_multiplier", label: "Polish population multiplier", step: 1 },
+  { key: "polish_generations", label: "Polish generations", step: 1, hint: "0 = no physics polish." },
+];
+
+export function SearchModeFields({
+  request,
+  surrogates,
+  disabled = false,
+  onModeChange,
+  onModelChange,
+  onAssistChange,
+  onAdoptContext,
+}: Props) {
+  const mode = searchModeOf(request);
+  const assisted = mode === "surrogate_assisted";
+  const assist = assistOf(request);
+  const problem = assisted ? validateAssist(assist) : null;
+
+  function set<K extends keyof SurrogateAssistSpec>(key: K, value: SurrogateAssistSpec[K]) {
+    onAssistChange({ ...assist, [key]: value });
+  }
+
+  function renderFields(fields: NumericField[]) {
+    return fields.map(({ key, label, step, hint }) => (
+      <NumberField
+        key={key}
+        label={label}
+        value={assist[key]}
+        min={ASSIST_BOUNDS[key][0]}
+        max={ASSIST_BOUNDS[key][1]}
+        step={step}
+        hint={hint}
+        disabled={disabled}
+        onChange={(value) => set(key, value)}
+      />
+    ));
+  }
+
+  return (
+    <div className="space-y-5">
+      <p className="max-w-4xl text-sm text-slate-400">
+        Surrogate-assisted search replaces inner differential evolution inside a trust region.
+        Every reported candidate is evaluated with physics (ADR 0021).
+      </p>
+      <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <SelectField<SearchMode>
+          label="Search mode"
+          value={mode}
+          disabled={disabled}
+          options={(Object.keys(SEARCH_MODE_LABELS) as SearchMode[]).map((value) => ({
+            value,
+            label: SEARCH_MODE_LABELS[value],
+          }))}
+          onChange={onModeChange}
+        />
+        {assisted && (
+          <SelectField
+            label="Surrogate model (accepted for ranking)"
+            value={request.surrogate_model_id ?? ""}
+            disabled={disabled}
+            options={surrogates.length
+              ? surrogates.map((m) => ({ value: m.id, label: `${m.name} · ${m.target_mode}` }))
+              : [{ value: "", label: "No model accepted for ranking" }]}
+            onChange={(id) => onModelChange(id || null)}
+          />
+        )}
+        {assisted && (
+          <SelectField<SurrogateRule>
+            label="Surrogate constraint rule"
+            value={assist.ranking}
+            disabled={disabled}
+            options={[
+              { value: "pessimistic", label: "Pessimistic (unfavourable interval bound)" },
+              { value: "point", label: "Point prediction" },
+            ]}
+            onChange={(value) => set("ranking", value)}
+          />
+        )}
+        {assisted && (
+          <label className="flex items-center gap-3 self-end pb-2 text-sm">
+            <input
+              type="checkbox"
+              checked={assist.residual_correction}
+              disabled={disabled}
+              onChange={(event) => set("residual_correction", event.target.checked)}
+              className="h-4 w-4 accent-cyan-400"
+            />
+            Residual correction from physics points
+          </label>
+        )}
+      </div>
+      {assisted && surrogates.length === 0 && (
+        <p className="text-sm text-amber-300">
+          No current surrogate is accepted for ranking. Use physics search or train a ranking model.
+        </p>
+      )}
+      {assisted && request.surrogate_model_id && (
+        <button type="button" disabled={disabled} onClick={onAdoptContext}
+          className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300 disabled:opacity-50">
+          Adopt model context
+        </button>
+      )}
+      {assisted && (
+        <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Advanced trust-region settings</summary>
+          <div className="mt-4 space-y-5">
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">{renderFields(ROUND_FIELDS)}</div>
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">{renderFields(TRUST_REGION_FIELDS)}</div>
+            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">{renderFields(SAFETY_FIELDS)}</div>
+            <button type="button" disabled={disabled} onClick={() => onAssistChange(DEFAULT_SURROGATE_ASSIST)}
+              className="text-xs text-slate-400 underline hover:text-white">
+              Reset to defaults
+            </button>
+          </div>
+        </details>
+      )}
+      {problem && <p role="alert" className="text-sm text-amber-300">{problem}</p>}
+    </div>
+  );
+}
+
+```
+
+### File: `frontend/src/components/optimization/surrogate-search-panel.tsx`
+```tsx
+import { formatNumber } from "@/lib/format";
+import { METRIC_LABELS } from "@/lib/optimization-labels";
+import { STRATEGY_LABELS, searchEvaluationSummary, stopReasonLabel } from "@/lib/surrogate-assist";
+import type { MetricName, SurrogateSearchReport } from "@/types/optimization";
+
+const SHRINK_RATIO = 0.25;
+const EXPAND_RATIO = 0.75;
+
+export function SurrogateSearchPanel({ report }: { report: SurrogateSearchReport }) {
+  const fallback = report.strategy === "physics_fallback";
+  const summary = searchEvaluationSummary(report);
+  const share = report.in_domain_weight_share;
+  const width = (value: number) =>
+    summary.physicsDe > 0 ? `${Math.min(100, (100 * value) / summary.physicsDe)}%` : "0%";
+
+  return (
+    <section className={`rounded-2xl border p-6 ${fallback ? "border-amber-800 bg-amber-950/20" : "border-slate-800 bg-slate-900"}`}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold">Search</h2>
+          <p className="mt-1 text-sm text-slate-400">Surrogate inside the search; physics on every reported point.</p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-medium ${fallback ? "bg-amber-950 text-amber-300" : "bg-violet-950 text-violet-300"}`}>
+          {STRATEGY_LABELS[report.strategy]}
+        </span>
+      </div>
+      <p className={`mt-4 text-sm ${fallback ? "text-amber-200" : "text-slate-300"}`}>
+        Stop: {stopReasonLabel(report.stop_reason)}
+      </p>
+      <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <Item label="Model" value={report.model_id ? report.model_id.slice(0, 8) : "—"} mono />
+        <Item label="Target / rule" value={`${report.target_mode ?? "—"} · ${report.ranking ?? "—"}`} />
+        <Item label="In-domain weight share" value={share == null ? "—" : `${(share * 100).toFixed(0)} %`} />
+        <Item label="Sample days in / out" value={`${report.in_domain_samples} / ${report.out_of_domain_samples}`} />
+        <Item label="Anchor simulations" value={String(report.anchor_simulations)} />
+        <Item label="Surrogate predictions" value={report.surrogate_predictions.toLocaleString()} />
+        <Item label="Final radius" value={formatNumber(report.final_radius, 3)} />
+        <Item label="Rounds" value={String(report.rounds.length)} />
+      </dl>
+      <div className="mt-6 space-y-2 text-sm">
+        <p className="text-slate-400">Physics evaluations of the optimizer</p>
+        <div className="flex items-center gap-3">
+          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="flex h-full">
+              <div className="h-full bg-violet-400" style={{ width: width(report.assisted_physics_evaluations) }} />
+              <div className="h-full bg-cyan-400" style={{ width: width(report.polish_physics_evaluations) }} />
+            </div>
+          </div>
+          <span className="whitespace-nowrap font-mono text-xs text-slate-300">
+            {report.assisted_physics_evaluations} assisted + {report.polish_physics_evaluations} =
+            {" "}{summary.ratio === null ? "—" : `${(summary.ratio * 100).toFixed(0)} %`}
+          </span>
+        </div>
+      </div>
+      {report.rounds.length > 0 && (
+        <div className="mt-6 overflow-x-auto">
+          <table className="w-full min-w-[60rem] text-left text-sm">
+            <thead className="border-b border-slate-700 text-slate-400">
+              <tr>
+                <th className="px-3 py-2">Round</th><th className="px-3 py-2">Radius</th>
+                <th className="px-3 py-2">Candidates</th><th className="px-3 py-2">Infill</th>
+                <th className="px-3 py-2">Predicted</th><th className="px-3 py-2">Physics</th>
+                <th className="px-3 py-2">Incumbent</th><th className="px-3 py-2">Ratio</th>
+                <th className="px-3 py-2">Improved</th><th className="px-3 py-2">Infill MAE</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.rounds.map((r) => (
+                <tr key={r.round} className="border-b border-slate-800">
+                  <td className="px-3 py-2">{r.round}</td>
+                  <td className="px-3 py-2 font-mono">{formatNumber(r.radius, 3)}</td>
+                  <td className="px-3 py-2">{r.surrogate_candidates.toLocaleString()}</td>
+                  <td className="px-3 py-2">{r.infill_count}</td>
+                  <td className="px-3 py-2 font-mono">{formatNumber(r.predicted_best_score, 4)}</td>
+                  <td className="px-3 py-2 font-mono">{formatNumber(r.physics_best_score, 4)}</td>
+                  <td className="px-3 py-2 font-mono">{formatNumber(r.incumbent_score, 4)}</td>
+                  <td className={`px-3 py-2 font-mono ${(r.improvement_ratio ?? 0) < SHRINK_RATIO ? "text-amber-300" : (r.improvement_ratio ?? 0) > EXPAND_RATIO ? "text-emerald-300" : "text-slate-200"}`}>
+                    {formatNumber(r.improvement_ratio, 2)}
+                  </td>
+                  <td className={r.improved ? "px-3 py-2 text-emerald-300" : "px-3 py-2 text-slate-500"}>
+                    {r.improved ? "yes" : "no"}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {r.monitored_metric
+                      ? `${formatNumber(r.monitored_mae, 4)} (${METRIC_LABELS[r.monitored_metric as MetricName] ?? r.monitored_metric})`
+                      : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Item({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={`mt-1 text-slate-200 ${mono ? "font-mono text-xs" : ""}`}>{value}</dd>
+    </div>
+  );
+}
+
 ```
 
 ### File: `frontend/src/components/robustness/cross-evaluation-chart.tsx`
@@ -13545,6 +14455,800 @@ export function RegimeBreakdown({ rows, target }: { rows: RegimeError[]; target:
           </Table>
         </div>
       ))}
+    </div>
+  );
+}
+
+```
+
+### File: `frontend/src/components/weather/custom-sites-panel.tsx`
+```tsx
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { TextField } from "@/components/forms/text-field";
+import { archiveCustomSite, createCustomSite, getCustomSites } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/relative-time";
+import {
+  EMPTY_SITE_FORM,
+  siteFormToCreate,
+  slugifySiteId,
+  validateSiteForm,
+  type SiteForm,
+} from "@/lib/weather-sources";
+import type { CustomSite } from "@/types/weather";
+
+type Props = {
+  /** Called after a site was registered or archived, so city lists can be refreshed. */
+  onSitesChanged: () => void;
+};
+
+/** Stage 22: user-registered sites (list, register, archive). */
+export function CustomSitesPanel({ onSitesChanged }: Props) {
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [sites, setSites] = useState<CustomSite[] | null>(null);
+  const [listError, setListError] = useState("");
+
+  const [form, setForm] = useState<SiteForm>(EMPTY_SITE_FORM);
+  const [idEdited, setIdEdited] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [created, setCreated] = useState<{ id: string; warnings: string[] } | null>(null);
+  const [archiving, setArchiving] = useState<string | null>(null);
+
+  useEffect(() => {
+    let disposed = false;
+    getCustomSites(includeArchived)
+      .then((response) => {
+        if (disposed) return;
+        setSites(response.sites);
+        setListError("");
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setListError(caught instanceof Error ? caught.message : "Unable to load sites");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [includeArchived, version]);
+
+  const errors = validateSiteForm(form);
+  const valid = Object.keys(errors).length === 0;
+  const visibleErrors = showErrors ? errors : {};
+
+  function update<K extends keyof SiteForm>(key: K, value: SiteForm[K]) {
+    setForm((current) => {
+      const next = { ...current, [key]: value };
+      if (key === "name" && !idEdited) next.id = slugifySiteId(String(value));
+      return next;
+    });
+  }
+
+  async function submit() {
+    setShowErrors(true);
+    setSubmitError("");
+    setCreated(null);
+    if (!valid) return;
+    setSubmitting(true);
+    try {
+      const response = await createCustomSite(siteFormToCreate(form));
+      setCreated({ id: response.id, warnings: response.warnings ?? [] });
+      setForm(EMPTY_SITE_FORM);
+      setIdEdited(false);
+      setShowErrors(false);
+      setVersion((value) => value + 1);
+      onSitesChanged();
+    } catch (caught) {
+      setSubmitError(caught instanceof Error ? caught.message : "Unable to register site");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function archive(site: CustomSite) {
+    const confirmed = window.confirm(
+      `Archive site "${site.name}" (${site.id})? It disappears from lists, but stored jobs that ` +
+        "reference it keep resolving.",
+    );
+    if (!confirmed) return;
+    setArchiving(site.id);
+    setListError("");
+    try {
+      await archiveCustomSite(site.id);
+      setVersion((value) => value + 1);
+      onSitesChanged();
+    } catch (caught) {
+      setListError(caught instanceof Error ? caught.message : "Unable to archive site");
+    } finally {
+      setArchiving(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-semibold">Registered sites</h3>
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            <input
+              type="checkbox"
+              checked={includeArchived}
+              onChange={(event) => setIncludeArchived(event.target.checked)}
+              className="h-4 w-4 accent-cyan-400"
+            />
+            Show archived
+          </label>
+        </div>
+
+        {listError && (
+          <div role="alert" className="mt-3 rounded-lg border border-red-900 bg-red-950 p-3 text-sm text-red-300">
+            {listError}
+          </div>
+        )}
+
+        {sites === null ? (
+          <p className="mt-3 text-sm text-slate-400">Loading…</p>
+        ) : sites.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-400">No custom sites registered yet.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-200 text-left text-sm">
+              <thead className="border-b border-slate-700 text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">Site</th>
+                  <th className="px-3 py-2">Country</th>
+                  <th className="px-3 py-2">Lat / lon</th>
+                  <th className="px-3 py-2">Elevation</th>
+                  <th className="px-3 py-2">Timezone</th>
+                  <th className="px-3 py-2">Climate</th>
+                  <th className="px-3 py-2">Created</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {sites.map((site) => (
+                  <tr key={site.id} className="border-b border-slate-800 align-top">
+                    <td className="px-3 py-2">
+                      <span className="block text-slate-200">{site.name}</span>
+                      <span className="block font-mono text-xs text-slate-500">{site.id}</span>
+                      {site.note && <span className="block text-xs text-slate-500">{site.note}</span>}
+                    </td>
+                    <td className="px-3 py-2 text-slate-300">{site.country}</td>
+                    <td className="px-3 py-2 font-mono text-slate-300">
+                      {site.latitude.toFixed(4)}, {site.longitude.toFixed(4)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-300">{site.elevation_m} m</td>
+                    <td className="px-3 py-2 text-slate-300">{site.timezone}</td>
+                    <td className="px-3 py-2 text-slate-300">{site.climate_type}</td>
+                    <td className="px-3 py-2 text-slate-400">{formatRelativeTime(site.created_at)}</td>
+                    <td className="px-3 py-2 text-right">
+                      {site.archived_at ? (
+                        <span className="text-xs text-slate-500">
+                          archived {formatRelativeTime(site.archived_at)}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void archive(site)}
+                          disabled={archiving === site.id}
+                          className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300 hover:border-red-700 hover:text-red-300 disabled:opacity-50"
+                        >
+                          {archiving === site.id ? "Archiving…" : "Archive"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <form
+        className="rounded-xl border border-slate-800 bg-slate-950/50 p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <h3 className="text-lg font-semibold">Register a site</h3>
+        <p className="mt-1 text-sm text-slate-400">
+          A custom site can be used wherever a built-in city id is accepted. Ids cannot collide with
+          built-in cities or existing sites.
+        </p>
+
+        <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <TextField label="Name" value={form.name} error={visibleErrors.name}
+            placeholder="Rooftop test site" onChange={(v) => update("name", v)} />
+          <TextField label="Site id" value={form.id} error={visibleErrors.id}
+            hint={idEdited ? "Edited manually." : "Derived from the name until you edit it."}
+            onChange={(v) => {
+              setIdEdited(true);
+              update("id", v);
+            }} />
+          <TextField label="Country" value={form.country} error={visibleErrors.country}
+            onChange={(v) => update("country", v)} />
+          <TextField label="Latitude (°)" type="number" value={form.latitude} step="any"
+            min={-90} max={90} error={visibleErrors.latitude} onChange={(v) => update("latitude", v)} />
+          <TextField label="Longitude (°)" type="number" value={form.longitude} step="any"
+            min={-180} max={180} error={visibleErrors.longitude} onChange={(v) => update("longitude", v)} />
+          <TextField label="Elevation (m)" type="number" value={form.elevation_m} step="any"
+            min={-430} max={8850} error={visibleErrors.elevation_m} onChange={(v) => update("elevation_m", v)} />
+          <TextField label="Timezone (IANA)" value={form.timezone} error={visibleErrors.timezone}
+            placeholder="Europe/Berlin" onChange={(v) => update("timezone", v)} />
+          <TextField label="Climate type" value={form.climate_type} error={visibleErrors.climate_type}
+            hint="Free tag, e.g. hot_arid. Defaults to unspecified." onChange={(v) => update("climate_type", v)} />
+          <TextField label="Note (optional)" value={form.note} onChange={(v) => update("note", v)} />
+        </div>
+
+        {submitError && (
+          <div role="alert" className="mt-4 rounded-lg border border-red-900 bg-red-950 p-3 text-sm text-red-300">
+            {submitError}
+          </div>
+        )}
+
+        {created && (
+          <div className="mt-4 rounded-lg border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-300">
+            Registered site <span className="font-mono">{created.id}</span>.
+            {created.warnings.length > 0 && (
+              <ul className="mt-2 list-inside list-disc space-y-1 text-amber-300">
+                {created.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting || (showErrors && !valid)}
+          className="mt-5 rounded-xl bg-cyan-400 px-6 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {submitting ? "Registering…" : "Register site"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+```
+
+### File: `frontend/src/components/weather/weather-catalog-panel.tsx`
+```tsx
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+import { SelectField } from "@/components/forms/select-field";
+import { getWeatherCatalog } from "@/lib/api-client";
+import { formatRelativeTime } from "@/lib/relative-time";
+import { WEATHER_SOURCE_IDS, formatBytes, weatherSourceLabel } from "@/lib/weather-sources";
+import type { City } from "@/types/simulation";
+import type { WeatherCatalogResponse } from "@/types/weather";
+
+type Props = {
+  cities: City[];
+  /** Bump to reload, e.g. after a prefetch finished. */
+  version: number;
+};
+
+/** Stage 22: index of cached weather payloads (one row per cache file). */
+export function WeatherCatalogPanel({ cities, version }: Props) {
+  const [cityId, setCityId] = useState("");
+  const [source, setSource] = useState("");
+  const [catalog, setCatalog] = useState<WeatherCatalogResponse | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    getWeatherCatalog({ cityId: cityId || undefined, source: source || undefined })
+      .then((response) => {
+        if (disposed) return;
+        setCatalog(response);
+        setError("");
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load catalog");
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [cityId, source, version]);
+
+  const cityOptions = useMemo(
+    () => [
+      { value: "", label: "All cities" },
+      ...cities.map((city) => ({ value: city.id, label: `${city.name} (${city.id})` })),
+    ],
+    [cities],
+  );
+
+  const entries = catalog?.entries ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-5 md:grid-cols-3">
+        <SelectField label="City" value={cityId} options={cityOptions} onChange={setCityId} />
+        <SelectField
+          label="Source"
+          value={source}
+          options={[
+            { value: "", label: "All sources" },
+            ...WEATHER_SOURCE_IDS.map((id) => ({ value: id, label: weatherSourceLabel(id) })),
+          ]}
+          onChange={setSource}
+        />
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-sm">
+          <p className="text-slate-500">Cached payloads</p>
+          <p className="mt-1 text-lg font-semibold text-cyan-300">
+            {entries.length} · {formatBytes(catalog?.total_bytes)}
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+
+      {catalog && catalog.unindexed_payloads > 0 && (
+        <p className="text-sm text-amber-300">
+          {catalog.unindexed_payloads} cached payload file(s) have no catalog entry (for example,
+          cached before Stage 22) and are not listed or counted in the total size.
+        </p>
+      )}
+
+      {!catalog ? (
+        <p className="text-sm text-slate-400">Loading…</p>
+      ) : entries.length === 0 ? (
+        <p className="text-sm text-slate-400">No cached payloads match the filters.</p>
+      ) : (
+        <div className="max-h-120 overflow-auto">
+          <table className="w-full min-w-200 text-left text-sm">
+            <thead className="sticky top-0 border-b border-slate-700 bg-slate-900 text-slate-400">
+              <tr>
+                <th className="px-3 py-2">City</th>
+                <th className="px-3 py-2">Source</th>
+                <th className="px-3 py-2">Dates</th>
+                <th className="px-3 py-2">Points</th>
+                <th className="px-3 py-2">Gaps</th>
+                <th className="px-3 py-2">Variables</th>
+                <th className="px-3 py-2">Size</th>
+                <th className="px-3 py-2">Payload</th>
+                <th className="px-3 py-2">Recorded</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <tr key={entry.cache_file} className="border-b border-slate-800 align-top">
+                  <td className="px-3 py-2 font-mono text-slate-200">{entry.city_id}</td>
+                  <td className="px-3 py-2 text-slate-300">{weatherSourceLabel(entry.source)}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-slate-300">
+                    {entry.start_date ?? "?"} → {entry.end_date ?? "?"}
+                  </td>
+                  <td className="px-3 py-2 text-slate-300">{entry.point_count}</td>
+                  <td className={`px-3 py-2 ${entry.gap_count > 0 ? "text-amber-300" : "text-slate-300"}`}
+                    title={entry.missing_steps > 0 ? `${entry.missing_steps} missing step(s)` : undefined}>
+                    {entry.gap_count}
+                  </td>
+                  <td className="px-3 py-2 text-slate-300" title={entry.variables.join(", ")}>
+                    {entry.variables.length}
+                  </td>
+                  <td className="px-3 py-2 text-slate-300">{formatBytes(entry.byte_size)}</td>
+                  <td className="px-3 py-2 font-mono text-xs text-slate-500" title={entry.payload_sha256 ?? entry.cache_file}>
+                    {entry.payload_sha256 ? `${entry.payload_sha256.slice(0, 12)}…` : "—"}
+                  </td>
+                  <td className="px-3 py-2 text-slate-400">{formatRelativeTime(entry.recorded_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+```
+
+### File: `frontend/src/components/weather/weather-prefetch-panel.tsx`
+```tsx
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+import { NumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import { TextField } from "@/components/forms/text-field";
+import { getWeatherPrefetch, startWeatherPrefetch } from "@/lib/api-client";
+import { ENVIRONMENT_PRESETS } from "@/lib/environment-assumptions";
+import {
+  DEFAULT_WEATHER_SOURCE,
+  PREFETCH_MAX_CITIES,
+  PREFETCH_MAX_MONTHS,
+  WEATHER_SOURCE_IDS,
+  defaultPrefetchMonths,
+  isPrefetchTerminal,
+  monthRange,
+  prefetchProgress,
+  weatherSourceLabel,
+} from "@/lib/weather-sources";
+import type { City } from "@/types/simulation";
+import type {
+  PrefetchEnvironmentPreset,
+  WeatherPrefetchStatus,
+  WeatherSourceId,
+} from "@/types/weather";
+
+const POLL_MS = 2000;
+
+const ITEM_STATUS_CLASS: Record<string, string> = {
+  downloaded: "text-cyan-300",
+  cached: "text-emerald-300",
+  failed: "text-red-300",
+};
+
+type Props = {
+  cities: City[];
+  /** Called once when a prefetch task reaches a terminal state. */
+  onFinished: () => void;
+};
+
+/** Stage 22: warm the monthly weather cache for many cities in one Celery task. */
+export function WeatherPrefetchPanel({ cities, onFinished }: Props) {
+  const defaults = useMemo(() => defaultPrefetchMonths(), []);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const [source, setSource] = useState<WeatherSourceId>(DEFAULT_WEATHER_SOURCE);
+  const [startMonth, setStartMonth] = useState(defaults.start);
+  const [endMonth, setEndMonth] = useState(defaults.end);
+  const [preset, setPreset] = useState<PrefetchEnvironmentPreset>("open_ground_physical");
+  const [startHour, setStartHour] = useState(12);
+  const [durationMinutes, setDurationMinutes] = useState(120);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [status, setStatus] = useState<WeatherPrefetchStatus | null>(null);
+  const [pollError, setPollError] = useState("");
+
+  const months = monthRange(startMonth, endMonth);
+  const running = taskId !== null && !isPrefetchTerminal(status?.state);
+
+  const problems: string[] = [];
+  if (selected.length === 0) problems.push("Select at least one city.");
+  if (selected.length > PREFETCH_MAX_CITIES) problems.push(`Select at most ${PREFETCH_MAX_CITIES} cities.`);
+  if (months === 0) problems.push("End month must not be before start month.");
+  if (months > PREFETCH_MAX_MONTHS) problems.push(`A prefetch covers at most ${PREFETCH_MAX_MONTHS} months.`);
+
+  const visibleCities = useMemo(() => {
+    const needle = filter.trim().toLowerCase();
+    if (!needle) return cities;
+    return cities.filter((city) =>
+      `${city.id} ${city.name} ${city.country}`.toLowerCase().includes(needle),
+    );
+  }, [cities, filter]);
+
+  useEffect(() => {
+    if (!taskId) return;
+    let disposed = false;
+    let timer: number | undefined;
+
+    async function poll(id: string) {
+      try {
+        const next = await getWeatherPrefetch(id);
+        if (disposed) return;
+        setStatus(next);
+        setPollError("");
+        if (isPrefetchTerminal(next.state)) {
+          onFinished();
+          return;
+        }
+      } catch (caught) {
+        if (disposed) return;
+        setPollError(caught instanceof Error ? caught.message : "Unable to load prefetch status");
+      }
+      timer = window.setTimeout(() => void poll(id), POLL_MS);
+    }
+
+    void poll(taskId);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [taskId, onFinished]);
+
+  function toggle(cityId: string) {
+    setSelected((list) =>
+      list.includes(cityId) ? list.filter((id) => id !== cityId) : [...list, cityId],
+    );
+  }
+
+  async function submit() {
+    if (problems.length > 0) return;
+    setSubmitting(true);
+    setSubmitError("");
+    setPollError("");
+    try {
+      const response = await startWeatherPrefetch({
+        city_ids: selected,
+        source,
+        start_month: startMonth,
+        end_month: endMonth,
+        environment_preset: preset,
+        local_start_hour: startHour,
+        duration_minutes: durationMinutes,
+      });
+      setStatus({
+        task_id: response.task_id,
+        state: "PENDING",
+        done: 0,
+        total: response.total_items,
+        items: [],
+        summary: {},
+        error: null,
+      });
+      setTaskId(response.task_id);
+    } catch (caught) {
+      setSubmitError(caught instanceof Error ? caught.message : "Unable to start prefetch");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const progress = prefetchProgress(status);
+  const failed = status?.state?.toUpperCase() === "FAILURE";
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-5 lg:grid-cols-[2fr_3fr]">
+        <div>
+          <div className="mb-2 flex items-center justify-between text-sm text-slate-300">
+            <span>
+              Cities ({selected.length} selected, max {PREFETCH_MAX_CITIES})
+            </span>
+            {selected.length > 0 && (
+              <button type="button" onClick={() => setSelected([])}
+                className="text-xs text-slate-400 hover:text-white">
+                Clear
+              </button>
+            )}
+          </div>
+          <input
+            value={filter}
+            placeholder="Filter cities…"
+            onChange={(event) => setFilter(event.target.value)}
+            className="mb-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white outline-none focus:border-cyan-500"
+          />
+          <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/50 p-2">
+            {visibleCities.length === 0 ? (
+              <p className="p-2 text-sm text-slate-500">No matching cities.</p>
+            ) : (
+              visibleCities.map((city) => (
+                <label key={city.id}
+                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-900">
+                  <input type="checkbox" checked={selected.includes(city.id)}
+                    onChange={() => toggle(city.id)} className="h-4 w-4 accent-cyan-400" />
+                  <span className="text-slate-200">{city.name}</span>
+                  <span className="text-xs text-slate-500">{city.country}</span>
+                  {city.custom && (
+                    <span className="rounded-full border border-violet-800 px-1.5 text-[10px] text-violet-300">
+                      custom
+                    </span>
+                  )}
+                  <span className="ml-auto font-mono text-xs text-slate-600">{city.id}</span>
+                </label>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="grid content-start gap-5 md:grid-cols-2">
+          <SelectField<WeatherSourceId>
+            label="Weather data source"
+            value={source}
+            options={WEATHER_SOURCE_IDS.map((id) => ({ value: id, label: weatherSourceLabel(id) }))}
+            onChange={setSource}
+          />
+          <SelectField<PrefetchEnvironmentPreset>
+            label="Environment preset"
+            value={preset}
+            options={(Object.keys(ENVIRONMENT_PRESETS) as PrefetchEnvironmentPreset[]).map((name) => ({
+              value: name,
+              label: ENVIRONMENT_PRESETS[name].label,
+            }))}
+            hint="Determines the variables requested, hence the cache key."
+            onChange={setPreset}
+          />
+          <TextField label="Start month" type="month" value={startMonth} onChange={setStartMonth} />
+          <TextField label="End month" type="month" value={endMonth}
+            hint={months > 0 ? `${months} month(s) per city` : undefined} onChange={setEndMonth} />
+          <NumberField label="Local start hour" value={startHour} min={0} max={23} step={1}
+            hint="Same exposure window as batches and optimizations, so their cache is warmed."
+            onChange={setStartHour} />
+          <NumberField label="Exposure duration" suffix="min" value={durationMinutes}
+            min={10} max={1440} step={10} onChange={setDurationMinutes} />
+        </div>
+      </div>
+
+      {problems.length > 0 && selected.length > 0 && (
+        <ul className="list-inside list-disc text-sm text-amber-300">
+          {problems.map((problem) => <li key={problem}>{problem}</li>)}
+        </ul>
+      )}
+
+      {submitError && (
+        <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-3 text-sm text-red-300">
+          {submitError}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => void submit()}
+        disabled={submitting || running || problems.length > 0}
+        className="rounded-xl bg-cyan-400 px-6 py-2.5 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {submitting ? "Submitting…" : running ? "Prefetch running…" : `Prefetch ${selected.length * months} month(s)`}
+      </button>
+
+      {status && (
+        <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+            <span className="text-slate-300">
+              Task <span className="font-mono text-slate-400">{status.task_id}</span> ·{" "}
+              <span className={failed ? "text-red-300" : "text-cyan-300"}>{status.state}</span>
+            </span>
+            <span className="text-slate-400">
+              {status.done} / {status.total} · {progress}%
+            </span>
+          </div>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full rounded-full transition-all ${failed ? "bg-red-500" : "bg-cyan-400"}`}
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+
+          {(status.summary.total ?? 0) > 0 && (
+            <p className="mt-3 text-sm text-slate-400">
+              {status.summary.downloaded ?? 0} downloaded · {status.summary.cached ?? 0} cached ·{" "}
+              <span className={(status.summary.failed ?? 0) > 0 ? "text-red-300" : ""}>
+                {status.summary.failed ?? 0} failed
+              </span>
+            </p>
+          )}
+
+          {status.error && <p className="mt-3 text-sm text-red-300">{status.error}</p>}
+          {pollError && <p className="mt-3 text-sm text-amber-300">{pollError}</p>}
+
+          {status.items.length > 0 && (
+            <div className="mt-4 max-h-80 overflow-auto">
+              <table className="w-full min-w-160 text-left text-sm">
+                <thead className="border-b border-slate-700 text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">City</th>
+                    <th className="px-3 py-2">Month</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Points</th>
+                    <th className="px-3 py-2">Gaps</th>
+                    <th className="px-3 py-2">Payload</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {status.items.map((item) => (
+                    <tr key={`${item.city_id}-${item.source}-${item.year}-${item.month}`}
+                      className="border-b border-slate-800 align-top">
+                      <td className="px-3 py-2 font-mono text-slate-200">{item.city_id}</td>
+                      <td className="px-3 py-2 font-mono text-slate-300">
+                        {item.year}-{String(item.month).padStart(2, "0")}
+                      </td>
+                      <td className={`px-3 py-2 ${ITEM_STATUS_CLASS[item.status] ?? "text-slate-300"}`}>
+                        {item.status}
+                        {item.error && <span className="block text-xs text-red-300">{item.error}</span>}
+                      </td>
+                      <td className="px-3 py-2 text-slate-300">{item.point_count ?? "—"}</td>
+                      <td className={`px-3 py-2 ${(item.gap_count ?? 0) > 0 ? "text-amber-300" : "text-slate-300"}`}>
+                        {item.gap_count ?? "—"}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs text-slate-500" title={item.payload_sha256 ?? undefined}>
+                        {item.payload_sha256 ? `${item.payload_sha256.slice(0, 12)}…` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+```
+
+### File: `frontend/src/components/weather/weather-sources-table.tsx`
+```tsx
+import type { WeatherSourceInfo } from "@/types/weather";
+
+/** Stage 22: registered reanalysis sources, as reported by GET /weather/sources. */
+export function WeatherSourcesTable({ sources }: { sources: WeatherSourceInfo[] }) {
+  if (sources.length === 0) {
+    return <p className="text-sm text-slate-400">No weather sources reported.</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-200 text-left text-sm">
+          <thead className="border-b border-slate-700 text-slate-400">
+            <tr>
+              <th className="px-3 py-2">Source</th>
+              <th className="px-3 py-2">Provider / model</th>
+              <th className="px-3 py-2">Dataset</th>
+              <th className="px-3 py-2">Resolution</th>
+              <th className="px-3 py-2">First date</th>
+              <th className="px-3 py-2">Latency</th>
+              <th className="px-3 py-2">Longwave ↓</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sources.map((source) => (
+              <tr key={source.id} className="border-b border-slate-800 align-top">
+                <td className="px-3 py-2">
+                  <span className="block text-slate-200">
+                    {source.label}
+                    {source.default && (
+                      <span className="ml-2 rounded-full border border-cyan-800 px-2 py-0.5 text-xs text-cyan-300">
+                        default
+                      </span>
+                    )}
+                  </span>
+                  <span className="block font-mono text-xs text-slate-500">{source.id}</span>
+                </td>
+                <td className="px-3 py-2 text-slate-300">
+                  {source.provider} / {source.model}
+                </td>
+                <td className="px-3 py-2 text-slate-300">{source.dataset}</td>
+                <td className="px-3 py-2 text-slate-300">{source.native_resolution}</td>
+                <td className="px-3 py-2 font-mono text-slate-300">{source.first_date ?? "—"}</td>
+                <td className="px-3 py-2 text-slate-300">{source.latency_days} d</td>
+                <td className="px-3 py-2">
+                  {source.provides_longwave ? (
+                    <span className="text-emerald-300">Provided</span>
+                  ) : (
+                    <span className="text-slate-500">Not provided</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {sources.map((source) => (
+          <div key={source.id} className="rounded-lg border border-slate-800 bg-slate-950/50 p-4 text-xs">
+            <p className="font-semibold text-slate-300">{source.short_label}</p>
+            <p className="mt-1 text-slate-500">Time convention: {source.time_convention}</p>
+            {source.notes.length > 0 && (
+              <ul className="mt-2 list-inside list-disc space-y-1 text-slate-400">
+                {source.notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-slate-500">{source.attribution}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -56,3 +56,5 @@ backend/htmlcov/
 backend/.pytest_cache/
 backend/celerybeat-schedule*
 logs/*
+# Process id files written by start-all.sh
+.pids/

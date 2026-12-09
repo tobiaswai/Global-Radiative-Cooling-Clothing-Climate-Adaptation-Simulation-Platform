@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "sites": [
+    {
+      "id": "kuwait-city",
+      "name": "Kuwait City",
+      "country": "Kuwait",
+      "latitude": 29.3759,
+      "longitude": 47.9774,
+      "elevation_m": 15.0,
+      "timezone": "Asia/Kuwait",
+      "climate_type": "hot_desert",
+      "note": null,
+      "created_at": "2026-12-09T09:19:09.745459Z",
+      "archived_at": "2026-12-09T09:19:33.232291Z"
+    }
+  ]
+}

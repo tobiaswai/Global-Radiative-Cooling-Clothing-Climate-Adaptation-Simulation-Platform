@@ -24,6 +24,8 @@ backend/docs/decisions/0017-assumption-robustness-studies.md
 backend/docs/decisions/0018-surrogate-climate-atlas.md
 backend/docs/decisions/0019-multi-year-surrogate-and-temporal-validity.md
 backend/docs/decisions/0020-regime-aware-surrogate-and-aggregate-acceptance.md
+backend/docs/decisions/0021-surrogate-assisted-search.md
+backend/docs/decisions/0022-multi-source-weather.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 ```
@@ -259,6 +261,13 @@ New, opt-in methods using ERA5 variables available from Open-Meteo:
 - K (surface-soil conductance) is assumed; experiment K4 quantifies its effect.
 - Horizontal open ground only; walls, shading and urban canyons are not modelled.
 - Using ERA5 total cloud cover as the Crawford-Duchon cloud fraction is an approximation.
+
+## Amendment (Stage 22)
+
+With `weather_source = nasa_power` the cloud fraction is POWER CLOUD_AMT and T_soil is POWER TS
+(earth skin temperature, a proxy recorded in the weather source substitutions). The sky rules are
+compared with POWER downwelling longwave by `POST /weather/compare` (ADR 0022); physics unchanged.
+
 ```
 
 ### File: `backend/docs/decisions/0009-physical-environment-default.md`
@@ -411,6 +420,18 @@ under the prediction acceptance of ADR 0016 and are verified against global batc
 ## Amendment (Stage 19)
 Datasets may span several weather years; leave-one-year is an acceptance split when at least two years
 are present (ADR 0019). Single-year models are valid for other years only as unvalidated extrapolations.
+
+## Amendment (Stage 21)
+
+The third Brief 4.5 use is implemented: surrogate-assisted DE with physics infill and physics polish
+(ADR 0021). Reported optima remain physics results.
+
+## Amendment (Stage 22)
+
+The context includes `environment_assumptions.weather_source` (ADR 0022). The default source is not
+serialised, so existing context hashes are unchanged; models trained on one source are rejected for
+requests on the other.
+
 ```
 
 ### File: `backend/docs/decisions/0012-walking-relative-air-speed.md`
@@ -570,6 +591,11 @@ Warm start (`OptimizationCreate.initialization = surrogate`)
   Q5 measures it.
 - The surrogate is not used inside the DE loop (no surrogate-only generations); this would
   be the next step if Q5 shows the warm start is reliable.
+
+## Amendment (Stage 21)
+
+The surrogate is now also usable inside the search (`search_mode = surrogate_assisted`,
+ADR 0021). Warm start is unchanged and cannot be combined with the assisted search.
 ```
 
 ### File: `backend/docs/decisions/0016-domain-aware-use-specific-acceptance.md`
@@ -647,6 +673,7 @@ hand from optimization-summary.md.
   linked by robustness_study_id / variant_key.
 - Initialization must be Latin hypercube: a surrogate is valid only in its own context
   (ADR 0015) and the variants change that context.
+- `search_mode` must be `physics` (ADR 0021); assisted search is not valid across variants.
 - Aggregation when all children are terminal (robustness.advance, beat safety net):
   * verdict agreement;
   * best parameters per variant; stable if spread <= tolerance x search range (default 0.1);
@@ -672,6 +699,12 @@ hand from optimization-summary.md.
 - Requirement maps are anchored at each variant's own optimum, so the envelope mixes
   maps with different fixed parameters (reported as a warning).
 - City, months and garments are not varied; climate robustness is covered by global batches.
+
+## Amendment (Stage 22)
+
+Preset `nasa-power` overrides `weather_source` only, so a study measures whether a material
+conclusion depends on the public reanalysis (ADR 0022).
+
 ```
 
 ### File: `backend/docs/decisions/0018-surrogate-climate-atlas.md`
@@ -746,6 +779,26 @@ No physics model or golden fixture changes. Old single-year datasets and chunk f
 ```markdown
 # ADR 0020: anchor state features; aggregate acceptance; error attribution
 
+## Context
+
+Temporal hold-outs can fail per-day aggregate metrics while within-day ranking remains
+excellent. Climate atlas values are city-year aggregates and require separate aggregate
+acceptance rather than per-day acceptance alone.
+
+## Decision (backend)
+
+- Anchored residual targets use one physics anchor per sample day and may include the
+  regime-informed physiology state features.
+- Aggregate validation compares out-of-fold predictions aggregated to city, year and
+  material units, with cooling-target eligibility rules consistent with the metric code.
+- Error breakdown is retained by weather and anchor-regime bins.
+- Bundle format 5 is used for the regime-aware/aggregate workflow.
+
+## Results
+
+Measured LOCO, LOSO, LOYO, aggregate MAE and accepted uses are recorded in the Stage 20
+acceptance reports. `<fill>` values are not accepted until populated by an actual run.
+
 ## Frontend (Stage 20)
 
 - The training form offers `regime_informed` only with anchored residual targets and exposes the four `aggregate_*` options. Defaults mirror the backend and are checked by `test_frontend_mirrors.py`.
@@ -754,6 +807,162 @@ No physics model or golden fixture changes. Old single-year datasets and chunk f
 - The model detail page renders acceptance by use, per-day versus aggregate error, aggregate tables, and regime error breakdowns.
 - Atlas creation prefills the model's aggregate exposure rules and warns when the selected atlas rules differ.
 - Atlas query values are presented as trusted under aggregate use plus temporal validity.
+
+```
+
+### File: `backend/docs/decisions/0021-surrogate-assisted-search.md`
+```markdown
+# ADR 0021: surrogate-assisted inverse design (trust-region model management)
+
+## Context
+
+Brief 4.5 names three surrogate uses. Sweeps, coarse screening and atlases exist, but
+the low-cost evaluator inside an inverse-design DE loop was deferred. A physics DE
+spends most evaluations on points that are never reported.
+
+## Decision
+
+- `OptimizationCreate.search_mode = surrogate_assisted` is opt-in; `physics` remains the default.
+- The model must be accepted for ranking and compatible with the optimization context.
+- Surrogate rounds run in unit coordinates around the physics incumbent. Infill points are
+  physics-evaluated; residual correction is a Gaussian-kernel local bias model.
+- Assisted search stops on the physics budget, trust-region convergence, stalls, unreliable
+  monitored error or no new candidate. A short physics DE polish follows.
+- Baseline, corners, most demanding design, requirement map and sensitivity remain physics.
+- Robustness studies keep physics search because variants change the surrogate context.
+
+## Consequences
+
+- No physics change; `MODEL_VERSION`, parameter set and golden fixture are unchanged.
+- `OptimizationResult.search` records the strategy, rounds, physics budgets and warnings.
+- Fallback to plain physics DE is explicit and does not silently substitute surrogate results.
+
+## Limitations
+
+- The fixed surrogate can miss local regions outside the trust region.
+- Out-of-domain sample days are excluded from surrogate scoring; physics correction and infill
+  still use every prepared sample.
+
+## Amendment (Stage 22)
+
+Stage 21 Y4 (Lhasa July, material_demand, skin DH <= 0) FAILED with the default assisted settings
+(median evaluation ratio 0.419, objective delta up to +0.62) and PASSED with the balanced settings
+(max_rounds 4, infill_per_round 4, physics_budget 48, initial_radius 1.0, surrogate_population_multiplier 15,
+surrogate_generations 60, stall_rounds 2, polish_generations 10, ranking point: ratio 0.313, delta <= 0.035).
+The defaults are not changed; material_demand objectives should use the balanced settings. A weather-source
+mismatch between model and request is reported as its own compatibility issue (ADR 0022).
+
+```
+
+### File: `backend/docs/decisions/0022-multi-source-weather.md`
+```markdown
+# ADR 0022: multi-source weather, custom sites, weather catalog and data-source robustness
+
+## Context
+
+Brief 4.1 names ERA5, NASA POWER and Open-Meteo as data sources, extensible cities and
+scheduled or on-demand updates. Stages 1-21 used one source (ERA5 via Open-Meteo), a fixed
+list of 20 cities and a passive cache. Brief section 6 states that conclusions depend on public
+weather data, but that dependence was never measured. `environment-assumptions.md` lists
+"measured downwelling longwave" as not represented, so the sky-temperature rules (ADR 0008)
+had no external check.
+
+## Decision
+
+Data source
+- `EnvironmentAssumptions.weather_source` in {`open_meteo_era5` (default), `nasa_power`}.
+  It sits in the assumptions, so it reaches every request type, the surrogate context
+  (ADR 0011), robustness overrides (ADR 0017) and warm-start or assisted compatibility (ADR 0015, 0021).
+- The default value is omitted when the model is serialised. Context hashes, parameter
+  fingerprints, checkpoint request hashes and the golden snapshot of ERA5 requests are
+  therefore byte-identical to Stage 21. Acceptance Z0a recomputes every stored hash.
+- `services/weather_sources/` defines the provider protocol (validate window, build cacheable
+  parameters, download, parse, provenance). The Open-Meteo provider delegates to the Stage 21
+  functions, so its request parameters, cache keys and payload hashes are unchanged.
+  `weather_request_options(assumptions)` adds `source` only for a non-default source; default calls keep
+  the Stage 21 signature.
+- NASA POWER hourly point API (`time-standard=UTC`, community RE): T2M, RH2M, WS10M,
+  ALLSKY_SFC_SW_DWN/DNI/DIFF, ALLSKY_SFC_LW_DWN and optionally CLOUD_AMT and TS.
+  - Values are taken as the mean over the hour that starts at the key, then re-stamped at the
+    period end. Like Open-Meteo, a point then means "mean over the preceding hour"
+    (`PERIOD_STAMP_SHIFT`, verified by Z3).
+  - Units come from the response header: W/m^2 and Wh/m^2 are used as given, MJ/hr is converted,
+    and any other unit fails the request.
+  - `fill_value` handling: a missing core variable drops the hour, so the shared gap check reports
+    it; a missing optional variable becomes None and raises `WEATHER_MISSING_VARIABLE` if the
+    assumptions need it.
+  - Requests are limited to 2001-01-01 through today minus `NASA_POWER_LATENCY_DAYS` (default 7).
+    429 and 5xx responses are retried with back-off.
+- `WeatherPoint.longwave_down_w_m2` and `WeatherSourceMetadata.source_id / time_convention /
+  substitutions` are recorded. The physics never reads the longwave value.
+
+Sites
+- `data/sites/custom_sites.json` is a file-backed registry. `get_city` checks built-in cities first,
+  then custom sites; the call stays synchronous and needs no database session.
+- Ids are immutable and must not collide with built-in ids. A site is never edited; archiving hides it
+  from lists, and `get_city` still resolves it so stored jobs remain loadable.
+- Writes take an O_EXCL lock file and replace the file atomically.
+- Creation warns when the site shares a reanalysis cell with another site (within 0.05 deg) and
+  when it lies above 2500 m (NASA POWER has no elevation downscaling).
+- Atlases that default to "all cities" keep using the built-in list.
+
+Catalog, prefetch, refresh
+- Every cached payload gets a sidecar `<digest>.meta.json` (source, site, dates, variables,
+  payload SHA-256, points, gaps). The sidecar is written by the process that holds the payload,
+  so no migration or lock is needed. `scripts/backfill_weather_catalog.py` attributes older
+  files where possible.
+- `weather.prefetch` (Celery) warms the exact monthly cache keys used by batches, optimizations
+  and datasets: same window, same optional variables for the chosen preset.
+- `weather.refresh_recent` (beat, `WEATHER_REFRESH_*` settings, off by default) fetches the latest
+  month whose window is older than the source latency.
+
+Comparison and robustness
+- `POST /weather/compare` (at most 62 days) reports, on common UTC hours:
+  - bias, MAE, RMSE and Pearson r for T, RH, wind, GHI, DNI, DHI, cloud cover and soil temperature;
+  - GHI cross-correlation at lags of -3..3 h;
+  - for each source and each sky method, sigma T_sky^4 compared with POWER ALLSKY_SFC_LW_DWN.
+- Robustness preset `nasa-power` overrides `weather_source` only.
+- `compatibility_issues` names a source mismatch explicitly. An ERA5-trained surrogate is
+  rejected for NASA POWER requests (422 `SURROGATE_CONTEXT_MISMATCH`), and vice versa.
+
+## Consequences
+
+- No physics change: `MODEL_VERSION 0.11.0`, parameter set `6.0.0` and the golden fixture are
+  unchanged. No database migration.
+- Results from NASA POWER are distinct contexts: separate cache entries, checkpoint hashes,
+  surrogate datasets and models.
+- `GET /weather/cities` returns built-in and active custom sites sorted by country and name.
+
+## Limitations
+
+- POWER has no 0-7 cm soil layer. TS (earth skin temperature) stands in for it under
+  `ground_energy_balance`; it is warmer at midday, so ground temperatures and therefore MRT are
+  biased high. This is recorded in `substitutions` and in `describe()`. Report `equal_to_air`
+  alongside when comparing sources.
+- MERRA-2 and CERES grids are coarser than ERA5 and are not downscaled for elevation. High
+  sites such as Lhasa can differ by several K; Z4 records this without a gate.
+- The re-stamp convention is an assumption until Z3 confirms it for the cities used.
+- POWER downwelling longwave is itself a satellite and model product, not a ground measurement.
+  Z5 is a consistency check of the sky rules, not a validation against observations.
+- The site registry assumes API and workers share `data/`, as the weather cache already does.
+
+## Measured findings (Stage 22 acceptance)
+
+- Time alignment (`Z3`): across Guangzhou, Dubai, Lhasa and Singapore in 2023-01 and 2023-07
+  (8 x 745 hours), the best GHI cross-correlation lag is `0 h` in all 8 cases (`r = 0.938-0.996`),
+  confirming `PERIOD_STAMP_SHIFT = +1 h`.
+- Cross-source differences (`Z4`): GHI agrees closely (`r >= 0.938`), lowland air temperature has
+  RMSE `0.98-2.48 C`, and Lhasa (`3650 m`) exhibits a `-4.8` to `-5.7 C` cold bias in POWER due
+  to the un-downscaled MERRA-2 plateau cell elevation.
+- Sky longwave diagnostic (`Z5`): `brutsaert_cloud` lowers RMSE relative to clear-sky `swinbank`
+  in Guangzhou and Singapore (`24.0-36.3` vs `33.9-50.6 W/m^2` on POWER inputs) while exhibiting
+  a `+19` to `+36 W/m^2` warm-sky bias in deep tropical cloudiness because the linear cloud term
+  treats clouds as emitting at near-surface `T_air`.
+- End-to-end conclusion robustness (`Z6-Z8`): the POWER `TS` proxy lowers mean skin cooling by
+  `0.15-0.35 C` under `ground_energy_balance`, yet 4-city rank order for excess degree-hours
+  avoided is preserved (`Spearman = 1.000`, `Z7`) and the Guangzhou August inverse-design optimum
+  (`rho = 0.980, eps = 0.500`) is unchanged (`0%` parameter spread, `0.0` cross-source regret, `Z8`).
+
 
 ```
 
@@ -777,6 +986,7 @@ for the default physical environment, total cloud cover and 0-7 cm soil temperat
 | zone_view_separation | 0.5 | hemisphere separation of two-zone garments | assumed (ADR 0010) |
 | wind_speed_scaling_factor | 1.0 | 10 m wind -> body height | assumed |
 | radiation_time_convention | instantaneous_linear | hourly irradiance interpolation | approximation |
+| weather_source | open_meteo_era5 | public data source of the hourly boundary conditions; `nasa_power` uses MERRA-2 / CERES and the TS soil proxy | ADR 0022 |
 
 Presets: `open_ground_physical` (default) and `legacy_stage1`
 (air_plus_solar_linear + humidity_offset). Requests stored without
@@ -786,7 +996,10 @@ Walking (Stage 13, ADR 0012) changes the relative air speed at the body only;
 the ground balance keeps using the ambient wind.
 
 Not represented: urban canyons and shading, ground thermal inertia below 0-7 cm,
-measured downwelling longwave, angle-dependent projected area factor.
+angle-dependent projected area factor. Downwelling longwave from NASA POWER
+(CERES) is recorded and compared with the sky rules (`POST /weather/compare`,
+ADR 0022) but never drives the physics.
+
 ```
 
 ### File: `backend/docs/model-parameters.md`

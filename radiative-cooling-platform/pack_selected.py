@@ -122,10 +122,11 @@ def collect_files(
     extra_ignore_dirs: set | None = None,
     exclude_subdirs: set | None = None,
     allow_exts: set | None = None,
+    exclude_files: set[str] | None = None,
 ) -> list[str]:
     """從指定路徑收集可打包檔案"""
     files = []
-    seen = set()
+    seen = set(exclude_files or ())
     ignore_dirs = IGNORE_DIRS | (extra_ignore_dirs or set())
     exclude_subdirs = exclude_subdirs or set()
 
@@ -170,6 +171,9 @@ def collect_files(
                         continue
 
                 full = os.path.join(root, name)
+                rel = os.path.relpath(full, ".").replace("\\", "/")
+                if rel in seen:
+                    continue
 
                 if max_size is not None:
                     try:
@@ -180,10 +184,8 @@ def collect_files(
                     except OSError:
                         continue
 
-                rel = os.path.relpath(full, ".").replace("\\", "/")
-                if rel not in seen:
-                    files.append(rel)
-                    seen.add(rel)
+                files.append(rel)
+                seen.add(rel)
 
     return sorted(files)
 
@@ -231,18 +233,26 @@ def write_markdown(
 def pack_backend() -> list[tuple[str, int, int]]:
     """打包後端主程式，回傳 [(路徑, 檔案數, 大小bytes), ...]"""
     results = []
+    packed_files: set[str] = set()
     print("=" * 60)
     print("📦 打包後端主程式（分模組）")
     print("=" * 60)
 
     for group_name, paths in BACKEND_GROUPS.items():
         print(f"\n▶ {group_name}")
-        files = collect_files(paths, max_size=MAX_FILE_SIZE)
+        files = collect_files(
+            paths,
+            max_size=MAX_FILE_SIZE,
+            exclude_files=packed_files,
+        )
+        output_path = os.path.join(OUTPUT_DIR, f"{group_name}.md")
         if not files:
+            if os.path.exists(output_path):
+                os.remove(output_path)
             print("  （無檔案）")
             continue
 
-        output_path = os.path.join(OUTPUT_DIR, f"{group_name}.md")
+        packed_files.update(files)
         size = write_markdown(
             output_path,
             title=f"Backend – {group_name}",

@@ -86,3 +86,9 @@ are present (ADR 0019). Single-year models are valid for other years only as unv
 
 The third Brief 4.5 use is implemented: surrogate-assisted DE with physics infill and physics polish
 (ADR 0021). Reported optima remain physics results.
+
+## Amendment (Stage 22)
+
+The context includes `environment_assumptions.weather_source` (ADR 0022). The default source is not
+serialised, so existing context hashes are unchanged; models trained on one source are rejected for
+requests on the other.

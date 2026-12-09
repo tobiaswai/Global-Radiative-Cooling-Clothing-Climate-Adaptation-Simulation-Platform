@@ -127,6 +127,9 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
                           person_overrides=_activity("standing")),
         AssumptionVariant(key="brisk-walk", label="Brisk walk, 5 km/h",
                           person_overrides=_activity("brisk_walk")),
+        # Stage 22 (ADR 0022): the same study on another public reanalysis.
+        AssumptionVariant(key="nasa-power", label="NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
+                          environment_overrides={"weather_source": "nasa_power"}),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")

@@ -42,6 +42,25 @@ backend/docs/acceptance/stage-19/temporal-holdout-S16-M4-anchored-base.md
 backend/docs/acceptance/stage-19/temporal-holdout-S19-M5-anchored-physics_informed.md
 backend/docs/acceptance/stage-2/golden-refresh.md
 backend/docs/acceptance/stage-20/README.md
+backend/docs/acceptance/stage-21/README.md
+backend/docs/acceptance/stage-21/Y2-summary.md
+backend/docs/acceptance/stage-21/Y3-summary.md
+backend/docs/acceptance/stage-21/Y4-aggressive-summary.md
+backend/docs/acceptance/stage-21/Y4-balanced-summary.md
+backend/docs/acceptance/stage-21/Y4-point-summary.md
+backend/docs/acceptance/stage-21/Y4-summary.md
+backend/docs/acceptance/stage-21/Y5b-summary.md
+backend/docs/acceptance/stage-22/README.md
+backend/docs/acceptance/stage-22/Z0a-hashes.md
+backend/docs/acceptance/stage-22/Z10-sites.md
+backend/docs/acceptance/stage-22/Z11-prefetch.md
+backend/docs/acceptance/stage-22/Z12-refresh.md
+backend/docs/acceptance/stage-22/Z3-lag.md
+backend/docs/acceptance/stage-22/Z4-agreement.md
+backend/docs/acceptance/stage-22/Z5-sky-longwave.md
+backend/docs/acceptance/stage-22/Z6-simulate.md
+backend/docs/acceptance/stage-22/Z7-batch.md
+backend/docs/acceptance/stage-22/Z8-robustness.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
 backend/docs/acceptance/stage-4-material-library/pytest-all.txt
@@ -1756,6 +1775,402 @@ Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record commands a
 | F-6 | aggregate-only model badges and links | aggregate + ranking; no trusted /predict | Implemented |
 | F-7 | atlas form pre-fills model aggregate rules; mismatch note and reset | as specified | Implemented |
 | F-8 | atlas query badge "values trusted (aggregate use)" and mismatch warning | as specified | Implemented |
+
+```
+
+### File: `backend/docs/acceptance/stage-21/README.md`
+```markdown
+# Stage 21 acceptance: surrogate-assisted inverse design (ADR 0021)
+
+Physics remains unchanged (`MODEL_VERSION 0.11.0`, parameter set `6.0.0`). Record commands
+and observed values; an entry with no value is not accepted.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| Y0 | targeted and full pytest; frontend lint/test/build | green; golden unchanged | |
+| Y0a | re-render Stage 19 atlas f88054f8 after completion | running batch: PASSED/FAILED becomes PROVISIONAL; completed batch: real verdict | NOT RUN: `Y0a-trigger.json` contains `{"detail":"Not Found"}` (atlas id not found); rerun with the full atlas id |
+| Y0b | atlas on aggregate-only model | accepted where aggregate use applies; values_trusted is temporal/use-gated | |
+| Y1 | `/optimizations/estimate` for Y2 | assisted optimizer budget <= 0.3 x physics DE budget | |
+| Y2 | Guangzhou Aug skin DH, peak core <= 38, seeds 1-5 | median ratio <= 0.35; objective gate passes | PASSED: median ratio 0.281; delta objective 0.0000 in all seeds (both infeasible; best rho 0.98, eps 0.5) (`Y2-summary.md`) |
+| Y3 | Y2 with `ranking=point` | record delta and median ratio compared with pessimistic | identical to pessimistic: delta 0.0000, median ratio 0.281 (`Y3-summary.md`) |
+| Y4 | Lhasa Jul material_demand with skin-DH constraint | feasibility and objective PASS in all seeds | default settings FAILED (ratio 0.419, delta +0.22..+0.62); `point` FAILED (0.391, +0.43); aggressive objective ok but ratio 0.596 FAILED; balanced settings PASSED (ratio 0.313, delta +0.011..+0.035) (`Y4-*-summary.md`; ADR 0021 Stage 22 amendment) |
+| Y5 | Dubai Jul 3 variables, if supported | PASS or record failing seed and stop_reason | 3 variables not supported by the model: 422 `SURROGATE_CONTEXT_MISMATCH` (window emissivities are not model variables) (`Y5-run.log`); gray 2-variable Y5b PASSED, ratio 0.147 (`Y5b-summary.md`) |
+| Y6 | fallback drills: out-of-domain, mismatched duration, stale model, unreliable model | specified fallback or 422 behavior | |
+| Y7 | cancel during surrogate round; kill worker during infill | bounded cancel/lease recovery | |
+| Y8 | robustness with surrogate-assisted base | 422/validation rejection | |
+| Y9 | export Y2 assisted job | README includes Search section matching result.search | |
+| Y10 | UI: choose Surrogate-assisted on `/optimizations/new` | Initialization locked to Latin hypercube; estimate shows physics DE budget and ratio <= 30%; invalid radius disables Start | |
+| Y11 | UI: Y2 result page | Search card matches `result.search`; diamonds and dashed rounds/polish boundary are visible | |
+| Y12 | UI: atlas verification while batch runs | PROVISIONAL badge, real verdict after batch completion | |
+| Y13 | UI: robustness from assisted job | conversion notice is shown and plain physics study submits | |
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y2-summary.md`
+```markdown
+# Y2-base: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `pessimistic`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | infeasible / infeasible | +0.0000 | 722 / 209 | 0.289 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 2 | infeasible / infeasible | +0.0000 | 617 / 208 | 0.337 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 3 | infeasible / infeasible | +0.0000 | 743 / 208 | 0.280 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 4 | infeasible / infeasible | +0.0000 | 743 / 209 | 0.281 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 5 | infeasible / infeasible | +0.0000 | 743 / 209 | 0.281 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+
+Median evaluation ratio: 0.281
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y3-summary.md`
+```markdown
+# Y2-base: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `point`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | infeasible / infeasible | +0.0000 | 722 / 209 | 0.289 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 2 | infeasible / infeasible | +0.0000 | 617 / 208 | 0.337 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 3 | infeasible / infeasible | +0.0000 | 743 / 208 | 0.280 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 4 | infeasible / infeasible | +0.0000 | 743 / 209 | 0.281 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 5 | infeasible / infeasible | +0.0000 | 743 / 209 | 0.281 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+
+Median evaluation ratio: 0.281
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y4-aggressive-summary.md`
+```markdown
+# Y4-base-aggressive: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `point`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | feasible / feasible | -0.0010 | 628 / 373 | 0.594 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.805798, 'infrared_emissivity': 0.500085} | yes |
+| 2 | feasible / feasible | +0.0007 | 626 / 373 | 0.596 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.805864, 'infrared_emissivity': 0.500019} | yes |
+| 3 | feasible / feasible | -0.0014 | 626 / 369 | 0.589 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.805819, 'infrared_emissivity': 0.500001} | yes |
+| 4 | feasible / feasible | +0.0000 | 626 / 375 | 0.599 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.8058, 'infrared_emissivity': 0.500022} | yes |
+| 5 | feasible / feasible | +0.0034 | 627 / 376 | 0.600 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.806162, 'infrared_emissivity': 0.50017} | yes |
+
+Median evaluation ratio: 0.596
+**Verdict: FAILED**
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y4-balanced-summary.md`
+```markdown
+# Y4-base-balanced: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `point`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | feasible / feasible | +0.0347 | 628 / 195 | 0.311 | surrogate_assisted (stalled, 3 rounds) | {'solar_reflectance': 0.810733, 'infrared_emissivity': 0.50002} | yes |
+| 2 | feasible / feasible | +0.0105 | 626 / 196 | 0.313 | surrogate_assisted (stalled, 3 rounds) | {'solar_reflectance': 0.806873, 'infrared_emissivity': 0.500256} | yes |
+| 3 | feasible / feasible | +0.0215 | 626 / 193 | 0.308 | surrogate_assisted (stalled, 3 rounds) | {'solar_reflectance': 0.808576, 'infrared_emissivity': 0.500262} | yes |
+| 4 | feasible / feasible | +0.0195 | 626 / 196 | 0.313 | surrogate_assisted (stalled, 3 rounds) | {'solar_reflectance': 0.806575, 'infrared_emissivity': 0.501371} | yes |
+| 5 | feasible / feasible | +0.0227 | 627 / 196 | 0.313 | surrogate_assisted (stalled, 3 rounds) | {'solar_reflectance': 0.808133, 'infrared_emissivity': 0.500641} | yes |
+
+Median evaluation ratio: 0.313
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y4-point-summary.md`
+```markdown
+# Y4-base: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `point`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | feasible / feasible | +0.4321 | 628 / 243 | 0.387 | surrogate_assisted (stalled, 5 rounds) | {'solar_reflectance': 0.864646, 'infrared_emissivity': 0.500119} | NO |
+| 2 | feasible / feasible | +0.4322 | 626 / 246 | 0.393 | surrogate_assisted (stalled, 5 rounds) | {'solar_reflectance': 0.86449, 'infrared_emissivity': 0.500065} | NO |
+| 3 | feasible / feasible | +0.4334 | 626 / 245 | 0.391 | surrogate_assisted (stalled, 5 rounds) | {'solar_reflectance': 0.864608, 'infrared_emissivity': 0.500245} | NO |
+| 4 | feasible / feasible | +0.4326 | 626 / 246 | 0.393 | surrogate_assisted (stalled, 5 rounds) | {'solar_reflectance': 0.864652, 'infrared_emissivity': 0.500005} | NO |
+| 5 | feasible / feasible | +0.4308 | 627 / 243 | 0.388 | surrogate_assisted (stalled, 5 rounds) | {'solar_reflectance': 0.864488, 'infrared_emissivity': 0.500021} | NO |
+
+Median evaluation ratio: 0.391
+**Verdict: FAILED**
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y4-summary.md`
+```markdown
+# Y4-base: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `pessimistic`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | feasible / feasible | +0.6231 | 628 / 263 | 0.419 | surrogate_assisted (trust_region_converged, 8 rounds) | {'solar_reflectance': 0.890761, 'infrared_emissivity': 0.500024} | NO |
+| 2 | feasible / feasible | +0.2167 | 626 / 252 | 0.403 | surrogate_assisted (stalled, 6 rounds) | {'solar_reflectance': 0.806891, 'infrared_emissivity': 0.520454} | NO |
+| 3 | feasible / feasible | +0.6191 | 626 / 257 | 0.411 | surrogate_assisted (trust_region_converged, 7 rounds) | {'solar_reflectance': 0.889937, 'infrared_emissivity': 0.500196} | NO |
+| 4 | feasible / feasible | +0.6210 | 626 / 270 | 0.431 | surrogate_assisted (trust_region_converged, 9 rounds) | {'solar_reflectance': 0.890272, 'infrared_emissivity': 0.500004} | NO |
+| 5 | feasible / feasible | +0.6216 | 627 / 270 | 0.431 | surrogate_assisted (trust_region_converged, 9 rounds) | {'solar_reflectance': 0.889898, 'infrared_emissivity': 0.500407} | NO |
+
+Median evaluation ratio: 0.419
+**Verdict: FAILED**
+
+```
+
+### File: `backend/docs/acceptance/stage-21/Y5b-summary.md`
+```markdown
+# Y5b-dubai-gray: surrogate-assisted vs physics DE
+
+Model `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`, ranking `pessimistic`. Gates: objective Delta <= 0.05 scale units (violation Delta <= 0.05 when both infeasible), median evaluation ratio <= 0.35.
+
+| seed | verdict physics / assisted | Delta objective | evaluations physics / assisted | ratio | search | assisted best | pass |
+|---|---|---|---|---|---|---|---|
+| 1 | infeasible / infeasible | +0.0000 | 624 / 92 | 0.147 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 2 | infeasible / infeasible | +0.0000 | 625 / 99 | 0.158 | surrogate_assisted (stalled, 6 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 3 | infeasible / infeasible | +0.0000 | 623 / 91 | 0.146 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 4 | infeasible / infeasible | +0.0000 | 626 / 92 | 0.147 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+| 5 | infeasible / infeasible | +0.0000 | 626 / 92 | 0.147 | surrogate_assisted (stalled, 4 rounds) | {'solar_reflectance': 0.98, 'infrared_emissivity': 0.5} | yes |
+
+Median evaluation ratio: 0.147
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-22/README.md`
+```markdown
+# Stage 22 acceptance: multi-source weather and data-source robustness (ADR 0022)
+
+Physics is unchanged (`MODEL_VERSION 0.11.0`, parameter set `6.0.0`). Record commands
+and observed values; a row without a value is not accepted. The `simulate`, `batch` and
+`robustness` subcommands take an ERA5 request JSON (`--base`, like the Stage 21 `Y*-base.json`)
+and add `environment_assumptions.weather_source` themselves.
+
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| Z0 | full pytest; frontend `npm run lint`, `npm test`, `npm run build` | green; golden unchanged | pytest `572 passed` (526 Stage 21 + 46 Stage 22, golden unchanged, `sidecars: 0`); frontend `npm run lint` clean, `npm test` `86/86` (15 files), `npx next build --webpack` passed (26 routes incl. `/weather` and `/weather/compare`) |
+| Z0a | `python scripts/run_stage22_experiments.py hashes` | 0 context-hash mismatches | 37 rows (datasets + models), 0 mismatches, PASSED (`Z0a-hashes.md`) |
+| Z1 | `python scripts/capture_power_fixture.py --city dubai --date 2023-07-15` | units W/m^2 (or Wh/m^2), %, C, m/s; fill -999; GHI peak near local solar noon | POWER Hourly API `v2.10.5` (`MERRA2`, `SYN1DEG`): radiative fluxes `Wh/m^2`, `CLOUD_AMT`/`RH2M` `%`, `T2M`/`TS` `C`, `WS10M` `m/s`, `fill_value=-999.0`, 48 UTC keys, GHI peak at `12:00+04:00` (`828 W/m^2`); saved to `tests/fixtures/weather/nasa_power_dubai_2023-07-15.json`, PASSED |
+| Z2 | `GET /weather/history?city_id=dubai&start_time_local=2023-07-16T10:00:00&source=nasa_power` twice | no gap in window; second `from_cache=true`; `source_id=nasa_power` | HTTP 200 (5 points, `gaps=0`, `source_id=nasa_power`); 1st `from_cache=false`, 2nd `from_cache=true`, PASSED |
+| Z3 | `python scripts/run_stage22_experiments.py compare --cities guangzhou,dubai,lhasa,singapore --months 2023-01,2023-07` | best GHI lag 0 h everywhere (`Z3-lag.md`) | best lag `0 h` in `8/8` city-months (`r` at `0 h`: `0.938–0.996`), PASSED (`Z3-lag.md`) |
+| Z4 | same run, `Z4-agreement.md` | record bias/RMSE; T `r >= 0.80`, GHI `r >= 0.85` | 745 aligned hours each; GHI `r = 0.938–0.996`, T `r = 0.848–0.947`; lowland T RMSE `0.98–2.48 C`, Lhasa (3650 m, no POWER elevation downscaling) T bias `-4.78` to `-5.68 C`, PASSED (`Z4-agreement.md`) |
+| Z5 | same run, `Z5-sky-longwave.md` | record sky rules vs POWER `ALLSKY_SFC_LW_DWN` | `brutsaert_cloud` lowers RMSE vs clear-sky `swinbank` in Guangzhou & Singapore (`24.0–36.3` vs `33.9–50.6 W/m^2` on POWER inputs) with a `+18.6` to `+35.5 W/m^2` warm-sky bias in deep tropical cloudiness (high clouds emit below `T_air`), RECORDED (`Z5-sky-longwave.md`) |
+| Z6 | `python scripts/run_stage22_experiments.py simulate --base experiments/z6-dubai-2h.json` | both succeed; POWER result lists the TS substitution; record delta mean skin cooling | ERA5 mean skin cooling `1.2716 C` (final `2.1358 C`), POWER `0.9227 C` (final `1.6477 C`, `Delta = -0.3489 C`), POWER lists `soil_temperature_c <- NASA POWER TS`, PASSED (`Z6-simulate.md`) |
+| Z7 | `python scripts/run_stage22_experiments.py batch --base experiments/z7-4cities-jul.json` | both complete; record city deltas and Spearman | ERA5 `82d8b865` & POWER `67386bc4` completed (4/4 cities); `skin_excess_degree_hours_avoided` and `core_excess_degree_hours_avoided` Spearman `1.000` (`rc_core_exceedance_days` `0.8889`); Dubai/Guangzhou mean skin cooling `Delta = -0.200 / -0.153 C`, PASSED (`Z7-batch-comparison.json`) |
+| Z8 | `python scripts/run_stage22_experiments.py robustness --base experiments/z8-guangzhou-aug.json` | study completes; record spread, stability and effect direction | study `23351dc5` completed: both `infeasible` (`verdict_consistent=true`), best `rho=0.980` (`spread=0%`, `stable=true`, sign `-1`), best `eps=0.500` (`spread=0%`, `stable=true`, sign `+1`), cross-evaluation `max_regret=0.0`, PASSED (`Z8-robustness.json`) |
+| Z9 | Y2 assisted request with `weather_source=nasa_power` and ERA5 model `0e61a0c7-...` | 422 `SURROGATE_CONTEXT_MISMATCH` with issue `weather_source: model open_meteo_era5 vs request nasa_power` | HTTP 422 `{"code": "SURROGATE_CONTEXT_MISMATCH", "issues": ["weather_source: model open_meteo_era5 vs request nasa_power"]}`, PASSED |
+| Z10 | `POST /weather/sites` kuwait-city -> simulation -> 1-month batch -> `DELETE` | hidden from lists; batch detail still loads; `dubai` id -> 409 | `dubai` -> HTTP 409; `kuwait-city` -> HTTP 201, sim mean skin cooling `1.2872 C`, batch `24a080db` `completed`; `DELETE` -> HTTP 200, absent from `/sites` and `/cities`, batch `24a080db` reloads HTTP 200 (`completed`), PASSED (`Z10-sites.md`) |
+| Z11 | `python scripts/run_stage22_experiments.py prefetch --cities dubai,guangzhou --start 2023-06 --end 2023-08` | second run all cached; catalog lists entries; a batch on those months downloads nothing | ERA5 run 1/2: `6 cached`; POWER run 1: `6 downloaded`, run 2: `6 cached` (`0 failed`); catalog recorded 24 entries (`2.48 MB`), PASSED (`Z11-prefetch.md`) |
+| Z12 | `WEATHER_REFRESH_ENABLED=true`, `WEATHER_REFRESH_CITY_IDS=dubai`; run `weather.refresh_recent` twice | first fetches the latest complete month; second cached | target `dubai` `2026-11`: run 1 `downloaded` (`737` points, `0` gaps), run 2 `cached` (`737` points, `0` gaps), PASSED (`Z12-refresh.md`) |
+| Z13 | POWER `2000-06-15` and `2026-12-08`; ERA5 `2026-12-08` | 422 with explicit message; ERA5 behaviour unchanged | POWER `2000-06-15` -> 422 (`start on 2001-01-01`); POWER `2026-12-08` -> 422 (`no later than 2026-12-02`); ERA5 `2026-12-08` -> 422 (`no later than 2026-12-04`), PASSED |
+| Z14 | UI: environment fields source select (preset change keeps the source); `/weather` sources, sites, prefetch, catalog; `/weather/compare` tables; result page source badge | as specified | implemented and verified via unit tests (`weather-sources.test.ts` 24/24, `environment-assumptions.test.ts` 3/3), backend mirror test (`test_weather_sources_are_mirrored`), and Next.js static route build (`/weather`, `/weather/compare`) |
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z0a-hashes.md`
+```markdown
+# Z0a: surrogate context hashes after Stage 22
+
+Command: `python scripts/run_stage22_experiments.py hashes`
+
+Rows checked: 37; mismatches: 0
+
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z10-sites.md`
+```markdown
+# Z10: custom site lifecycle (`kuwait-city`)
+
+- Built-in id collision (`POST /weather/sites` with `id=dubai`): HTTP 409
+- Create `kuwait-city`: HTTP 201, warnings `[]`
+- Simulation (`2023-07-15T10:00`, 2 h): HTTP 200, average skin improvement `1.2872` C
+- 1-month batch `24a080db-87b1-427c-978d-5e70456c1b7e`: status `completed`
+- Archive `DELETE /weather/sites/kuwait-city`: HTTP 200; in `/sites`: `False`; in `/cities`: `False`
+- Reload batch `24a080db-87b1-427c-978d-5e70456c1b7e` after archiving: HTTP 200 (`completed`)
+
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z11-prefetch.md`
+```markdown
+# Z11: prefetch, cache hits and catalog
+
+Command: `python scripts/run_stage22_experiments.py prefetch --cities dubai,guangzhou --start 2023-06 --end 2023-08`
+
+| source | run | state | downloaded | cached | failed |
+|---|---|---|---|---|---|
+| open_meteo_era5 | 1 | SUCCESS | 0 | 6 | 0 |
+| open_meteo_era5 | 2 | SUCCESS | 0 | 6 | 0 |
+| nasa_power | 1 | SUCCESS | 6 | 0 | 0 |
+| nasa_power | 2 | SUCCESS | 0 | 6 | 0 |
+
+Catalog entries: 24; total 2477256 bytes; unindexed payloads: 3064
+
+**Verdict: PASSED** (second run must be all cached)
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z12-refresh.md`
+```markdown
+# Z12: scheduled refresh (`weather.refresh_recent`)
+
+- Run 1: `dubai` `2026-11` (open_meteo_era5) -> status `downloaded`, points `737`, gaps `0`
+- Run 2: `dubai` `2026-11` (open_meteo_era5) -> status `cached`, points `737`, gaps `0`
+
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z3-lag.md`
+```markdown
+# Z3: GHI cross-correlation lag (NASA POWER vs ERA5)
+
+Command: `python scripts/run_stage22_experiments.py compare --cities guangzhou,dubai,lhasa,singapore --months 2023-01,2023-07`
+
+| city | month | best lag (h) | r at 0 h | pass |
+|---|---|---|---|---|
+| guangzhou | 2023-01 | 0 | 0.959 | yes |
+| guangzhou | 2023-07 | 0 | 0.974 | yes |
+| dubai | 2023-01 | 0 | 0.978 | yes |
+| dubai | 2023-07 | 0 | 0.994 | yes |
+| lhasa | 2023-01 | 0 | 0.996 | yes |
+| lhasa | 2023-07 | 0 | 0.949 | yes |
+| singapore | 2023-01 | 0 | 0.953 | yes |
+| singapore | 2023-07 | 0 | 0.938 | yes |
+
+**Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z4-agreement.md`
+```markdown
+# Z4: cross-source agreement (b = NASA POWER minus a = ERA5)
+
+| city | month | hours | T bias / RMSE / r | RH bias / RMSE | wind bias / RMSE | GHI bias / RMSE / r | sanity |
+|---|---|---|---|---|---|---|---|
+| guangzhou | 2023-01 | 745 | -0.741 / 2.475 / 0.911 | 5.7 / 12.0 | 0.94 / 1.31 | 5.0 / 58.2 / 0.959 | yes |
+| guangzhou | 2023-07 | 745 | -1.084 / 1.829 / 0.854 | 6.2 / 9.7 | 0.64 / 1.14 | -0.2 / 63.1 / 0.974 | yes |
+| dubai | 2023-01 | 745 | 0.441 / 1.457 / 0.917 | 1.8 / 8.4 | 0.44 / 1.53 | -26.1 / 61.9 / 0.978 | yes |
+| dubai | 2023-07 | 745 | -1.108 / 1.842 / 0.947 | 6.3 / 11.3 | -0.17 / 1.26 | -35.0 / 59.9 / 0.994 | yes |
+| lhasa | 2023-01 | 745 | -5.680 / 6.223 / 0.894 | 0.2 / 14.1 | 1.41 / 2.06 | 9.2 / 30.5 / 0.996 | yes |
+| lhasa | 2023-07 | 745 | -4.782 / 5.464 / 0.852 | 1.5 / 10.4 | 0.97 / 1.29 | -2.4 / 89.7 / 0.949 | yes |
+| singapore | 2023-01 | 745 | -0.206 / 0.979 / 0.865 | 1.8 / 6.2 | 0.37 / 0.89 | -9.4 / 73.2 / 0.953 | yes |
+| singapore | 2023-07 | 745 | -0.113 / 0.992 / 0.848 | 1.8 / 6.0 | 0.59 / 0.92 | -5.3 / 86.5 / 0.938 | yes |
+
+Sanity gates: T r >= 0.8, GHI r >= 0.85. **Verdict: PASSED**
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z5-sky-longwave.md`
+```markdown
+# Z5: sky longwave diagnostic vs NASA POWER ALLSKY_SFC_LW_DWN
+
+| city | month | source | sky method | n | bias W/m2 | RMSE W/m2 | r |
+|---|---|---|---|---|---|---|---|
+| guangzhou | 2023-01 | open_meteo_era5 | humidity_offset | 745 | 8.8 | 29.9 | 0.712 |
+| guangzhou | 2023-01 | open_meteo_era5 | fixed_offset | 745 | -22.5 | 39.5 | 0.606 |
+| guangzhou | 2023-01 | open_meteo_era5 | swinbank | 745 | -35.9 | 48.4 | 0.605 |
+| guangzhou | 2023-01 | open_meteo_era5 | brutsaert_cloud | 745 | 19.0 | 32.5 | 0.859 |
+| guangzhou | 2023-01 | nasa_power | humidity_offset | 745 | 8.0 | 27.9 | 0.755 |
+| guangzhou | 2023-01 | nasa_power | fixed_offset | 745 | -25.7 | 39.5 | 0.672 |
+| guangzhou | 2023-01 | nasa_power | swinbank | 745 | -40.0 | 50.6 | 0.670 |
+| guangzhou | 2023-01 | nasa_power | brutsaert_cloud | 745 | 18.6 | 24.0 | 0.965 |
+| guangzhou | 2023-07 | open_meteo_era5 | humidity_offset | 745 | 0.9 | 13.2 | 0.650 |
+| guangzhou | 2023-07 | open_meteo_era5 | fixed_offset | 745 | -42.4 | 44.5 | 0.645 |
+| guangzhou | 2023-07 | open_meteo_era5 | swinbank | 745 | -23.2 | 28.9 | 0.644 |
+| guangzhou | 2023-07 | open_meteo_era5 | brutsaert_cloud | 745 | 33.8 | 36.8 | 0.678 |
+| guangzhou | 2023-07 | nasa_power | humidity_offset | 745 | -1.8 | 10.1 | 0.885 |
+| guangzhou | 2023-07 | nasa_power | fixed_offset | 745 | -48.3 | 49.0 | 0.866 |
+| guangzhou | 2023-07 | nasa_power | swinbank | 745 | -31.9 | 33.9 | 0.865 |
+| guangzhou | 2023-07 | nasa_power | brutsaert_cloud | 745 | 26.8 | 28.8 | 0.842 |
+| dubai | 2023-01 | open_meteo_era5 | humidity_offset | 745 | 4.5 | 17.8 | 0.520 |
+| dubai | 2023-01 | open_meteo_era5 | fixed_offset | 745 | -26.8 | 34.2 | 0.319 |
+| dubai | 2023-01 | open_meteo_era5 | swinbank | 745 | -30.9 | 39.6 | 0.317 |
+| dubai | 2023-01 | open_meteo_era5 | brutsaert_cloud | 745 | -1.7 | 28.0 | 0.644 |
+| dubai | 2023-01 | nasa_power | humidity_offset | 745 | 7.8 | 18.0 | 0.596 |
+| dubai | 2023-01 | nasa_power | fixed_offset | 745 | -24.7 | 31.0 | 0.405 |
+| dubai | 2023-01 | nasa_power | swinbank | 745 | -28.1 | 34.6 | 0.404 |
+| dubai | 2023-01 | nasa_power | brutsaert_cloud | 745 | 22.5 | 27.7 | 0.858 |
+| dubai | 2023-07 | open_meteo_era5 | humidity_offset | 745 | 1.3 | 14.6 | 0.599 |
+| dubai | 2023-07 | open_meteo_era5 | fixed_offset | 745 | -29.2 | 34.3 | 0.632 |
+| dubai | 2023-07 | open_meteo_era5 | swinbank | 745 | 10.1 | 30.0 | 0.630 |
+| dubai | 2023-07 | open_meteo_era5 | brutsaert_cloud | 745 | 19.6 | 29.4 | 0.539 |
+| dubai | 2023-07 | nasa_power | humidity_offset | 745 | -1.7 | 13.2 | 0.656 |
+| dubai | 2023-07 | nasa_power | fixed_offset | 745 | -35.9 | 38.7 | 0.640 |
+| dubai | 2023-07 | nasa_power | swinbank | 745 | -0.3 | 20.5 | 0.639 |
+| dubai | 2023-07 | nasa_power | brutsaert_cloud | 745 | 44.0 | 46.0 | 0.826 |
+| lhasa | 2023-01 | open_meteo_era5 | humidity_offset | 745 | 99.8 | 101.5 | 0.566 |
+| lhasa | 2023-01 | open_meteo_era5 | fixed_offset | 745 | 88.3 | 90.6 | 0.531 |
+| lhasa | 2023-01 | open_meteo_era5 | swinbank | 745 | 57.8 | 62.8 | 0.528 |
+| lhasa | 2023-01 | open_meteo_era5 | brutsaert_cloud | 745 | 47.8 | 63.6 | 0.633 |
+| lhasa | 2023-01 | nasa_power | humidity_offset | 745 | 77.0 | 78.3 | 0.708 |
+| lhasa | 2023-01 | nasa_power | fixed_offset | 745 | 66.2 | 68.5 | 0.609 |
+| lhasa | 2023-01 | nasa_power | swinbank | 745 | 30.7 | 36.8 | 0.606 |
+| lhasa | 2023-01 | nasa_power | brutsaert_cloud | 745 | 18.3 | 26.9 | 0.894 |
+| lhasa | 2023-07 | open_meteo_era5 | humidity_offset | 745 | 33.8 | 38.4 | 0.511 |
+| lhasa | 2023-07 | open_meteo_era5 | fixed_offset | 745 | -0.4 | 17.7 | 0.556 |
+| lhasa | 2023-07 | open_meteo_era5 | swinbank | 745 | -11.7 | 22.5 | 0.555 |
+| lhasa | 2023-07 | open_meteo_era5 | brutsaert_cloud | 745 | 68.0 | 71.6 | 0.444 |
+| lhasa | 2023-07 | nasa_power | humidity_offset | 745 | 11.1 | 19.2 | 0.667 |
+| lhasa | 2023-07 | nasa_power | fixed_offset | 745 | -22.0 | 27.1 | 0.717 |
+| lhasa | 2023-07 | nasa_power | swinbank | 745 | -40.7 | 45.2 | 0.716 |
+| lhasa | 2023-07 | nasa_power | brutsaert_cloud | 745 | 35.0 | 43.0 | 0.525 |
+| singapore | 2023-01 | open_meteo_era5 | humidity_offset | 745 | 1.5 | 8.8 | 0.663 |
+| singapore | 2023-01 | open_meteo_era5 | fixed_offset | 745 | -45.4 | 46.2 | 0.657 |
+| singapore | 2023-01 | open_meteo_era5 | swinbank | 745 | -37.1 | 38.7 | 0.656 |
+| singapore | 2023-01 | open_meteo_era5 | brutsaert_cloud | 745 | 37.2 | 38.6 | 0.604 |
+| singapore | 2023-01 | nasa_power | humidity_offset | 745 | 1.4 | 7.6 | 0.861 |
+| singapore | 2023-01 | nasa_power | fixed_offset | 745 | -46.5 | 46.9 | 0.828 |
+| singapore | 2023-01 | nasa_power | swinbank | 745 | -38.7 | 39.3 | 0.828 |
+| singapore | 2023-01 | nasa_power | brutsaert_cloud | 745 | 35.5 | 36.3 | 0.756 |
+| singapore | 2023-07 | open_meteo_era5 | humidity_offset | 745 | -1.5 | 9.3 | 0.545 |
+| singapore | 2023-07 | open_meteo_era5 | fixed_offset | 745 | -48.1 | 49.1 | 0.553 |
+| singapore | 2023-07 | open_meteo_era5 | swinbank | 745 | -35.8 | 37.8 | 0.553 |
+| singapore | 2023-07 | open_meteo_era5 | brutsaert_cloud | 745 | 31.1 | 33.7 | 0.516 |
+| singapore | 2023-07 | nasa_power | humidity_offset | 745 | -1.1 | 7.9 | 0.750 |
+| singapore | 2023-07 | nasa_power | fixed_offset | 745 | -48.8 | 49.3 | 0.786 |
+| singapore | 2023-07 | nasa_power | swinbank | 745 | -36.7 | 37.4 | 0.786 |
+| singapore | 2023-07 | nasa_power | brutsaert_cloud | 745 | 29.8 | 31.5 | 0.630 |
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z6-simulate.md`
+```markdown
+# Z6: one weather simulation per source
+
+Command: `python scripts/run_stage22_experiments.py simulate --base experiments\z6-dubai-2h.json`
+
+| source | provider / model | substitutions | summary |
+|---|---|---|---|
+| open_meteo_era5 | Open-Meteo / ERA5 | - | `{"final_skin_temperature_improvement_c": 2.1358, "final_core_temperature_improvement_c": 1.9066, "average_skin_temperature_improvement_c": 1.2716, "averaging_method": "time_weighted_trapezoid"}` |
+| nasa_power | NASA POWER / MERRA-2 / CERES SYN1deg | soil_temperature_c <- NASA POWER TS (earth skin temperature); ERA5 provides the 0-7 cm soil layer | `{"final_skin_temperature_improvement_c": 1.6477, "final_core_temperature_improvement_c": 1.4435, "average_skin_temperature_improvement_c": 0.9227, "averaging_method": "time_weighted_trapezoid"}` |
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z7-batch.md`
+```markdown
+# Z7: global batch per source
+
+Command: `python scripts/run_stage22_experiments.py batch --base experiments\z7-4cities-jul.json`
+
+Batches: ERA5 `82d8b865-8631-4dd4-a07e-f46d1d46c041` (completed), NASA POWER `67386bc4-d590-4a5a-a05c-df88acc9ad72` (completed).
+
+Comparison (city deltas, Spearman per metric, differing request fields) is in `Z7-batch-comparison.json`; copy the key values into the acceptance table.
+
+```
+
+### File: `backend/docs/acceptance/stage-22/Z8-robustness.md`
+```markdown
+# Z8: robustness study reference vs nasa-power
+
+Command: `python scripts/run_stage22_experiments.py robustness --base experiments\z8-guangzhou-aug.json`
+
+Study `23351dc5-22ec-49de-9f00-98f22f12e4ab`: status completed. Best parameters, stability, effect direction and cross-evaluation are in `Z8-robustness.json`.
 
 ```
 

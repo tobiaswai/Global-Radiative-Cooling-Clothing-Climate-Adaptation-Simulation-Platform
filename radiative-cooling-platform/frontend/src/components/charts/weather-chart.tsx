@@ -124,7 +124,7 @@ export function WeatherChart({
 
       <div className="mt-4 border-t border-slate-800 pt-4 text-sm text-slate-400">
         <p>
-          Data source:{weather.source.provider} /{" "}
+          Data source: {weather.source.provider} /{" "}
           {weather.source.model}
         </p>
         <p>
@@ -139,8 +139,16 @@ export function WeatherChart({
             : "Current API Download"}
         </p>
 
+        {(weather.source.substitutions ?? []).length > 0 && (
+          <ul className="mt-2 list-inside list-disc text-amber-300">
+            {(weather.source.substitutions ?? []).map((item) => (
+              <li key={item}>Substitution: {item}</li>
+            ))}
+          </ul>
+        )}
+
         <p className="mt-2">
-          Weather data by Open-Meteo.com
+          {weather.source.attribution || "Weather data by Open-Meteo.com"}
         </p>
       </div>
     </section>

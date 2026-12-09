@@ -96,11 +96,11 @@ class Settings(BaseSettings):
         )
     
     # Stage 7 reliability
-    CITY_LEASE_TTL_SECONDS: int = 180        # lease 有效期
-    CITY_HEARTBEAT_SECONDS: int = 30         # 續約間隔，需 << TTL
-    CITY_MAX_RETRIES: int = 3                # retry_count 上限
-    LEASE_REAPER_INTERVAL_SECONDS: int = 60  # beat 週期
-    CHECKPOINT_EVERY_MONTHS: int = 1         # 目前每月一筆
+    CITY_LEASE_TTL_SECONDS: int = 180        # lease validity window
+    CITY_HEARTBEAT_SECONDS: int = 30         # heartbeat interval; must be << TTL
+    CITY_MAX_RETRIES: int = 3                # retry_count ceiling
+    LEASE_REAPER_INTERVAL_SECONDS: int = 60  # beat reaper period
+    CHECKPOINT_EVERY_MONTHS: int = 1         # one checkpoint per month
     # Stage 13 surrogate datasets and model artifacts
     surrogate_directory: Path = BACKEND_DIRECTORY / "data" / "surrogate"
     # Stage 14: recovery of surrogate work whose worker died
@@ -110,6 +110,23 @@ class Settings(BaseSettings):
     SURROGATE_REAPER_INTERVAL_SECONDS: int = 600
     # Stage 17: a study stuck in "finalizing" longer than this is retried by the beat task
     ROBUSTNESS_FINALIZE_TIMEOUT_SECONDS: int = 1800
+    # Stage 22 (ADR 0022): multi-source weather, custom sites, catalog and refresh
+    NASA_POWER_LATENCY_DAYS: int = 7
+    NASA_POWER_COMMUNITY: str = "RE"
+    custom_sites_path: Path = BACKEND_DIRECTORY / "data" / "sites" / "custom_sites.json"
+    WEATHER_REFRESH_ENABLED: bool = False
+    WEATHER_REFRESH_CITY_IDS: str = ""
+    WEATHER_REFRESH_SOURCES: str = "open_meteo_era5"
+    WEATHER_REFRESH_INTERVAL_SECONDS: int = 86400
+    WEATHER_PREFETCH_MAX_ITEMS: int = 240
+
+    @property
+    def weather_refresh_city_list(self) -> list[str]:
+        return [c.lower() for c in split_csv_setting(self.WEATHER_REFRESH_CITY_IDS)]
+
+    @property
+    def weather_refresh_source_list(self) -> list[str]:
+        return split_csv_setting(self.WEATHER_REFRESH_SOURCES)
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

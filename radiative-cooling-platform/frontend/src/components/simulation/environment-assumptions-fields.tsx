@@ -3,12 +3,19 @@
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { WeatherSourceId } from "@/types/weather";
 import {
   ENVIRONMENT_PRESETS,
   type EnvironmentPresetName,
+  applyPreset,
   matchPreset,
-  presetAssumptions,
 } from "@/lib/environment-assumptions";
+import {
+  WEATHER_SOURCE_IDS,
+  WEATHER_SOURCE_LABELS,
+  effectiveWeatherSource,
+  withWeatherSource,
+} from "@/lib/weather-sources";
 
 type Props = {
   value: EnvironmentAssumptions;
@@ -16,7 +23,7 @@ type Props = {
   onChange: (value: EnvironmentAssumptions) => void;
 };
 
-/** Rules that turn ERA5 variables into model boundary conditions (Stage 2, 5, 11). */
+/** Rules that turn reanalysis variables into model boundary conditions (Stage 2, 5, 11, 22). */
 export function EnvironmentAssumptionsFields({ value, disabled = false, onChange }: Props) {
   function update<K extends keyof EnvironmentAssumptions>(key: K, next: EnvironmentAssumptions[K]) {
     onChange({ ...value, [key]: next });
@@ -24,16 +31,26 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
 
   const mrt = value.mean_radiant_temperature_method;
   const sky = value.sky_temperature_method;
+  const weatherSource = effectiveWeatherSource(value);
 
   return (
     <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
       <summary className="cursor-pointer text-lg font-semibold">Environment assumptions</summary>
 
       <p className="mt-2 text-sm text-slate-400">
-        How ERA5 variables become the longwave temperatures of the sky and of the non-sky
-        surroundings, and body-height wind. The default is the open-ground physical environment
-        (ADR 0009); choose the legacy preset only to reproduce results stored before Stage 12.
+        Which reanalysis supplies the weather, and how its variables become the longwave
+        temperatures of the sky and of the non-sky surroundings, and body-height wind. The default
+        is ERA5 with the open-ground physical environment (ADR 0009); choose the legacy preset only
+        to reproduce results stored before Stage 12.
       </p>
+
+      {weatherSource === "nasa_power" && (
+        <p className="mt-2 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-300">
+          NASA POWER has no 0-7 cm soil layer; the ground balance uses the POWER earth skin
+          temperature (TS) as a proxy. Surrogate models trained on ERA5 do not apply to NASA POWER
+          requests (422 SURROGATE_CONTEXT_MISMATCH).
+        </p>
+      )}
 
       {mrt === "air_plus_solar_linear" && (
         <p className="mt-2 text-sm text-amber-300">
@@ -44,6 +61,14 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
       )}
 
       <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+        <SelectField<WeatherSourceId>
+          label="Weather data source"
+          value={weatherSource}
+          disabled={disabled}
+          options={WEATHER_SOURCE_IDS.map((id) => ({ value: id, label: WEATHER_SOURCE_LABELS[id] }))}
+          hint="Hourly reanalysis behind the run; recorded in the weather provenance."
+          onChange={(next) => onChange(withWeatherSource(value, next))}
+        />
         <SelectField<EnvironmentPresetName | "custom">
           label="Preset"
           value={matchPreset(value)}
@@ -56,7 +81,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "custom" as const, label: "Custom (edited below)" },
           ]}
           onChange={(name) => {
-            if (name !== "custom") onChange(presetAssumptions(name));
+            if (name !== "custom") onChange(applyPreset(name, value));
           }}
         />
         <SelectField
@@ -89,7 +114,11 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
               onChange={(v) => update("ground_emissivity", v)} />
             <NumberField label="Surface–soil conductance" suffix="W/(m²·K)"
               value={value.ground_soil_conductance_w_m2k} min={2} max={200} step={1} disabled={disabled}
-              hint="Couples the surface to ERA5 0–7 cm soil temperature. Assumed, not measured."
+              hint={
+                weatherSource === "nasa_power"
+                  ? "Couples the surface to the POWER earth skin temperature (TS proxy). Assumed, not measured."
+                  : "Couples the surface to ERA5 0–7 cm soil temperature. Assumed, not measured."
+              }
               onChange={(v) => update("ground_soil_conductance_w_m2k", v)} />
           </>
         )}
@@ -102,7 +131,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "humidity_offset", label: "Humidity-dependent offset" },
             { value: "fixed_offset", label: "Fixed offset" },
             { value: "swinbank", label: "Swinbank clear sky" },
-            { value: "brutsaert_cloud", label: "Brutsaert + ERA5 cloud cover" },
+            { value: "brutsaert_cloud", label: "Brutsaert + reanalysis cloud cover" },
           ]}
           onChange={(v) => update("sky_temperature_method", v)}
         />
@@ -141,7 +170,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "preceding_hour_mean_step", label: "Preceding-hour mean (energy-conserving)" },
             { value: "instantaneous_linear", label: "Instantaneous, linear (legacy approximation)" },
           ]}
-          hint="Open-Meteo stamps each hourly value as the mean over the preceding hour."
+          hint="Every source is re-stamped so each hourly value is the mean over the preceding hour."
           onChange={(v) => update("radiation_time_convention", v)}
         />
 

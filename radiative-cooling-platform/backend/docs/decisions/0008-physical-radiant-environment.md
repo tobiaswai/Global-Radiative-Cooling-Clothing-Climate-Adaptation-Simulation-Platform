@@ -32,3 +32,9 @@ New, opt-in methods using ERA5 variables available from Open-Meteo:
 - K (surface-soil conductance) is assumed; experiment K4 quantifies its effect.
 - Horizontal open ground only; walls, shading and urban canyons are not modelled.
 - Using ERA5 total cloud cover as the Crawford-Duchon cloud fraction is an approximation.
+
+## Amendment (Stage 22)
+
+With `weather_source = nasa_power` the cloud fraction is POWER CLOUD_AMT and T_soil is POWER TS
+(earth skin temperature, a proxy recorded in the weather source substitutions). The sky rules are
+compared with POWER downwelling longwave by `POST /weather/compare` (ADR 0022); physics unchanged.

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 
 MeanRadiantTemperatureMethod = Literal[
@@ -33,6 +33,22 @@ RadiationTimeConvention = Literal[
     "instantaneous_linear",
     "preceding_hour_mean_step",
 ]
+
+# Stage 22 (ADR 0022): public weather data source of the hourly boundary conditions.
+WeatherSourceId = Literal["open_meteo_era5", "nasa_power"]
+DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5"
+WEATHER_SOURCE_IDS: tuple[str, ...] = ("open_meteo_era5", "nasa_power")
+_SOURCE_LABEL = {"open_meteo_era5": "ERA5", "nasa_power": "NASA POWER"}
+_SOURCE_SENTENCE = {
+    "open_meteo_era5": (
+        "Air temperature, relative humidity, 10 m wind speed and GHI are "
+        "taken from ERA5 via Open-Meteo."
+    ),
+    "nasa_power": (
+        "Air temperature, relative humidity, 10 m wind speed and GHI are "
+        "taken from the NASA POWER hourly API (MERRA-2 meteorology, CERES radiation)."
+    ),
+}
 
 _STAGE1 = {"source_type": "assumed", "reference": "Stage 1 prototype"}
 
@@ -141,7 +157,23 @@ class EnvironmentAssumptions(BaseModel):
             "reference": "ADR 0010; idealised two-zone garment, not measured",
         },
     )
-    
+
+    # Stage 22 (ADR 0022). Omitted from serialisation when it equals the default, so
+    # surrogate context hashes, parameter fingerprints and stored request hashes of
+    # every ERA5 request stay byte-identical to Stage 21.
+    weather_source: WeatherSourceId = Field(
+        default=DEFAULT_WEATHER_SOURCE,
+        description="Public weather data source of the hourly boundary conditions",
+        json_schema_extra={"source_type": "assumed", "reference": "ADR 0022"},
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_weather_source(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("weather_source") == DEFAULT_WEATHER_SOURCE:
+            data.pop("weather_source", None)
+        return data
+
     def describe(self) -> list[str]:
         """Human-readable summary written into ``environment_model_note``."""
         if self.mean_radiant_temperature_method == "air_plus_solar_linear":
@@ -170,7 +202,7 @@ class EnvironmentAssumptions(BaseModel):
         elif self.sky_temperature_method == "brutsaert_cloud":
             sky = (
                 "T_sky = eps_sky^0.25 T_air, eps_sky = c + (1 - c) * 1.24 "
-                "(e_a/T_air)^(1/7), c = ERA5 total cloud cover "
+                f"(e_a/T_air)^(1/7), c = {_SOURCE_LABEL[self.weather_source]} total cloud cover "
                 "(Brutsaert 1975; Crawford & Duchon 1999 form)"
             )
         else:
@@ -188,21 +220,28 @@ class EnvironmentAssumptions(BaseModel):
                 "shifts the solar profile by up to 30 min)."
             )
 
-        return [
-            "Air temperature, relative humidity, 10 m wind speed and GHI are "
-            "taken from ERA5 via Open-Meteo.",
+        label = _SOURCE_LABEL[self.weather_source]
+        notes = [
+            _SOURCE_SENTENCE[self.weather_source],
             mrt,
             sky,
             f"Sky view factor = {self.sky_view_factor}",
-            f"Body-height wind = {self.wind_speed_scaling_factor} * ERA5 10 m wind",
+            f"Body-height wind = {self.wind_speed_scaling_factor} * {label} 10 m wind",
             "Direct normal and diffuse horizontal irradiance are taken from "
-            "ERA5; the body-incident shortwave follows ASHRAE 55 Appendix C "
+            f"{label}; the body-incident shortwave follows ASHRAE 55 Appendix C "
             "geometry (ADR 0006).",
             f"Ground albedo = {self.ground_albedo}",
             radiation,
             f"Zone view separation = {self.zone_view_separation} "
             "(two-zone garments only, ADR 0010)",
         ]
+        if (self.weather_source == "nasa_power"
+                and self.mean_radiant_temperature_method == "ground_energy_balance"):
+            notes.append(
+                "NASA POWER has no 0-7 cm soil layer: T_soil is the POWER earth skin "
+                "temperature (TS), a proxy recorded in the weather source substitutions (ADR 0022)."
+            )
+        return notes
 
 EnvironmentPresetName = Literal["open_ground_physical", "legacy_stage1"]
 
