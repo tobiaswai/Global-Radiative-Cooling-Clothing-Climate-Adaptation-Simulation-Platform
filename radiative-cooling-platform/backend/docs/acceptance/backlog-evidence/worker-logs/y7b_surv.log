@@ -1,0 +1,38 @@
+ 
+ -------------- y7b_surv@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:46:09
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x20c83738740
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> optimization     exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:46:09,669: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:46:09,701: INFO/MainProcess] y7b_surv@p2104180 ready.
+[2026-12-10 10:46:30,242: INFO/MainProcess] Task optimization.run[55e000ab-ce23-4ee6-89ec-df873a14b65d] received
+[2026-12-10 10:46:40,123: INFO/MainProcess] Task optimization.run[55e000ab-ce23-4ee6-89ec-df873a14b65d] succeeded in 9.875s: {'job_id': 'a7c433a7-ee35-4b10-bb8b-124ef2f6e3dd', 'status': 'completed', 'verdict': 'infeasible'}

@@ -1,0 +1,131 @@
+ 
+ -------------- surv_def@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:22:00
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x281555be750
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> default          exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:22:01,007: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:22:01,039: INFO/MainProcess] surv_def@p2104180 ready.
+[2026-12-10 10:22:11,108: INFO/MainProcess] Task simulation.reap_expired_leases[6a3b3e48-09a7-4fc9-8f8b-48c702a8c3dc] received
+[2026-12-10 10:22:11,186: INFO/MainProcess] Task simulation.reap_expired_leases[6a3b3e48-09a7-4fc9-8f8b-48c702a8c3dc] succeeded in 0.07799999999997453s: {'requeued': [], 'failed': []}
+[2026-12-10 10:22:11,189: INFO/MainProcess] Task robustness.advance_all[d92d66be-39a0-47e0-b899-cf3bcdf3315a] received
+[2026-12-10 10:22:11,217: INFO/MainProcess] Task robustness.advance_all[d92d66be-39a0-47e0-b899-cf3bcdf3315a] succeeded in 0.016000000000076398s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:22:11,220: INFO/MainProcess] Task optimization.reap_expired_leases[e4661116-bd61-4c07-afad-ec3d730c50cf] received
+[2026-12-10 10:22:11,232: INFO/MainProcess] Task optimization.reap_expired_leases[e4661116-bd61-4c07-afad-ec3d730c50cf] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:22:11,234: INFO/MainProcess] Task global_batch.reap_expired_leases[fafee5c6-f0ae-42f0-9969-3525a6d3c59c] received
+[2026-12-10 10:22:11,247: INFO/MainProcess] Task global_batch.reap_expired_leases[fafee5c6-f0ae-42f0-9969-3525a6d3c59c] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:22:11,250: INFO/MainProcess] Task robustness.advance[fca64857-987f-4384-8e57-e5630c45d9d3] received
+[2026-12-10 10:22:11,288: INFO/MainProcess] Task robustness.advance[fca64857-987f-4384-8e57-e5630c45d9d3] succeeded in 0.032000000000152795s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:22:30,447: INFO/MainProcess] Task robustness.advance[d4f83d11-0881-467e-8290-8d59168f7f07] received
+[2026-12-10 10:22:30,463: INFO/MainProcess] Task robustness.advance[d4f83d11-0881-467e-8290-8d59168f7f07] succeeded in 0.016000000000076398s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:23:11,108: INFO/MainProcess] Task simulation.reap_expired_leases[8fb1bd55-7fdf-4328-8520-7456b51f81f5] received
+[2026-12-10 10:23:11,115: INFO/MainProcess] Task simulation.reap_expired_leases[8fb1bd55-7fdf-4328-8520-7456b51f81f5] succeeded in 0.016000000000076398s: {'requeued': [], 'failed': []}
+[2026-12-10 10:23:11,143: INFO/MainProcess] Task robustness.advance_all[f873ff9b-2808-47b9-a3f6-31a54089abb5] received
+[2026-12-10 10:23:11,151: INFO/MainProcess] Task robustness.advance_all[f873ff9b-2808-47b9-a3f6-31a54089abb5] succeeded in 0.0s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:23:11,154: INFO/MainProcess] Task robustness.advance[06405c1e-4425-4708-a017-122f3423c33c] received
+[2026-12-10 10:23:11,161: INFO/MainProcess] Task robustness.advance[06405c1e-4425-4708-a017-122f3423c33c] succeeded in 0.016000000000076398s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:23:11,164: INFO/MainProcess] Task optimization.reap_expired_leases[3461fb59-daec-4303-89ac-b9f0b95f8967] received
+[2026-12-10 10:23:11,173: INFO/MainProcess] Task optimization.reap_expired_leases[3461fb59-daec-4303-89ac-b9f0b95f8967] succeeded in 0.01499999999987267s: {'requeued': [], 'failed': []}
+[2026-12-10 10:23:11,175: INFO/MainProcess] Task global_batch.reap_expired_leases[2ccab4ca-c082-4f1c-896c-71b959067485] received
+[2026-12-10 10:23:11,181: INFO/MainProcess] Task global_batch.reap_expired_leases[2ccab4ca-c082-4f1c-896c-71b959067485] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:24:11,110: INFO/MainProcess] Task simulation.reap_expired_leases[e6cc86ca-dce7-410e-8c8d-4a920a7b4762] received
+[2026-12-10 10:24:11,117: INFO/MainProcess] Task simulation.reap_expired_leases[e6cc86ca-dce7-410e-8c8d-4a920a7b4762] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:24:11,144: INFO/MainProcess] Task robustness.advance_all[f3b9c92a-13fd-4a11-8be5-74c35986647b] received
+[2026-12-10 10:24:11,153: INFO/MainProcess] Task robustness.advance_all[f3b9c92a-13fd-4a11-8be5-74c35986647b] succeeded in 0.0s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:24:11,155: INFO/MainProcess] Task optimization.reap_expired_leases[c23747aa-ecae-404d-a11e-642b80256a2b] received
+[2026-12-10 10:24:11,160: INFO/MainProcess] Task optimization.reap_expired_leases[c23747aa-ecae-404d-a11e-642b80256a2b] succeeded in 0.016000000000076398s: {'requeued': [], 'failed': []}
+[2026-12-10 10:24:11,162: INFO/MainProcess] Task robustness.advance[8f6d3557-7729-4cc1-9837-c127e9cebdb5] received
+[2026-12-10 10:24:11,189: INFO/MainProcess] Task robustness.advance[8f6d3557-7729-4cc1-9837-c127e9cebdb5] succeeded in 0.03099999999994907s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:24:11,191: INFO/MainProcess] Task global_batch.reap_expired_leases[f2d47da0-af28-46dc-aa04-4b8520d365c0] received
+[2026-12-10 10:24:11,197: INFO/MainProcess] Task global_batch.reap_expired_leases[f2d47da0-af28-46dc-aa04-4b8520d365c0] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:25:11,109: INFO/MainProcess] Task simulation.reap_expired_leases[1cbf36c5-908a-4997-b7f4-bab710facb24] received
+[2026-12-10 10:25:11,142: INFO/MainProcess] Task simulation.reap_expired_leases[1cbf36c5-908a-4997-b7f4-bab710facb24] succeeded in 0.03099999999994907s: {'requeued': ['d438dce2-3efc-4422-8ccb-356fa00a18d7'], 'failed': []}
+[2026-12-10 10:25:11,146: INFO/MainProcess] Task simulation.run_weather[c1fdb11b-514a-4e81-8559-8d66ed99ae5b] received
+[2026-12-10 10:25:13,247: INFO/MainProcess] HTTP Request: GET https://archive-api.open-meteo.com/v1/archive?latitude=25.2048&longitude=55.2708&elevation=16.0&start_date=2005-07-15&end_date=2005-07-15&hourly=temperature_2m%2Crelative_humidity_2m%2Cwind_speed_10m%2Cshortwave_radiation%2Cdirect_radiation%2Cdiffuse_radiation%2Cdirect_normal_irradiance%2Ccloud_cover%2Csoil_temperature_0_to_7cm&timezone=Asia%2FDubai&wind_speed_unit=ms&temperature_unit=celsius&models=era5&cell_selection=land "HTTP/1.1 200 OK"
+[2026-12-10 10:25:13,393: INFO/MainProcess] Task simulation.run_weather[c1fdb11b-514a-4e81-8559-8d66ed99ae5b] succeeded in 2.25s: {'job_id': 'd438dce2-3efc-4422-8ccb-356fa00a18d7', 'status': 'completed'}
+[2026-12-10 10:25:13,394: INFO/MainProcess] Task robustness.advance_all[e009f7f0-1811-4088-8789-de11d4e5abee] received
+[2026-12-10 10:25:13,400: INFO/MainProcess] Task robustness.advance_all[e009f7f0-1811-4088-8789-de11d4e5abee] succeeded in 0.0s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:25:13,403: INFO/MainProcess] Task optimization.reap_expired_leases[48001ad2-60a7-4215-99ea-0d973ca1c58f] received
+[2026-12-10 10:25:13,459: INFO/MainProcess] Task optimization.reap_expired_leases[48001ad2-60a7-4215-99ea-0d973ca1c58f] succeeded in 0.06300000000010186s: {'requeued': ['f361e400-8cf5-45af-8ae4-7ed2d02211f4', 'e57d77c1-647d-47a0-9d22-1a96e03fd74c'], 'failed': []}
+[2026-12-10 10:25:13,462: INFO/MainProcess] Task global_batch.reap_expired_leases[e732252e-7697-4891-b684-b972ebbe3161] received
+[2026-12-10 10:25:13,468: INFO/MainProcess] Task global_batch.reap_expired_leases[e732252e-7697-4891-b684-b972ebbe3161] succeeded in 0.01499999999987267s: {'requeued': [], 'batches': []}
+[2026-12-10 10:25:13,470: INFO/MainProcess] Task robustness.advance[453ce8a9-adde-44c5-bb7c-baa4bd42294d] received
+[2026-12-10 10:25:13,480: INFO/MainProcess] Task robustness.advance[453ce8a9-adde-44c5-bb7c-baa4bd42294d] succeeded in 0.0s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:26:11,111: INFO/MainProcess] Task simulation.reap_expired_leases[a3dcf248-55e0-4ade-a95b-6b366094b712] received
+[2026-12-10 10:26:11,121: INFO/MainProcess] Task simulation.reap_expired_leases[a3dcf248-55e0-4ade-a95b-6b366094b712] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:26:11,146: INFO/MainProcess] Task robustness.advance_all[86b16410-95c7-452d-875a-7c8df436c36a] received
+[2026-12-10 10:26:11,158: INFO/MainProcess] Task robustness.advance_all[86b16410-95c7-452d-875a-7c8df436c36a] succeeded in 0.016000000000076398s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:26:11,161: INFO/MainProcess] Task optimization.reap_expired_leases[8ffb1867-d19d-48ee-9f8a-f845eb5affb8] received
+[2026-12-10 10:26:11,169: INFO/MainProcess] Task optimization.reap_expired_leases[8ffb1867-d19d-48ee-9f8a-f845eb5affb8] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:26:11,172: INFO/MainProcess] Task robustness.advance[86d3c225-6906-4672-a609-3fef64cfbf7c] received
+[2026-12-10 10:26:11,203: INFO/MainProcess] Task robustness.advance[86d3c225-6906-4672-a609-3fef64cfbf7c] succeeded in 0.032000000000152795s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:26:11,207: INFO/MainProcess] Task global_batch.reap_expired_leases[65333b04-98a4-49a3-a864-5c0019b5ee17] received
+[2026-12-10 10:26:11,311: INFO/MainProcess] Task global_batch.reap_expired_leases[65333b04-98a4-49a3-a864-5c0019b5ee17] succeeded in 0.0929999999998472s: {'requeued': ['a670d867-b1de-41a4-ab2a-c7f28a3ca196', 'ed02b56b-7e9a-4c46-b31b-a84047ead8f5'], 'batches': ['b74c4537-871e-4418-b803-09d12d5e5932', 'bc4d7c61-fdde-4307-88bc-d4eafd4b2f35']}
+[2026-12-10 10:27:11,115: INFO/MainProcess] Task simulation.reap_expired_leases[6e176318-63e0-4c2c-b042-a3eb8bfaf2ba] received
+[2026-12-10 10:27:11,126: INFO/MainProcess] Task simulation.reap_expired_leases[6e176318-63e0-4c2c-b042-a3eb8bfaf2ba] succeeded in 0.01499999999987267s: {'requeued': [], 'failed': []}
+[2026-12-10 10:27:11,146: INFO/MainProcess] Task robustness.advance_all[88624819-a5ff-4876-9461-c5a636778cf4] received
+[2026-12-10 10:27:11,160: INFO/MainProcess] Task robustness.advance_all[88624819-a5ff-4876-9461-c5a636778cf4] succeeded in 0.016000000000076398s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:27:11,162: INFO/MainProcess] Task optimization.reap_expired_leases[833499f9-5075-4007-b55e-a501669426fa] received
+[2026-12-10 10:27:11,171: INFO/MainProcess] Task optimization.reap_expired_leases[833499f9-5075-4007-b55e-a501669426fa] succeeded in 0.01499999999987267s: {'requeued': [], 'failed': []}
+[2026-12-10 10:27:11,175: INFO/MainProcess] Task robustness.advance[9fa4c366-364a-43fe-bc82-afb3378f6060] received
+[2026-12-10 10:27:11,205: INFO/MainProcess] Task robustness.advance[9fa4c366-364a-43fe-bc82-afb3378f6060] succeeded in 0.032000000000152795s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:27:11,208: INFO/MainProcess] Task global_batch.reap_expired_leases[4d7e51b8-7837-4e7e-95cb-9002b9408067] received
+[2026-12-10 10:27:11,217: INFO/MainProcess] Task global_batch.reap_expired_leases[4d7e51b8-7837-4e7e-95cb-9002b9408067] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:28:11,114: INFO/MainProcess] Task simulation.reap_expired_leases[ded8452c-8998-410f-a713-1a3b3540bc72] received
+[2026-12-10 10:28:11,122: INFO/MainProcess] Task simulation.reap_expired_leases[ded8452c-8998-410f-a713-1a3b3540bc72] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:28:11,147: INFO/MainProcess] Task robustness.advance_all[8cd9e14a-8723-4986-902c-dbebf6f83f28] received
+[2026-12-10 10:28:11,158: INFO/MainProcess] Task robustness.advance_all[8cd9e14a-8723-4986-902c-dbebf6f83f28] succeeded in 0.016000000000076398s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:28:11,162: INFO/MainProcess] Task optimization.reap_expired_leases[d0c06b3d-f5cd-40e1-a407-8756b4ecd2a6] received
+[2026-12-10 10:28:11,169: INFO/MainProcess] Task optimization.reap_expired_leases[d0c06b3d-f5cd-40e1-a407-8756b4ecd2a6] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:28:11,172: INFO/MainProcess] Task robustness.advance[7a8698f7-49da-4cd8-930b-51acef8b4036] received
+[2026-12-10 10:28:11,184: INFO/MainProcess] Task robustness.advance[7a8698f7-49da-4cd8-930b-51acef8b4036] succeeded in 0.0s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:28:11,187: INFO/MainProcess] Task global_batch.reap_expired_leases[c06c88ed-34da-44e5-ba48-14a85f626aa9] received
+[2026-12-10 10:28:11,195: INFO/MainProcess] Task global_batch.reap_expired_leases[c06c88ed-34da-44e5-ba48-14a85f626aa9] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:29:11,114: INFO/MainProcess] Task simulation.reap_expired_leases[dfe8a956-a70f-40a6-8a9c-17ca1a555851] received
+[2026-12-10 10:29:11,123: INFO/MainProcess] Task simulation.reap_expired_leases[dfe8a956-a70f-40a6-8a9c-17ca1a555851] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:29:11,147: INFO/MainProcess] Task robustness.advance_all[585f2d95-b825-4a1e-aa96-589c9f9c8d5d] received
+[2026-12-10 10:29:11,158: INFO/MainProcess] Task robustness.advance_all[585f2d95-b825-4a1e-aa96-589c9f9c8d5d] succeeded in 0.016000000000076398s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:29:11,161: INFO/MainProcess] Task optimization.reap_expired_leases[c3b7e1b1-a1fb-41b7-a651-a7fa654d05d1] received
+[2026-12-10 10:29:11,169: INFO/MainProcess] Task optimization.reap_expired_leases[c3b7e1b1-a1fb-41b7-a651-a7fa654d05d1] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:29:11,172: INFO/MainProcess] Task robustness.advance[339af4f7-7a9e-4661-b6b9-63a563c4be1f] received
+[2026-12-10 10:29:11,185: INFO/MainProcess] Task robustness.advance[339af4f7-7a9e-4661-b6b9-63a563c4be1f] succeeded in 0.0s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:29:11,188: INFO/MainProcess] Task global_batch.reap_expired_leases[31908f5b-3b4e-47e6-b0af-1c0abf699541] received
+[2026-12-10 10:29:11,196: INFO/MainProcess] Task global_batch.reap_expired_leases[31908f5b-3b4e-47e6-b0af-1c0abf699541] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:30:11,116: INFO/MainProcess] Task simulation.reap_expired_leases[7a05206b-0352-4448-b1c2-c105adc7ca88] received
+[2026-12-10 10:30:11,128: INFO/MainProcess] Task simulation.reap_expired_leases[7a05206b-0352-4448-b1c2-c105adc7ca88] succeeded in 0.01499999999987267s: {'requeued': [], 'failed': []}
+[2026-12-10 10:30:11,148: INFO/MainProcess] Task robustness.advance_all[18009e3a-1410-46e9-844c-ac9209bec079] received
+[2026-12-10 10:30:11,167: INFO/MainProcess] Task robustness.advance_all[18009e3a-1410-46e9-844c-ac9209bec079] succeeded in 0.016000000000076398s: {'advanced': ['33361da8-c462-4802-86b9-e7aa5cb8d557'], 'finalize_retried': []}
+[2026-12-10 10:30:11,171: INFO/MainProcess] Task optimization.reap_expired_leases[81e4da79-f645-415c-9513-453e4c5a98a6] received
+[2026-12-10 10:30:11,185: INFO/MainProcess] Task optimization.reap_expired_leases[81e4da79-f645-415c-9513-453e4c5a98a6] succeeded in 0.0s: {'requeued': [], 'failed': []}
+[2026-12-10 10:30:11,190: INFO/MainProcess] Task robustness.advance[68472873-5495-4cdf-b218-ce1ce1e5c27f] received
+[2026-12-10 10:30:11,225: INFO/MainProcess] Task robustness.advance[68472873-5495-4cdf-b218-ce1ce1e5c27f] succeeded in 0.03099999999994907s: {'study_id': '33361da8-c462-4802-86b9-e7aa5cb8d557', 'status': 'waiting'}
+[2026-12-10 10:30:11,229: INFO/MainProcess] Task global_batch.reap_expired_leases[e131727e-9992-448b-ab59-cf4f02519638] received
+[2026-12-10 10:30:11,241: INFO/MainProcess] Task global_batch.reap_expired_leases[e131727e-9992-448b-ab59-cf4f02519638] succeeded in 0.016000000000076398s: {'requeued': [], 'batches': []}

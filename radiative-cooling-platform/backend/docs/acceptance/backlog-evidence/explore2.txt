@@ -1,0 +1,83 @@
+﻿optimizations 172 ['id', 'celery_task_id', 'name', 'city_id', 'status', 'stage', 'progress', 'evaluation_count', 'error_message', 'created_at', 'updated_at', 'started_at', 'completed_at', 'attempt', 'lease_owner', 'lease_expires_at', 'last_heartbeat_at', 'lease_state', 'cancel_requested_at', 'control_material_version_id', 'base_material_version_id', 'robustness_study_id', 'variant_key']
+S12-L2 jobs: [('1a52220c', 'S12-L2 Dubai Jul eps + eps_g, s=0.75', 'completed'), ('f2d00236', 'S12-L2 Dubai Jul eps + eps_g, s=0.5', 'completed'), ('e998d28d', 'S12-L2 Dubai Jul eps + eps_g, s=0.25', 'completed'), ('6d7f0b48', 'S12-L2 Dubai Jul eps + eps_g, s=0.0', 'completed')]
+Y2 assisted jobs: [('ff0c2d86', 'S21-Y2-GZ-Aug assisted seed 5'), ('aeb76279', 'S21-Y2-GZ-Aug assisted seed 4'), ('f22c1a34', 'S21-Y2-GZ-Aug assisted seed 3')]
+S12 export files: ['README.md', 'candidates.csv', 'history.csv', 'sensitivities.csv', 'requirement-map.csv', 'result.json']
+# S12-L2 Dubai Jul eps + eps_g, s=0.75
+
+- Job: `1a52220c-816f-48f1-829b-1e2d2225a17d`  City: dubai  Year: 2023  Months: [7]
+- Objective: minimize `peak_core_temperature_c`
+- Constraints: none
+- Verdict: **unconstrained**: No constraints were given; best peak_core_temperature_c = 39.4187.
+
+## Best design
+
+- `infrared_emissivity` = 0.9899
+- `infrared_emissivity_ground_facing` = 0.0500
+
+## Warnings
+
+- best infrared_emissivity sits at its upper search bound (0.99); the optimum may lie outside the searched range
+- best infrared_emissivity_ground_facing sits at its lower search bound (0.05); the optimum may lie outside the searched range
+- infrared_emissivity requirement reads at its least demanding bound (0.05): the true requirement lies beyond the searched range
+- infrared_emissivity_ground_facing requirement reads at its least demanding bound (0.99): the true requirement lies beyond the searched range
+- the ground-facing emissivity requirement depends on the assumed zone_view_separation = 0.75 (not measured, ADR 0010); report it together with the separation sweep of experiment L2
+
+## Provenance
+
+- model_version `0.10.0`, parameter_fingerprint `d3093365cfad4a09724e296ce5b6f3252c41af67bb47f532a6956cc9dcce573d`
+- 3 sample day(s), 0 skipped, 702 evaluations, 2109 simulations
+- weather payload 07: `84288270c880e8d5832ab25a89f257e83754432ac93a1b182217ba2cc2d3d799`
+
+Files: candidates.csv, history.csv, sensitivities.csv, requirement-map.csv (if built), result.json.
+
+detail result keys: ['verdict', 'message', 'objective', 'constraints', 'best', 'baseline', 'optical_upper_bound', 'best_corner', 'requirement_map', 'sample_count', 'skipped_samples', 'weather_payload_sha256', 'evaluation_count', 'simulation_count', 'generations', 'algorithm', 'algorithm_message', 'elapsed_seconds', 'model_version', 'parameter_fingerprint', 'warnings', 'sensitivities', 'objective_reference', 'objective_scale', 'initialization', 'search']
+best: {"parameters": {"infrared_emissivity": 0.989873, "infrared_emissivity_ground_facing": 0.050039}, "metrics": {"sample_count": 3, "mean_skin_temperature_c": 37.10672, "peak_skin_temperature_c": 38.3389, "peak_core_temperature_c": 39.4187, "skin_exceedance_fraction": 0.970604, "core_exceedance_fraction": 0.624921, "mean_skin_cooling_c": 1.85551, "mean_core_cooling_c": 1.41211, "skin_excess_degree_hou
+warnings: ["best infrared_emissivity sits at its upper search bound (0.99); the optimum may lie outside the searched range", "best infrared_emissivity_ground_facing sits at its lower search bound (0.05); the optimum may lie outside the searched range", "infrared_emissivity requirement reads at its least demanding bound (0.05): the true requirement lies beyond the searched range", "infrared_emissivity_ground_facing requirement reads at its least demanding bound (0.99): the true requirement lies beyond the searched range", "the ground-facing emissivity requirement depends on the assumed zone_view_separati
+Y2 assisted README Search section:
+ tance` = 0.9800
+
+## Search
+
+- Strategy: surrogate_assisted (requested surrogate_assisted); stop: stalled
+- Physics evaluations: 16 assisted + 69 polish (physics DE budget 620)
+- Surrogate `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8` (anchored_residual, point); in-domain weight share 1.0; 4 round(s)
+
+## Warnings
+
+- best solar_reflectance sits at its upper search bound (0.98); the optimum may lie outside the searched range
+- best infrared_emissivity sits at its lower search bound (0.5); the optimum may lie outside the searched range
+- best beats the most demanding design: performance is non-monotone in at least one variable (check demand directions and the trends below)
+- performance worsens as infrared_emissivity becomes more demanding; its demand_direction is probably inverted for this scenario
+
+## Provenance
+
+- model_version `0.11.0`, parameter_fingerprint `38ef6d3a2f68eb94b7596c80af61020156ae0b15ec9d6485bde6cef
+search: {"requested": "surrogate_assisted", "strategy": "surrogate_assisted", "model_id": "0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8", "target_mode": "anchored_residual", "ranking": "point", "in_domain_weight_share": 1.0, "in_domain_samples": 3, "out_of_domain_samples": 0, "anchor_simulations": 3, "rounds": [{"round": 1, "radius": 0.5, "surrogate_candidates": 630, "infill_count": 4, "predicted_best_score": 1000.819471, "physics_best_score": 1000.6862, "incumbent_score": 1000.6862, "improvement_ratio": 2.0457, "improved": true, "monitored_metric": "skin_excess_degree_hours", "monitored_mae": 0.099963}, {"round": 2, "radius": 1.0, "surrogate_candidates": 720, "infill_count": 4, "predicted_best_score": 1000.637806, "physics_best_score": 1000.6012, "incumbent_score": 1000.6012, "improvement_ratio": 0.8366, "improved": true, "monitored_metric": "skin_excess_degree_hours", "monitored_mae": 0.037493}, {"rou
+robustness exports
+[('23351dc5', 'Z8 weather-source robustness: Z8 Guangzhou Aug skin DH'), ('a2686b22', 'S17-U3 Lhasa Jul material demand'), ('94d51adb', 'S17-U2 Dubai Jul selective'), ('aa4b4892', 'S17-U1 Guangzhou Aug degree-hours')]
+files: ['README.md', 'variants.csv', 'parameters.csv', 'cross-evaluation.csv', 'result.json']
+# S17-U1 Guangzhou Aug degree-hours
+
+- Study `aa4b4892-a712-4ee3-b4fd-11029c691eb1`, status completed, model 0.11.0
+- City guangzhou, year 2023, months [8]
+- Objective: minimize `skin_excess_degree_hours`
+- Variants: reference, legacy, shaded, canyon, standing
+
+## Conclusions
+
+- The verdict depends on the assumptions: feasible in legacy, shaded, standing; infeasible in reference, canyon.
+- Best solar_reflectance is stable across variants: 0.980–0.980 (0% of its search range).
+- Best infrared_emissivity depends on the assumptions: 0.500 (reference) to 0.990 (legacy), 100% of its search range.
+- Increasing infrared_emissivity raises skin_excess_degree_hours in reference, canyon, standing but lowers it in legacy, shaded: the direction of the material recommendation for infrared_emissivity is assumption-dependent.
+- solar_reflectance ≥ 0.980 meets the map constraints in every variant where they are reachable; not reachable in canyon, reference.
+- infrared_emissivity ≥ 0.990 meets the map constraints in every variant where they are reachable; not reachable in canyon, reference.
+- No candidate design is feasible in every variant; 'reference' (solar_reflectance = 0.980, infrared_emissivity = 0.500) has the smallest worst-case constraint violation (0.493).
+
+## Warnings
+
+- requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors
+
+Files: variants.csv, parameters.csv, cross-evaluation.csv (if run), result.json.
+Every numbe
+estimate sample
+context keys ['name', 'city_ids', 'year', 'years', 'months', 'sample_days_per_month', 'local_start_hour', 'duration_minutes', 'output_interval_minutes', 'skin_threshold_c', 'core_threshold_c', 'person', 'control_material', 'base_material', 'environment_assumptions', 'variables', 'material_count', 'seed']

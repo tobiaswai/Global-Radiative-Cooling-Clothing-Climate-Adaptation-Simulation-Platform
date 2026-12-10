@@ -1,0 +1,55 @@
+ 
+ -------------- kill_def_v@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:21:57
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x1f303f9f770
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> default          exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:21:57,751: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:21:57,776: INFO/MainProcess] kill_def_v@p2104180 ready.
+[2026-12-10 10:21:57,778: INFO/MainProcess] Task simulation.reap_expired_leases[5ca6433b-dd9f-4ace-a686-ce4ead993854] received
+[2026-12-10 10:21:57,839: INFO/MainProcess] Task simulation.reap_expired_leases[5ca6433b-dd9f-4ace-a686-ce4ead993854] succeeded in 0.06300000000010186s: {'requeued': [], 'failed': []}
+[2026-12-10 10:21:57,841: INFO/MainProcess] Task robustness.advance_all[bc60be8e-9a19-457a-b46d-45c7ae8aba1b] received
+[2026-12-10 10:21:57,849: INFO/MainProcess] Task robustness.advance_all[bc60be8e-9a19-457a-b46d-45c7ae8aba1b] succeeded in 0.01499999999987267s: {'advanced': [], 'finalize_retried': []}
+[2026-12-10 10:21:57,852: INFO/MainProcess] Task optimization.reap_expired_leases[c41715a1-5df1-4877-b90f-c49858c600ac] received
+[2026-12-10 10:21:57,859: INFO/MainProcess] Task optimization.reap_expired_leases[c41715a1-5df1-4877-b90f-c49858c600ac] succeeded in 0.016000000000076398s: {'requeued': [], 'failed': []}
+[2026-12-10 10:21:57,860: INFO/MainProcess] Task global_batch.reap_expired_leases[9afbc29a-72a6-4503-9cc0-ed214a2167aa] received
+[2026-12-10 10:21:57,871: INFO/MainProcess] Task global_batch.reap_expired_leases[9afbc29a-72a6-4503-9cc0-ed214a2167aa] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:21:57,872: INFO/MainProcess] Task surrogate.reap_stuck[0b8cc176-06b6-4035-bf08-66b7dcd86cfd] received
+[2026-12-10 10:21:57,888: INFO/MainProcess] Task surrogate.reap_stuck[0b8cc176-06b6-4035-bf08-66b7dcd86cfd] succeeded in 0.01499999999987267s: {'requeued_chunks': [], 'failed_models': [], 'failed_atlases': [], 'failed_screenings': [], 'finalized_datasets': []}
+[2026-12-10 10:21:57,889: INFO/MainProcess] Task simulation.reap_expired_leases[bc92c971-be6c-4427-86e4-58bee93d50c5] received
+[2026-12-10 10:21:57,893: INFO/MainProcess] Task simulation.reap_expired_leases[bc92c971-be6c-4427-86e4-58bee93d50c5] succeeded in 0.016000000000076398s: {'requeued': [], 'failed': []}
+[2026-12-10 10:21:57,894: INFO/MainProcess] Task robustness.advance_all[a3eecad7-bac7-4ee6-8506-2d4c6059b94e] received
+[2026-12-10 10:21:57,902: INFO/MainProcess] Task robustness.advance_all[a3eecad7-bac7-4ee6-8506-2d4c6059b94e] succeeded in 0.0s: {'advanced': [], 'finalize_retried': []}
+[2026-12-10 10:21:57,904: INFO/MainProcess] Task optimization.reap_expired_leases[8863cbf3-83c0-4e7d-a990-56ffc4f0eb6b] received
+[2026-12-10 10:21:57,908: INFO/MainProcess] Task optimization.reap_expired_leases[8863cbf3-83c0-4e7d-a990-56ffc4f0eb6b] succeeded in 0.016000000000076398s: {'requeued': [], 'failed': []}
+[2026-12-10 10:21:57,909: INFO/MainProcess] Task global_batch.reap_expired_leases[ed58e648-60e6-4276-9477-44ce76e227ae] received
+[2026-12-10 10:21:57,914: INFO/MainProcess] Task global_batch.reap_expired_leases[ed58e648-60e6-4276-9477-44ce76e227ae] succeeded in 0.0s: {'requeued': [], 'batches': []}
+[2026-12-10 10:21:57,916: INFO/MainProcess] Task simulation.run_weather[780c64da-56a1-49ae-b960-7c3feae54234] received

@@ -1,0 +1,8 @@
+{
+  "job_id": "77f483f7-5caf-4d42-a9d7-b125b71729e8",
+  "stage_at_cancel": "preparing_2023-05",
+  "cancel_response_status": "cancelling",
+  "final_status": "cancelled",
+  "elapsed_s": 0.53,
+  "ok": true
+}

@@ -6,18 +6,12 @@
 - Local:         http://localhost:3000
 - Network:       http://192.168.240.17:3000
 - Environments: .env.local
-✓ Ready in 1319ms
-✓ Running next.config.ts took 123ms
+✓ Ready in 826ms
+✓ Running next.config.ts took 144ms
 
- GET /simulations/weather 200 in 551ms (next.js: 284ms, application-code: 267ms)
- GET /simulations/new 200 in 106ms (next.js: 54ms, application-code: 51ms)
- GET /materials 200 in 72ms (next.js: 44ms, application-code: 28ms)
- GET /global-analysis 200 in 72ms (next.js: 46ms, application-code: 25ms)
- GET /benchmarks/gagge 200 in 72ms (next.js: 46ms, application-code: 26ms)
- GET /optimizations 200 in 92ms (next.js: 60ms, application-code: 33ms)
- GET /surrogate 200 in 72ms (next.js: 46ms, application-code: 27ms)
- GET /optimizations 200 in 40ms (next.js: 9ms, application-code: 31ms)
- GET /surrogate 200 in 31ms (next.js: 9ms, application-code: 22ms)
- GET /robustness 200 in 75ms (next.js: 49ms, application-code: 26ms)
- GET /weather 200 in 78ms (next.js: 51ms, application-code: 28ms)
- GET /weather/compare 200 in 78ms (next.js: 46ms, application-code: 31ms)
+ GET /simulations/weather 200 in 619ms (next.js: 322ms, application-code: 297ms)
+ GET /simulations/new 200 in 88ms (next.js: 51ms, application-code: 36ms)
+ GET /materials 200 in 81ms (next.js: 49ms, application-code: 32ms)
+ GET /global-analysis 200 in 78ms (next.js: 49ms, application-code: 29ms)
+ GET /ops 200 in 73ms (next.js: 48ms, application-code: 26ms)
+ GET /weather 200 in 74ms (next.js: 45ms, application-code: 29ms)

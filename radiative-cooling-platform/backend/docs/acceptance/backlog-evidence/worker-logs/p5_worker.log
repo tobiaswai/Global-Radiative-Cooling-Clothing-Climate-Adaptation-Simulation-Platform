@@ -1,0 +1,43 @@
+ 
+ -------------- p5_worker@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:38:19
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x149a142eae0
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> default          exchange=default(direct) key=default
+                .> global_standard  exchange=default(direct) key=default
+                .> optimization     exchange=default(direct) key=default
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:38:19,513: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:38:19,553: INFO/MainProcess] p5_worker@p2104180 ready.
+[2026-12-10 10:38:19,557: INFO/MainProcess] Task optimization.run[2b993114-7db9-4dfc-9907-7af2c9ad6e4c] received
+[2026-12-10 10:38:25,920: INFO/MainProcess] Task optimization.run[2b993114-7db9-4dfc-9907-7af2c9ad6e4c] succeeded in 6.360000000000582s: {'job_id': 'cfd61ea0-d987-49eb-973f-7eb7b4e5d200', 'status': 'completed', 'verdict': 'infeasible'}
+[2026-12-10 10:38:25,924: INFO/MainProcess] Task optimization.run[a43a8e0e-5cf4-444a-87a8-157738e4c2fc] received
+[2026-12-10 10:38:31,634: INFO/MainProcess] Task optimization.run[a43a8e0e-5cf4-444a-87a8-157738e4c2fc] succeeded in 5.703000000000429s: {'job_id': '2aea8f9b-453d-4585-8e97-23ef512e259e', 'status': 'completed', 'verdict': 'infeasible'}
+[2026-12-10 10:38:32,656: INFO/MainProcess] Task global_batch.run_city[a424f34d-2f71-4d25-9b4f-419411da8460] received
+[2026-12-10 10:38:36,479: INFO/MainProcess] Task global_batch.run_city[a424f34d-2f71-4d25-9b4f-419411da8460] succeeded in 3.811999999999898s: {'batch_id': 'b74c4537-871e-4418-b803-09d12d5e5932', 'city_result_id': 'ed02b56b-7e9a-4c46-b31b-a84047ead8f5', 'status': 'completed'}
