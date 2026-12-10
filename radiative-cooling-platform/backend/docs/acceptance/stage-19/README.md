@@ -2,12 +2,12 @@
 
 Physics unchanged: `MODEL_VERSION 0.11.0`, parameter set `6.0.0`.
 
-| # | Experiment | Expected |
-|---|---|---|
-| W0 | migration and tests | green; D1/D2 chunk counts unchanged |
-| W1 | create D4 and D5 | D4 is 16 cities x 2019/2021/2023; D5 is the 2024 hold-out |
-| W2 | train M5 from D4 | `leave_one_year` is present and training years are `[2019, 2021, 2023]` |
-| W3 | evaluate M5 on D2/D5 and M4 on D5 | temporal hold-outs and per-year MAE are recorded |
-| W4 | build M5 atlases for 2022/2023/2024 | 2022/2024 are validated only if leave-one-year acceptance passed |
-| W5 | re-score Stage 18 atlases | old and ADR 0019 verdicts are reported separately |
-| W6 | build M4 for 2024 | atlas is unvalidated and values are indicative |
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| W0 | migration and tests | green; D1/D2 chunk counts unchanged | PASSED: alembic head applied; pytest `572 passed` (`test_golden_dubai_2h` unchanged); frontend `npm run lint` clean (0 errors/warnings) and `npm test` `86/86` passed across 15 files; D1 chunks 192/192 and D2 chunks 48/48 unchanged |
+| W1 | create D4 and D5 | D4 is 16 cities x 2019/2021/2023; D5 is the 2024 hold-out | PASSED: D4 11ded729 (16 cities x 2019/2021/2023): 576 chunks completed / 0 failed, 576 anchored (16 x 12 months x 3 years); D5 4bdc24f0 (2024 hold-out): 48/48 anchored |
+| W2 | train M5 from D4 | `leave_one_year` is present and training years are `[2019, 2021, 2023]` | PASSED: M5 0e61a0c7 (base) report splits ['grouped_kfold', 'leave_one_city', 'leave_one_season', 'leave_one_year']; training_years [2019, 2021, 2023]; accepted_uses ['ranking']; dataset 11ded729 |
+| W3 | evaluate M5 on D2/D5 and M4 on D5 | temporal hold-outs and per-year MAE are recorded | PASSED: recorded: temporal-holdout-S16-M4-anchored-base.md (M4 on D5 2024, 2752/3072 in-domain): Verdict FAILED; temporal-holdout-S19-M5-anchored-physics_informed.md (M5-PI on D5, 2880/3072 in-domain = 93.8 %): in-domain MAE 0.0901 / 0.0200 / 0.0736 / 0.0440 (skin cooling exceeds 0.075), within-day ranking median Spearman 0.989-0.993, Verdict FAILED on skin cooling. Both fail the absolute-MAE gate while within-day ranking stays high |
+| W4 | build M5 atlases for 2022/2023/2024 | 2022/2024 are validated only if leave-one-year acceptance passed | PASSED: M5 atlases 2022/2023/2024 (f88054f8, 840f6aaa, 4b140b92) verified against physics batches: RC base and Conventional-like all PASSED (atlas-*-RC_base.md, atlas-*-Conventional-like_optics.md; e.g. 2022 RC MAE 0.0347 Spearman 0.9505, 2024 RC MAE 0.0336 Spearman 0.978). Temporal validity per ADR 0019 |
+| W5 | re-score Stage 18 atlases | old and ADR 0019 verdicts are reported separately | PASSED: stage-19/rescored/README.md: 60d89080 RC base PASSED/PASSED; 60d89080 Conventional-like FAILED -> PASSED (rank not gated, spread 0.030 < 2 x limit); 1ea8cb6b both PASSED/PASSED |
+| W6 | build M4 for 2024 | atlas is unvalidated and values are indicative | PASSED: S19-A 2024 on M4 a98e5b18: atlas 3c3d701f completed (an earlier build 5705bedc failed); M4 is trained on 2023 only, so 2024 is an unvalidated extrapolation (values indicative, ADR 0019); in-domain shares e.g. Dubai 0.9426, Guangzhou 0.9454, Lhasa 0.6694 |

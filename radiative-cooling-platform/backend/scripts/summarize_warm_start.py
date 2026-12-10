@@ -35,7 +35,14 @@ def main() -> None:
 
     runs: dict[int, dict[str, dict]] = {}
     with httpx.Client(base_url=args.base_url, timeout=120) as client:
-        items = client.get("/api/v1/optimizations", params={"limit": 100}).json()["items"]
+        items: list[dict] = []
+        offset = 0
+        while True:  # the list is paged; early runs are beyond the first 100 newest jobs
+            page = client.get("/api/v1/optimizations", params={"limit": 100, "offset": offset}).json()
+            items.extend(page["items"])
+            offset += len(page["items"])
+            if not page["items"] or offset >= page.get("total", offset):
+                break
         for item in items:
             match = NAME.match(item["name"])
             if not match or match["prefix"] != args.prefix or item["status"] != "completed":

@@ -1,0 +1,37 @@
+ 
+ -------------- p4c_y7b_v@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:31:49
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x2b06d31f260
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> optimization     exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:31:49,458: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:31:49,488: INFO/MainProcess] p4c_y7b_v@p2104180 ready.
+[2026-12-10 10:31:49,491: INFO/MainProcess] Task optimization.run[34cf5176-4613-4b2a-963f-e8298de965da] received

@@ -1,0 +1,39 @@
+ 
+ -------------- w_y7a@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:21:16
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x248a04a7f20
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> optimization     exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:21:16,763: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:21:16,796: INFO/MainProcess] w_y7a@p2104180 ready.
+[2026-12-10 10:21:16,798: INFO/MainProcess] Task optimization.run[816cdf62-d898-4ac3-9705-762de8578e8e] received
+[2026-12-10 10:21:54,676: INFO/MainProcess] Task optimization.run[816cdf62-d898-4ac3-9705-762de8578e8e] succeeded in 37.875s: {'job_id': 'dc1c84a4-b226-40ef-ab26-8473b57e2586', 'status': 'cancelled'}
+[2026-12-10 10:21:54,681: INFO/MainProcess] Tasks flagged as revoked: 816cdf62-d898-4ac3-9705-762de8578e8e

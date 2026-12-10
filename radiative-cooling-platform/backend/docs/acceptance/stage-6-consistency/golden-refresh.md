@@ -15,4 +15,5 @@ Causes (all intentional):
 | average_skin_temperature_improvement_c | 1.2703 | 1.2876 | +0.0173 (definition) |
 
 Every control/radiative_cooling point: unchanged to 1e-6 (audit grid does not
-alter solve_ivp stepping). parameter_fingerprint: 19ebfc73... -> <fill from run>
+alter solve_ivp stepping). parameter_fingerprint: 19ebfc73... -> `10003d40edfe81c9756d66634a00474e428e1ce9856deb5e9de7dbb25b329874`
+(git commit `59ade2a`, model 0.7.0; the 19ebfc73 digest is the value recorded for 0.6.0).

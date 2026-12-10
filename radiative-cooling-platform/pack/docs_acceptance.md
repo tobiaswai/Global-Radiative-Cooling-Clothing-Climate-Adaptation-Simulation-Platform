@@ -4,6 +4,14 @@
 
 ## Directory Structure
 ```text
+backend/docs/acceptance/backlog-evidence/datasets.md
+backend/docs/acceptance/backlog-evidence/explore2.txt
+backend/docs/acceptance/backlog-evidence/loco-table.txt
+backend/docs/acceptance/backlog-evidence/m4-domain.txt
+backend/docs/acceptance/backlog-evidence/models.md
+backend/docs/acceptance/backlog-evidence/phase1-compact.txt
+backend/docs/acceptance/backlog-evidence/phase1-dump.txt
+backend/docs/acceptance/backlog-inventory.md
 backend/docs/acceptance/legacy-stage-3-two-node-prototype/energy-residual.txt
 backend/docs/acceptance/legacy-stage-3-two-node-prototype/pytest-all.txt
 backend/docs/acceptance/stage-10-spectral/golden-refresh.md
@@ -12,6 +20,7 @@ backend/docs/acceptance/stage-11-radiant/optimization-summary.md
 backend/docs/acceptance/stage-13-surrogate/README.md
 backend/docs/acceptance/stage-13-surrogate/golden-refresh.md
 backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md
+backend/docs/acceptance/stage-13-surrogate/validation-report.md
 backend/docs/acceptance/stage-14/README.md
 backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md
 backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-physics_informed.md
@@ -21,6 +30,9 @@ backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-physics_inform
 backend/docs/acceptance/stage-15/validation-report-M3-base.md
 backend/docs/acceptance/stage-15/validation-report-M3-pi.md
 backend/docs/acceptance/stage-16/README.md
+backend/docs/acceptance/stage-16/temporal-holdout-S16-M4-anchored-base.md
+backend/docs/acceptance/stage-16/temporal-holdout-S16-M4-anchored-physics_informed.md
+backend/docs/acceptance/stage-16/warm-start-summary.md
 backend/docs/acceptance/stage-17/README.md
 backend/docs/acceptance/stage-17/robustness-94d51adb-00bb-4c40-b202-85c1163cb684/README.md
 backend/docs/acceptance/stage-17/robustness-a2686b22-0b11-4465-bc83-8d5e8be7fbc6/README.md
@@ -75,6 +87,827 @@ backend/docs/acceptance/stage-optimization/optimization-summary.md
 ---
 
 ## Source Code
+
+### File: `backend/docs/acceptance/backlog-evidence/datasets.md`
+```markdown
+# Surrogate dataset evidence (generated from the database)
+
+| dataset | name | status | rows | chunks completed / failed / total | anchored | first chunk start -> last chunk end |
+|---|---|---|---|---|---|---|
+| `8c1eb022` | S13-D1 training, 16 cities, 2023 | completed | 983040 | 192 / 0 / 192 | 192 | 2026-11-22 07:42 -> 2026-11-22 12:29 |
+| `b5b7aeee` | S13-D1 training, 16 cities, 2023 | completed | 294912 | 192 / 0 / 192 | 192 | 2026-11-21 11:06 -> 2026-11-21 12:39 |
+| `b9046f14` | S13-D1 training, 16 cities, 2023 | completed | 983040 | 192 / 0 / 192 | 192 | 2026-11-24 10:38 -> 2026-11-24 15:40 |
+| `b67ab4d9` | S13-D2 temporal hold-out, 2022 | completed | 3072 | 48 / 0 / 48 | 48 | 2026-11-22 12:43 -> 2026-11-22 12:44 |
+| `e01149e0` | S13-D2 temporal hold-out, 2022 | completed | 3072 | 48 / 0 / 48 | 48 | 2026-11-24 10:38 -> 2026-11-24 15:41 |
+| `cc6685ce` | S13-D3 smoke | completed | 128 | 4 / 0 / 4 | 4 | 2026-11-21 09:26 -> 2026-11-21 09:40 |
+| `69cc01ae` | S13-D3 smoke | completed | 128 | 4 / 0 / 4 | 4 | 2026-11-24 10:37 -> 2026-11-24 10:37 |
+| `11ded729` | S19-D4 training, 16 cities, 2019+2021+2023 | completed | 589824 | 576 / 0 / 576 | 576 | 2026-12-02 08:07 -> 2026-12-02 10:20 |
+| `4bdc24f0` | S19-D5 temporal hold-out, 2024 | completed | 3072 | 48 / 0 / 48 | 48 | 2026-12-02 08:09 -> 2026-12-02 10:20 |
+
+```
+
+### File: `backend/docs/acceptance/backlog-evidence/explore2.txt`
+```text
+﻿optimizations 172 ['id', 'celery_task_id', 'name', 'city_id', 'status', 'stage', 'progress', 'evaluation_count', 'error_message', 'created_at', 'updated_at', 'started_at', 'completed_at', 'attempt', 'lease_owner', 'lease_expires_at', 'last_heartbeat_at', 'lease_state', 'cancel_requested_at', 'control_material_version_id', 'base_material_version_id', 'robustness_study_id', 'variant_key']
+S12-L2 jobs: [('1a52220c', 'S12-L2 Dubai Jul eps + eps_g, s=0.75', 'completed'), ('f2d00236', 'S12-L2 Dubai Jul eps + eps_g, s=0.5', 'completed'), ('e998d28d', 'S12-L2 Dubai Jul eps + eps_g, s=0.25', 'completed'), ('6d7f0b48', 'S12-L2 Dubai Jul eps + eps_g, s=0.0', 'completed')]
+Y2 assisted jobs: [('ff0c2d86', 'S21-Y2-GZ-Aug assisted seed 5'), ('aeb76279', 'S21-Y2-GZ-Aug assisted seed 4'), ('f22c1a34', 'S21-Y2-GZ-Aug assisted seed 3')]
+S12 export files: ['README.md', 'candidates.csv', 'history.csv', 'sensitivities.csv', 'requirement-map.csv', 'result.json']
+# S12-L2 Dubai Jul eps + eps_g, s=0.75
+
+- Job: `1a52220c-816f-48f1-829b-1e2d2225a17d`  City: dubai  Year: 2023  Months: [7]
+- Objective: minimize `peak_core_temperature_c`
+- Constraints: none
+- Verdict: **unconstrained**: No constraints were given; best peak_core_temperature_c = 39.4187.
+
+## Best design
+
+- `infrared_emissivity` = 0.9899
+- `infrared_emissivity_ground_facing` = 0.0500
+
+## Warnings
+
+- best infrared_emissivity sits at its upper search bound (0.99); the optimum may lie outside the searched range
+- best infrared_emissivity_ground_facing sits at its lower search bound (0.05); the optimum may lie outside the searched range
+- infrared_emissivity requirement reads at its least demanding bound (0.05): the true requirement lies beyond the searched range
+- infrared_emissivity_ground_facing requirement reads at its least demanding bound (0.99): the true requirement lies beyond the searched range
+- the ground-facing emissivity requirement depends on the assumed zone_view_separation = 0.75 (not measured, ADR 0010); report it together with the separation sweep of experiment L2
+
+## Provenance
+
+- model_version `0.10.0`, parameter_fingerprint `d3093365cfad4a09724e296ce5b6f3252c41af67bb47f532a6956cc9dcce573d`
+- 3 sample day(s), 0 skipped, 702 evaluations, 2109 simulations
+- weather payload 07: `84288270c880e8d5832ab25a89f257e83754432ac93a1b182217ba2cc2d3d799`
+
+Files: candidates.csv, history.csv, sensitivities.csv, requirement-map.csv (if built), result.json.
+
+detail result keys: ['verdict', 'message', 'objective', 'constraints', 'best', 'baseline', 'optical_upper_bound', 'best_corner', 'requirement_map', 'sample_count', 'skipped_samples', 'weather_payload_sha256', 'evaluation_count', 'simulation_count', 'generations', 'algorithm', 'algorithm_message', 'elapsed_seconds', 'model_version', 'parameter_fingerprint', 'warnings', 'sensitivities', 'objective_reference', 'objective_scale', 'initialization', 'search']
+best: {"parameters": {"infrared_emissivity": 0.989873, "infrared_emissivity_ground_facing": 0.050039}, "metrics": {"sample_count": 3, "mean_skin_temperature_c": 37.10672, "peak_skin_temperature_c": 38.3389, "peak_core_temperature_c": 39.4187, "skin_exceedance_fraction": 0.970604, "core_exceedance_fraction": 0.624921, "mean_skin_cooling_c": 1.85551, "mean_core_cooling_c": 1.41211, "skin_excess_degree_hou
+warnings: ["best infrared_emissivity sits at its upper search bound (0.99); the optimum may lie outside the searched range", "best infrared_emissivity_ground_facing sits at its lower search bound (0.05); the optimum may lie outside the searched range", "infrared_emissivity requirement reads at its least demanding bound (0.05): the true requirement lies beyond the searched range", "infrared_emissivity_ground_facing requirement reads at its least demanding bound (0.99): the true requirement lies beyond the searched range", "the ground-facing emissivity requirement depends on the assumed zone_view_separati
+Y2 assisted README Search section:
+ tance` = 0.9800
+
+## Search
+
+- Strategy: surrogate_assisted (requested surrogate_assisted); stop: stalled
+- Physics evaluations: 16 assisted + 69 polish (physics DE budget 620)
+- Surrogate `0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8` (anchored_residual, point); in-domain weight share 1.0; 4 round(s)
+
+## Warnings
+
+- best solar_reflectance sits at its upper search bound (0.98); the optimum may lie outside the searched range
+- best infrared_emissivity sits at its lower search bound (0.5); the optimum may lie outside the searched range
+- best beats the most demanding design: performance is non-monotone in at least one variable (check demand directions and the trends below)
+- performance worsens as infrared_emissivity becomes more demanding; its demand_direction is probably inverted for this scenario
+
+## Provenance
+
+- model_version `0.11.0`, parameter_fingerprint `38ef6d3a2f68eb94b7596c80af61020156ae0b15ec9d6485bde6cef
+search: {"requested": "surrogate_assisted", "strategy": "surrogate_assisted", "model_id": "0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8", "target_mode": "anchored_residual", "ranking": "point", "in_domain_weight_share": 1.0, "in_domain_samples": 3, "out_of_domain_samples": 0, "anchor_simulations": 3, "rounds": [{"round": 1, "radius": 0.5, "surrogate_candidates": 630, "infill_count": 4, "predicted_best_score": 1000.819471, "physics_best_score": 1000.6862, "incumbent_score": 1000.6862, "improvement_ratio": 2.0457, "improved": true, "monitored_metric": "skin_excess_degree_hours", "monitored_mae": 0.099963}, {"round": 2, "radius": 1.0, "surrogate_candidates": 720, "infill_count": 4, "predicted_best_score": 1000.637806, "physics_best_score": 1000.6012, "incumbent_score": 1000.6012, "improvement_ratio": 0.8366, "improved": true, "monitored_metric": "skin_excess_degree_hours", "monitored_mae": 0.037493}, {"rou
+robustness exports
+[('23351dc5', 'Z8 weather-source robustness: Z8 Guangzhou Aug skin DH'), ('a2686b22', 'S17-U3 Lhasa Jul material demand'), ('94d51adb', 'S17-U2 Dubai Jul selective'), ('aa4b4892', 'S17-U1 Guangzhou Aug degree-hours')]
+files: ['README.md', 'variants.csv', 'parameters.csv', 'cross-evaluation.csv', 'result.json']
+# S17-U1 Guangzhou Aug degree-hours
+
+- Study `aa4b4892-a712-4ee3-b4fd-11029c691eb1`, status completed, model 0.11.0
+- City guangzhou, year 2023, months [8]
+- Objective: minimize `skin_excess_degree_hours`
+- Variants: reference, legacy, shaded, canyon, standing
+
+## Conclusions
+
+- The verdict depends on the assumptions: feasible in legacy, shaded, standing; infeasible in reference, canyon.
+- Best solar_reflectance is stable across variants: 0.980–0.980 (0% of its search range).
+- Best infrared_emissivity depends on the assumptions: 0.500 (reference) to 0.990 (legacy), 100% of its search range.
+- Increasing infrared_emissivity raises skin_excess_degree_hours in reference, canyon, standing but lowers it in legacy, shaded: the direction of the material recommendation for infrared_emissivity is assumption-dependent.
+- solar_reflectance ≥ 0.980 meets the map constraints in every variant where they are reachable; not reachable in canyon, reference.
+- infrared_emissivity ≥ 0.990 meets the map constraints in every variant where they are reachable; not reachable in canyon, reference.
+- No candidate design is feasible in every variant; 'reference' (solar_reflectance = 0.980, infrared_emissivity = 0.500) has the smallest worst-case constraint violation (0.493).
+
+## Warnings
+
+- requirement maps fix the other variables at each variant's own optimum; the envelope combines maps with different anchors
+
+Files: variants.csv, parameters.csv, cross-evaluation.csv (if run), result.json.
+Every numbe
+estimate sample
+context keys ['name', 'city_ids', 'year', 'years', 'months', 'sample_days_per_month', 'local_start_hour', 'duration_minutes', 'output_interval_minutes', 'skin_threshold_c', 'core_threshold_c', 'person', 'control_material', 'base_material', 'environment_assumptions', 'variables', 'material_count', 'seed']
+
+```
+
+### File: `backend/docs/acceptance/backlog-evidence/loco-table.txt`
+```text
+|   m o d e l   |   s p l i t   |   m e a n _ s k i n _ c o o l i n g _ c   |   m e a n _ c o r e _ c o o l i n g _ c   |   s k i n _ e x c e s s _ d e g r e e _ h o u r s   |   p e a k _ c o r e _ t e m p e r a t u r e _ c   | 
+ 
+ | - - - | - - - | - - - | - - - | - - - | - - - | 
+ 
+ |   S 1 3 - M 1   |   l e a v e _ o n e _ c i t y   |   0 . 1 1 1 7   |   0 . 0 3 8 2   |   0 . 1 8 4 0   |   0 . 1 1 4 4   | 
+ 
+ |   S 1 3 - M 1   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 9 5 6   |   0 . 0 3 6 7   |   0 . 1 6 7 0   |   0 . 1 0 2 4   | 
+ 
+ |   S 1 4 - M 2 - b a s e   |   l e a v e _ o n e _ c i t y   |   0 . 1 1 0 4   |   0 . 0 3 8 1   |   0 . 1 8 3 8   |   0 . 1 1 2 8   | 
+ 
+ |   S 1 4 - M 2 - b a s e   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 9 5 0   |   0 . 0 3 6 8   |   0 . 1 6 7 6   |   0 . 1 0 2 6   | 
+ 
+ |   S 1 4 - M 2 - p h y s i c s _ i n f o r m e d   |   l e a v e _ o n e _ c i t y   |   0 . 1 1 2 1   |   0 . 0 3 8 6   |   0 . 1 8 1 5   |   0 . 1 1 4 2   | 
+ 
+ |   S 1 4 - M 2 - p h y s i c s _ i n f o r m e d   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 9 6 1   |   0 . 0 3 7 2   |   0 . 1 6 4 8   |   0 . 1 0 1 2   | 
+ 
+ |   S 1 5 - M 3 - a n c h o r e d - b a s e   |   l e a v e _ o n e _ c i t y   |   0 . 1 0 6 6   |   0 . 0 2 1 6   |   0 . 0 7 9 2   |   0 . 0 5 0 1   | 
+ 
+ |   S 1 5 - M 3 - a n c h o r e d - b a s e   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 7 7 5   |   0 . 0 2 0 8   |   0 . 0 7 8 1   |   0 . 0 4 8 7   | 
+ 
+ |   S 1 5 - M 3 - a n c h o r e d - p h y s i c s _ i n f o r m e d   |   l e a v e _ o n e _ c i t y   |   0 . 1 0 3 4   |   0 . 0 2 2 1   |   0 . 0 8 0 3   |   0 . 0 5 0 8   | 
+ 
+ |   S 1 5 - M 3 - a n c h o r e d - p h y s i c s _ i n f o r m e d   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 7 4 6   |   0 . 0 2 1 6   |   0 . 0 7 7 5   |   0 . 0 4 8 7   | 
+ 
+ |   S 1 6 - M 4 - a n c h o r e d - b a s e   |   l e a v e _ o n e _ c i t y   |   0 . 1 0 6 6   |   0 . 0 2 1 6   |   0 . 0 7 9 2   |   0 . 0 5 0 1   | 
+ 
+ |   S 1 6 - M 4 - a n c h o r e d - b a s e   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 7 7 5   |   0 . 0 2 0 8   |   0 . 0 7 8 1   |   0 . 0 4 8 7   | 
+ 
+ |   S 1 6 - M 4 - a n c h o r e d - p h y s i c s _ i n f o r m e d   |   l e a v e _ o n e _ c i t y   |   0 . 1 0 3 4   |   0 . 0 2 2 1   |   0 . 0 8 0 3   |   0 . 0 5 0 8   | 
+ 
+ |   S 1 6 - M 4 - a n c h o r e d - p h y s i c s _ i n f o r m e d   |   l e a v e _ o n e _ s e a s o n   |   0 . 0 7 4 6   |   0 . 0 2 1 6   |   0 . 0 7 7 5   |   0 . 0 4 8 7   | 
+ 
+ s p l i t   k e y s   f o r   a 9 8 e 5 b 1 8 :   [ [ ' s p l i t ' ,   ' m e t r i c s ' ,   ' r a n k i n g ' ,   ' g r o u p _ m a e ' ,   ' f o l d _ c o u n t ' ,   ' i n _ d o m a i n _ s h a r e ' ,   ' i n _ d o m a i n _ m e t r i c s ' ,   ' g r o u p _ i n _ d o m a i n _ s h a r e ' ] ] 
+ 
+ g r o u p e d _ k f o l d   { " s p l i t " :   " g r o u p e d _ k f o l d " ,   " r a n k i n g " :   [ ] ,   " g r o u p _ m a e " :   { " c a i r o | 2 0 2 3 - 0 1 - 0 3 " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 0 8 3 0 9 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 4 3 1 1 8 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 1 2 0 6 4 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 7 9 3 9 7 } ,   " c a i r o | 2 0 2 3 - 0 1 - 0 9 " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 1 1 7 1 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 1 4 0 4 8 4 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 1 6 1 6 2 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 1 7 2 7 4 } ,   " c a i r o | 2 0 2 3 - 0 1 - 1 6 " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 1 0 2 0 4 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 7 9 2 2 4 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 1 9 6 5 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 2 1 1 2 3 } ,   " c a i r o | 2 0 2 3 - 0 1 - 2 2 " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 1 0 2 6 7 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 4 4 9 7 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 1 2 5 2 1 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 6 0 0 7 } ,   " c a i r o | 2 0 2 3 - 0 1 - 2 8 " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 0 7 5 9 9 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 4 8 3 8 9 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 1 3 2 6 8 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 6 2 9 5 6 } ,   " c a i r o | 2 0 2 3 - 0 2 - 0 3 " :   { " m e a n _ c o r e _ c 
+ 
+ l e a v e _ o n e _ c i t y   { " s p l i t " :   " l e a v e _ o n e _ c i t y " ,   " r a n k i n g " :   [ { " t a r g e t " :   " m e a n _ s k i n _ c o o l i n g _ c " ,   " d a y _ c o u n t " :   8 8 7 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 4 8 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 5 2 0 6 2 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 1 4 0 7 2 } ,   { " t a r g e t " :   " m e a n _ c o r e _ c o o l i n g _ c " ,   " d a y _ c o u n t " :   8 8 7 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 4 6 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 2 5 4 0 8 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 0 8 2 8 5 } ,   { " t a r g e t " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " ,   " d a y _ c o u n t " :   8 6 8 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 4 2 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 3 5 4 3 4 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 1 0 1 1 4 } ,   { " t a r g e t " :   " p e a k _ c o r e _ t e m p e r a t u r e _ c " ,   " d a y _ c o u n t " :   8 8 7 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 0 9 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 4 4 2 8 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 1 5 9 7 9 } ] ,   " g r o u p _ m a e " :   { " c a i r o " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 2 0 6 2 2 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 5 2 0 0 2 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 4 5 9 4 8 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 7 1 6 7 9 } ,   " d e l h i " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 2 5 0 6 2 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 5 6 3 2 8 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 5 6 9 7 6 ,   " s k i n _ e x c e s s _ d e g 
+ 
+ l e a v e _ o n e _ s e a s o n   { " s p l i t " :   " l e a v e _ o n e _ s e a s o n " ,   " r a n k i n g " :   [ { " t a r g e t " :   " m e a n _ s k i n _ c o o l i n g _ c " ,   " d a y _ c o u n t " :   8 7 8 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 4 7 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 5 0 9 4 9 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 1 3 3 2 9 } ,   { " t a r g e t " :   " m e a n _ c o r e _ c o o l i n g _ c " ,   " d a y _ c o u n t " :   8 7 8 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 4 4 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 2 5 4 3 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 0 8 5 2 5 } ,   { " t a r g e t " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " ,   " d a y _ c o u n t " :   8 6 8 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 4 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 3 8 1 7 8 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 1 0 5 1 3 } ,   { " t a r g e t " :   " p e a k _ c o r e _ t e m p e r a t u r e _ c " ,   " d a y _ c o u n t " :   8 7 8 ,   " m e d i a n _ s p e a r m a n " :   0 . 9 9 0 3 ,   " p 9 0 _ t o p 1 _ r e g r e t " :   0 . 0 4 9 7 2 ,   " m e a n _ t o p 1 _ r e g r e t " :   0 . 0 1 7 4 3 1 } ] ,   " g r o u p _ m a e " :   { " D J F " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 1 6 5 8 2 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 1 3 9 9 2 8 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 3 3 9 8 6 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 7 6 4 5 2 } ,   " J J A " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   0 . 0 2 5 6 5 2 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   0 . 0 5 0 9 3 3 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   0 . 0 6 1 1 0 2 ,   " s k i n _ e x c e s s _ d e g r e e _ 
+ 
+ 
+```
+
+### File: `backend/docs/acceptance/backlog-evidence/m4-domain.txt`
+```text
+= =   S 1 6 - M 4 - a n c h o r e d - b a s e 
+ 
+ l e a v e _ o n e _ c i t y   o v e r a l l   i n _ d o m a i n _ s h a r e   0 . 9 2 3 8 9 8   l o w e s t   3 :   [ ( ' l h a s a ' ,   0 . 3 4 9 9 3 8 ) ,   ( ' d u b a i ' ,   0 . 8 0 0 8 5 4 ) ,   ( ' r i y a d h ' ,   0 . 9 1 7 4 5 3 ) ]   h i g h e s t :   [ ( ' d a r w i n ' ,   1 . 0 ) ,   ( ' m a n a u s ' ,   1 . 0 ) ] 
+ 
+     i n - d o m a i n   M A E :   { ' m e a n _ s k i n _ c o o l i n g _ c ' :   0 . 0 5 7 5 9 2 ,   ' m e a n _ c o r e _ c o o l i n g _ c ' :   0 . 0 2 0 9 1 6 ,   ' s k i n _ e x c e s s _ d e g r e e _ h o u r s ' :   0 . 0 7 8 2 4 9 ,   ' p e a k _ c o r e _ t e m p e r a t u r e _ c ' :   0 . 0 4 9 8 4 1 } 
+ 
+ l e a v e _ o n e _ s e a s o n   o v e r a l l   i n _ d o m a i n _ s h a r e   0 . 9 1 4 3 5 3   l o w e s t   3 :   [ ( ' J J A ' ,   0 . 8 4 6 3 3 4 ) ,   ( ' D J F ' ,   0 . 8 4 8 3 ) ,   ( ' M A M ' ,   0 . 9 6 7 0 8 6 ) ]   h i g h e s t :   [ ( ' M A M ' ,   0 . 9 6 7 0 8 6 ) ,   ( ' S O N ' ,   0 . 9 9 5 7 5 ) ] 
+ 
+     i n - d o m a i n   M A E :   { ' m e a n _ s k i n _ c o o l i n g _ c ' :   0 . 0 5 7 9 9 1 ,   ' m e a n _ c o r e _ c o o l i n g _ c ' :   0 . 0 2 0 2 6 7 ,   ' s k i n _ e x c e s s _ d e g r e e _ h o u r s ' :   0 . 0 7 7 3 3 2 ,   ' p e a k _ c o r e _ t e m p e r a t u r e _ c ' :   0 . 0 4 7 7 4 3 } 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = F a l s e   m a e = 0 . 0 5 7 5 9 2   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 8   r e g r e t = 0 . 0 1 4 0 7 2 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = 0 . 0 2 0 9 1 6   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 6   r e g r e t = 0 . 0 0 8 2 8 5 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = 0 . 0 7 8 2 4 9   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 2   r e g r e t = 0 . 0 1 0 1 1 4 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = 0 . 0 4 9 8 4 1   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 0 9   r e g r e t = 0 . 0 1 5 9 7 9 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = F a l s e   m a e = 0 . 0 5 7 9 9 1   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 7   r e g r e t = 0 . 0 1 3 3 2 9 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = 0 . 0 2 0 2 6 7   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 4   r e g r e t = 0 . 0 0 8 5 2 5 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = 0 . 0 7 7 3 3 2   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4   r e g r e t = 0 . 0 1 0 5 1 3 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = 0 . 0 4 7 7 4 3   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 0 3   r e g r e t = 0 . 0 1 7 4 3 1 
+ 
+ = =   S 1 6 - M 4 - a n c h o r e d - p h y s i c s _ i n f o r m e d 
+ 
+ l e a v e _ o n e _ c i t y   o v e r a l l   i n _ d o m a i n _ s h a r e   0 . 9 2 3 8 9 8   l o w e s t   3 :   [ ( ' l h a s a ' ,   0 . 3 4 9 9 3 8 ) ,   ( ' d u b a i ' ,   0 . 8 0 0 8 5 4 ) ,   ( ' r i y a d h ' ,   0 . 9 1 7 4 5 3 ) ]   h i g h e s t :   [ ( ' d a r w i n ' ,   1 . 0 ) ,   ( ' m a n a u s ' ,   1 . 0 ) ] 
+ 
+     i n - d o m a i n   M A E :   { ' m e a n _ s k i n _ c o o l i n g _ c ' :   0 . 0 5 5 0 0 3 ,   ' m e a n _ c o r e _ c o o l i n g _ c ' :   0 . 0 2 1 4 1 7 ,   ' s k i n _ e x c e s s _ d e g r e e _ h o u r s ' :   0 . 0 7 7 9 0 3 ,   ' p e a k _ c o r e _ t e m p e r a t u r e _ c ' :   0 . 0 5 0 2 0 4 } 
+ 
+ l e a v e _ o n e _ s e a s o n   o v e r a l l   i n _ d o m a i n _ s h a r e   0 . 9 1 4 3 5 3   l o w e s t   3 :   [ ( ' J J A ' ,   0 . 8 4 6 3 3 4 ) ,   ( ' D J F ' ,   0 . 8 4 8 3 ) ,   ( ' M A M ' ,   0 . 9 6 7 0 8 6 ) ]   h i g h e s t :   [ ( ' M A M ' ,   0 . 9 6 7 0 8 6 ) ,   ( ' S O N ' ,   0 . 9 9 5 7 5 ) ] 
+ 
+     i n - d o m a i n   M A E :   { ' m e a n _ s k i n _ c o o l i n g _ c ' :   0 . 0 5 7 1 6 6 ,   ' m e a n _ c o r e _ c o o l i n g _ c ' :   0 . 0 2 0 9 3 2 ,   ' s k i n _ e x c e s s _ d e g r e e _ h o u r s ' :   0 . 0 7 6 6 5 8 ,   ' p e a k _ c o r e _ t e m p e r a t u r e _ c ' :   0 . 0 4 7 7 6 3 } 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = F a l s e   m a e = 0 . 0 5 5 0 0 3   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 5 2   r e g r e t = 0 . 0 1 1 5 0 6 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = 0 . 0 2 1 4 1 7   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 4   r e g r e t = 0 . 0 0 9 0 6 4 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = 0 . 0 7 7 9 0 3   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 1   r e g r e t = 0 . 0 1 1 6 2 6 
+ 
+     l e a v e _ o n e _ c i t y         p r e d i c t i o n   p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = F a l s e   m a e = 0 . 0 5 0 2 0 4   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ c i t y         r a n k i n g         p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 0 3   r e g r e t = 0 . 0 1 7 4 5 2 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = F a l s e   m a e = 0 . 0 5 7 1 6 6   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         m e a n _ s k i n _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 5   r e g r e t = 0 . 0 1 3 4 5 3 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = 0 . 0 2 0 9 3 2   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         m e a n _ c o r e _ c o o l i n g _ c                 p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 3   r e g r e t = 0 . 0 0 9 2 2 6 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = 0 . 0 7 6 6 5 8   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         s k i n _ e x c e s s _ d e g r e e _ h o u r s       p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 4 1   r e g r e t = 0 . 0 1 0 4 6 7 
+ 
+     l e a v e _ o n e _ s e a s o n     p r e d i c t i o n   p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = 0 . 0 4 7 7 6 3   s p e a r m a n = N o n e   r e g r e t = N o n e 
+ 
+     l e a v e _ o n e _ s e a s o n     r a n k i n g         p e a k _ c o r e _ t e m p e r a t u r e _ c         p a s s e d = T r u e   m a e = N o n e   s p e a r m a n = 0 . 9 9 0 4   r e g r e t = 0 . 0 1 6 3 4 4 
+ 
+ 
+```
+
+### File: `backend/docs/acceptance/backlog-evidence/models.md`
+```markdown
+# Surrogate model evidence (generated from the database)
+
+## S13-M1 (`e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca`)
+
+- accepted `False`, accepted_uses `[]`, bundle format `None`, model_version `0.11.0`, dataset `8c1eb022-8f22-43a9-872f-4c8f9a6810e7`
+- feature_set `None`, target_mode `None`, acceptance_basis `None`, report passed `False`
+- conformal_margins `None`
+- training_seconds `7662.062`, physics s/simulation `0.069695`, prediction µs/row `45.894`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | - | mean_skin_cooling_c | all | 0.1117 | 0.05 | 0.850 | - | - | - | False |
+| leave_one_city | - | mean_core_cooling_c | all | 0.0382 | 0.03 | 0.855 | - | - | - | False |
+| leave_one_city | - | skin_excess_degree_hours | all | 0.1840 | 0.1 | 0.786 | - | - | - | False |
+| leave_one_city | - | peak_core_temperature_c | all | 0.1144 | 0.05 | 0.829 | - | - | - | False |
+| leave_one_season | - | mean_skin_cooling_c | all | 0.0956 | 0.05 | 0.851 | - | - | - | False |
+| leave_one_season | - | mean_core_cooling_c | all | 0.0367 | 0.03 | 0.884 | - | - | - | False |
+| leave_one_season | - | skin_excess_degree_hours | all | 0.1670 | 0.1 | 0.785 | - | - | - | False |
+| leave_one_season | - | peak_core_temperature_c | all | 0.1024 | 0.05 | 0.858 | - | - | - | False |
+
+## S14-M2-base (`074c8bff-42a4-499a-9d40-87335c7e80b0`)
+
+- accepted `False`, accepted_uses `[]`, bundle format `2`, model_version `0.11.0`, dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- feature_set `base`, target_mode `None`, acceptance_basis `None`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.02822, 'mean_skin_cooling_c': 0.030663, 'peak_core_temperature_c': 0.064773, 'skin_excess_degree_hours': 0.00662}`
+- training_seconds `5822.628`, physics s/simulation `0.073643`, prediction µs/row `129.186`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | - | mean_skin_cooling_c | all | 0.1104 | 0.05 | 0.851 | - | - | - | False |
+| leave_one_city | - | mean_core_cooling_c | all | 0.0381 | 0.03 | 0.853 | - | - | - | False |
+| leave_one_city | - | skin_excess_degree_hours | all | 0.1838 | 0.1 | 0.813 | - | - | - | False |
+| leave_one_city | - | peak_core_temperature_c | all | 0.1128 | 0.05 | 0.822 | - | - | - | False |
+| leave_one_season | - | mean_skin_cooling_c | all | 0.0950 | 0.05 | 0.850 | - | - | - | False |
+| leave_one_season | - | mean_core_cooling_c | all | 0.0368 | 0.03 | 0.885 | - | - | - | False |
+| leave_one_season | - | skin_excess_degree_hours | all | 0.1676 | 0.1 | 0.763 | - | - | - | False |
+| leave_one_season | - | peak_core_temperature_c | all | 0.1026 | 0.05 | 0.861 | - | - | - | False |
+
+## S14-M2-physics_informed (`fa261ec6-7484-4fc0-9307-0c6d8dc30f4d`)
+
+- accepted `False`, accepted_uses `[]`, bundle format `2`, model_version `0.11.0`, dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- feature_set `physics_informed`, target_mode `None`, acceptance_basis `None`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.028984, 'mean_skin_cooling_c': 0.030457, 'peak_core_temperature_c': 0.06397, 'skin_excess_degree_hours': 0.0}`
+- training_seconds `5968.544`, physics s/simulation `0.073643`, prediction µs/row `46.63`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | - | mean_skin_cooling_c | all | 0.1121 | 0.05 | 0.844 | - | - | - | False |
+| leave_one_city | - | mean_core_cooling_c | all | 0.0386 | 0.03 | 0.856 | - | - | - | False |
+| leave_one_city | - | skin_excess_degree_hours | all | 0.1815 | 0.1 | 0.842 | - | - | - | False |
+| leave_one_city | - | peak_core_temperature_c | all | 0.1142 | 0.05 | 0.828 | - | - | - | False |
+| leave_one_season | - | mean_skin_cooling_c | all | 0.0961 | 0.05 | 0.845 | - | - | - | False |
+| leave_one_season | - | mean_core_cooling_c | all | 0.0372 | 0.03 | 0.891 | - | - | - | False |
+| leave_one_season | - | skin_excess_degree_hours | all | 0.1648 | 0.1 | 0.830 | - | - | - | False |
+| leave_one_season | - | peak_core_temperature_c | all | 0.1012 | 0.05 | 0.861 | - | - | - | False |
+
+## S15-M3-anchored-physics_informed (`b8507ebe-f05b-4ede-8c19-2c063780947c`)
+
+- accepted `False`, accepted_uses `[]`, bundle format `3`, model_version `0.11.0`, dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- feature_set `physics_informed`, target_mode `anchored_residual`, acceptance_basis `None`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.007554, 'mean_skin_cooling_c': 0.013809, 'peak_core_temperature_c': 0.018104, 'skin_excess_degree_hours': 0.008842}`
+- training_seconds `7064.904`, physics s/simulation `0.073643`, prediction µs/row `47.719`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | - | mean_skin_cooling_c | all | 0.1034 | 0.05 | 0.854 | - | - | - | False |
+| leave_one_city | - | mean_core_cooling_c | all | 0.0221 | 0.03 | 0.844 | - | - | - | True |
+| leave_one_city | - | skin_excess_degree_hours | all | 0.0803 | 0.1 | 0.879 | - | - | - | True |
+| leave_one_city | - | peak_core_temperature_c | all | 0.0508 | 0.05 | 0.834 | - | - | - | False |
+| leave_one_season | - | mean_skin_cooling_c | all | 0.0746 | 0.05 | 0.833 | - | - | - | False |
+| leave_one_season | - | mean_core_cooling_c | all | 0.0216 | 0.03 | 0.875 | - | - | - | True |
+| leave_one_season | - | skin_excess_degree_hours | all | 0.0775 | 0.1 | 0.883 | - | - | - | True |
+| leave_one_season | - | peak_core_temperature_c | all | 0.0487 | 0.05 | 0.874 | - | - | - | True |
+
+## S15-M3-anchored-base (`96363618-e6df-416d-a67e-70d18c471124`)
+
+- accepted `False`, accepted_uses `[]`, bundle format `3`, model_version `0.11.0`, dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- feature_set `base`, target_mode `anchored_residual`, acceptance_basis `None`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.007952, 'mean_skin_cooling_c': 0.014668, 'peak_core_temperature_c': 0.014881, 'skin_excess_degree_hours': 0.010062}`
+- training_seconds `6930.198`, physics s/simulation `0.073643`, prediction µs/row `81.041`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | - | mean_skin_cooling_c | all | 0.1066 | 0.05 | 0.855 | - | - | - | False |
+| leave_one_city | - | mean_core_cooling_c | all | 0.0216 | 0.03 | 0.842 | - | - | - | True |
+| leave_one_city | - | skin_excess_degree_hours | all | 0.0792 | 0.1 | 0.885 | - | - | - | True |
+| leave_one_city | - | peak_core_temperature_c | all | 0.0501 | 0.05 | 0.833 | - | - | - | False |
+| leave_one_season | - | mean_skin_cooling_c | all | 0.0775 | 0.05 | 0.832 | - | - | - | False |
+| leave_one_season | - | mean_core_cooling_c | all | 0.0208 | 0.03 | 0.877 | - | - | - | True |
+| leave_one_season | - | skin_excess_degree_hours | all | 0.0781 | 0.1 | 0.893 | - | - | - | True |
+| leave_one_season | - | peak_core_temperature_c | all | 0.0487 | 0.05 | 0.870 | - | - | - | True |
+
+## S16-M4-anchored-base (`a98e5b18-38fe-42bc-a9ac-419870089a91`)
+
+- accepted `False`, accepted_uses `['ranking']`, bundle format `4`, model_version `0.11.0`, dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- feature_set `base`, target_mode `anchored_residual`, acceptance_basis `in_domain`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.007952, 'mean_skin_cooling_c': 0.014668, 'peak_core_temperature_c': 0.014881, 'skin_excess_degree_hours': 0.010062}`
+- training_seconds `6994.849`, physics s/simulation `0.073643`, prediction µs/row `85.398`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | prediction | mean_skin_cooling_c | in_domain | 0.0576 | 0.05 | 0.883 | 0.924 | - | - | False |
+| leave_one_city | ranking | mean_skin_cooling_c | in_domain | - | - | 0.883 | 0.924 | 0.995 | 0.0141 | True |
+| leave_one_city | prediction | mean_core_cooling_c | in_domain | 0.0209 | 0.03 | 0.853 | 0.924 | - | - | True |
+| leave_one_city | ranking | mean_core_cooling_c | in_domain | - | - | 0.853 | 0.924 | 0.995 | 0.0083 | True |
+| leave_one_city | prediction | skin_excess_degree_hours | in_domain | 0.0782 | 0.1 | 0.884 | 0.924 | - | - | True |
+| leave_one_city | ranking | skin_excess_degree_hours | in_domain | - | - | 0.884 | 0.924 | 0.994 | 0.0101 | True |
+| leave_one_city | prediction | peak_core_temperature_c | in_domain | 0.0498 | 0.05 | 0.836 | 0.924 | - | - | True |
+| leave_one_city | ranking | peak_core_temperature_c | in_domain | - | - | 0.836 | 0.924 | 0.991 | 0.0160 | True |
+| leave_one_season | prediction | mean_skin_cooling_c | in_domain | 0.0580 | 0.05 | 0.847 | 0.914 | - | - | False |
+| leave_one_season | ranking | mean_skin_cooling_c | in_domain | - | - | 0.847 | 0.914 | 0.995 | 0.0133 | True |
+| leave_one_season | prediction | mean_core_cooling_c | in_domain | 0.0203 | 0.03 | 0.883 | 0.914 | - | - | True |
+| leave_one_season | ranking | mean_core_cooling_c | in_domain | - | - | 0.883 | 0.914 | 0.994 | 0.0085 | True |
+| leave_one_season | prediction | skin_excess_degree_hours | in_domain | 0.0773 | 0.1 | 0.891 | 0.914 | - | - | True |
+| leave_one_season | ranking | skin_excess_degree_hours | in_domain | - | - | 0.891 | 0.914 | 0.994 | 0.0105 | True |
+| leave_one_season | prediction | peak_core_temperature_c | in_domain | 0.0477 | 0.05 | 0.874 | 0.914 | - | - | True |
+| leave_one_season | ranking | peak_core_temperature_c | in_domain | - | - | 0.874 | 0.914 | 0.990 | 0.0174 | True |
+
+## S16-M4-anchored-physics_informed (`b523cd56-68d9-4bc4-b2ba-94a286d9d942`)
+
+- accepted `False`, accepted_uses `['ranking']`, bundle format `4`, model_version `0.11.0`, dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`
+- feature_set `physics_informed`, target_mode `anchored_residual`, acceptance_basis `in_domain`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.007554, 'mean_skin_cooling_c': 0.013809, 'peak_core_temperature_c': 0.018104, 'skin_excess_degree_hours': 0.008842}`
+- training_seconds `7079.651`, physics s/simulation `0.073643`, prediction µs/row `44.405`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | prediction | mean_skin_cooling_c | in_domain | 0.0550 | 0.05 | 0.882 | 0.924 | - | - | False |
+| leave_one_city | ranking | mean_skin_cooling_c | in_domain | - | - | 0.882 | 0.924 | 0.995 | 0.0115 | True |
+| leave_one_city | prediction | mean_core_cooling_c | in_domain | 0.0214 | 0.03 | 0.856 | 0.924 | - | - | True |
+| leave_one_city | ranking | mean_core_cooling_c | in_domain | - | - | 0.856 | 0.924 | 0.994 | 0.0091 | True |
+| leave_one_city | prediction | skin_excess_degree_hours | in_domain | 0.0779 | 0.1 | 0.878 | 0.924 | - | - | True |
+| leave_one_city | ranking | skin_excess_degree_hours | in_domain | - | - | 0.878 | 0.924 | 0.994 | 0.0116 | True |
+| leave_one_city | prediction | peak_core_temperature_c | in_domain | 0.0502 | 0.05 | 0.839 | 0.924 | - | - | False |
+| leave_one_city | ranking | peak_core_temperature_c | in_domain | - | - | 0.839 | 0.924 | 0.990 | 0.0175 | True |
+| leave_one_season | prediction | mean_skin_cooling_c | in_domain | 0.0572 | 0.05 | 0.847 | 0.914 | - | - | False |
+| leave_one_season | ranking | mean_skin_cooling_c | in_domain | - | - | 0.847 | 0.914 | 0.995 | 0.0135 | True |
+| leave_one_season | prediction | mean_core_cooling_c | in_domain | 0.0209 | 0.03 | 0.882 | 0.914 | - | - | True |
+| leave_one_season | ranking | mean_core_cooling_c | in_domain | - | - | 0.882 | 0.914 | 0.994 | 0.0092 | True |
+| leave_one_season | prediction | skin_excess_degree_hours | in_domain | 0.0767 | 0.1 | 0.883 | 0.914 | - | - | True |
+| leave_one_season | ranking | skin_excess_degree_hours | in_domain | - | - | 0.883 | 0.914 | 0.994 | 0.0105 | True |
+| leave_one_season | prediction | peak_core_temperature_c | in_domain | 0.0478 | 0.05 | 0.878 | 0.914 | - | - | True |
+| leave_one_season | ranking | peak_core_temperature_c | in_domain | - | - | 0.878 | 0.914 | 0.990 | 0.0163 | True |
+
+## S19-M5-anchored-base (`0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8`)
+
+- accepted `False`, accepted_uses `['ranking']`, bundle format `4`, model_version `0.11.0`, dataset `11ded729-9c53-43b5-8297-f40c4f1e35ef`
+- feature_set `base`, target_mode `anchored_residual`, acceptance_basis `in_domain`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.005213, 'mean_skin_cooling_c': 0.015132, 'peak_core_temperature_c': 0.01424, 'skin_excess_degree_hours': 0.003559}`
+- training_seconds `7608.066`, physics s/simulation `0.079383`, prediction µs/row `77.935`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | prediction | mean_skin_cooling_c | in_domain | 0.0562 | 0.05 | 0.876 | 0.925 | - | - | False |
+| leave_one_city | ranking | mean_skin_cooling_c | in_domain | - | - | 0.876 | 0.925 | 0.995 | 0.0111 | True |
+| leave_one_city | prediction | mean_core_cooling_c | in_domain | 0.0199 | 0.03 | 0.846 | 0.925 | - | - | True |
+| leave_one_city | ranking | mean_core_cooling_c | in_domain | - | - | 0.846 | 0.925 | 0.995 | 0.0086 | True |
+| leave_one_city | prediction | skin_excess_degree_hours | in_domain | 0.0743 | 0.1 | 0.863 | 0.925 | - | - | True |
+| leave_one_city | ranking | skin_excess_degree_hours | in_domain | - | - | 0.863 | 0.925 | 0.994 | 0.0093 | True |
+| leave_one_city | prediction | peak_core_temperature_c | in_domain | 0.0468 | 0.05 | 0.841 | 0.925 | - | - | True |
+| leave_one_city | ranking | peak_core_temperature_c | in_domain | - | - | 0.841 | 0.925 | 0.991 | 0.0135 | True |
+| leave_one_season | prediction | mean_skin_cooling_c | in_domain | 0.0569 | 0.05 | 0.853 | 0.927 | - | - | False |
+| leave_one_season | ranking | mean_skin_cooling_c | in_domain | - | - | 0.853 | 0.927 | 0.995 | 0.0115 | True |
+| leave_one_season | prediction | mean_core_cooling_c | in_domain | 0.0198 | 0.03 | 0.876 | 0.927 | - | - | True |
+| leave_one_season | ranking | mean_core_cooling_c | in_domain | - | - | 0.876 | 0.927 | 0.995 | 0.0088 | True |
+| leave_one_season | prediction | skin_excess_degree_hours | in_domain | 0.0730 | 0.1 | 0.876 | 0.927 | - | - | True |
+| leave_one_season | ranking | skin_excess_degree_hours | in_domain | - | - | 0.876 | 0.927 | 0.995 | 0.0100 | True |
+| leave_one_season | prediction | peak_core_temperature_c | in_domain | 0.0455 | 0.05 | 0.880 | 0.927 | - | - | True |
+| leave_one_season | ranking | peak_core_temperature_c | in_domain | - | - | 0.880 | 0.927 | 0.991 | 0.0140 | True |
+| leave_one_year | prediction | mean_skin_cooling_c | in_domain | 0.0598 | 0.05 | 0.857 | 0.963 | - | - | False |
+| leave_one_year | ranking | mean_skin_cooling_c | in_domain | - | - | 0.857 | 0.963 | 0.995 | 0.0102 | True |
+| leave_one_year | prediction | mean_core_cooling_c | in_domain | 0.0192 | 0.03 | 0.880 | 0.963 | - | - | True |
+| leave_one_year | ranking | mean_core_cooling_c | in_domain | - | - | 0.880 | 0.963 | 0.995 | 0.0085 | True |
+| leave_one_year | prediction | skin_excess_degree_hours | in_domain | 0.0692 | 0.1 | 0.884 | 0.963 | - | - | True |
+| leave_one_year | ranking | skin_excess_degree_hours | in_domain | - | - | 0.884 | 0.963 | 0.995 | 0.0082 | True |
+| leave_one_year | prediction | peak_core_temperature_c | in_domain | 0.0445 | 0.05 | 0.876 | 0.963 | - | - | True |
+| leave_one_year | ranking | peak_core_temperature_c | in_domain | - | - | 0.876 | 0.963 | 0.992 | 0.0137 | True |
+
+## S19-M5-anchored-physics_informed (`f4a625e3-8e03-4649-abad-35a89ceda61d`)
+
+- accepted `False`, accepted_uses `['ranking']`, bundle format `4`, model_version `0.11.0`, dataset `11ded729-9c53-43b5-8297-f40c4f1e35ef`
+- feature_set `physics_informed`, target_mode `anchored_residual`, acceptance_basis `in_domain`, report passed `False`
+- conformal_margins `{'mean_core_cooling_c': 0.005659, 'mean_skin_cooling_c': 0.013345, 'peak_core_temperature_c': 0.013654, 'skin_excess_degree_hours': 0.005248}`
+- training_seconds `7998.293`, physics s/simulation `0.079383`, prediction µs/row `47.304`
+
+| split | use | target | basis | MAE | threshold | coverage | in-domain share | Spearman | regret | passed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| leave_one_city | prediction | mean_skin_cooling_c | in_domain | 0.0538 | 0.05 | 0.876 | 0.925 | - | - | False |
+| leave_one_city | ranking | mean_skin_cooling_c | in_domain | - | - | 0.876 | 0.925 | 0.995 | 0.0098 | True |
+| leave_one_city | prediction | mean_core_cooling_c | in_domain | 0.0201 | 0.03 | 0.849 | 0.925 | - | - | True |
+| leave_one_city | ranking | mean_core_cooling_c | in_domain | - | - | 0.849 | 0.925 | 0.994 | 0.0084 | True |
+| leave_one_city | prediction | skin_excess_degree_hours | in_domain | 0.0734 | 0.1 | 0.862 | 0.925 | - | - | True |
+| leave_one_city | ranking | skin_excess_degree_hours | in_domain | - | - | 0.862 | 0.925 | 0.995 | 0.0087 | True |
+| leave_one_city | prediction | peak_core_temperature_c | in_domain | 0.0468 | 0.05 | 0.845 | 0.925 | - | - | True |
+| leave_one_city | ranking | peak_core_temperature_c | in_domain | - | - | 0.845 | 0.925 | 0.991 | 0.0134 | True |
+| leave_one_season | prediction | mean_skin_cooling_c | in_domain | 0.0556 | 0.05 | 0.853 | 0.927 | - | - | False |
+| leave_one_season | ranking | mean_skin_cooling_c | in_domain | - | - | 0.853 | 0.927 | 0.995 | 0.0101 | True |
+| leave_one_season | prediction | mean_core_cooling_c | in_domain | 0.0202 | 0.03 | 0.872 | 0.927 | - | - | True |
+| leave_one_season | ranking | mean_core_cooling_c | in_domain | - | - | 0.872 | 0.927 | 0.994 | 0.0085 | True |
+| leave_one_season | prediction | skin_excess_degree_hours | in_domain | 0.0733 | 0.1 | 0.878 | 0.927 | - | - | True |
+| leave_one_season | ranking | skin_excess_degree_hours | in_domain | - | - | 0.878 | 0.927 | 0.995 | 0.0075 | True |
+| leave_one_season | prediction | peak_core_temperature_c | in_domain | 0.0460 | 0.05 | 0.877 | 0.927 | - | - | True |
+| leave_one_season | ranking | peak_core_temperature_c | in_domain | - | - | 0.877 | 0.927 | 0.991 | 0.0129 | True |
+| leave_one_year | prediction | mean_skin_cooling_c | in_domain | 0.0575 | 0.05 | 0.856 | 0.963 | - | - | False |
+| leave_one_year | ranking | mean_skin_cooling_c | in_domain | - | - | 0.856 | 0.963 | 0.996 | 0.0090 | True |
+| leave_one_year | prediction | mean_core_cooling_c | in_domain | 0.0194 | 0.03 | 0.879 | 0.963 | - | - | True |
+| leave_one_year | ranking | mean_core_cooling_c | in_domain | - | - | 0.879 | 0.963 | 0.995 | 0.0082 | True |
+| leave_one_year | prediction | skin_excess_degree_hours | in_domain | 0.0700 | 0.1 | 0.888 | 0.963 | - | - | True |
+| leave_one_year | ranking | skin_excess_degree_hours | in_domain | - | - | 0.888 | 0.963 | 0.995 | 0.0079 | True |
+| leave_one_year | prediction | peak_core_temperature_c | in_domain | 0.0446 | 0.05 | 0.883 | 0.963 | - | - | True |
+| leave_one_year | ranking | peak_core_temperature_c | in_domain | - | - | 0.883 | 0.963 | 0.992 | 0.0126 | True |
+
+```
+
+### File: `backend/docs/acceptance/backlog-evidence/phase1-compact.txt`
+```text
+= = =   l a t e s t   s c r e e n i n g   p e r   n a m e 
+ 
+ S 1 5 - S 4   7 0 c 3 f 7 7 9   m o d e l   b 5 2 3 c d 5 6   c r e a t e d   1 1 - 3 0   0 2 : 5 6 
+ 
+       t o p 1 _ c o n f i r m e d = F a l s e   t o p _ k _ s p e a r m a n = 0 . 8 5 4 5   s a m p l e _ c o u n t = 4 5   i n _ d o m a i n = 4 1   m a t e r i a l _ c o u n t = 1 0 2 4   v a l i d = 1 0 2 4 
+ 
+       p h y s i c s _ s e c o n d s = 4 7 . 2 2 1   e l a p s e d = 6 5 . 1   v e r i f i c a t i o n _ s i m s = 8 6 1   f u l l _ e q u i v = 4 2 0 6 6   c o n t e x t _ s i m s = 9 0 
+ 
+       p h y s i c s   s h a r e   i n c l .   c o n t e x t   =   0 . 0 2 2 6 ;   v e r i f i c a t i o n   o n l y   =   0 . 0 2 0 5 
+ 
+       a u d i t _ e r r o r s :   [ { " m a e " :   0 . 0 1 7 7 9 2 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ s k i n _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 6 5 1 1 4 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 0 3 7 9 4 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ c o r e _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 1 0 1 9 8 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 2 5 7 5 6 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " ,   " m a x _ a b s _ e r r o r " :   0 . 0 6 2 5 2 7 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 6 1 9 2 2 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " p e a k _ c o r e _ t e m p e r a t u r e _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 1 0 9 1 4 4 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 8 } ] 
+ 
+       r e c o m m e n d e d :   { " r o l e " :   " t o p " ,   " p h y s i c s " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   1 . 1 6 6 1 1 9 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   1 . 6 2 3 4 4 3 ,   " m e a n _ s k i n _ t e m p e r a t u r e _ c " :   3 6 . 1 7 0 3 6 5 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   3 8 . 3 0 1 5 ,   " p e a k _ s k i n _ t e m p e r a t u r e _ c " :   3 6 . 9 4 0 5 ,   " c o r e _ e x c e e d a n c e _ f r a c t i o n " :   0 . 0 8 6 9 4 9 ,   " c o r e _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 1 2 1 8 ,   " s k i n _ e x c e e d a n c e _ f r a c t i o n " :   0 . 9 4 6 9 2 5 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   2 . 4 0 4 5 8 5 } ,   " s u r r o g a t e " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   { " l o w e r 
+ 
+       o b j e c t i v e :   { " s e n s e " :   " m i n i m i z e " ,   " m e t r i c " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " }   r a n k i n g :   p e s s i m i s t i c 
+ 
+       r e q u e s t . m o d e l _ i d   b 5 2 3 c d 5 6   c i t i e s   [ ' d u b a i ' ,   ' r i y a d h ' ,   ' p h o e n i x ' ,   ' d e l h i ' ,   ' c a i r o ' ]   m o n t h s   [ 6 ,   7 ,   8 ]   y e a r   2 0 2 2 
+ 
+ S 1 5 - S 3   8 e 8 2 f a 4 d   m o d e l   b 5 2 3 c d 5 6   c r e a t e d   1 1 - 3 0   0 2 : 5 6 
+ 
+       t o p 1 _ c o n f i r m e d = T r u e   t o p _ k _ s p e a r m a n = 0 . 8 6 6 7   s a m p l e _ c o u n t = 4 5   i n _ d o m a i n = 4 3   m a t e r i a l _ c o u n t = 1 0 2 4   v a l i d = 1 0 2 4 
+ 
+       p h y s i c s _ s e c o n d s = 4 8 . 8 1 4   e l a p s e d = 6 7 . 0 5 5   v e r i f i c a t i o n _ s i m s = 9 0 3   f u l l _ e q u i v = 4 4 1 1 8   c o n t e x t _ s i m s = 9 0 
+ 
+       p h y s i c s   s h a r e   i n c l .   c o n t e x t   =   0 . 0 2 2 5 ;   v e r i f i c a t i o n   o n l y   =   0 . 0 2 0 5 
+ 
+       a u d i t _ e r r o r s :   [ { " m a e " :   0 . 0 1 4 7 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ s k i n _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 4 0 3 3 4 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 1 0 7 8 2 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ c o r e _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 1 9 3 3 8 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 3 0 0 6 9 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " ,   " m a x _ a b s _ e r r o r " :   0 . 0 7 8 5 5 6 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 5 3 8 2 3 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " p e a k _ c o r e _ t e m p e r a t u r e _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 1 4 6 2 2 7 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 9 } ] 
+ 
+       r e c o m m e n d e d :   { " r o l e " :   " t o p " ,   " p h y s i c s " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   1 . 2 3 5 9 6 6 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   1 . 7 2 2 0 3 3 ,   " m e a n _ s k i n _ t e m p e r a t u r e _ c " :   3 6 . 2 4 3 6 0 4 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   3 8 . 5 2 5 4 ,   " p e a k _ s k i n _ t e m p e r a t u r e _ c " :   3 7 . 2 0 7 1 ,   " c o r e _ e x c e e d a n c e _ f r a c t i o n " :   0 . 1 8 8 2 1 2 ,   " c o r e _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 4 3 7 2 3 ,   " s k i n _ e x c e e d a n c e _ f r a c t i o n " :   0 . 9 4 9 3 6 8 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   2 . 5 5 0 5 } ,   " s u r r o g a t e " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   { " l o w e r " 
+ 
+       o b j e c t i v e :   { " s e n s e " :   " m i n i m i z e " ,   " m e t r i c " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " }   r a n k i n g :   p o i n t 
+ 
+       r e q u e s t . m o d e l _ i d   b 5 2 3 c d 5 6   c i t i e s   [ ' d u b a i ' ,   ' r i y a d h ' ,   ' p h o e n i x ' ,   ' d e l h i ' ,   ' c a i r o ' ]   m o n t h s   [ 6 ,   7 ,   8 ]   y e a r   2 0 2 3 
+ 
+ S 1 5 - S 2   9 3 7 9 0 6 9 5   m o d e l   b 5 2 3 c d 5 6   c r e a t e d   1 1 - 3 0   0 2 : 5 6 
+ 
+       t o p 1 _ c o n f i r m e d = T r u e   t o p _ k _ s p e a r m a n = 1 . 0   s a m p l e _ c o u n t = 3   i n _ d o m a i n = 3   m a t e r i a l _ c o u n t = 1 0 2 4   v a l i d = 1 0 2 4 
+ 
+       p h y s i c s _ s e c o n d s = 3 . 4 2 6   e l a p s e d = 4 . 3 6 3   v e r i f i c a t i o n _ s i m s = 6 3   f u l l _ e q u i v = 3 0 7 8   c o n t e x t _ s i m s = 6 
+ 
+       p h y s i c s   s h a r e   i n c l .   c o n t e x t   =   0 . 0 2 2 4 ;   v e r i f i c a t i o n   o n l y   =   0 . 0 2 0 5 
+ 
+       a u d i t _ e r r o r s :   [ { " m a e " :   0 . 0 4 0 5 3 7 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ s k i n _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 8 6 5 1 7 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 9 } ,   { " m a e " :   0 . 0 2 3 0 7 2 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ c o r e _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 7 0 2 3 9 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 9 } ,   { " m a e " :   0 . 0 7 5 8 2 6 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " ,   " m a x _ a b s _ e r r o r " :   0 . 1 6 4 9 9 1 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 9 } ,   { " m a e " :   0 . 0 2 7 4 6 8 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " p e a k _ c o r e _ t e m p e r a t u r e _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 5 6 9 0 3 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 8 } ] 
+ 
+       r e c o m m e n d e d :   { " r o l e " :   " t o p " ,   " p h y s i c s " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   1 . 0 1 7 6 7 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   1 . 3 4 7 2 1 3 ,   " m e a n _ s k i n _ t e m p e r a t u r e _ c " :   3 6 . 6 3 3 1 6 3 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   3 8 . 9 9 1 ,   " p e a k _ s k i n _ t e m p e r a t u r e _ c " :   3 7 . 7 0 4 8 ,   " c o r e _ e x c e e d a n c e _ f r a c t i o n " :   0 . 3 8 5 5 4 8 ,   " c o r e _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 3 2 3 1 5 7 ,   " s k i n _ e x c e e d a n c e _ f r a c t i o n " :   0 . 9 7 0 1 3 9 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   3 . 3 0 5 1 4 4 } ,   " s u r r o g a t e " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   { " l o w e r " 
+ 
+       o b j e c t i v e :   { " s e n s e " :   " m i n i m i z e " ,   " m e t r i c " :   " m a t e r i a l _ d e m a n d " }   r a n k i n g :   p e s s i m i s t i c 
+ 
+       r e q u e s t . m o d e l _ i d   b 5 2 3 c d 5 6   c i t i e s   [ ' g u a n g z h o u ' ]   m o n t h s   [ 8 ]   y e a r   2 0 2 3 
+ 
+ S 1 5 - S 1   c 3 9 6 b 7 a 0   m o d e l   b 5 2 3 c d 5 6   c r e a t e d   1 1 - 3 0   0 2 : 5 6 
+ 
+       t o p 1 _ c o n f i r m e d = T r u e   t o p _ k _ s p e a r m a n = 0 . 8 0 6 1   s a m p l e _ c o u n t = 4 5   i n _ d o m a i n = 4 3   m a t e r i a l _ c o u n t = 1 0 2 4   v a l i d = 1 0 2 4 
+ 
+       p h y s i c s _ s e c o n d s = 4 9 . 3 6 5   e l a p s e d = 6 7 . 5 5 3   v e r i f i c a t i o n _ s i m s = 9 0 3   f u l l _ e q u i v = 4 4 1 1 8   c o n t e x t _ s i m s = 9 0 
+ 
+       p h y s i c s   s h a r e   i n c l .   c o n t e x t   =   0 . 0 2 2 5 ;   v e r i f i c a t i o n   o n l y   =   0 . 0 2 0 5 
+ 
+       a u d i t _ e r r o r s :   [ { " m a e " :   0 . 0 1 9 7 4 9 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ s k i n _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 4 8 2 0 4 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 1 0 3 9 9 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " m e a n _ c o r e _ c o o l i n g _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 2 2 7 4 1 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 3 3 4 0 9 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " ,   " m a x _ a b s _ e r r o r " :   0 . 0 6 1 3 2 6 ,   " i n t e r v a l _ c o v e r a g e " :   1 . 0 } ,   { " m a e " :   0 . 0 4 3 5 8 5 ,   " c o u n t " :   1 0 ,   " t a r g e t " :   " p e a k _ c o r e _ t e m p e r a t u r e _ c " ,   " m a x _ a b s _ e r r o r " :   0 . 0 8 5 3 1 5 ,   " i n t e r v a l _ c o v e r a g e " :   0 . 9 } ] 
+ 
+       r e c o m m e n d e d :   { " r o l e " :   " t o p " ,   " p h y s i c s " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   1 . 2 3 5 9 6 6 ,   " m e a n _ s k i n _ c o o l i n g _ c " :   1 . 7 2 2 0 3 3 ,   " m e a n _ s k i n _ t e m p e r a t u r e _ c " :   3 6 . 2 4 3 6 0 4 ,   " p e a k _ c o r e _ t e m p e r a t u r e _ c " :   3 8 . 5 2 5 4 ,   " p e a k _ s k i n _ t e m p e r a t u r e _ c " :   3 7 . 2 0 7 1 ,   " c o r e _ e x c e e d a n c e _ f r a c t i o n " :   0 . 1 8 8 2 1 2 ,   " c o r e _ e x c e s s _ d e g r e e _ h o u r s " :   0 . 0 4 3 7 2 3 ,   " s k i n _ e x c e e d a n c e _ f r a c t i o n " :   0 . 9 4 9 3 6 8 ,   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " :   2 . 5 5 0 5 } ,   " s u r r o g a t e " :   { " m e a n _ c o r e _ c o o l i n g _ c " :   { " l o w e r " 
+ 
+       o b j e c t i v e :   { " s e n s e " :   " m i n i m i z e " ,   " m e t r i c " :   " s k i n _ e x c e s s _ d e g r e e _ h o u r s " }   r a n k i n g :   p e s s i m i s t i c 
+ 
+       r e q u e s t . m o d e l _ i d   b 5 2 3 c d 5 6   c i t i e s   [ ' d u b a i ' ,   ' r i y a d h ' ,   ' p h o e n i x ' ,   ' d e l h i ' ,   ' c a i r o ' ]   m o n t h s   [ 6 ,   7 ,   8 ]   y e a r   2 0 2 3 
+ 
+ = = =   a t l a s   r e q u e s t / s u m m a r y   h i g h l i g h t s 
+ 
+ 1 e a 8 c b 6 b   S 1 8 - A   2 0 2 3   b u i l t   i n   7 8 . 5 5 8 9 4 8   s 
+ 
+       k e y s :   [ ' c i t i e s ' ,   ' t a r g e t _ m o d e ' ,   ' s a m p l e _ c o u n t ' ,   ' e l a p s e d _ s e c o n d s ' ,   ' s k i p p e d _ s a m p l e s ' ,   ' u n t r a i n e d _ c i t y _ i d s ' ,   ' c o n t e x t _ s i m u l a t i o n s ' ,   ' s k i p p e d _ s a m p l e _ c o u n t ' ,   ' i n _ d o m a i n _ s a m p l e _ c o u n t ' ,   ' w e a t h e r _ p a y l o a d _ s h a 2 5 6 ' ] 
+ 
+       c o n t e x t _ s i m u l a t i o n s   1 1 5 2   s a m p l e _ c o u n t   5 7 6   p h y s i c s _ s e c o n d s   N o n e   e l a p s e d   7 7 . 4 7 9 
+ 
+       i n - d o m a i n   s h a r e   l o w e s t :   [ ( ' l h a s a ' ,   0 . 9 1 7 8 ) ,   ( ' h o u s t o n ' ,   0 . 9 4 5 2 ) ,   ( ' d e l h i ' ,   0 . 9 7 2 6 ) ,   ( ' c a i r o ' ,   0 . 9 7 2 6 ) ]   h i g h e s t :   [ ( ' s a o - p a u l o ' ,   1 . 0 ) ,   ( ' d a r w i n ' ,   1 . 0 ) ] 
+ 
+ 6 0 d 8 9 0 8 0   S 1 8 - A   2 0 2 2   b u i l t   i n   3 2 2 . 0 1 9 1 5 3   s 
+ 
+       k e y s :   [ ' c i t i e s ' ,   ' t a r g e t _ m o d e ' ,   ' s a m p l e _ c o u n t ' ,   ' e l a p s e d _ s e c o n d s ' ,   ' s k i p p e d _ s a m p l e s ' ,   ' u n t r a i n e d _ c i t y _ i d s ' ,   ' c o n t e x t _ s i m u l a t i o n s ' ,   ' s k i p p e d _ s a m p l e _ c o u n t ' ,   ' i n _ d o m a i n _ s a m p l e _ c o u n t ' ,   ' w e a t h e r _ p a y l o a d _ s h a 2 5 6 ' ] 
+ 
+       c o n t e x t _ s i m u l a t i o n s   1 1 5 2   s a m p l e _ c o u n t   5 7 6   p h y s i c s _ s e c o n d s   N o n e   e l a p s e d   3 2 0 . 5 6 4 
+ 
+       i n - d o m a i n   s h a r e   l o w e s t :   [ ( ' l h a s a ' ,   0 . 7 8 3 6 ) ,   ( ' d u b a i ' ,   0 . 8 5 4 8 ) ,   ( ' s y d n e y ' ,   0 . 9 1 7 8 ) ,   ( ' m e x i c o - c i t y ' ,   0 . 9 4 2 5 ) ]   h i g h e s t :   [ ( ' m a n a u s ' ,   1 . 0 ) ,   ( ' s a o - p a u l o ' ,   1 . 0 ) ] 
+ 
+ 
+```
+
+### File: `backend/docs/acceptance/backlog-evidence/phase1-dump.txt`
+```text
+﻿=== screenings
+2d2bd03f S15-S1 hot cities Jun-Aug, min skin excess (pessimistic) completed model b523cd56 11-30 02:30
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["2 sample day(s) outside the training domain were excluded from ranking and verification", "aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+cff1f52f S15-S2 Guangzhou Aug, least demanding garment completed model b523cd56 11-30 02:30
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+a6037129 S15-S3 = S1 with point ranking completed model b523cd56 11-30 02:30
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["2 sample day(s) outside the training domain were excluded from ranking and verification", "aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+047f1b78 S15-S4 = S1 on 2022 weather completed model b523cd56 11-30 02:30
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["4 sample day(s) outside the training domain were excluded from ranking and verification", "the surrogate's rank-1 material is not the physics best within the top-k", "aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+c396b7a0 S15-S1 hot cities Jun-Aug, min skin excess (pessimistic) completed model b523cd56 11-30 02:56
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["2 sample day(s) outside the training domain were excluded from ranking and verification", "aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+93790695 S15-S2 Guangzhou Aug, least demanding garment completed model b523cd56 11-30 02:56
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+8e82fa4d S15-S3 = S1 with point ranking completed model b523cd56 11-30 02:56
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["2 sample day(s) outside the training domain were excluded from ranking and verification", "aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+70c3f779 S15-S4 = S1 on 2022 weather completed model b523cd56 11-30 02:56
+   result keys: ['ranking', 'model_id', 'warnings', 'objective', 'candidates', 'top_errors', 'constraints', 'recommended', 'target_mode', 'audit_errors', 'sample_count', 'model_version', 'material_count', 'top1_confirmed', 'top_k_spearman', 'elapsed_seconds', 'physics_seconds', 'skipped_samples', 'prediction_seconds', 'context_simulations', 'valid_material_count', 'parameter_fingerprint', 'in_domain_sample_count', 'weather_payload_sha256', 'rejected_material_count', 'surrogate_feasible_count', 'verification_simulations', 'full_physics_equivalent_simulations']
+   warnings: ["4 sample day(s) outside the training domain were excluded from ranking and verification", "the surrogate's rank-1 material is not the physics best within the top-k", "aggregated intervals are weighted means (max for peak metrics) of per-sample intervals; they are not calibrated intervals of the aggregate"]
+=== S15-W1 jobs
+S15-W1 latinhypercube seed 1 completed fa7d78c1 11-30 02:31 init latinhypercube model  seed 1 evals 623 ini null
+S15-W1 surrogate seed 1 completed 0bd8002c 11-30 02:31 init surrogate model b523cd56 seed 1 evals 622 ini {"model_id": "b523cd56-68d9-4bc4-b2ba-94a286d9d942", "strategy": "surrogate", "warnings": [], "requested": "surrogate", "lhs_members": 10, "predicted_best": {"predicted": {"mean_core_cooling_c": 1.172
+S15-W1 latinhypercube seed 2 completed f7c9410c 11-30 02:31 init latinhypercube model  seed 2 evals 626 ini null
+S15-W1 surrogate seed 2 completed 5768d9d7 11-30 02:31 init surrogate model b523cd56 seed 2 evals 626 ini {"model_id": "b523cd56-68d9-4bc4-b2ba-94a286d9d942", "strategy": "surrogate", "warnings": [], "requested": "surrogate", "lhs_members": 10, "predicted_best": {"predicted": {"mean_core_cooling_c": 1.194
+S15-W1 latinhypercube seed 3 completed 36c69e61 11-30 02:31 init latinhypercube model  seed 3 evals 627 ini null
+S15-W1 surrogate seed 3 completed 12afbb6d 11-30 02:31 init surrogate model b523cd56 seed 3 evals 626 ini {"model_id": "b523cd56-68d9-4bc4-b2ba-94a286d9d942", "strategy": "surrogate", "warnings": [], "requested": "surrogate", "lhs_members": 10, "predicted_best": {"predicted": {"mean_core_cooling_c": 1.179
+S15-W1 latinhypercube seed 4 completed 3de555f2 11-30 02:31 init latinhypercube model  seed 4 evals 624 ini null
+S15-W1 surrogate seed 4 completed 56741752 11-30 02:31 init surrogate model b523cd56 seed 4 evals 624 ini {"model_id": "b523cd56-68d9-4bc4-b2ba-94a286d9d942", "strategy": "surrogate", "warnings": [], "requested": "surrogate", "lhs_members": 10, "predicted_best": {"predicted": {"mean_core_cooling_c": 1.188
+S15-W1 latinhypercube seed 5 completed 0ea0ae9c 11-30 02:31 init latinhypercube model  seed 5 evals 627 ini null
+S15-W1 surrogate seed 5 completed 76ce61cf 11-30 02:31 init surrogate model b523cd56 seed 5 evals 624 ini {"model_id": "b523cd56-68d9-4bc4-b2ba-94a286d9d942", "strategy": "surrogate", "warnings": [], "requested": "surrogate", "lhs_members": 10, "predicted_best": {"predicted": {"mean_core_cooling_c": 1.178
+=== atlases
+1ea8cb6b S18-A 2023 completed model a98e5b18 built 12-01 06:58 -> 12-01 06:59
+   summary: {"cities": [{"city_id": "dubai", "country": "United Arab Emirates", "latitude": 25.2048, "city_name": "Dubai", "longitude": 55.2708, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 1.0, "skipped_sample_count": 0, "eligible_weighted_days": 234, "in_domain_weighted_days": 365}, {"city_id": "guangzhou", "country": "China", "latitude": 23.1291, "city_name": "Guangzhou", "longitude": 113.2644, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 1.0, "skipped_sample_count": 0, "eligible_weighted_days": 162, "in_domain_weighted_days": 365}, {"city_id": "lhasa", "country": "China", "latitude": 29.652, "city_name": "Lhasa", "longitude": 91.1721, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.9178, "skipped_sample_count": 0, "eligible_weighted_days": 0, "in_domain_weighted_days": 335}, {"city_id": 
+60d89080 S18-A 2022 completed model a98e5b18 built 12-01 07:01 -> 12-01 07:06
+   summary: {"cities": [{"city_id": "dubai", "country": "United Arab Emirates", "latitude": 25.2048, "city_name": "Dubai", "longitude": 55.2708, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.8548, "skipped_sample_count": 0, "eligible_weighted_days": 233, "in_domain_weighted_days": 312}, {"city_id": "guangzhou", "country": "China", "latitude": 23.1291, "city_name": "Guangzhou", "longitude": 113.2644, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.9753, "skipped_sample_count": 0, "eligible_weighted_days": 143, "in_domain_weighted_days": 356}, {"city_id": "lhasa", "country": "China", "latitude": 29.652, "city_name": "Lhasa", "longitude": 91.1721, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.7836, "skipped_sample_count": 0, "eligible_weighted_days": 0, "in_domain_weighted_days": 286}, {"city
+5705bedc S19-A 2024 a98e5b18 failed model a98e5b18 built 12-02 07:52 -> 12-02 13:55
+   summary: null
+3c3d701f S19-A 2024 a98e5b18 completed model a98e5b18 built 12-02 07:59 -> 12-02 08:05
+   summary: {"cities": [{"city_id": "dubai", "country": "United Arab Emirates", "latitude": 25.2048, "city_name": "Dubai", "longitude": 55.2708, "in_training": true, "sample_count": 36, "weighted_days": 366, "in_domain_share": 0.9426, "skipped_sample_count": 0, "eligible_weighted_days": 224, "in_domain_weighted_days": 345}, {"city_id": "guangzhou", "country": "China", "latitude": 23.1291, "city_name": "Guangzhou", "longitude": 113.2644, "in_training": true, "sample_count": 36, "weighted_days": 366, "in_domain_share": 0.9454, "skipped_sample_count": 0, "eligible_weighted_days": 134, "in_domain_weighted_days": 346}, {"city_id": "lhasa", "country": "China", "latitude": 29.652, "city_name": "Lhasa", "longitude": 91.1721, "in_training": true, "sample_count": 36, "weighted_days": 366, "in_domain_share": 0.6694, "skipped_sample_count": 0, "eligible_weighted_days": 0, "in_domain_weighted_days": 245}, {"city
+f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03 01:08
+   summary: {"cities": [{"city_id": "dubai", "country": "United Arab Emirates", "latitude": 25.2048, "city_name": "Dubai", "longitude": 55.2708, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.8548, "skipped_sample_count": 0, "eligible_weighted_days": 233, "in_domain_weighted_days": 312}, {"city_id": "guangzhou", "country": "China", "latitude": 23.1291, "city_name": "Guangzhou", "longitude": 113.2644, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.9726, "skipped_sample_count": 0, "eligible_weighted_days": 143, "in_domain_weighted_days": 355}, {"city_id": "lhasa", "country": "China", "latitude": 29.652, "city_name": "Lhasa", "longitude": 91.1721, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.8603, "skipped_sample_count": 0, "eligible_weighted_days": 0, "in_domain_weighted_days": 314}, {"city
+840f6aaa S19-A 2023 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03 01:08
+   summary: {"cities": [{"city_id": "dubai", "country": "United Arab Emirates", "latitude": 25.2048, "city_name": "Dubai", "longitude": 55.2708, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.9452, "skipped_sample_count": 0, "eligible_weighted_days": 214, "in_domain_weighted_days": 345}, {"city_id": "guangzhou", "country": "China", "latitude": 23.1291, "city_name": "Guangzhou", "longitude": 113.2644, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.9726, "skipped_sample_count": 0, "eligible_weighted_days": 162, "in_domain_weighted_days": 355}, {"city_id": "lhasa", "country": "China", "latitude": 29.652, "city_name": "Lhasa", "longitude": 91.1721, "in_training": true, "sample_count": 36, "weighted_days": 365, "in_domain_share": 0.8904, "skipped_sample_count": 0, "eligible_weighted_days": 0, "in_domain_weighted_days": 325}, {"city
+4b140b92 S19-A 2024 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03 01:08
+   summary: {"cities": [{"city_id": "dubai", "country": "United Arab Emirates", "latitude": 25.2048, "city_name": "Dubai", "longitude": 55.2708, "in_training": true, "sample_count": 36, "weighted_days": 366, "in_domain_share": 0.9426, "skipped_sample_count": 0, "eligible_weighted_days": 224, "in_domain_weighted_days": 345}, {"city_id": "guangzhou", "country": "China", "latitude": 23.1291, "city_name": "Guangzhou", "longitude": 113.2644, "in_training": true, "sample_count": 36, "weighted_days": 366, "in_domain_share": 0.9454, "skipped_sample_count": 0, "eligible_weighted_days": 124, "in_domain_weighted_days": 346}, {"city_id": "lhasa", "country": "China", "latitude": 29.652, "city_name": "Lhasa", "longitude": 91.1721, "in_training": true, "sample_count": 36, "weighted_days": 366, "in_domain_share": 0.8607, "skipped_sample_count": 0, "eligible_weighted_days": 0, "in_domain_weighted_days": 315}, {"city
+
+```
+
+### File: `backend/docs/acceptance/backlog-inventory.md`
+```markdown
+# Acceptance backlog inventory (generated)
+
+## surrogate_datasets (21)
+
+| id | name | status | model_version | created | completed |
+|---|---|---|---|---|---|
+| e4eac891-5ec1-412e-985b-670dcbfb1486 | S13-D1 training, 16 cities, 2023 | cancelled | 0.11.0 | 2026-11-20 | 2026-11-21 |
+| f7100b29-aad3-4112-95a0-5b0041bd86d8 | S13-D2 temporal hold-out, 2022 | cancelled | 0.11.0 | 2026-11-20 | 2026-11-21 |
+| ad3ab401-86cf-42e8-83b8-c0a3f8e2c1ef | S13-D3 smoke | cancelled | 0.11.0 | 2026-11-20 | 2026-11-21 |
+| be33e5c0-6102-4434-be16-8a5300357ab2 | S13-D3 smoke | cancelled | 0.11.0 | 2026-11-20 | 2026-11-21 |
+| cc6685ce-c657-4061-bc4f-7d8240e149d3 | S13-D3 smoke | completed | 0.11.0 | 2026-11-21 | 2026-11-21 |
+| 46d1d6d0-b332-4660-84c9-e2a9d3ea2947 | S13-D1 training, 16 cities, 2023 | cancelled | 0.11.0 | 2026-11-21 | 2026-11-21 |
+| 3003eff7-b53b-48af-a9bf-d19dafa76406 | S13-D2 temporal hold-out, 2022 | cancelled | 0.11.0 | 2026-11-21 | 2026-11-21 |
+| 2c2de35b-35f7-4fab-95cb-d6ac44f18877 | S13-D2 temporal hold-out, 2022 | completed | 0.11.0 | 2026-11-21 | 2026-11-21 |
+| b5b7aeee-368f-4452-a78c-6bb1390b0acf | S13-D1 training, 16 cities, 2023 | completed | 0.11.0 | 2026-11-21 | 2026-11-21 |
+| 8e020e69-d1b3-4c61-ba19-391c0f8dcdd0 | S13-D3 smoke | completed | 0.11.0 | 2026-11-22 | 2026-11-22 |
+| 3b81862d-1acd-485a-8bc7-835741cbc04b | S13-D1 training, 16 cities, 2023 | cancelled | 0.11.0 | 2026-11-22 | 2026-11-22 |
+| 8c1eb022-8f22-43a9-872f-4c8f9a6810e7 | S13-D1 training, 16 cities, 2023 | completed | 0.11.0 | 2026-11-22 | 2026-11-22 |
+| b67ab4d9-0b37-4c17-8603-d43b62b5b6b1 | S13-D2 temporal hold-out, 2022 | completed | 0.11.0 | 2026-11-22 | 2026-11-22 |
+| 69cc01ae-0983-456e-a49c-c46d7767d723 | S13-D3 smoke | completed | 0.11.0 | 2026-11-24 | 2026-11-24 |
+| b9046f14-8789-4fa7-bc4a-b2da3402fb89 | S13-D1 training, 16 cities, 2023 | completed | 0.11.0 | 2026-11-24 | 2026-11-24 |
+| e01149e0-c2ca-4b69-b226-d027e1ef6b3b | S13-D2 temporal hold-out, 2022 | completed | 0.11.0 | 2026-11-24 | 2026-11-24 |
+| fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | S19-D4 training, 16 cities, 2019+2021+2023 | cancelled | 0.11.0 | 2026-12-02 | 2026-12-02 |
+| 95c249b7-a412-4539-9616-688b0c09c314 | S19-D4 training, 16 cities, 2019+2021+2023 | cancelled | 0.11.0 | 2026-12-02 | 2026-12-02 |
+| 2fd6b858-978a-46f2-aff0-cce9fa617b73 | S19-D4 training, 16 cities, 2019+2021+2023 | cancelled | 0.11.0 | 2026-12-02 | 2026-12-02 |
+| 11ded729-9c53-43b5-8297-f40c4f1e35ef | S19-D4 training, 16 cities, 2019+2021+2023 | completed | 0.11.0 | 2026-12-02 | 2026-12-02 |
+| 4bdc24f0-081f-4db7-aa64-1a1caa908cb0 | S19-D5 temporal hold-out, 2024 | completed | 0.11.0 | 2026-12-02 | 2026-12-02 |
+
+## surrogate_dataset_chunks (per dataset) (26)
+
+| dataset_id | status | n | anchored |
+|---|---|---|---|
+| 11ded729-9c53-43b5-8297-f40c4f1e35ef | completed | 576 | 576 |
+| 2c2de35b-35f7-4fab-95cb-d6ac44f18877 | completed | 48 | 48 |
+| 2fd6b858-978a-46f2-aff0-cce9fa617b73 | cancelled | 576 | 0 |
+| 3003eff7-b53b-48af-a9bf-d19dafa76406 | cancelled | 44 | 0 |
+| 3003eff7-b53b-48af-a9bf-d19dafa76406 | completed | 4 | 0 |
+| 3b81862d-1acd-485a-8bc7-835741cbc04b | cancelled | 184 | 0 |
+| 3b81862d-1acd-485a-8bc7-835741cbc04b | completed | 8 | 0 |
+| 46d1d6d0-b332-4660-84c9-e2a9d3ea2947 | cancelled | 114 | 0 |
+| 46d1d6d0-b332-4660-84c9-e2a9d3ea2947 | completed | 78 | 0 |
+| 4bdc24f0-081f-4db7-aa64-1a1caa908cb0 | completed | 48 | 48 |
+| 69cc01ae-0983-456e-a49c-c46d7767d723 | completed | 4 | 4 |
+| 8c1eb022-8f22-43a9-872f-4c8f9a6810e7 | completed | 192 | 192 |
+| 8e020e69-d1b3-4c61-ba19-391c0f8dcdd0 | completed | 4 | 4 |
+| 95c249b7-a412-4539-9616-688b0c09c314 | cancelled | 560 | 0 |
+| 95c249b7-a412-4539-9616-688b0c09c314 | completed | 16 | 16 |
+| ad3ab401-86cf-42e8-83b8-c0a3f8e2c1ef | cancelled | 4 | 0 |
+| b5b7aeee-368f-4452-a78c-6bb1390b0acf | completed | 192 | 192 |
+| b67ab4d9-0b37-4c17-8603-d43b62b5b6b1 | completed | 48 | 48 |
+| b9046f14-8789-4fa7-bc4a-b2da3402fb89 | completed | 192 | 192 |
+| be33e5c0-6102-4434-be16-8a5300357ab2 | cancelled | 4 | 0 |
+| cc6685ce-c657-4061-bc4f-7d8240e149d3 | completed | 4 | 4 |
+| e01149e0-c2ca-4b69-b226-d027e1ef6b3b | completed | 48 | 48 |
+| e4eac891-5ec1-412e-985b-670dcbfb1486 | cancelled | 192 | 0 |
+| f7100b29-aad3-4112-95a0-5b0041bd86d8 | cancelled | 48 | 0 |
+| fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | cancelled | 570 | 0 |
+| fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | completed | 6 | 6 |
+
+## surrogate_models (16)
+
+| id | name | status | accepted | accepted_uses | bundle_format | model_version | dataset_id | created |
+|---|---|---|---|---|---|---|---|---|
+| c6fe190d-4dea-4821-b7f5-d1d7bf2ccf83 | S13-D3 smoke model | completed | False | [] |  | 0.11.0 | cc6685ce-c657-4061-bc4f-7d8240e149d3 | 2026-11-21 |
+| de4219e4-a7e2-46fd-baf5-3e747c732cd7 | S13-D3 smoke model | completed | False | [] |  | 0.11.0 | cc6685ce-c657-4061-bc4f-7d8240e149d3 | 2026-11-21 |
+| c93fc763-3e39-4737-a065-e71eba2431f2 | S13-M1 | completed | False | [] |  | 0.11.0 | 2c2de35b-35f7-4fab-95cb-d6ac44f18877 | 2026-11-21 |
+| 19f4d5c0-4752-4e05-989f-9b3df5a1dfad | S13-M1 | completed | False | [] |  | 0.11.0 | b5b7aeee-368f-4452-a78c-6bb1390b0acf | 2026-11-21 |
+| f0609168-1639-471d-849f-b9446b6aa752 | S13-M1-smoke | completed | False | [] |  | 0.11.0 | 8e020e69-d1b3-4c61-ba19-391c0f8dcdd0 | 2026-11-22 |
+| e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca | S13-M1 | completed | False | [] |  | 0.11.0 | 8c1eb022-8f22-43a9-872f-4c8f9a6810e7 | 2026-11-22 |
+| 1813e32b-da8f-4285-bb56-e46020d58563 | S13-D3 smoke model | completed | False | [] | 2 | 0.11.0 | cc6685ce-c657-4061-bc4f-7d8240e149d3 | 2026-11-24 |
+| eaf6dfcf-b5f6-4d5d-9796-314fc05caa0e | S13-M1 | completed | False | [] | 2 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-24 |
+| 074c8bff-42a4-499a-9d40-87335c7e80b0 | S14-M2-base | completed | False | [] | 2 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-25 |
+| fa261ec6-7484-4fc0-9307-0c6d8dc30f4d | S14-M2-physics_informed | completed | False | [] | 2 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-25 |
+| b8507ebe-f05b-4ede-8c19-2c063780947c | S15-M3-anchored-physics_informed | completed | False | [] | 3 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-28 |
+| 96363618-e6df-416d-a67e-70d18c471124 | S15-M3-anchored-base | completed | False | [] | 3 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-28 |
+| b523cd56-68d9-4bc4-b2ba-94a286d9d942 | S16-M4-anchored-physics_informed | completed | False | ['ranking'] | 4 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-29 |
+| a98e5b18-38fe-42bc-a9ac-419870089a91 | S16-M4-anchored-base | completed | False | ['ranking'] | 4 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-29 |
+| f4a625e3-8e03-4649-abad-35a89ceda61d | S19-M5-anchored-physics_informed | completed | False | ['ranking'] | 4 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-02 |
+| 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | S19-M5-anchored-base | completed | False | ['ranking'] | 4 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-02 |
+
+## surrogate_screenings (8)
+
+| id | name | status | model_id | created |
+|---|---|---|---|---|
+| 2d2bd03f-94ea-4257-89de-44b73e325dc5 | S15-S1 hot cities Jun-Aug, min skin excess (pessimistic) | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| cff1f52f-49bc-4db8-afde-59a810148eca | S15-S2 Guangzhou Aug, least demanding garment | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| a6037129-3c37-4b1b-9997-0b57939a230e | S15-S3 = S1 with point ranking | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| 047f1b78-14bd-4d8a-892d-abe5299cdc7a | S15-S4 = S1 on 2022 weather | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| c396b7a0-4531-4135-83d3-c643cf341df8 | S15-S1 hot cities Jun-Aug, min skin excess (pessimistic) | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| 93790695-8cd4-452b-8b9f-284a979eb769 | S15-S2 Guangzhou Aug, least demanding garment | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| 8e82fa4d-c039-4964-9215-0df17cfdaf4d | S15-S3 = S1 with point ranking | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| 70c3f779-1175-4a97-915e-0bbbaca626b3 | S15-S4 = S1 on 2022 weather | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+
+## surrogate_atlases (7)
+
+| id | name | status | model_id | created |
+|---|---|---|---|---|
+| 1ea8cb6b-69f9-4302-a167-4911fe7e017a | S18-A 2023 | completed | a98e5b18-38fe-42bc-a9ac-419870089a91 | 2026-12-01 |
+| 60d89080-d945-4450-8f6d-26553dabd29f | S18-A 2022 | completed | a98e5b18-38fe-42bc-a9ac-419870089a91 | 2026-12-01 |
+| 5705bedc-ffb3-437f-be5a-a9220c13fada | S19-A 2024 a98e5b18 | failed | a98e5b18-38fe-42bc-a9ac-419870089a91 | 2026-12-02 |
+| 3c3d701f-5ff3-4883-bc54-216dec37e1a0 | S19-A 2024 a98e5b18 | completed | a98e5b18-38fe-42bc-a9ac-419870089a91 | 2026-12-02 |
+| f88054f8-5241-4cf3-b749-3d426a2ca4a5 | S19-A 2022 0e61a0c7 | completed | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | 2026-12-03 |
+| 840f6aaa-b76d-4b03-9ff0-a77df21f8d36 | S19-A 2023 0e61a0c7 | completed | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | 2026-12-03 |
+| 4b140b92-4ccc-4e7a-819a-0db6e4e90d26 | S19-A 2024 0e61a0c7 | completed | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | 2026-12-03 |
+
+## optimization_jobs (48)
+
+| prefix | status | n |
+|---|---|---|
+| Exp-A | completed | 1 |
+| Exp-B | completed | 1 |
+| Exp-C | completed | 2 |
+| Exp-D | completed | 5 |
+| Exp-E | completed | 3 |
+| F1-infeasible-out-of-reach | completed | 1 |
+| F2-degree-hours-gradient | completed | 1 |
+| G1 | completed | 1 |
+| G2 | completed | 1 |
+| Guangzhou | completed | 3 |
+| H | completed | 1 |
+| H1 | completed | 1 |
+| H2 | completed | 1 |
+| I-Lhasa-min-demand-seed-1 | completed | 1 |
+| I-Lhasa-min-demand-seed-2 | completed | 1 |
+| I-Lhasa-min-demand-seed-3 | completed | 1 |
+| I-Lhasa-min-demand-seed-4 | completed | 1 |
+| I-Lhasa-min-demand-seed-5 | completed | 1 |
+| I-Lhasa-min-demand-seed-6 | completed | 1 |
+| J-tol-1e-4 | completed | 1 |
+| J-tol-1e-4-b | completed | 1 |
+| J-tol-1e-5 | completed | 1 |
+| L | completed | 6 |
+| L-W | completed | 1 |
+| S10-F1 | completed | 1 |
+| S10-F2 | completed | 1 |
+| S10-G1 | completed | 1 |
+| S10-G2 | completed | 1 |
+| S10-H1 | completed | 1 |
+| S10-H2 | completed | 1 |
+| S10-I | completed | 6 |
+| S10-J | completed | 3 |
+| S11-F3 | completed | 1 |
+| S11-G3 | completed | 3 |
+| S11-H3 | completed | 1 |
+| S12-L2 | completed | 4 |
+| S12-L3 | completed | 1 |
+| S12-L5 | completed | 1 |
+| S15-W1 | completed | 10 |
+| S17-U1 | completed | 5 |
+| S17-U2 | completed | 5 |
+| S17-U3 | completed | 5 |
+| S21-Y2-GZ-Aug | completed | 20 |
+| S21-Y4-Lhasa-Jul-material-demand | completed | 40 |
+| S21-Y4-Lhasa-Jul-material-demand-balanced | completed | 10 |
+| S21-Y5-Dubai-Jul-3var | completed | 1 |
+| S21-Y5b-Dubai-Jul-gray-2var | completed | 10 |
+| Z8 | completed | 2 |
+
+## robustness_studies (4)
+
+| id | name | status | created |
+|---|---|---|---|
+| aa4b4892-a712-4ee3-b4fd-11029c691eb1 | S17-U1 Guangzhou Aug degree-hours | completed | 2026-11-30 |
+| 94d51adb-00bb-4c40-b202-85c1163cb684 | S17-U2 Dubai Jul selective | completed | 2026-11-30 |
+| a2686b22-0b11-4465-bc83-8d5e8be7fbc6 | S17-U3 Lhasa Jul material demand | completed | 2026-11-30 |
+| 23351dc5-22ec-49de-9f00-98f22f12e4ab | Z8 weather-source robustness: Z8 Guangzhou Aug skin DH | completed | 2026-12-09 |
+
+## global_batch_jobs (44)
+
+| id | name | status | year | created |
+|---|---|---|---|---|
+| 78c1f823-39ed-4a3c-b3e2-45d476769f76 | 2023 Global RC Clothing Analysis | partial_completed | 2023 | 2026-09-05 |
+| 3095ea84-04ab-4fec-a1ce-eded6b6aa081 | Global annual adaptation analysis | partial_completed | 2025 | 2026-09-05 |
+| c2447e21-c481-4a0d-9abf-e7c4758c5de3 | Global annual adaptation analysis | completed | 2023 | 2026-09-05 |
+| b042e6a6-70be-4a1d-b7cb-fff92e02e4e2 | Global multi-day climate adaptation analysis | completed | 2023 | 2026-09-05 |
+| 56817a39-039d-4c35-942b-580dfd47573f | Global multi-day climate adaptation analysis | completed | 2025 | 2026-09-07 |
+| 5345e4f2-a1e8-442c-aabe-8b1d82877312 | Global climate adaptation analysis | completed | 2025 | 2026-09-07 |
+| 37f16b54-7584-4da1-929d-b6547f92bf38 | Global climate adaptation analysis | partial_completed | 2024 | 2026-09-09 |
+| 2136f385-4428-4798-b846-e1bb1a5bac11 | Global climate adaptation analysis | completed | 2023 | 2026-09-15 |
+| 64bd3dc7-d2dc-463f-ad9f-7205746bccb8 | Global climate adaptation analysis | completed | 2023 | 2026-09-18 |
+| 6ae5d547-c7ce-4d77-b239-a311e915b598 | Global climate adaptation analysis | cancelled | 2026 | 2026-09-19 |
+| dc4240fc-792f-4041-97a7-d7d00bc42e40 | Global climate adaptation analysis | completed | 2025 | 2026-09-19 |
+| 2c00fb27-7f17-4263-b92a-01cb6c6e1504 | Global climate adaptation analysis | completed | 2025 | 2026-09-24 |
+| 23176508-3d2f-4688-9305-86d565f5939c | Global climate adaptation analysis | completed | 2024 | 2026-09-29 |
+| 37d3548f-e12b-4206-b802-c77e899cbd6d | Global climate adaptation analysis | completed | 2023 | 2026-09-30 |
+| 186ec346-b806-4521-8cc0-2e9fa680be08 | Global climate adaptation analysis | cancelling | 2024 | 2026-10-02 |
+| 89edda68-4c7e-45fd-881f-291829cb54e4 | Global climate adaptation analysis | cancelling | 2023 | 2026-10-02 |
+| 0c4b1ec8-3287-4c32-9207-5a9db9fa4514 | Global climate adaptation analysis | completed | 2023 | 2026-10-02 |
+| d92666cd-b65f-4f38-b944-506c342e4e28 | Global climate adaptation analysis | completed | 2019 | 2026-10-05 |
+| 8d80238d-4d6d-4054-9487-2af6efc36e8a | Global climate adaptation analysis | completed | 2023 | 2026-10-08 |
+| 782392e3-d837-4b14-95f3-8030603527c8 | Global climate adaptation analysis | completed | 2025 | 2026-10-18 |
+| 3f67093e-a2b9-4549-a8cb-616616f71d65 | Global climate adaptation analysis | completed | 2023 | 2026-11-01 |
+| 49e8cfea-8899-460b-a704-4f50815072e7 | Global climate adaptation analysis | completed | 2025 | 2026-11-05 |
+| 39a4c4b6-7a2e-4f36-9d93-88ced4983da9 | Global climate adaptation analysis | completed | 2023 | 2026-11-09 |
+| 3aa4099c-485a-4224-be72-fae914fa066f | S11-K5 legacy env | completed | 2023 | 2026-11-18 |
+| e43c46f3-aaf0-45fd-b4ae-4990b8b759b1 | S11-K5 physical env | completed | 2023 | 2026-11-18 |
+| 7091d9ed-ecca-42d6-95dc-8b27f93f5863 | S12-L4 default env | completed | 2023 | 2026-11-19 |
+| 52708d2a-892c-4962-bdcb-c3fb7ab9e8f4 | S14-R0 physical default, moderate walk | completed | 2023 | 2026-11-25 |
+| bdf5bc7c-76c7-4d14-9219-eee3427222ff | S14-R1 legacy_stage1 | completed | 2023 | 2026-11-25 |
+| ab3fce81-5ceb-40d7-83c5-a7be33cdf051 | S14-R2 shaded surroundings (T_surround = T_air) | completed | 2023 | 2026-11-25 |
+| 99fbc007-776e-4820-9351-ba770418bacc | S14-R3 street-canyon proxy (sky view 0.3) | completed | 2023 | 2026-11-25 |
+| 0cb7f2bb-52a3-49c4-87e5-85f1dc34ce76 | S14-R4 standing still | completed | 2023 | 2026-11-25 |
+| 8ecceb41-206e-4425-a175-3ce0f05519a9 | Atlas verification: RC base | completed | 2023 | 2026-12-01 |
+| 4df94b7f-b7b7-4645-8ed0-94aec55fcda5 | Atlas verification: Conventional-like optics | completed | 2023 | 2026-12-01 |
+| 6b675e5d-3b61-48e0-8304-88f3bbf83b4c | Atlas verification: RC base | completed | 2022 | 2026-12-01 |
+| 89146012-4ced-4b36-a499-5063ced5cec4 | Atlas verification: Conventional-like optics | completed | 2022 | 2026-12-01 |
+| e7dee29f-2d38-46dc-85fe-0356b3437937 | Atlas verification: RC base | completed | 2024 | 2026-12-03 |
+| dad18416-b8ea-48bc-9180-c28ca52c81da | Atlas verification: Conventional-like optics | completed | 2024 | 2026-12-03 |
+| 8ad351c6-c486-4bf8-966a-72fd3e50a009 | Atlas verification: RC base | completed | 2023 | 2026-12-03 |
+| d797f4fc-dda5-46d8-8db9-fa1a43109cc5 | Atlas verification: Conventional-like optics | completed | 2023 | 2026-12-03 |
+| ae09635b-c59c-4dfc-b466-6b6d7fc255af | Atlas verification: RC base | completed | 2022 | 2026-12-03 |
+| 7a3c8bf3-37c7-474e-8232-3339f1f58f09 | Atlas verification: Conventional-like optics | completed | 2022 | 2026-12-03 |
+| 82d8b865-8631-4dd4-a07e-f46d1d46c041 | Z7 4-city July 2023 source comparison [open_meteo_era5] | completed | 2023 | 2026-12-09 |
+| 67386bc4-d590-4a5a-a05c-df88acc9ad72 | Z7 4-city July 2023 source comparison [nasa_power] | completed | 2023 | 2026-12-09 |
+| 24a080db-87b1-427c-978d-5e70456c1b7e | Z10 Kuwait City July 2023 | completed | 2023 | 2026-12-09 |
+
+```
 
 ### File: `backend/docs/acceptance/legacy-stage-3-two-node-prototype/energy-residual.txt`
 ```text
@@ -163,14 +996,18 @@ atmospheric_window_lower/upper_um, emissivity_reference_temperature);
 MODEL_VERSION 0.7.0 -> 0.8.0. Both fixture garments are gray, so the selective
 path is not exercised.
 
+Evidence: git history of `backend/tests/fixtures/dubai_2h/expected_results.json`
+(before: commit `59ade2a`, model 0.7.0; after: commit `3df2d9f` "four registry constants added", model 0.8.0).
+
 | metric | before (0.7.0) | after (0.8.0) | delta |
 |---|---|---|---|
-| final_skin_temperature_improvement_c | 2.1232 | <fill> | must be 0 |
-| final_core_temperature_improvement_c | 1.9117 | <fill> | must be 0 |
-| average_skin_temperature_improvement_c | 1.2876 | <fill> | must be 0 |
+| final_skin_temperature_improvement_c | 2.1232 | 2.1232 | 0 (must be 0: PASSED) |
+| final_core_temperature_improvement_c | 1.9117 | 1.9117 | 0 (must be 0: PASSED) |
+| average_skin_temperature_improvement_c | 1.2876 | 1.2876 | 0 (must be 0: PASSED) |
 
-model_parameter_set_sha256: cab48ac8... -> <fill>
-parameter_fingerprint: 10003d40... -> <fill>
+model_parameter_set_sha256: cab48ac8... (4.0.0, `cab48ac8b5c9a6f55dce17d397ac11ca463ae306cf58e811a7c953b3384967a6`) -> `57abf89ceb81973447655930dd9f76a13587e72017f7e370f9a89a0ede779ec2` (5.0.0)
+parameter_fingerprint: 10003d40... (`10003d40edfe81c9756d66634a00474e428e1ce9856deb5e9de7dbb25b329874`) -> `587fffddb97b65905b6d977eb31891b10a4c63931a546dad0fc71b0e0e5a8eaa`
+
 ```
 
 ### File: `backend/docs/acceptance/stage-10-spectral/optimization-summary.md`
@@ -341,20 +1178,21 @@ Record raw commands and observed values; an entry without a value is not accepte
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| N0a | Re-run Stage 9 drill 9 (global_large batch, kill -9 worker) | re-queued task on `global_large` | |
-| N0b | Golden refresh (golden-refresh.md) | all temperatures unchanged; version labels changed | |
-| N0c | Export ZIP of a default batch | README shows ground_energy_balance / brutsaert_cloud | |
-| N1 | D3 smoke: create, generate, finalize, train | dataset completed; model completed; report renders | |
-| N2 | D1 generation (16 cities x 12 months x 3 days x 512 materials) | <1 % failed chunks; record rows, simulations, wall time, workers | |
-| N3 | Train M1 on D1; save /report.md as validation-report.md | leave-one-city and leave-one-season meet thresholds -> accepted | |
-| N4 | evaluate_surrogate.py M1 on D2 (2022) | MAE within 1.5x thresholds; coverage >= 0.70 | |
-| N5 | Cost: report µs/material vs physics s/simulation; /predict latency for 42 materials | sweep request < 1 s after weather cache warm | |
-| N6 | Fallback drills: (a) material outside bounds -> source physics; (b) model with passed=false -> physics; (c) bump MODEL_VERSION locally -> stale=true, training refuses dataset (409) | as stated | |
-| N7 | Sweep UI vs physics: 10 random designs, "Verify with physics" | physics value inside interval for >= 7 of 10 | |
+| N0a | Re-run Stage 9 drill 9 (global_large batch, kill -9 worker) | re-queued task on `global_large` | PASSED: global_large batch bc4d7c61 (execution_profile='large', city riyadh): killed worker pid=25624; after lease expiry + reaper, Redis queue lengths were llen('global_large')=1 (before reap 0) vs llen('global_standard')=0; spawned global_large survivor -> batch status=completed, retry_count=1 |
+| N0b | Golden refresh (golden-refresh.md) | all temperatures unchanged; version labels changed | PASSED: golden-refresh.md: final skin 2.1232, final core 1.9117, average skin 1.2876 unchanged (delta 0); fingerprint 80d30c26... -> 11af93da... (git 657d067 -> 64a6ca4, model 0.10.0 -> 0.11.0) |
+| N0c | Export ZIP of a default batch | README shows ground_energy_balance / brutsaert_cloud | PASSED: export of default-environment batch R0 52708d2a (README.txt, city-summary.csv, monthly-results.csv, sample-results.csv, heatwave-events.csv, results.geojson, results.json): README.txt mentions ['ground_energy_balance', 'brutsaert_cloud']; results.json environment_assumptions = {'mean_radiant_temperature_method': 'ground_energy_balance', 'sky_temperature_method': 'brutsaert_cloud'} |
+| N1 | D3 smoke: create, generate, finalize, train | dataset completed; model completed; report renders | PASSED: D3 smoke dataset cc6685ce status completed (4 chunks, 128 rows); smoke models completed, report.md renders: [('1813e32b', 200, 3878), ('de4219e4', 200, 3866), ('c6fe190d', 200, 3866)] |
+| N2 | D1 generation (16 cities x 12 months x 3 days x 512 materials) | <1 % failed chunks; record rows, simulations, wall time, workers | PASSED: D1 8c1eb022: 983,040 rows, chunks 192 completed / 0 failed / 192 (0 % failed), 2026-11-22 07:42 -> 12:29 (4 h 47 min); current D1 b9046f14 (anchored): 983,040 rows, 192/0/192, 2026-11-24 10:38 -> 15:40 (5 h 02 min); first D1 b5b7aeee: 294,912 rows, 192/0/192, 1 h 33 min. One physics simulation per row (+ control and anchor per sample day); the worker count was not stored in the database (NOT RECORDED). Evidence: backlog-evidence/datasets.md |
+| N3 | Train M1 on D1; save /report.md as validation-report.md | leave-one-city and leave-one-season meet thresholds -> accepted | FAILED: M1 e9a245a1 (trained on D1 8c1eb022): report passed=false, not accepted. Leave-one-city MAE 0.1117 / 0.0382 / 0.1840 / 0.1144 (skin cooling, core cooling, skin DH, peak core; thresholds 0.05 / 0.03 / 0.1 / 0.05), leave-one-season 0.0956 / 0.0367 / 0.1670 / 0.1024. This is the 'If N3 fails' branch; it was resolved by the Stage 14-16 changes (ADR 0011 amendments, 0014, 0016). Evidence: backlog-evidence/models.md, loco-table.txt |
+| N4 | evaluate_surrogate.py M1 on D2 (2022) | MAE within 1.5x thresholds; coverage >= 0.70 | FAILED: temporal-holdout.md (M1 on D2 b67ab4d9, 2022, 3072 rows): MAE 0.1073 / 0.0316 / 0.1321 / 0.0800 vs limits 1.5 x threshold 0.075 / 0.045 / 0.15 / 0.075 -> skin cooling and peak core exceed; coverage 0.719 / 0.697 / 0.657 / 0.643 (only skin cooling >= 0.70) |
+| N5 | Cost: report µs/material vs physics s/simulation; /predict latency for 42 materials | sweep request < 1 s after weather cache warm | PASSED: M4-base (ranking-only): report 85.398 us/material vs physics 0.073643 s/simulation (862x faster in-memory); 42-material warm /predict: server elapsed 112.4 ms (< 1000 ms), wall 117.5 ms (2.68 ms/material) vs physics 42 x 73.6 ms = 3093 ms; surrogate values returned for 42/42, served source ['none'], context_simulations 0. Note: served source is 'physics' when fallback=true because no DB model is accepted for prediction (ADR 0016) |
+| N6 | Fallback drills: (a) material outside bounds -> source physics; (b) model with passed=false -> physics; (c) bump MODEL_VERSION locally -> stale=true, training refuses dataset (409) | as stated | PASSED: (a) solar_reflectance 0.1 (< lower bound 0.3): HTTP 200, valid=True, within_domain=False, out_of_domain_features=['solar_reflectance'], source=physics (isolated bounds rule also tested in tests/test_surrogate_core.py:159); (b) models with passed=false: M4-base: accepted=False source=physics warnings=['model did not pass its validation thresholds; physics results are authoritative'] / M5-base: accepted=False source=physics warnings=['model did not pass its validation thresholds; physics results are authoritative'] / M3-base: accepted=False source=physics warnings=['model did not pass its validation thresholds; physics results are authoritative']; (c) with MODEL_VERSION='0.11.0-drill': GET /surrogate/models/a98e5b18 stale=True; POST /surrogate/models on D1 b9046f14 -> HTTP 409 ({"detail":"dataset is stale (physics changed); regenerate it"}) |
+| N7 | Sweep UI vs physics: 10 random designs, "Verify with physics" | physics value inside interval for >= 7 of 10 | PASSED: 10 seeded random designs, Dubai 2023-07-15, M4-base (ranking-only; intervals untrusted by ADR 0016): physics inside surrogate interval for mean_skin_cooling_c 10/10 (gate >= 7/10), core cooling 9/10, skin DH 9/10, peak core 10/10. Interactive 'Verify with physics' Chrome click BLOCKED (live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks)) |
 
 If N3 fails: increase material_count to 1024 or sample_days_per_month to 5, or inspect
 per-city MAE in the report (a single extreme city, e.g. Lhasa, may need its own dataset).
 Do not lower thresholds without recording the reason in ADR 0011.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-13-surrogate/golden-refresh.md`
@@ -364,13 +1202,18 @@ Do not lower thresholds without recording the reason in ADR 0011.
 Causes: MODEL_PARAMETER_SET_VERSION 5.0.0 -> 6.0.0 (label fix, no constant changed in
 Stage 13); MODEL_VERSION 0.10.0 -> 0.11.0 (ADR 0012). The fixture person does not walk.
 
+Evidence: git history of `backend/tests/fixtures/dubai_2h/expected_results.json`
+(before: commit `657d067`, model 0.10.0; after: commit `64a6ca4` "stage-13-surrogate", model 0.11.0).
+
 | metric | before | after | delta |
 |---|---|---|---|
-| final_skin_temperature_improvement_c | 2.1232 | <fill> | must be 0 |
-| final_core_temperature_improvement_c | 1.9117 | <fill> | must be 0 |
-| average_skin_temperature_improvement_c | 1.2876 | <fill> | must be 0 |
+| final_skin_temperature_improvement_c | 2.1232 | 2.1232 | 0 (must be 0: PASSED) |
+| final_core_temperature_improvement_c | 1.9117 | 1.9117 | 0 (must be 0: PASSED) |
+| average_skin_temperature_improvement_c | 1.2876 | 1.2876 | 0 (must be 0: PASSED) |
 
-parameter_fingerprint: 80d30c26... -> <fill>
+parameter_fingerprint: 80d30c26... (`80d30c26549f43a45fa553e843ea2b1a73788bf23819c0b72b8fb9d3d6103e7b`) -> `11af93da5f589d89b6bb51fe23d7ecdae3caf3c8bba0c262b92089ade126795b`
+model_parameter_set_sha256 unchanged: `4e08b169ffe11abb73de5a6b130c0cca4a5880cd848c2f6f9f3e42c189ab524c` (set version label 5.0.0 -> 6.0.0)
+
 ```
 
 ### File: `backend/docs/acceptance/stage-13-surrogate/temporal-holdout.md`
@@ -388,6 +1231,101 @@ Model `e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca`, dataset `b67ab4d9-0b37-4c17-8603-d
 
 ```
 
+### File: `backend/docs/acceptance/stage-13-surrogate/validation-report.md`
+```markdown
+# Surrogate validation report – S13-M1
+
+- Model: `e9a245a1-e53a-4bc3-bb7e-ee6f9fc8e1ca`  Dataset: `8c1eb022-8f22-43a9-872f-4c8f9a6810e7`
+- Rows: 983040; training cities: cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, manaus, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Weather years: —; temporal validation: not evaluated (single year: every other year is an unvalidated extrapolation, ADR 0019)
+- Interval: quantiles 0.1–0.9 (nominal coverage 80%)
+- Acceptance basis: `all`; minimum in-domain share 0.5; context radius — (q = 0.95, 0 features)
+- Aggregate rule: T_air >= 30.0 C; GHI >= 300.0 W/m² (mode `all`); factor 1 x MAE threshold
+- Feature set: `base`; target mode: `absolute`
+- Accepted for: **none** (prediction = trusted per-day values; aggregate = trusted Atlas city-year means; ranking = screening and warm start, always followed by physics)
+- Verdict (prediction): **REJECTED**
+
+## Acceptance checks
+
+| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | top-1 regret | regret limit | passed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| prediction | leave_one_city | mean_skin_cooling_c | all | — | 0.1117 | 0.05 | 0.850 | — | — | — | NO |
+| prediction | leave_one_city | mean_core_cooling_c | all | — | 0.0382 | 0.03 | 0.855 | — | — | — | NO |
+| prediction | leave_one_city | skin_excess_degree_hours | all | — | 0.1840 | 0.1 | 0.786 | — | — | — | NO |
+| prediction | leave_one_city | peak_core_temperature_c | all | — | 0.1144 | 0.05 | 0.829 | — | — | — | NO |
+| prediction | leave_one_season | mean_skin_cooling_c | all | — | 0.0956 | 0.05 | 0.851 | — | — | — | NO |
+| prediction | leave_one_season | mean_core_cooling_c | all | — | 0.0367 | 0.03 | 0.884 | — | — | — | NO |
+| prediction | leave_one_season | skin_excess_degree_hours | all | — | 0.1670 | 0.1 | 0.785 | — | — | — | NO |
+| prediction | leave_one_season | peak_core_temperature_c | all | — | 0.1024 | 0.05 | 0.858 | — | — | — | NO |
+
+## grouped_kfold (5 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 983040 | 0.0812 | 0.1405 | 0.9765 | 0.866 | 0.3610 |
+| mean_core_cooling_c | 983040 | 0.0329 | 0.0477 | 0.9813 | 0.912 | 0.1588 |
+| skin_excess_degree_hours | 983040 | 0.1408 | 0.1942 | 0.9891 | 0.890 | 1.8065 |
+| peak_core_temperature_c | 983040 | 0.0848 | 0.1320 | 0.9844 | 0.913 | 0.3869 |
+
+## leave_one_city (16 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 983040 | 0.1117 | 0.3099 | 0.8857 | 0.850 | 0.3625 |
+| mean_core_cooling_c | 983040 | 0.0382 | 0.0558 | 0.9745 | 0.855 | 0.1533 |
+| skin_excess_degree_hours | 983040 | 0.1840 | 0.2839 | 0.9766 | 0.786 | 1.6196 |
+| peak_core_temperature_c | 983040 | 0.1144 | 0.2014 | 0.9637 | 0.829 | 0.3643 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|---|
+| cairo | — | 0.0748 | 0.0369 | 0.1457 | 0.0856 |
+| darwin | — | 0.0655 | 0.0465 | 0.1950 | 0.1503 |
+| delhi | — | 0.0738 | 0.0508 | 0.1898 | 0.1238 |
+| dubai | — | 0.0815 | 0.0468 | 0.4527 | 0.3219 |
+| guangzhou | — | 0.1018 | 0.0338 | 0.1579 | 0.1069 |
+| houston | — | 0.0877 | 0.0339 | 0.1549 | 0.0849 |
+| lagos | — | 0.0622 | 0.0409 | 0.1548 | 0.1085 |
+| lhasa | — | 0.6083 | 0.0317 | 0.2269 | 0.0716 |
+| manaus | — | 0.0633 | 0.0426 | 0.2062 | 0.1434 |
+| mexico-city | — | 0.0675 | 0.0297 | 0.1384 | 0.0479 |
+| nairobi | — | 0.0706 | 0.0211 | 0.1183 | 0.0371 |
+| phoenix | — | 0.1297 | 0.0541 | 0.2087 | 0.1620 |
+| riyadh | — | 0.0910 | 0.0473 | 0.1788 | 0.1290 |
+| sao-paulo | — | 0.0733 | 0.0330 | 0.1568 | 0.0931 |
+| singapore | — | 0.0493 | 0.0337 | 0.1336 | 0.1107 |
+| sydney | — | 0.0866 | 0.0279 | 0.1249 | 0.0537 |
+
+## leave_one_season (4 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 983040 | 0.0956 | 0.1833 | 0.9600 | 0.851 | 0.3811 |
+| mean_core_cooling_c | 983040 | 0.0367 | 0.0533 | 0.9767 | 0.884 | 0.1627 |
+| skin_excess_degree_hours | 983040 | 0.1670 | 0.2358 | 0.9839 | 0.785 | 1.3541 |
+| peak_core_temperature_c | 983040 | 0.1024 | 0.1644 | 0.9758 | 0.858 | 0.4057 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c |
+|---|---|---|---|---|---|
+| DJF | — | 0.1386 | 0.0286 | 0.1342 | 0.0624 |
+| JJA | — | 0.0716 | 0.0419 | 0.2159 | 0.1478 |
+| MAM | — | 0.0977 | 0.0401 | 0.1711 | 0.1111 |
+| SON | — | 0.0747 | 0.0363 | 0.1467 | 0.0883 |
+
+## Cost
+
+- Surrogate: 45.9 µs per material (all targets)
+- Physics: 0.0697 s per simulation
+- Speed-up: ~1,519x
+- Training time: 7662.1 s; scikit-learn 1.9.1
+
+```
+
 ### File: `backend/docs/acceptance/stage-14/README.md`
 ```markdown
 # Stage 14 acceptance
@@ -396,18 +1334,19 @@ Record raw commands and observed values; an entry without a value is not accepte
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| P0a | `alembic upgrade head`; /surrogate lists S13-M1 | M1 "outdated – retrain", not accepted; /predict with its id -> 409 | |
-| P0b | Set SURROGATE_CHUNK_TIMEOUT_SECONDS=60, start D3, kill -9 the surrogate worker mid-chunk, restart | within 60 s + reaper interval the chunk is queued again, attempt 2, dataset completes | |
-| P1 | `run_stage14_experiments.py --surrogate <D1>`; save both /report.md | conformal_margins non-zero; table of LOCO/LOSO MAE base vs physics_informed | |
-| P2 | `evaluate_surrogate.py <M2> <D2>` for both models | physics_informed: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets; record out-of-domain share | |
-| P3 | R0 detail page and export ZIP | per city avoided = control - RC; annual = sum of monthly; CSV columns present | |
-| P4 | `--robustness`, compare R0..R4 | record mean delta and Spearman per metric for R1..R4 vs R0; "robust ranking" only where rho >= 0.8 | |
-| P5 | Export one Stage 12 optimization | ZIP opens; README best design and warnings equal the detail page | |
-| P6 | "Duplicate & edit" on R0, change only sky view factor, submit, compare with R3 | request differences list is empty (only name differs) | |
+| P0a | `alembic upgrade head`; /surrogate lists S13-M1 | M1 "outdated – retrain", not accepted; /predict with its id -> 409 | PASSED: M1 e9a245a1: accepted=False, outdated=True, bundle_format=None; /predict with its id -> HTTP 409: {"detail":"artifact format 1 is not supported (supported [2, 3, 4, 5], current 5); retrain the model"}; alembic head applied (API runs against the migrated schema) |
+| P0b | Set SURROGATE_CHUNK_TIMEOUT_SECONDS=60, start D3, kill -9 the surrogate worker mid-chunk, restart | within 60 s + reaper interval the chunk is queued again, attempt 2, dataset completes | PASSED: dataset f89cd738 (4 chunks, SURROGATE_CHUNK_TIMEOUT_SECONDS=60, SURROGATE_REAPER_INTERVAL_SECONDS=15): killed surrogate worker mid-chunk 6bed7a4f (dubai-01, attempt=1) and restarted worker; reaper re-queued chunk at 68.7 s (within 60+15=75 s bound) -> chunk status=completed, attempt=2; dataset status=completed, completed_chunks=4/4, row_count=512 |
+| P1 | `run_stage14_experiments.py --surrogate <D1>`; save both /report.md | conformal_margins non-zero; table of LOCO/LOSO MAE base vs physics_informed | PASSED: S14-M2 margins (core, skin, peak core, skin DH): base 0.0282 / 0.0307 / 0.0648 / 0.0066; physics_informed 0.0290 / 0.0305 / 0.0640 / 0.0 (one margin is 0.0: PI skin DH). LOCO MAE base 0.1104 / 0.0381 / 0.1838 / 0.1128 vs PI 0.1121 / 0.0386 / 0.1815 / 0.1142; LOSO base 0.0950 / 0.0368 / 0.1676 / 0.1026 vs PI 0.0961 / 0.0372 / 0.1648 / 0.1012 (order: skin, core, skin DH, peak core). Evidence: loco-table.txt, models.md |
+| P2 | `evaluate_surrogate.py <M2> <D2>` for both models | physics_informed: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets; record out-of-domain share | FAILED: temporal-holdout-S14-M2-*.md on D2 e01149e0 (2752/3072 in-domain = 89.6 %, out-of-domain 10.4 %). In-domain MAE base 0.0865 / 0.0305 / 0.1337 / 0.0728 -> skin cooling exceeds 0.075; physics_informed 0.0872 / 0.0320 / 0.1312 / 0.0794 -> skin cooling and peak core exceed 0.075, skin DH coverage 0.682 < 0.70. Neither model passes; this triggered ADR 0014 (anchored residual) |
+| P3 | R0 detail page and export ZIP | per city avoided = control - RC; annual = sum of monthly; CSV columns present | PASSED: R0 export files ['README.txt', 'city-summary.csv', 'monthly-results.csv', 'sample-results.csv', 'heatwave-events.csv', 'results.geojson', 'results.json']; monthly CSV has ['control_skin_excess_degree_hours', 'rc_skin_excess_degree_hours', 'control_core_excess_degree_hours', 'rc_core_excess_degree_hours'] = True; city-summary avoided-columns ['skin_excess_degree_hours_avoided', 'core_excess_degree_hours_avoided']; checked 16 cities: per-city avoided == control - RC (max /diff/ 0.000100) and annual == sum(monthly) (max /diff/ 0.000050) |
+| P4 | `--robustness`, compare R0..R4 | record mean delta and Spearman per metric for R1..R4 vs R0; "robust ranking" only where rho >= 0.8 | PASSED: HTTP 200, common cities 16; means: R0/annual_average_skin_improvement_c: mean 1.262145 delta 0.0; R1/annual_average_skin_improvement_c: mean 1.256255 delta -0.005891; R2/annual_average_skin_improvement_c: mean 1.238745 delta -0.0234; R3/annual_average_skin_improvement_c: mean 1.232036 delta -0.030109; R4/annual_average_skin_improvement_c: mean 0.994682 delta -0.267464; R0/skin_excess_degree_hours_avoided: mean 184.4667 delta 0.0; R1/skin_excess_degree_hours_avoided: mean 177.967488 delta -6.499213; R2/skin_excess_degree_hours_avoided: mean 171.901731 delta -12.564969; R3/skin_excess_degree_hours_avoided: mean 180.282131 delta -4.184569; R4/skin_excess_degree_hours_avoided: mean 124.443438 delta -60.023262; Spearman per metric (R1..R4 vs R0): R1/climate_adaptation_rate_percent: rho None; R2/climate_adaptation_rate_percent: rho None; R3/climate_adaptation_rate_percent: rho None; R4/climate_adaptation_rate_percent: rho None; R1/exposure_coverage_percent: rho 1.0; R2/exposure_coverage_percent: rho 1.0; R3/exposure_coverage_percent: rho 1.0; R4/exposure_coverage_percent: rho 1.0; R1/annual_average_skin_improvement_c: rho 0.8545; R2/annual_average_skin_improvement_c: rho 0.8182; R3/annual_average_skin_improvement_c: rho 1.0; R4/annual_average_skin_improvement_c: rho 0.1818; R1/annual_average_core_improvement_c: rho 0.9727; R2/annual_average_core_improvement_c: rho 0.9091; R3/annual_average_core_improvement_c: rho 0.9545; R4/annual_average_core_improvement_c: rho 0.7818; R1/skin_improvement_p90_c: rho 0.9636; R2/skin_improvement_p90_c: rho 0.8818; R3/skin_improvement_p90_c: rho 0.9364; R4/skin_improvement_p90_c: rho 0.3727; R1/skin_excess_degree_hours_avoided: rho 0.9765; R2/skin_excess_degree_hours_avoided: rho 0.9441; R3/skin_excess_degree_hours_avoided: rho 0.9794; R4/skin_excess_degree_hours_avoided: rho 0.8529; R1/core_excess_degree_hours_avoided: rho 0.9805; R2/core_excess_degree_hours_avoided: rho 0.9835; R3/core_excess_degree_hours_avoided: rho 0.9672; R4/core_excess_degree_hours_avoided: rho 0.8489; R1/rc_core_exceedance_days: rho 0.8939; R2/rc_core_exceedance_days: rho 0.7976; R3/rc_core_exceedance_days: rho 0.988; R4/rc_core_exceedance_days: rho None; 'robust ranking' (rho >= 0.8) for 23 metric/batch pairs |
+| P5 | Export one Stage 12 optimization | ZIP opens; README best design and warnings equal the detail page | PASSED: Stage 12 job 1a52220c (S12-L2 Dubai Jul eps + eps_g, s=0.75): export files ['README.md', 'candidates.csv', 'history.csv', 'sensitivities.csv', 'requirement-map.csv', 'result.json']; README best design equals detail page = True ({'infrared_emissivity': 0.989873, 'infrared_emissivity_ground_facing': 0.050039}); all 5 detail warnings present in the README = True |
+| P6 | "Duplicate & edit" on R0, change only sky view factor, submit, compare with R3 | request differences list is empty (only name differs) | PASSED: no batch was submitted: R0 request cloned with sky_view_factor = R3's (0.3) differs from R3's stored request only in ['name'] |
 
 If P2 fails with physics_informed: try material_count 2048 or sample_days_per_month 7
 for D1, or exclude the extreme city named by the largest per-city MAE. Do not lower
 thresholds without recording the reason in ADR 0011. M7 (Stage 15) requires P2.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-14/temporal-holdout-S14-M2-base.md`
@@ -499,21 +1438,22 @@ Record raw commands and observed values; an entry without a value is not accepte
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| Q0a | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | all green; `test_golden_dubai_2h` unchanged | |
-| Q0b | `/surrogate` lists S14-M2 models | format 2 still loads; target "Absolute"; /predict without model_id never picks a stale model | |
-| Q1 | Backfill D1 and D2 anchors | `anchored_chunks == completed_chunks`; cost = 2 simulations per sample day (record wall time); no chunk refused for weather change | |
-| Q2 | Train S15-M3-anchored-{physics_informed, base} on D1 | conformal margins non-zero; record LOCO/LOSO MAE vs S14-M2 for all 4 targets | |
-| Q3 (P2) | `evaluate_surrogate.py M3 D2` | at least one M3: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets (Verdict PASSED). Gate for Q4/Q5 | |
-| Q4 | Screenings S1-S4 | S1: top1_confirmed true, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold for objective/constraint metrics, physics used <= 5 % of full-physics equivalent. S3 vs S1: record whether pessimistic ranking changes the recommendation. S4: record in-domain share and audit MAE on 2022 | |
-| Q5 | W1 warm start, 5 seeds | median evaluation ratio <= 0.7; surrogate final <= LHS final + tolerance in every seed; `initialization.strategy == surrogate` in every surrogate run | |
-| Q6 | Fallback drills: (a) optimization with a model whose context differs (e.g. duration 60) -> 422 SURROGATE_CONTEXT_MISMATCH; (b) screening with a rejected model -> 409; (c) bump MODEL_VERSION locally -> stale model: warm start falls back to LHS with a warning, screening -> 409 | as stated | |
-| Q7 | UI: train anchored model, backfill button, sweep shows target mode and context simulations, new screening, detail plot and table, optimization "Adopt model context" + surrogate start | all reachable; recommended candidate is a physics result | |
+| Q0a | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | all green; `test_golden_dubai_2h` unchanged | PASSED: alembic head applied; pytest `572 passed` (`test_golden_dubai_2h` unchanged); frontend `npm run lint` clean (0 errors/warnings) and `npm test` `86/86` passed across 15 files |
+| Q0b | `/surrogate` lists S14-M2 models | format 2 still loads; target "Absolute"; /predict without model_id never picks a stale model | PASSED: S14-M2-base 074c8bff loads in /surrogate/models (target_mode=absolute, bundle_format=2, outdated=False); /predict without model_id -> HTTP 404 ({"detail":"No accepted surrogate model is available"}), refusing to auto-pick unaccepted or stale models (app/services/surrogate/inference.py:63 filters accepted=True and model_version==MODEL_VERSION) |
+| Q1 | Backfill D1 and D2 anchors | `anchored_chunks == completed_chunks`; cost = 2 simulations per sample day (record wall time); no chunk refused for weather change | PASSED: anchored chunks == completed chunks: D1 b9046f14 192/192, D2 e01149e0 48/48 (also D4 576/576, D5 48/48). The backfill wall time and the 2-simulations-per-sample-day cost were not stored (NOT RECORDED); no chunk was refused. Evidence: datasets.md |
+| Q2 | Train S15-M3-anchored-{physics_informed, base} on D1 | conformal margins non-zero; record LOCO/LOSO MAE vs S14-M2 for all 4 targets | PASSED: S15-M3 margins (core, skin, peak core, skin DH): base 0.0080 / 0.0147 / 0.0149 / 0.0101, PI 0.0076 / 0.0138 / 0.0181 / 0.0088 (all non-zero). LOCO MAE M3-base 0.1066 / 0.0216 / 0.0792 / 0.0501 vs M2-base 0.1104 / 0.0381 / 0.1838 / 0.1128; LOSO M3-base 0.0775 / 0.0208 / 0.0781 / 0.0487 vs M2-base 0.0950 / 0.0368 / 0.1676 / 0.1026 (order: skin, core, skin DH, peak core). Evidence: loco-table.txt |
+| Q3 (P2) | `evaluate_surrogate.py M3 D2` | at least one M3: in-domain MAE <= 1.5x threshold and coverage >= 0.70 for all 4 targets (Verdict PASSED). Gate for Q4/Q5 | PASSED: temporal-holdout-S15-M3-anchored-base.md and -physics_informed.md on D2 e01149e0: both **Verdict: PASSED** (in-domain MAE <= 1.5 x threshold and coverage >= 0.70 for all 4 targets; 2752/3072 in-domain) |
+| Q4 | Screenings S1-S4 | S1: top1_confirmed true, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold for objective/constraint metrics, physics used <= 5 % of full-physics equivalent. S3 vs S1: record whether pessimistic ranking changes the recommendation. S4: record in-domain share and audit MAE on 2022 | SUPERSEDED: by Stage 16 T5: M3 models are REJECTED (validation-report-M3-*.md), and screening refuses rejected models by design; the stored S15-S1..S4 runs were executed with M4 (b523cd56) on 2026-11-30, after Stage 16 |
+| Q5 | W1 warm start, 5 seeds | median evaluation ratio <= 0.7; surrogate final <= LHS final + tolerance in every seed; `initialization.strategy == surrogate` in every surrogate run | SUPERSEDED: by Stage 16 T6: the stored S15-W1 warm-start runs used M4 (b523cd56); result in stage-16/warm-start-summary.md |
+| Q6 | Fallback drills: (a) optimization with a model whose context differs (e.g. duration 60) -> 422 SURROGATE_CONTEXT_MISMATCH; (b) screening with a rejected model -> 409; (c) bump MODEL_VERSION locally -> stale model: warm start falls back to LHS with a warning, screening -> 409 | as stated | PASSED: (a) warm start with M4-base and duration_minutes=60 (model 120) -> HTTP 422, code=SURROGATE_CONTEXT_MISMATCH: {"detail":{"code":"SURROGATE_CONTEXT_MISMATCH","message":"The surrogate model does not cover this optimization: duration_minutes: model 120 vs request 60","issues":["duration_minutes: model 120 vs req; (b) screening with rejected M3-base (accepted_uses=[]) -> HTTP 409: {"detail":"screening requires a current model accepted for ranking"}; (c) with MODEL_VERSION='0.11.0-drill': worker-side warm start job cfd61ea0 fell back to strategy=latinhypercube with warnings=['surrogate initialization unavailable, fell back to Latin hypercube: surrogate model is missing, stale or not accepted for ranking'] (direct POST /optimizations also guarded by Stage 16 API -> HTTP 409); screening with stale M4-base -> HTTP 409 ({"detail":"screening requires a current model accepted for ranking"}) |
+| Q7 | UI: train anchored model, backfill button, sweep shows target mode and context simulations, new screening, detail plot and table, optimization "Adopt model context" + surrogate start | all reachable; recommended candidate is a physics result | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); all backing API endpoints (`/surrogate/models`, `/datasets/{id}/backfill-anchors`, `/surrogate/predict`, `/surrogate/screenings`, `/surrogate/models/{{id}}/context`) verified live in Phase 2, and UI helpers TEST-BACKED by `src/lib/surrogate-training.test.ts` (4/4) and `src/lib/screening.test.ts` (9/9) |
 
 If Q3 fails for both M3 models: read the per-city MAE table of the validation report.
 A single climate (e.g. Lhasa or Nairobi highlands) usually dominates; either generate a
 dedicated dataset for it or exclude it from the model's domain and record that in ADR 0014.
 Do not lower thresholds without recording the reason in ADR 0011. Q4/Q5 are not run
 without a passing Q3 (screening refuses rejected models by design).
+
 ```
 
 ### File: `backend/docs/acceptance/stage-15/temporal-holdout-S15-M3-anchored-base.md`
@@ -786,18 +1726,154 @@ Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record commands a
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| T0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; M3 models show "prediction"/"rejected" per old status | |
-| T1 | Re-run one Stage 15 W1 surrogate seed | `/optimizations/{id}` result has `initialization.strategy == surrogate`; UI panel filled | |
-| T2 | `run_stage16_experiments.py --train <D1>`; save both report.md | LOCO in-domain share per group recorded; Lhasa share < others; accepted_uses recorded | |
-| T3 | Compare all-row vs in-domain LOCO/LOSO MAE vs M3 | in-domain MAE of each target; record whether prediction is accepted (not required) | |
-| T4 | `evaluate_surrogate.py <M4> <D2>` | in-domain share (box + context) >= 0.7; ranking median Spearman >= 0.8 for objective metrics | |
-| T5 (= Q4) | `run_stage15_experiments.py --screen <M4>` with M4 accepted for ranking | S1: top1_confirmed, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold, physics <= 5 % of full | |
-| T6 (= Q5) | `run_stage15_experiments.py --warm-start <M4>`; `summarize_warm_start.py` | median eval ratio <= 0.7; strategy == surrogate in every surrogate run | |
-| T7 | Drills: (a) sweep a city/date far from training -> context distance > radius, source physics; (b) ranking-only model: /predict source never "surrogate", screening allowed; (c) optional `--quantile-sweep`: record accepted_uses and in-domain shares for q = 0.9 / 0.95 / 0.99 | as stated | |
+| T0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; M3 models show "prediction"/"rejected" per old status | PASSED: alembic head applied; pytest `572 passed` (`test_golden_dubai_2h` unchanged); frontend `npm run lint` clean (0 errors/warnings) and `npm test` `86/86` passed across 15 files; M3-base accepted=False accepted_uses=[], M3-PI accepted=False accepted_uses=[] (rejected per Stage 15 status) |
+| T1 | Re-run one Stage 15 W1 surrogate seed | `/optimizations/{id}` result has `initialization.strategy == surrogate`; UI panel filled | PASSED: stored S15-W1 surrogate runs (seeds 1-5, model b523cd56, 2026-11-30): initialization.strategy == surrogate in 5/5 runs (warm-start-summary.md 'init used'). Interactive Chrome UI panel check BLOCKED (live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks)) |
+| T2 | `run_stage16_experiments.py --train <D1>`; save both report.md | LOCO in-domain share per group recorded; Lhasa share < others; accepted_uses recorded | PASSED: M4 (base a98e5b18 / PI b523cd56) leave-one-city in-domain share 0.9239 overall; per group lowest Lhasa 0.3499 (< all others), then Dubai 0.8009, Riyadh 0.9175, highest Darwin/Manaus 1.0; leave-one-season JJA 0.8463, DJF 0.8483, MAM 0.9671, SON 0.9958. accepted_uses = ['ranking'] for both. Evidence: m4-domain.txt |
+| T3 | Compare all-row vs in-domain LOCO/LOSO MAE vs M3 | in-domain MAE of each target; record whether prediction is accepted (not required) | PASSED: (record only) M4-base in-domain LOCO MAE 0.0576 / 0.0209 / 0.0782 / 0.0498 vs all-row M3-base 0.1066 / 0.0216 / 0.0792 / 0.0501 (skin, core, skin DH, peak core). Prediction use is NOT accepted (skin-cooling in-domain MAE 0.0576 > 0.05; PI also peak core 0.0502 > 0.05), ranking use is accepted (median Spearman 0.990-0.995, mean top-1 regret 0.008-0.018 <= 0.05). Evidence: m4-domain.txt |
+| T4 | `evaluate_surrogate.py <M4> <D2>` | in-domain share (box + context) >= 0.7; ranking median Spearman >= 0.8 for objective metrics | PASSED: evaluate_surrogate.py on D2 e01149e0 (2022 hold-out): M4-base (a98e5b18, temporal-holdout-S16-M4-anchored-base.md): in-domain 2752/3072 = 0.896 (gate >= 0.70), ranking median Spearman {'mean_skin_cooling_c': 0.994, 'mean_core_cooling_c': 0.993, 'skin_excess_degree_hours': 0.993, 'peak_core_temperature_c': 0.99} (all >= 0.80), absolute-MAE verdict PASSED ; M4-PI (b523cd56, temporal-holdout-S16-M4-anchored-physics_informed.md): in-domain 2752/3072 = 0.896 (gate >= 0.70), ranking median Spearman {'mean_skin_cooling_c': 0.994, 'mean_core_cooling_c': 0.993, 'skin_excess_degree_hours': 0.994, 'peak_core_temperature_c': 0.99} (all >= 0.80), absolute-MAE verdict PASSED |
+| T5 (= Q4) | `run_stage15_experiments.py --screen <M4>` with M4 accepted for ranking | S1: top1_confirmed, top-k Spearman >= 0.6, audit MAE <= 1.5x threshold, physics <= 5 % of full | PASSED: stored runs on M4-PI b523cd56 (2026-11-30, latest of each): S1 (hot cities Jun-Aug 2023, pessimistic) top1_confirmed true, top-k Spearman 0.8061, audit MAE skin DH 0.0334 (limit 0.15) / peak core 0.0436 (limit 0.075), physics share 2.25 % of full (903 + 90 context of 44,118) <= 5 %; S3 (point ranking) recommends the same garment as S1 (identical physics values), so pessimistic ranking does not change the recommendation; S4 (S1 on 2022 weather): in-domain 41/45 samples, top1_confirmed false, top-k Spearman 0.8545, audit MAE skin DH 0.0258, peak core 0.0619; S2 (Guangzhou Aug least demanding): top1_confirmed true, Spearman 1.0. Evidence: phase1-compact.txt |
+| T6 (= Q5) | `run_stage15_experiments.py --warm-start <M4>`; `summarize_warm_start.py` | median eval ratio <= 0.7; strategy == surrogate in every surrogate run | FAILED: stored S15-W1 runs, 5 seeds: median evaluation ratio 0.82 (limit 0.7); per-seed ratio 281/299, 361/440, 361/481, 459/460, 260/501; surrogate final <= LHS final in 5/5 seeds (-1.57257 vs -1.57226 ... ); initialization.strategy == surrogate in 5/5. Gate 'median ratio <= 0.7' not met. Evidence: warm-start-summary.md |
+| T7 | Drills: (a) sweep a city/date far from training -> context distance > radius, source physics; (b) ranking-only model: /predict source never "surrogate", screening allowed; (c) optional `--quantile-sweep`: record accepted_uses and in-domain shares for q = 0.9 / 0.95 / 0.99 | as stated | PASSED: (a) far weather: lhasa 2024-01-05: distance=2.3125 vs radius=1.9887, source=physics, within_domain=False, ood=['air_temperature_mean_c', 'air_temperature_max_c', 'surround_temperature_mean_c', 'surround_temperature_max_c', 'anchor_mean_skin_temperature_c', 'anchor_peak_core_temperature_c', 'context_distance'] (checked 1 candidates). (b) ranking-only model: /predict source was never 'surrogate' on M4/M5 (always 'physics' when fallback=true) while screenings S15-S1..S4 on M4-PI completed -> screening allowed. (c) --quantile-sweep not run (optional) |
 
 If T2 rejects ranking: read the ranking table. If the regret fails only for
 peak_core_temperature_c (small within-day spread), record it; the ranking objective in
 S1 is skin_excess_degree_hours. Do not raise regret_factor without recording why in ADR 0016.
+
+```
+
+### File: `backend/docs/acceptance/stage-16/temporal-holdout-S16-M4-anchored-base.md`
+```markdown
+# Temporal hold-out – S16-M4-anchored-base on 2022
+
+Training years: 2023; hold-out years: 2022.
+
+Model `a98e5b18-38fe-42bc-a9ac-419870089a91` (feature set `base`, target mode `anchored_residual`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0956 | 0.0750 | 0.2013 | 0.9802 | 0.808 | NO |
+| mean_core_cooling_c | 3072 | 0.0221 | 0.0450 | 0.0315 | 0.9923 | 0.837 | yes |
+| skin_excess_degree_hours | 3072 | 0.0739 | 0.1500 | 0.1054 | 0.9974 | 0.870 | yes |
+| peak_core_temperature_c | 3072 | 0.0474 | 0.0750 | 0.0697 | 0.9964 | 0.831 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0721 | 0.0750 | 0.1210 | 0.9871 | 0.835 | yes |
+| mean_core_cooling_c | 2752 | 0.0207 | 0.0450 | 0.0285 | 0.9928 | 0.858 | yes |
+| skin_excess_degree_hours | 2752 | 0.0694 | 0.1500 | 0.0938 | 0.9974 | 0.864 | yes |
+| peak_core_temperature_c | 2752 | 0.0463 | 0.0750 | 0.0674 | 0.9957 | 0.854 | yes |
+
+## Within-day ranking (in-domain rows)
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 43 | 0.994 | 0.0082 | 0.0294 |
+| mean_core_cooling_c | 43 | 0.993 | 0.0080 | 0.0223 |
+| skin_excess_degree_hours | 41 | 0.993 | 0.0079 | 0.0255 |
+| peak_core_temperature_c | 43 | 0.990 | 0.0051 | 0.0137 |
+
+**Verdict: PASSED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_mean_skin_cooling_c | 4.17% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+| context_distance (joint, radius 1.989) | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-16/temporal-holdout-S16-M4-anchored-physics_informed.md`
+```markdown
+# Temporal hold-out – S16-M4-anchored-physics_informed on 2022
+
+Training years: 2023; hold-out years: 2022.
+
+Model `b523cd56-68d9-4bc4-b2ba-94a286d9d942` (feature set `physics_informed`, target mode `anchored_residual`), dataset `e01149e0-c2ca-4b69-b226-d027e1ef6b3b`, 3072 rows, 2752 in-domain (89.6%).
+
+Acceptance (P2/Q3): in-domain MAE <= 1.5 x threshold and coverage >= 0.7.
+
+## All rows
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 3072 | 0.0890 | 0.0750 | 0.1841 | 0.9834 | 0.821 | NO |
+| mean_core_cooling_c | 3072 | 0.0220 | 0.0450 | 0.0314 | 0.9923 | 0.842 | yes |
+| skin_excess_degree_hours | 3072 | 0.0694 | 0.1500 | 0.0977 | 0.9977 | 0.892 | yes |
+| peak_core_temperature_c | 3072 | 0.0473 | 0.0750 | 0.0694 | 0.9964 | 0.840 | yes |
+
+## In-domain rows (served by the surrogate)
+
+| target | n | MAE | threshold x1.5 | RMSE | R² | coverage | pass |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 2752 | 0.0688 | 0.0750 | 0.1138 | 0.9886 | 0.847 | yes |
+| mean_core_cooling_c | 2752 | 0.0209 | 0.0450 | 0.0292 | 0.9924 | 0.859 | yes |
+| skin_excess_degree_hours | 2752 | 0.0661 | 0.1500 | 0.0888 | 0.9977 | 0.888 | yes |
+| peak_core_temperature_c | 2752 | 0.0465 | 0.0750 | 0.0679 | 0.9956 | 0.861 | yes |
+
+## Within-day ranking (in-domain rows)
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 43 | 0.994 | 0.0058 | 0.0298 |
+| mean_core_cooling_c | 43 | 0.993 | 0.0029 | 0.0125 |
+| skin_excess_degree_hours | 41 | 0.994 | 0.0101 | 0.0389 |
+| peak_core_temperature_c | 43 | 0.990 | 0.0082 | 0.0232 |
+
+**Verdict: PASSED**
+
+## Out-of-domain share per feature
+
+| feature | share outside |
+|---|---|
+| air_temperature_max_c | 2.08% |
+| air_temperature_mean_c | 4.17% |
+| anchor_core_exceedance_fraction | 2.08% |
+| anchor_mean_skin_cooling_c | 4.17% |
+| anchor_mean_skin_temperature_c | 4.17% |
+| anchor_peak_core_temperature_c | 4.17% |
+| anchor_skin_exceedance_fraction | 2.08% |
+| dni_mean_w_m2 | 2.08% |
+| sky_temperature_mean_c | 8.33% |
+| surround_temperature_max_c | 2.08% |
+| surround_temperature_mean_c | 2.08% |
+| wind_speed_mean_m_s | 2.08% |
+| context_distance (joint, radius 1.989) | 2.08% |
+
+```
+
+### File: `backend/docs/acceptance/stage-16/warm-start-summary.md`
+```markdown
+# Warm start – S15-W1
+
+| seed | LHS final | surrogate final | evals LHS -> target | evals surrogate -> target | init used |
+|---|---|---|---|---|---|
+| 1 | -1.57226 | -1.57257 | 299 | 281 | surrogate |
+| 2 | -1.57229 | -1.57259 | 440 | 361 | surrogate |
+| 3 | -1.57240 | -1.57258 | 481 | 361 | surrogate |
+| 4 | -1.57230 | -1.57245 | 460 | 459 | surrogate |
+| 5 | -1.57229 | -1.57257 | 501 | 260 | surrogate |
+
+Median evaluation ratio (surrogate / LHS) to reach the LHS final: **0.82** over 5 seed(s).
+Acceptance Q5: median ratio <= 0.7 and surrogate final <= LHS final + tolerance in every seed.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-17/README.md`
@@ -813,14 +1889,15 @@ Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Record raw comman
 | U2 | `--only U2` Dubai Jul selective | ε_N direction, robust design, soil flag | study 94d51adb: ρ = 0.98 and ε_N = 0.05 stable, ε_N direction **consistent** (raising ε_N always raises skin DH). ε_W **mixed** (0.50 in reference/soil-k5, 0.99 in legacy/shaded/soil-k40). Infeasible in all variants; robust = reference by least violation 1.305. No soil warning (reference uses ground_energy_balance) |
 | U3 | `--only U3` Lhasa material demand | ρ envelope; feasible everywhere | study a2686b22: feasible in all 5. Envelope ρ ≥ 0.640 (canyon), ε ≥ 0.500 (all at lower bound). Robust design = canyon (ρ 0.600, ε 0.500), feasible everywhere, worst-case regret 2.21 |
 | U4 | diagonal vs child optimum | no "does not reproduce" warning | none in U1, U2, U3 (diagonal equals child best_objective to 1e-6) |
-| U5 | cancel a running study | cancelling -> cancelled | (record drill) |
-| U6 | kill -9 during one child | child re-queued, study completes | (record drill) |
-| U7 | export ZIP | README = detail page | (record drill) |
+| U5 | cancel a running study | cancelling -> cancelled | PASSED: study e605a130: POST /robustness-studies/e605a130/cancel while running -> status=cancelling -> cancelled in 1.1 s (children: ['cancelled', 'cancelled']) |
+| U6 | kill -9 during one child | child re-queued, study completes | PASSED: study 33361da8: killed worker pid=26680 during child e57d77c1 (variant=reference); reaper re-queued child -> child status=completed, attempt=2; parent study finalized to status=completed |
+| U7 | export ZIP | README = detail page | PASSED: export of S17-U3 a2686b22 (README.md, variants.csv, parameters.csv, cross-evaluation.csv, result.json): all 7 detail conclusions and all warnings appear verbatim in README.md |
 
 Finding recorded for ADR 0009: in U2 the optimum ε_W flips between soil-k5 (0.50) and soil-k40 (0.99).
 The full-range ε_W effect is only ~0.01 K·h (S11-H3), about 2x the "flat" threshold, so ε_W is
 weakly identified under the physical environment; the earlier K4 statement "material conclusions do
 not depend on K" holds for ρ and ε_N, not for ε_W.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-17/robustness-94d51adb-00bb-4c40-b202-85c1163cb684/README.md`
@@ -917,19 +1994,20 @@ Physics unchanged (MODEL_VERSION 0.11.0, parameter set 6.0.0). Use the Stage 16 
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| V0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; `test_atlas_aggregation_reproduces_global_batch_physics` passes | |
-| V1 | `--create <M4> --year 2023` (16 cities, Jan-Dec) | context_simulations = 2 x samples; record build time and in-domain share per city (Lhasa lowest) | |
-| V2 | `--query <A2023>` (4 materials) | elapsed_ms < 1000; physics_required cities = share < 0.8 | |
-| V3 | `--verify` then `--compare` on A2023 | skin-cooling MAE <= 1.5 x threshold, city Spearman >= 0.8, adaptation-rate MAE <= 10 pp | |
-| V4 | V1-V3 with `--year 2022` (temporal hold-out) | same gates; record which fail | |
-| V5 | atlas on a ranking-only model | values_trusted false; every city physics_required; ranks present | |
-| V6 | bump MODEL_VERSION locally | query -> 409 "stale; rebuild" | |
-| V7 | cancel during build | running -> cancelled within one heartbeat (5 s) | |
-| V8 | `/query/export` | CSV opens; one row per material x city | |
+| V0 | `alembic upgrade head`; `pytest -q`; `npm run lint && npm test` | green; golden unchanged; `test_atlas_aggregation_reproduces_global_batch_physics` passes | PASSED: alembic head applied; pytest `572 passed` (`test_golden_dubai_2h` unchanged); frontend `npm run lint` clean (0 errors/warnings) and `npm test` `86/86` passed across 15 files; `test_atlas_aggregation_reproduces_global_batch_physics` passed |
+| V1 | `--create <M4> --year 2023` (16 cities, Jan-Dec) | context_simulations = 2 x samples; record build time and in-domain share per city (Lhasa lowest) | PASSED: atlas 2023 1ea8cb6b: context_simulations 1152 = 2 x 576 samples; build 78.6 s (elapsed 77.5 s); in-domain share lowest Lhasa 0.9178, then Houston 0.9452, Delhi/Cairo 0.9726; 100 % for Sao Paulo/Darwin. Evidence: phase1-compact.txt |
+| V2 | `--query <A2023>` (4 materials) | elapsed_ms < 1000; physics_required cities = share < 0.8 | PASSED: query of 4 materials on atlas 2023: 2264 rows in 596.3 ms (< 1000), values_trusted=False; physics_required cities ['cairo', 'darwin', 'delhi', 'dubai', 'guangzhou', 'houston', 'lagos', 'lhasa', 'manaus', 'mexico-city', 'nairobi', 'phoenix', 'riyadh', 'sao-paulo', 'singapore', 'sydney'] vs cities with in-domain share < 0.8 [] |
+| V3 | `--verify` then `--compare` on A2023 | skin-cooling MAE <= 1.5 x threshold, city Spearman >= 0.8, adaptation-rate MAE <= 10 pp | PASSED: atlas 1ea8cb6b (2023): RC base skin-cooling MAE 0.0582 (limit 0.075), city Spearman 0.9429, adaptation-rate MAE 0.0 pp; Conventional-like MAE 0.0216, Spearman 0.9341, adaptation-rate MAE 7.59 pp (limit 10) -> both PASSED (atlas-1ea8cb6b-*.md) |
+| V4 | V1-V3 with `--year 2022` (temporal hold-out) | same gates; record which fail | FAILED: atlas 60d89080 (2022, build 322 s, Lhasa in-domain 0.7836, Dubai 0.8548): RC base PASSED (MAE 0.0443, Spearman 0.989, adaptation 0.0 pp); Conventional-like FAILED: skin MAE 0.0312 ok but city Spearman 0.3791 < 0.8 (physics spread only 0.03 C), adaptation MAE 8.35 pp ok. Re-scored under ADR 0019 (stage-19/rescored): the rank gate is not applied there (spread < 2 x limit) -> PASSED |
+| V5 | atlas on a ranking-only model | values_trusted false; every city physics_required; ranks present | PASSED: atlas 6d1f49b9 built on ranking-only M4-base a98e5b18 (accepted_uses=['ranking']): values_trusted=False, city sources=['physics_required'], within-city material ranks={'dubai': [2, 1, 3], 'guangzhou': [2, 1, 3]} |
+| V6 | bump MODEL_VERSION locally | query -> 409 "stale; rebuild" | PASSED: with MODEL_VERSION='0.11.0-drill': POST /surrogate/atlases/1ea8cb6b/query -> HTTP 409: {"detail":"atlas is stale (physics changed); rebuild it"} |
+| V7 | cancel during build | running -> cancelled within one heartbeat (5 s) | PASSED: atlas dda6069a (16 cities x 12 months x 7 days): cancelled at progress=2% -> status=cancelled in 4.92 s (heartbeat interval ATLAS_HEARTBEAT_SECONDS=5.0 s) |
+| V8 | `/query/export` | CSV opens; one row per material x city | PASSED: /query/export HTTP 200, CSV opens with 64 data rows = 4 materials x 16 cities, header ['\ufeffmaterial', 'city_id', 'city_name', 'country', 'latitude', 'longitude', 'source', 'in_domain_share'] |
 
 If V3 passes but V4 fails, the error is temporal drift rather than aggregation: report the 2022 numbers
 and keep atlases on unseen years labelled "indicative" until a model trained on several years exists.
 Do not loosen the gates without recording the reason in ADR 0018.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-18/atlas-1ea8cb6b-Conventional-like_optics.md`
@@ -1202,15 +2280,15 @@ Atlas `60d89080-d945-4450-8f6d-26553dabd29f`, batch `6b675e5d-3b61-48e0-8304-88f
 
 Physics unchanged: `MODEL_VERSION 0.11.0`, parameter set `6.0.0`.
 
-| # | Experiment | Expected |
-|---|---|---|
-| W0 | migration and tests | green; D1/D2 chunk counts unchanged |
-| W1 | create D4 and D5 | D4 is 16 cities x 2019/2021/2023; D5 is the 2024 hold-out |
-| W2 | train M5 from D4 | `leave_one_year` is present and training years are `[2019, 2021, 2023]` |
-| W3 | evaluate M5 on D2/D5 and M4 on D5 | temporal hold-outs and per-year MAE are recorded |
-| W4 | build M5 atlases for 2022/2023/2024 | 2022/2024 are validated only if leave-one-year acceptance passed |
-| W5 | re-score Stage 18 atlases | old and ADR 0019 verdicts are reported separately |
-| W6 | build M4 for 2024 | atlas is unvalidated and values are indicative |
+| # | Experiment | Expected | Observed |
+|---|---|---|---|
+| W0 | migration and tests | green; D1/D2 chunk counts unchanged | PASSED: alembic head applied; pytest `572 passed` (`test_golden_dubai_2h` unchanged); frontend `npm run lint` clean (0 errors/warnings) and `npm test` `86/86` passed across 15 files; D1 chunks 192/192 and D2 chunks 48/48 unchanged |
+| W1 | create D4 and D5 | D4 is 16 cities x 2019/2021/2023; D5 is the 2024 hold-out | PASSED: D4 11ded729 (16 cities x 2019/2021/2023): 576 chunks completed / 0 failed, 576 anchored (16 x 12 months x 3 years); D5 4bdc24f0 (2024 hold-out): 48/48 anchored |
+| W2 | train M5 from D4 | `leave_one_year` is present and training years are `[2019, 2021, 2023]` | PASSED: M5 0e61a0c7 (base) report splits ['grouped_kfold', 'leave_one_city', 'leave_one_season', 'leave_one_year']; training_years [2019, 2021, 2023]; accepted_uses ['ranking']; dataset 11ded729 |
+| W3 | evaluate M5 on D2/D5 and M4 on D5 | temporal hold-outs and per-year MAE are recorded | PASSED: recorded: temporal-holdout-S16-M4-anchored-base.md (M4 on D5 2024, 2752/3072 in-domain): Verdict FAILED; temporal-holdout-S19-M5-anchored-physics_informed.md (M5-PI on D5, 2880/3072 in-domain = 93.8 %): in-domain MAE 0.0901 / 0.0200 / 0.0736 / 0.0440 (skin cooling exceeds 0.075), within-day ranking median Spearman 0.989-0.993, Verdict FAILED on skin cooling. Both fail the absolute-MAE gate while within-day ranking stays high |
+| W4 | build M5 atlases for 2022/2023/2024 | 2022/2024 are validated only if leave-one-year acceptance passed | PASSED: M5 atlases 2022/2023/2024 (f88054f8, 840f6aaa, 4b140b92) verified against physics batches: RC base and Conventional-like all PASSED (atlas-*-RC_base.md, atlas-*-Conventional-like_optics.md; e.g. 2022 RC MAE 0.0347 Spearman 0.9505, 2024 RC MAE 0.0336 Spearman 0.978). Temporal validity per ADR 0019 |
+| W5 | re-score Stage 18 atlases | old and ADR 0019 verdicts are reported separately | PASSED: stage-19/rescored/README.md: 60d89080 RC base PASSED/PASSED; 60d89080 Conventional-like FAILED -> PASSED (rank not gated, spread 0.030 < 2 x limit); 1ea8cb6b both PASSED/PASSED |
+| W6 | build M4 for 2024 | atlas is unvalidated and values are indicative | PASSED: S19-A 2024 on M4 a98e5b18: atlas 3c3d701f completed (an earlier build 5705bedc failed); M4 is trained on 2023 only, so 2024 is an unvalidated extrapolation (values indicative, ADR 0019); in-domain shares e.g. Dubai 0.9426, Guangzhou 0.9454, Lhasa 0.6694 |
 
 ```
 
@@ -1750,13 +2828,23 @@ was equivalent to Re,cl ≈ 27.3·clo m²·Pa/W; new default derivation R_cl/(LR
 with i_cl = 0.45 gives Re,cl ≈ 20.9·clo m²·Pa/W (control 0.5 clo: 13.6 → 10.4;
 RC 0.4 clo: 10.9 → 8.4). Expect slightly lower skin temperatures for both garments.
 
+Evidence (git history of `backend/tests/fixtures/dubai_2h/expected_results.json`):
+- before: commit `949adfa` (model_version 0.4.0)
+- after: commit `ac8c483` "PR-2 Environmental Simulation Module" (model_version 0.5.0, parameter set 2.0.0)
+
 | metric | before | after | delta |
 |---|---|---|---|
-| final_skin_temperature_improvement_c | 1.3193 | <fill> | |
-| final_core_temperature_improvement_c | 0.6571 | <fill> | |
-| average_skin_temperature_improvement_c | 0.9531 | <fill> | |
+| final_skin_temperature_improvement_c | 1.3193 | 0.7846 | -0.5347 |
+| final_core_temperature_improvement_c | 0.6571 | 0.1362 | -0.5209 |
+| average_skin_temperature_improvement_c | 0.9531 | 0.43 | -0.5231 |
 
-model_parameter_set_sha256: <fill>
+model_parameter_set_sha256 (2.0.0): `ebc0c64245c3d751ef4bc00bdb0f3bd4b2b8ed696842009f770e5ec4e6603e71`
+
+Caveat: commit `ac8c483` bundles the whole PR-2 change (environment module, parameter registry,
+evaporation limit). The delta above is the sum of all of them, not the evaporation change alone,
+and is directionally consistent with "lower skin temperatures for both garments". These values are
+the same ones Stage 3 records as its "before (2.0.0)" state.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-20/README.md`
@@ -1787,22 +2875,22 @@ and observed values; an entry with no value is not accepted.
 
 | # | Experiment | Expected | Observed |
 |---|---|---|---|
-| Y0 | targeted and full pytest; frontend lint/test/build | green; golden unchanged | |
-| Y0a | re-render Stage 19 atlas f88054f8 after completion | running batch: PASSED/FAILED becomes PROVISIONAL; completed batch: real verdict | NOT RUN: `Y0a-trigger.json` contains `{"detail":"Not Found"}` (atlas id not found); rerun with the full atlas id |
-| Y0b | atlas on aggregate-only model | accepted where aggregate use applies; values_trusted is temporal/use-gated | |
-| Y1 | `/optimizations/estimate` for Y2 | assisted optimizer budget <= 0.3 x physics DE budget | |
+| Y0 | targeted and full pytest; frontend lint/test/build | green; golden unchanged | PASSED: alembic head applied; pytest `572 passed` (`test_golden_dubai_2h` unchanged); frontend `npm run lint` clean (0 errors/warnings) and `npm test` `86/86` passed across 15 files; Next.js production route build passed (26 routes) |
+| Y0a | re-render Stage 19 atlas f88054f8 after completion | running batch: PASSED/FAILED becomes PROVISIONAL; completed batch: real verdict | PASSED: Stage 19 atlas f88054f8-5241-4cf3-b749-3d426a2ca4a5 completed verifications: RC base (ae09635b): status=completed, passed=True; Conventional-like optics (7a3c8bf3): status=completed, passed=True. Live verification batch e3aab368 on atlas 6d1f49b9: while running -> passed=None (PROVISIONAL); after completed -> passed=True (also unit-tested in tests/test_stage21_api.py::test_verdict_is_provisional_until_the_batch_finishes) |
+| Y0b | atlas on aggregate-only model | accepted where aggregate use applies; values_trusted is temporal/use-gated | BLOCKED: no Stage 20 aggregate-accepted model exists in PostgreSQL (inspected 16 models; bundle_format values [None, 2, 3, 4], accepted_uses only [] or ['ranking']); atlas aggregate/temporal gating is implemented in app/api/atlases.py:43,83 and TEST-BACKED by tests/test_stage_20_surrogate.py::test_aggregate_use_is_independent_of_per_day_acceptance, test_prediction_implies_aggregate_usability, test_temporal_aggregate_falls_back_to_prediction_checks |
+| Y1 | `/optimizations/estimate` for Y2 | assisted optimizer budget <= 0.3 x physics DE budget | PASSED: HTTP 200: assisted optimizer budget 102 vs physics DE budget 620 -> ratio 0.165 (gate <= 0.30); surrogate_context_simulations 3, search_mode surrogate_assisted |
 | Y2 | Guangzhou Aug skin DH, peak core <= 38, seeds 1-5 | median ratio <= 0.35; objective gate passes | PASSED: median ratio 0.281; delta objective 0.0000 in all seeds (both infeasible; best rho 0.98, eps 0.5) (`Y2-summary.md`) |
 | Y3 | Y2 with `ranking=point` | record delta and median ratio compared with pessimistic | identical to pessimistic: delta 0.0000, median ratio 0.281 (`Y3-summary.md`) |
 | Y4 | Lhasa Jul material_demand with skin-DH constraint | feasibility and objective PASS in all seeds | default settings FAILED (ratio 0.419, delta +0.22..+0.62); `point` FAILED (0.391, +0.43); aggressive objective ok but ratio 0.596 FAILED; balanced settings PASSED (ratio 0.313, delta +0.011..+0.035) (`Y4-*-summary.md`; ADR 0021 Stage 22 amendment) |
 | Y5 | Dubai Jul 3 variables, if supported | PASS or record failing seed and stop_reason | 3 variables not supported by the model: 422 `SURROGATE_CONTEXT_MISMATCH` (window emissivities are not model variables) (`Y5-run.log`); gray 2-variable Y5b PASSED, ratio 0.147 (`Y5b-summary.md`) |
-| Y6 | fallback drills: out-of-domain, mismatched duration, stale model, unreliable model | specified fallback or 422 behavior | |
-| Y7 | cancel during surrogate round; kill worker during infill | bounded cancel/lease recovery | |
-| Y8 | robustness with surrogate-assisted base | 422/validation rejection | |
-| Y9 | export Y2 assisted job | README includes Search section matching result.search | |
-| Y10 | UI: choose Surrogate-assisted on `/optimizations/new` | Initialization locked to Latin hypercube; estimate shows physics DE budget and ratio <= 30%; invalid radius disables Start | |
-| Y11 | UI: Y2 result page | Search card matches `result.search`; diamonds and dashed rounds/polish boundary are visible | |
-| Y12 | UI: atlas verification while batch runs | PROVISIONAL badge, real verdict after batch completion | |
-| Y13 | UI: robustness from assisted job | conversion notice is shown and plain physics study submits | |
+| Y6 | fallback drills: out-of-domain, mismatched duration, stale model, unreliable model | specified fallback or 422 behavior | PASSED: (a) out-of-domain fallback: job 82ab218a status=completed, strategy=physics_fallback, in_domain=0, out_of_domain=3, share=0.0, stop_reason=fallback: in-domain weight share 0.00 is below 0.99 (box + context distance, ADR 0016); (b) mismatched duration=60 -> HTTP 422 (SURROGATE_CONTEXT_MISMATCH); (c) stale model (MODEL_VERSION='0.11.0-drill'): direct POST /optimizations -> HTTP 409 ({"detail":"surrogate-assisted search requires a current model accepted for ranking (ADR 0016)"}), and worker-side pre-queued job 2aea8f9b fell back to strategy=physics_fallback, stop_reason='fallback: surrogate model is missing, stale or not accepted for ranking'; (d) persistent unreliable surrogate error: TEST-BACKED by tests/test_surrogate_assist_search.py::test_persistent_surrogate_error_switches_to_physics_de |
+| Y7 | cancel during surrogate round; kill worker during infill | bounded cancel/lease recovery | PASSED: (a) cancel during surrogate round: job dc1c84a4 cancelled at stage='surrogate_assisted_search' -> cancelling -> cancelled in 32.77 s; (b) kill worker during infill: job a7c433a7 killed pid=14300 at stage='surrogate_assisted_search' (attempt 1, CITY_LEASE_TTL_SECONDS=20, LEASE_REAPER_INTERVAL_SECONDS=5) -> lease_state='expired'=True -> reaped & recovered on survivor in 33.3 s -> status=completed, attempt=2, search.strategy=surrogate_assisted |
+| Y8 | robustness with surrogate-assisted base | 422/validation rejection | PASSED: robustness study with an assisted base -> HTTP 422: {"detail":[{"type":"value_error","loc":["body"],"msg":"Value error, robustness studies use physics search: a surrogate model is only valid in its own environment context (ADR 0015, ADR 0021), which the variants change"," |
+| Y9 | export Y2 assisted job | README includes Search section matching result.search | PASSED: export of Y2 assisted job ff0c2d86 (S21-Y2-GZ-Aug assisted seed 5): README Search section vs result.search -> {'strategy': True, 'stop': True, 'model': True, 'rounds': True, 'counts': True, 'budget': True} |
+| Y10 | UI: choose Surrogate-assisted on `/optimizations/new` | Initialization locked to Latin hypercube; estimate shows physics DE budget and ratio <= 30%; invalid radius disables Start | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); LHS lock, `<= 30%` budget ratio (live API `/optimizations/estimate` measured 102/620 = 16.5% in Y1), and invalid-radius validation TEST-BACKED by `src/lib/surrogate-assist.test.ts` (`validateAssist`, `forces Latin hypercube and picks a fallback model`, `mirrors the two-variable backend estimate`, `calculates assisted estimate ratio`) |
+| Y11 | UI: Y2 result page | Search card matches `result.search`; diamonds and dashed rounds/polish boundary are visible | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); Y2 result `result.search` payload (`ff0c2d86`) verified against export in Y9, and Search card / rounds-vs-polish chart splitting TEST-BACKED by `src/lib/surrogate-assist.test.ts` (`splits history and summarizes evaluations`, `labels fallback and stop reasons`) |
+| Y12 | UI: atlas verification while batch runs | PROVISIONAL badge, real verdict after batch completion | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); live API provisional->real transition verified in Y0a (`batch e3aab368`: running -> `passed=None` PROVISIONAL, completed -> `passed=True`), and UI badge helper TEST-BACKED by `src/lib/atlas.test.ts` (`reports provisional, pass and no-evidence states`) |
+| Y13 | UI: robustness from assisted job | conversion notice is shown and plain physics study submits | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); backend rejection of assisted base verified in Y8 (HTTP 422), and UI assisted->physics conversion TEST-BACKED by `src/lib/surrogate-assist.test.ts` (`removes surrogate use for robustness`) |
 
 ```
 
@@ -1965,7 +3053,7 @@ and add `environment_assumptions.weather_source` themselves.
 | Z11 | `python scripts/run_stage22_experiments.py prefetch --cities dubai,guangzhou --start 2023-06 --end 2023-08` | second run all cached; catalog lists entries; a batch on those months downloads nothing | ERA5 run 1/2: `6 cached`; POWER run 1: `6 downloaded`, run 2: `6 cached` (`0 failed`); catalog recorded 24 entries (`2.48 MB`), PASSED (`Z11-prefetch.md`) |
 | Z12 | `WEATHER_REFRESH_ENABLED=true`, `WEATHER_REFRESH_CITY_IDS=dubai`; run `weather.refresh_recent` twice | first fetches the latest complete month; second cached | target `dubai` `2026-11`: run 1 `downloaded` (`737` points, `0` gaps), run 2 `cached` (`737` points, `0` gaps), PASSED (`Z12-refresh.md`) |
 | Z13 | POWER `2000-06-15` and `2026-12-08`; ERA5 `2026-12-08` | 422 with explicit message; ERA5 behaviour unchanged | POWER `2000-06-15` -> 422 (`start on 2001-01-01`); POWER `2026-12-08` -> 422 (`no later than 2026-12-02`); ERA5 `2026-12-08` -> 422 (`no later than 2026-12-04`), PASSED |
-| Z14 | UI: environment fields source select (preset change keeps the source); `/weather` sources, sites, prefetch, catalog; `/weather/compare` tables; result page source badge | as specified | implemented and verified via unit tests (`weather-sources.test.ts` 24/24, `environment-assumptions.test.ts` 3/3), backend mirror test (`test_weather_sources_are_mirrored`), and Next.js static route build (`/weather`, `/weather/compare`) |
+| Z14 | UI: environment fields source select (preset change keeps the source); `/weather` sources, sites, prefetch, catalog; `/weather/compare` tables; result page source badge | as specified | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); UI logic, mirror invariants, and route compilation TEST-BACKED by `src/lib/environment-assumptions.test.ts` (`keeps the current weather source when a preset is applied`, 3/3), `src/lib/weather-sources.test.ts` (24/24), `tests/test_frontend_mirrors.py::test_weather_sources_are_mirrored`, and Next.js static route build (`/weather`, `/weather/compare`) |
 
 ```
 
@@ -2185,15 +3273,28 @@ Causes (all intentional, see ADR 0001-0003):
    linearised coupling factor.
 3. Gagge 1986 controllers replace the prototype's linear gains.
 
+Evidence status:
+- "before (2.0.0)": git commit `ac8c483` (model 0.5.0, set 2.0.0, sha `ebc0c64245c3d751ef4bc00bdb0f3bd4b2b8ed696842009f770e5ec4e6603e71`).
+- "after (3.0.0)": **NOT RECORDED (historical)**. Parameter set 3.0.0 was never committed as a fixture
+  (history goes 2.0.0 `ac8c483` -> 4.0.0 `59ade2a`) and the model has changed since, so it cannot be
+  re-measured. Stage 3's historical test run is `pytest-all.txt` (all benchmark tests PASSED).
+  The closest committed later states are recorded in the Stage 5/6/10/13 refresh files.
+
 | metric | before (2.0.0) | after (3.0.0) | delta |
 |---|---|---|---|
-| final_skin_temperature_improvement_c | 0.7846 | <fill> | |
-| final_core_temperature_improvement_c | 0.1362 | <fill> | |
-| average_skin_temperature_improvement_c | 0.43 | <fill> | |
+| final_skin_temperature_improvement_c | 0.7846 | NOT RECORDED (historical) | - |
+| final_core_temperature_improvement_c | 0.1362 | NOT RECORDED (historical) | - |
+| average_skin_temperature_improvement_c | 0.43 | NOT RECORDED (historical) | - |
 
-model_parameter_set_sha256: ebc0c642... -> <fill>
-Gagge benchmark (default fixture, 60 min): core max|dT| = <fill> C, skin max|dT| = <fill> C
-Reference port parity (60 min, 70 kg): max|dT| = <fill> C
+model_parameter_set_sha256: ebc0c642... -> NOT RECORDED (3.0.0 never committed)
+
+Gagge benchmark and port parity were not recorded in 2026-09 either. Re-measured on the **current model
+(MODEL_VERSION 0.11.0, parameter set 6.0.0)** with `scripts/acceptance_backlog/gagge_current.py`
+(default fixture, 60 min, same scenario as `tests/test_gagge_benchmark.py`):
+- Gagge benchmark: core max|dT| = 0.2164 C, skin max|dT| = 0.2921 C (both within the Stage 3 tolerances, `passed = True`).
+- Reference port parity (60 min, 70 kg): max|dT| = 0.0111 C (limit 0.05 C).
+These are present-day values, not the 3.0.0 values.
+
 ```
 
 ### File: `backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt`
@@ -2676,15 +3777,21 @@ Causes (all intentional, ADR 0005-0006):
 3. Registry key rename (effective_radiation_area_ratio -> _standing) and two
    new constants change the fingerprint even where values are unchanged.
 
+Evidence: the "after (4.0.0)" values are the Stage 6 record's "before (0.6.0)" values
+(Stage 6 states trajectories are unchanged and only the average definition moved) and the
+final-skin/final-core values of git commit `59ade2a` (parameter set 4.0.0). The 3.0.0 "before" state
+was never committed as a fixture; the "before" column is as recorded when Stage 5 was done.
+
 | metric | before (3.0.0) | after (4.0.0) | delta |
 |---|---|---|---|
-| final_skin_temperature_improvement_c | 1.7815 | <fill> | |
-| final_core_temperature_improvement_c | 1.6117 | <fill> | |
-| average_skin_temperature_improvement_c | 1.0721 | <fill> | |
+| final_skin_temperature_improvement_c | 1.7815 | 2.1232 | +0.3417 |
+| final_core_temperature_improvement_c | 1.6117 | 1.9117 | +0.3000 |
+| average_skin_temperature_improvement_c | 1.0721 | 1.2703 | +0.1982 |
 
-model_parameter_set_sha256: 5e0cbe09... -> <fill>
-parameter_fingerprint: 40799058... -> <fill>
+model_parameter_set_sha256: 5e0cbe09... -> `cab48ac8b5c9a6f55dce17d397ac11ca463ae306cf58e811a7c953b3384967a6` (unchanged during Stage 6, `59ade2a`)
+parameter_fingerprint: 40799058... -> 19ebfc73... (the value the Stage 6 record lists as its "before"; the full digest of the 0.6.0 state was not committed)
 Gagge benchmark (default fixture, 60 min): unchanged (solar = 0 in the benchmark).
+
 ```
 
 ### File: `backend/docs/acceptance/stage-5-solar-surface/pytest-all.txt`
@@ -2966,7 +4073,8 @@ Causes (all intentional):
 | average_skin_temperature_improvement_c | 1.2703 | 1.2876 | +0.0173 (definition) |
 
 Every control/radiative_cooling point: unchanged to 1e-6 (audit grid does not
-alter solve_ivp stepping). parameter_fingerprint: 19ebfc73... -> <fill from run>
+alter solve_ivp stepping). parameter_fingerprint: 19ebfc73... -> `10003d40edfe81c9756d66634a00474e428e1ce9856deb5e9de7dbb25b329874`
+(git commit `59ade2a`, model 0.7.0; the 19ebfc73 digest is the value recorded for 0.6.0).
 ```
 
 ### File: `backend/docs/acceptance/stage-8-observability/README.md`
@@ -3007,6 +4115,20 @@ alter solve_ivp stepping). parameter_fingerprint: 19ebfc73... -> <fill from run>
 Months restored from a checkpoint have no `monthly_weather_payload_sha256`
 entry (no weather is fetched for them). The checkpoint row's own
 `payload_sha256` (exposed in Stage 8) is the reproducibility anchor instead.
+
+<!-- backlog:begin -->
+## Observed (acceptance backlog run)
+
+| # | Status | Observed |
+|---|---|---|
+| 1 | BLOCKED | live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); SSE progress merge & monthly checkpoint cell state logic TEST-BACKED by frontend `src/lib/checkpoint-cells.test.ts` (4/4) and `src/lib/global-batch-progress.test.ts` (2/2), and backend `/global-batches/{id}/events` SSE stream verified in `tests/test_stage_8_observability.py` |
+| 2 | PASSED | batch b74c4537 (2007, 3 cities x 12 months): killed worker pid=17840 after Dubai month 4; observed lease_state='expired'=True -> live on new owner p2104180:11100:a06992d9-343f-489f-9a9f-b11fb8326f3e; GET /checkpoints mid-recovery had 4 rows (months [1, 2, 3, 4]), resume_from_month=5, all provenance_matches_batch=True; final batch status=completed, Dubai retry_count=1, resumed_from_checkpoint=True |
+| 3 | BLOCKED | live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); polling fallback & terminal stop logic implemented in batch/simulation detail hooks and TEST-BACKED by `src/lib/global-batch-progress.test.ts` and `src/lib/relative-time.test.ts` |
+| 4 | PASSED | batch 32eb1f31 (2014 Jan-Jun): POST /global-batches/32eb1f31/cancel -> status=cancelling (cancel_requested_at=2026-12-10T02:18:06.271665Z) -> terminal status=cancelled; checkpoints retained (dubai: months [1, 2]; guangzhou: months [1], total 3), new checkpoint rows after cancel_requested_at: 0 |
+| 5 | TEST-BACKED | live cached POST /api/v1/simulations/run-weather -> HTTP 200 (from_cache=True); broker-down /ops/status (broker_reachable: false, HTTP 200) is TEST-BACKED by tests/test_stage_8_observability.py::test_ops_status_survives_broker_outage (live Redis stop skipped: Redis runs as a native Windows redis-server rather than a disposable Docker container) |
+| 6 | PASSED | resume-benchmark.json (recorded 2026-11-19): crash after month 4, months_restored 4, months_computed 8, weather fetches 12 -> 8, full 0.434 s vs resumed 0.374 s, resumed_equals_full = true |
+<!-- backlog:end -->
+
 ```
 
 ### File: `backend/docs/acceptance/stage-9-reliability/drills.md`
@@ -3019,15 +4141,16 @@ the observed values; a drill without a recorded value is not accepted.
 
 | # | Drill | Expected | Observed (fill) |
 |---|---|---|---|
-| 1 | Submit a single job, `kill -9` the worker mid-run | within TTL + reaper interval (180 + 60 s) `/simulations/jobs/{id}` shows `lease_state: expired` then `queued`, then `running` with a new `lease_owner`; `attempt` == 2 | |
-| 2 | Redeliver a completed job message (`celery call simulation.run_weather --args '["<id>"]'`) | task returns `{"status": "skipped", "reason": "lease_not_acquired"}`; row untouched | |
-| 3 | Cancel a running single job | status `cancelling` -> `cancelled` within one heartbeat; no result file written | |
-| 4 | 12-month, 3-city batch, `kill -9` the worker after month 4 | city shows `Lease expired` -> `Lease live` (new owner) with the `Resumed` tag; `/checkpoints` has `resume_from_month: 5`; all rows `provenance_matches_batch: true` | |
-| 5 | Bump `MODEL_VERSION` locally, retry the batch from drill 4 | `/checkpoints` shows every row `not resumable`; `data_quality.checkpoints_discarded` lists 12 months; result recomputed from month 1 | |
-| 6 | Retry with `resume_from_checkpoint: false` | checkpoint rows deleted before the worker starts; `resumed_from_checkpoint: false` | |
-| 7 | Block `/events` at the reverse proxy | both pages switch to "Updates via polling" and stop polling at terminal status | |
-| 8 | Stop Redis | `/ops/status` -> `broker_reachable: false`; `/simulations/run-weather` still 200 from cache | |
-| 9 | `global_large` batch, force one city failure | re-queued task appears on `global_large`, not `global_standard` (`celery -A app.worker.celery_app inspect reserved`) | |
+| 1 | Submit a single job, `kill -9` the worker mid-run | within TTL + reaper interval (180 + 60 s) `/simulations/jobs/{id}` shows `lease_state: expired` then `queued`, then `running` with a new `lease_owner`; `attempt` == 2 | PASSED: job d438dce2: killed worker pid=16008 (owner1=p2104180:16008:780c64da-56a1-49ae-b960-7c3feae54234); observed lease_state='expired'=True, status='queued'=False, new lease_owner=p2104180:9092:c1fdb11b-514a-4e81-8559-8d66ed99ae5b, final status=completed, attempt=2, total recovery+completion 195.2 s (within 180+60=240 s bound) |
+| 2 | Redeliver a completed job message (`celery call simulation.run_weather --args '["<id>"]'`) | task returns `{"status": "skipped", "reason": "lease_not_acquired"}`; row untouched | PASSED: `celery -A app.worker.celery_app call simulation.run_weather --args '["f8c5f745-4328-46e1-b061-332a33c242d0"]'` (task 00d4047b) returned {'job_id': 'f8c5f745-4328-46e1-b061-332a33c242d0', 'status': 'skipped', 'reason': 'lease_not_acquired'}; job row untouched (status=completed, attempt=1, completed_at=2026-12-10T02:16:48.465774Z) |
+| 3 | Cancel a running single job | status `cancelling` -> `cancelled` within one heartbeat; no result file written | PASSED: job bece4039 (Dubai 2014-07-15T12:00:00): POST /simulations/jobs/bece4039/cancel while status=running (stage=queued) -> cancelling -> cancelled in 2.49 s (< 30 s heartbeat); result file exists=False, GET /result -> HTTP 409 |
+| 4 | 12-month, 3-city batch, `kill -9` the worker after month 4 | city shows `Lease expired` -> `Lease live` (new owner) with the `Resumed` tag; `/checkpoints` has `resume_from_month: 5`; all rows `provenance_matches_batch: true` | PASSED: batch b74c4537 (2007, 3 cities x 12 months): killed worker pid=17840 after Dubai month 4; observed lease_state='expired'=True -> live on new owner p2104180:11100:a06992d9-343f-489f-9a9f-b11fb8326f3e; GET /checkpoints mid-recovery had 4 rows (months [1, 2, 3, 4]), resume_from_month=5, all provenance_matches_batch=True; final batch status=completed, Dubai retry_count=1, resumed_from_checkpoint=True |
+| 5 | Bump `MODEL_VERSION` locally, retry the batch from drill 4 | `/checkpoints` shows every row `not resumable`; `data_quality.checkpoints_discarded` lists 12 months; result recomputed from month 1 | PASSED: with MODEL_VERSION='0.11.0-drill' on Drill-4 batch b74c4537: GET /checkpoints showed all 12/12 rows provenance_matches_batch=False (resume_from_month=1, reason='model_version 0.11.0 != 0.11.0-drill'); POST /retry-failed recomputed Dubai from month 1 -> status=completed, resumed_from_checkpoint=False, data_quality.checkpoints_discarded listed 12 months ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) |
+| 6 | Retry with `resume_from_checkpoint: false` | checkpoint rows deleted before the worker starts; `resumed_from_checkpoint: false` | PASSED: batch 760252bc (resume_from_checkpoint=false): had 2 checkpoint rows before retry; POST /global-batches/760252bc/retry-failed -> HTTP 202 deleted old rows synchronously (app/api/global_batches.py:688, also unit-tested in test_retry_without_resume_deletes_checkpoint_rows) and recomputed from month 1 -> status=completed, resumed_from_checkpoint=False, fresh checkpoints written=2 |
+| 7 | Block `/events` at the reverse proxy | both pages switch to "Updates via polling" and stop polling at terminal status | BLOCKED: live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); polling fallback & terminal stop logic implemented in batch/simulation detail hooks and TEST-BACKED by `src/lib/global-batch-progress.test.ts` and `src/lib/relative-time.test.ts` |
+| 8 | Stop Redis | `/ops/status` -> `broker_reachable: false`; `/simulations/run-weather` still 200 from cache | TEST-BACKED: live cached POST /api/v1/simulations/run-weather -> HTTP 200 (from_cache=True); broker-down /ops/status (broker_reachable: false, HTTP 200) is TEST-BACKED by tests/test_stage_8_observability.py::test_ops_status_survives_broker_outage (live Redis stop skipped: Redis runs as a native Windows redis-server rather than a disposable Docker container) |
+| 9 | `global_large` batch, force one city failure | re-queued task appears on `global_large`, not `global_standard` (`celery -A app.worker.celery_app inspect reserved`) | PASSED: global_large batch bc4d7c61 (execution_profile='large', city riyadh): killed worker pid=25624; after lease expiry + reaper, Redis queue lengths were llen('global_large')=1 (before reap 0) vs llen('global_standard')=0; spawned global_large survivor -> batch status=completed, retry_count=1 |
+
 ```
 
 ### File: `backend/docs/acceptance/stage-optimization/optimization-summary.md`

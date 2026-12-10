@@ -34,3 +34,16 @@
 Months restored from a checkpoint have no `monthly_weather_payload_sha256`
 entry (no weather is fetched for them). The checkpoint row's own
 `payload_sha256` (exposed in Stage 8) is the reproducibility anchor instead.
+
+<!-- backlog:begin -->
+## Observed (acceptance backlog run)
+
+| # | Status | Observed |
+|---|---|---|
+| 1 | BLOCKED | live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); SSE progress merge & monthly checkpoint cell state logic TEST-BACKED by frontend `src/lib/checkpoint-cells.test.ts` (4/4) and `src/lib/global-batch-progress.test.ts` (2/2), and backend `/global-batches/{id}/events` SSE stream verified in `tests/test_stage_8_observability.py` |
+| 2 | PASSED | batch b74c4537 (2007, 3 cities x 12 months): killed worker pid=17840 after Dubai month 4; observed lease_state='expired'=True -> live on new owner p2104180:11100:a06992d9-343f-489f-9a9f-b11fb8326f3e; GET /checkpoints mid-recovery had 4 rows (months [1, 2, 3, 4]), resume_from_month=5, all provenance_matches_batch=True; final batch status=completed, Dubai retry_count=1, resumed_from_checkpoint=True |
+| 3 | BLOCKED | live Chrome DevTools session unavailable (ENOENT: C:\Users\lenovo\AppData\Local\Google\Chrome\User Data\DevToolsActivePort; enable chrome://inspect/#remote-debugging to run interactive browser clicks); polling fallback & terminal stop logic implemented in batch/simulation detail hooks and TEST-BACKED by `src/lib/global-batch-progress.test.ts` and `src/lib/relative-time.test.ts` |
+| 4 | PASSED | batch 32eb1f31 (2014 Jan-Jun): POST /global-batches/32eb1f31/cancel -> status=cancelling (cancel_requested_at=2026-12-10T02:18:06.271665Z) -> terminal status=cancelled; checkpoints retained (dubai: months [1, 2]; guangzhou: months [1], total 3), new checkpoint rows after cancel_requested_at: 0 |
+| 5 | TEST-BACKED | live cached POST /api/v1/simulations/run-weather -> HTTP 200 (from_cache=True); broker-down /ops/status (broker_reachable: false, HTTP 200) is TEST-BACKED by tests/test_stage_8_observability.py::test_ops_status_survives_broker_outage (live Redis stop skipped: Redis runs as a native Windows redis-server rather than a disposable Docker container) |
+| 6 | PASSED | resume-benchmark.json (recorded 2026-11-19): crash after month 4, months_restored 4, months_computed 8, weather fetches 12 -> 8, full 0.434 s vs resumed 0.374 s, resumed_equals_full = true |
+<!-- backlog:end -->

@@ -1,0 +1,44 @@
+ 
+ -------------- p0b_surr2@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:31:58
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x201f731f680
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> surrogate        exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:31:58,391: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:31:58,419: INFO/MainProcess] p0b_surr2@p2104180 ready.
+[2026-12-10 10:31:58,422: INFO/MainProcess] Task surrogate.generate_chunk[89247158-c69f-4e95-bab0-b75068d3edf9] received
+[2026-12-10 10:32:04,081: INFO/MainProcess] Task surrogate.generate_chunk[89247158-c69f-4e95-bab0-b75068d3edf9] succeeded in 5.657000000000153s: {'chunk_id': '8db93a9c-9adc-4dc6-b50f-be7694779e3d', 'status': 'completed', 'rows': 128}
+[2026-12-10 10:32:04,082: INFO/MainProcess] Task surrogate.generate_chunk[67f2017a-e47d-4cc7-ac53-b3bd73ccecdd] received
+[2026-12-10 10:32:09,568: INFO/MainProcess] Task surrogate.generate_chunk[67f2017a-e47d-4cc7-ac53-b3bd73ccecdd] succeeded in 5.483999999999924s: {'chunk_id': '8596f105-4b29-48fe-b5ad-c5141788d2da', 'status': 'completed', 'rows': 128}
+[2026-12-10 10:32:09,570: INFO/MainProcess] Task surrogate.generate_chunk[8112856d-061b-46c2-bf40-fa953084ce48] received
+[2026-12-10 10:32:16,304: INFO/MainProcess] Task surrogate.generate_chunk[8112856d-061b-46c2-bf40-fa953084ce48] succeeded in 6.733999999999924s: {'chunk_id': '4fcfda0a-d340-45e6-9946-499c084a410e', 'status': 'completed', 'rows': 128}
+[2026-12-10 10:33:04,334: INFO/MainProcess] Task surrogate.generate_chunk[ddfdb3b9-24df-42e4-86dd-e002de3bdfcc] received
+[2026-12-10 10:33:09,787: INFO/MainProcess] Task surrogate.generate_chunk[ddfdb3b9-24df-42e4-86dd-e002de3bdfcc] succeeded in 5.4529999999999745s: {'chunk_id': '6bed7a4f-52e7-411a-b830-87eb86b14071', 'status': 'completed', 'rows': 128}

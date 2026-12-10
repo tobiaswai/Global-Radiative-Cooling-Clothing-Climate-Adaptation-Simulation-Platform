@@ -1,0 +1,31 @@
+INFO:     Started server process [17824]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:55145 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/surrogate/models/a98e5b18-38fe-42bc-a9ac-419870089a91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "POST /api/v1/surrogate/models HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55146 - "POST /api/v1/surrogate/atlases/1ea8cb6b-69f9-4302-a167-4911fe7e017a/query HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/cfd61ea0-d987-49eb-973f-7eb7b4e5d200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/cfd61ea0-d987-49eb-973f-7eb7b4e5d200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/cfd61ea0-d987-49eb-973f-7eb7b4e5d200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/cfd61ea0-d987-49eb-973f-7eb7b4e5d200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "POST /api/v1/optimizations HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55146 - "POST /api/v1/optimizations HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55146 - "GET /api/v1/surrogate/screenings?limit=20 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/surrogate/screenings/93790695-8cd4-452b-8b9f-284a979eb769 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "POST /api/v1/surrogate/screenings HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:55146 - "GET /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932/cities/ed02b56b-7e9a-4c46-b31b-a84047ead8f5/checkpoints HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "POST /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932/retry-failed HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:55146 - "GET /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55146 - "GET /api/v1/global-batches/b74c4537-871e-4418-b803-09d12d5e5932 HTTP/1.1" 200 OK

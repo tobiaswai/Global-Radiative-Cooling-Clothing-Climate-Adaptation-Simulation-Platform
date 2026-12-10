@@ -1,0 +1,40 @@
+ 
+ -------------- surv_opt@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:22:15
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x2115351f710
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> optimization     exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:22:15,420: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:22:15,456: INFO/MainProcess] surv_opt@p2104180 ready.
+[2026-12-10 10:22:15,460: INFO/MainProcess] Task optimization.run[558f0c14-6e63-4bb6-bc36-04ec91f7dd2d] received
+[2026-12-10 10:22:17,305: INFO/MainProcess] HTTP Request: GET https://archive-api.open-meteo.com/v1/archive?latitude=33.4484&longitude=-112.074&elevation=331.0&start_date=2006-06-30&end_date=2006-08-01&hourly=temperature_2m%2Crelative_humidity_2m%2Cwind_speed_10m%2Cshortwave_radiation%2Cdirect_radiation%2Cdiffuse_radiation%2Cdirect_normal_irradiance%2Ccloud_cover&timezone=America%2FPhoenix&wind_speed_unit=ms&temperature_unit=celsius&models=era5&cell_selection=land "HTTP/1.1 200 OK"
+[2026-12-10 10:22:30,447: INFO/MainProcess] Task optimization.run[558f0c14-6e63-4bb6-bc36-04ec91f7dd2d] succeeded in 14.983999999999924s: {'job_id': '7b85274d-1a42-436b-bdda-5a748304de78', 'status': 'completed', 'verdict': 'feasible'}
+[2026-12-10 10:25:13,460: INFO/MainProcess] Task optimization.run[3862e70e-6465-46a2-a56e-0d44eedb9a3b] received

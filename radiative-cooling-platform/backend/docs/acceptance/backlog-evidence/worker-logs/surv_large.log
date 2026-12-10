@@ -1,0 +1,40 @@
+ 
+ -------------- surv_large@p2104180 v5.6.3 (recovery)
+--- ***** ----- 
+-- ******* ---- Windows-11-10.0.26300-SP0 2026-12-10 10:26:16
+- *** --- * --- 
+- ** ---------- [config]
+- ** ---------- .> app:         radiative_cooling_worker:0x18a4b1eea50
+- ** ---------- .> transport:   redis://localhost:6379/0
+- ** ---------- .> results:     redis://localhost:6379/1
+- *** --- * --- .> concurrency: 1 (solo)
+-- ******* ---- .> task events: OFF (enable -E to monitor tasks in this worker)
+--- ***** ----- 
+ -------------- [queues]
+                .> global_large     exchange=default(direct) key=default
+                
+
+[tasks]
+  . global_batch.reap_expired_leases
+  . global_batch.run_city
+  . optimization.reap_expired_leases
+  . optimization.run
+  . robustness.advance
+  . robustness.advance_all
+  . simulation.reap_expired_leases
+  . simulation.run_weather
+  . surrogate.backfill_anchors
+  . surrogate.build_atlas
+  . surrogate.generate_chunk
+  . surrogate.reap_stuck
+  . surrogate.screen
+  . surrogate.train
+  . weather.prefetch
+  . weather.refresh_recent
+
+[2026-12-10 10:26:16,354: INFO/MainProcess] Connected to redis://localhost:6379/0
+[2026-12-10 10:26:16,398: INFO/MainProcess] surv_large@p2104180 ready.
+[2026-12-10 10:26:16,401: INFO/MainProcess] Task global_batch.run_city[669dcd7b-e236-488f-b8ae-641ad32b88d8] received
+[2026-12-10 10:26:20,590: INFO/MainProcess] HTTP Request: GET https://archive-api.open-meteo.com/v1/archive?latitude=24.7136&longitude=46.6753&elevation=612.0&start_date=2005-12-31&end_date=2006-02-01&hourly=temperature_2m%2Crelative_humidity_2m%2Cwind_speed_10m%2Cshortwave_radiation%2Cdirect_radiation%2Cdiffuse_radiation%2Cdirect_normal_irradiance%2Ccloud_cover%2Csoil_temperature_0_to_7cm&timezone=Asia%2FRiyadh&wind_speed_unit=ms&temperature_unit=celsius&models=era5&cell_selection=land "HTTP/1.1 200 OK"
+[2026-12-10 10:26:22,588: INFO/MainProcess] HTTP Request: GET https://archive-api.open-meteo.com/v1/archive?latitude=24.7136&longitude=46.6753&elevation=612.0&start_date=2006-01-31&end_date=2006-03-01&hourly=temperature_2m%2Crelative_humidity_2m%2Cwind_speed_10m%2Cshortwave_radiation%2Cdirect_radiation%2Cdiffuse_radiation%2Cdirect_normal_irradiance%2Ccloud_cover%2Csoil_temperature_0_to_7cm&timezone=Asia%2FRiyadh&wind_speed_unit=ms&temperature_unit=celsius&models=era5&cell_selection=land "HTTP/1.1 200 OK"
+[2026-12-10 10:26:23,243: INFO/MainProcess] Task global_batch.run_city[669dcd7b-e236-488f-b8ae-641ad32b88d8] succeeded in 6.844000000000051s: {'batch_id': 'bc4d7c61-fdde-4307-88bc-d4eafd4b2f35', 'city_result_id': 'a670d867-b1de-41a4-ab2a-c7f28a3ca196', 'status': 'completed'}
