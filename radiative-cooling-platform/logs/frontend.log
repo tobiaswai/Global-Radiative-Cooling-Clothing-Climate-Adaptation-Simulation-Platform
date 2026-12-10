@@ -6,12 +6,36 @@
 - Local:         http://localhost:3000
 - Network:       http://192.168.240.17:3000
 - Environments: .env.local
-✓ Ready in 826ms
-✓ Running next.config.ts took 144ms
+✓ Ready in 872ms
+✓ Running next.config.ts took 50ms
 
- GET /simulations/weather 200 in 619ms (next.js: 322ms, application-code: 297ms)
- GET /simulations/new 200 in 88ms (next.js: 51ms, application-code: 36ms)
- GET /materials 200 in 81ms (next.js: 49ms, application-code: 32ms)
- GET /global-analysis 200 in 78ms (next.js: 49ms, application-code: 29ms)
- GET /ops 200 in 73ms (next.js: 48ms, application-code: 26ms)
- GET /weather 200 in 74ms (next.js: 45ms, application-code: 29ms)
+ GET /simulations/weather 200 in 772ms (next.js: 401ms, application-code: 371ms)
+ GET /weather 200 in 223ms (next.js: 192ms, application-code: 31ms)
+ GET /robustness 200 in 64ms (next.js: 40ms, application-code: 24ms)
+ GET /surrogate 200 in 59ms (next.js: 36ms, application-code: 23ms)
+ GET /weather 200 in 30ms (next.js: 9ms, application-code: 22ms)
+ GET /materials 200 in 125ms (next.js: 91ms, application-code: 34ms)
+ GET /global-analysis 200 in 88ms (next.js: 55ms, application-code: 34ms)
+ GET /global-analysis/batches 200 in 70ms (next.js: 43ms, application-code: 27ms)
+ GET /global-analysis/b74c4537-871e-4418-b803-09d12d5e5932 200 in 895ms (next.js: 871ms, application-code: 24ms)
+ GET /global-analysis/b74c4537-871e-4418-b803-09d12d5e5932 200 in 101ms (next.js: 22ms, application-code: 79ms)
+ GET /global-analysis/batches 200 in 40ms (next.js: 8ms, application-code: 32ms)
+ GET /global-analysis/bc4d7c61-fdde-4307-88bc-d4eafd4b2f35 200 in 47ms (next.js: 19ms, application-code: 28ms)
+ GET /benchmarks/gagge 200 in 75ms (next.js: 49ms, application-code: 26ms)
+ GET /optimizations 200 in 70ms (next.js: 46ms, application-code: 23ms)
+ GET /optimizations/a7c433a7-ee35-4b10-bb8b-124ef2f6e3dd 200 in 789ms (next.js: 764ms, application-code: 24ms)
+ GET /optimizations/6ace4193-f917-4e8c-8ed0-93b1af1232cf 200 in 45ms (next.js: 17ms, application-code: 27ms)
+ GET /optimizations/cee00732-04ef-4c51-ba0f-86adca84f704 200 in 42ms (next.js: 18ms, application-code: 24ms)
+ GET /optimizations/2aea8f9b-453d-4585-8e97-23ef512e259e 200 in 40ms (next.js: 16ms, application-code: 24ms)
+ GET /optimizations/cfd61ea0-d987-49eb-973f-7eb7b4e5d200 200 in 44ms (next.js: 18ms, application-code: 26ms)
+ GET /optimizations/77f483f7-5caf-4d42-a9d7-b125b71729e8 200 in 46ms (next.js: 19ms, application-code: 27ms)
+ GET /surrogate 200 in 38ms (next.js: 13ms, application-code: 24ms)
+ GET /surrogate 200 in 32ms (next.js: 11ms, application-code: 21ms)
+ GET /surrogate/models/0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 200 in 928ms (next.js: 901ms, application-code: 27ms)
+ GET /robustness 200 in 33ms (next.js: 10ms, application-code: 23ms)
+ GET /robustness/33361da8-c462-4802-86b9-e7aa5cb8d557 200 in 849ms (next.js: 820ms, application-code: 29ms)
+ GET /robustness/23351dc5-22ec-49de-9f00-98f22f12e4ab 200 in 42ms (next.js: 16ms, application-code: 26ms)
+ GET /weather 200 in 34ms (next.js: 13ms, application-code: 22ms)
+ GET /ops 200 in 88ms (next.js: 63ms, application-code: 26ms)
+ GET /weather 200 in 31ms (next.js: 8ms, application-code: 22ms)
+[?25h

@@ -1,0 +1,40 @@
+{
+  "name": "S21-Y5-Dubai-Jul-selective-3var",
+  "city_id": "dubai",
+  "year": 2023,
+  "months": [
+    7
+  ],
+  "variables": [
+    {
+      "name": "solar_reflectance",
+      "lower": 0.3,
+      "upper": 0.98
+    },
+    {
+      "name": "infrared_emissivity_window",
+      "lower": 0.5,
+      "upper": 0.99
+    },
+    {
+      "name": "infrared_emissivity_outside_window",
+      "lower": 0.05,
+      "upper": 0.99
+    }
+  ],
+  "objective": {
+    "metric": "skin_excess_degree_hours",
+    "sense": "minimize"
+  },
+  "constraints": [
+    {
+      "metric": "peak_core_temperature_c",
+      "operator": "<=",
+      "threshold": 38.0
+    }
+  ],
+  "requirement_map": null,
+  "population_multiplier": 10,
+  "max_generations": 30,
+  "initialization": "latinhypercube"
+}

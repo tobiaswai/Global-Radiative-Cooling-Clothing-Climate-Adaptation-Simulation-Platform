@@ -1,0 +1,13 @@
+{
+  "m6_d1_id": "2040712e-4ef4-4659-91e0-5d01d5c7f46e",
+  "m6_d4_id": "7201fb88-0d14-4e85-9e03-b0b3792ac0e4",
+  "selective_dataset_id": "0e2dd735-23e8-4f90-82eb-b2aa778280c5",
+  "selective_estimate": {
+    "chunk_count": 32,
+    "weather_sample_count": 96,
+    "material_count": 64,
+    "valid_material_count": 64,
+    "rejected_material_count": 0,
+    "thermal_simulation_count": 6336
+  }
+}

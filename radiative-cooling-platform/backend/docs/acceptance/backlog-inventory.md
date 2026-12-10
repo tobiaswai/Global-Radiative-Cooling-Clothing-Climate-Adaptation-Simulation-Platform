@@ -1,6 +1,6 @@
 # Acceptance backlog inventory (generated)
 
-## surrogate_datasets (21)
+## surrogate_datasets (23)
 
 | id | name | status | model_version | created | completed |
 |---|---|---|---|---|---|
@@ -25,11 +25,14 @@
 | 2fd6b858-978a-46f2-aff0-cce9fa617b73 | S19-D4 training, 16 cities, 2019+2021+2023 | cancelled | 0.11.0 | 2026-12-02 | 2026-12-02 |
 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | S19-D4 training, 16 cities, 2019+2021+2023 | completed | 0.11.0 | 2026-12-02 | 2026-12-02 |
 | 4bdc24f0-081f-4db7-aa64-1a1caa908cb0 | S19-D5 temporal hold-out, 2024 | completed | 0.11.0 | 2026-12-02 | 2026-12-02 |
+| f89cd738-c5c6-4313-af17-c0fc3db44ae6 | DRILL-P0b D3 chunk recovery smoke | completed | 0.11.0 | 2026-12-10 | 2026-12-10 |
+| 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | S21-D6-selective-3var (8 cities x 4 seasons, 2023) | completed | 0.11.0 | 2026-12-10 | 2026-12-10 |
 
-## surrogate_dataset_chunks (per dataset) (26)
+## surrogate_dataset_chunks (per dataset) (28)
 
 | dataset_id | status | n | anchored |
 |---|---|---|---|
+| 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | completed | 32 | 32 |
 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | completed | 576 | 576 |
 | 2c2de35b-35f7-4fab-95cb-d6ac44f18877 | completed | 48 | 48 |
 | 2fd6b858-978a-46f2-aff0-cce9fa617b73 | cancelled | 576 | 0 |
@@ -54,10 +57,11 @@
 | e01149e0-c2ca-4b69-b226-d027e1ef6b3b | completed | 48 | 48 |
 | e4eac891-5ec1-412e-985b-670dcbfb1486 | cancelled | 192 | 0 |
 | f7100b29-aad3-4112-95a0-5b0041bd86d8 | cancelled | 48 | 0 |
+| f89cd738-c5c6-4313-af17-c0fc3db44ae6 | completed | 4 | 4 |
 | fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | cancelled | 570 | 0 |
 | fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | completed | 6 | 6 |
 
-## surrogate_models (16)
+## surrogate_models (24)
 
 | id | name | status | accepted | accepted_uses | bundle_format | model_version | dataset_id | created |
 |---|---|---|---|---|---|---|---|---|
@@ -77,6 +81,14 @@
 | a98e5b18-38fe-42bc-a9ac-419870089a91 | S16-M4-anchored-base | completed | False | ['ranking'] | 4 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-11-29 |
 | f4a625e3-8e03-4649-abad-35a89ceda61d | S19-M5-anchored-physics_informed | completed | False | ['ranking'] | 4 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-02 |
 | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | S19-M5-anchored-base | completed | False | ['ranking'] | 4 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-02 |
+| 2040712e-4ef4-4659-91e0-5d01d5c7f46e | S20-M6-D1-regime_informed | completed | False | ['ranking'] | 5 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-12-10 |
+| 7201fb88-0d14-4e85-9e03-b0b3792ac0e4 | S20-M6-D4-regime_informed | completed | False | ['ranking'] | 5 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-10 |
+| d4015a7d-720f-4869-b078-b7921e4ebd97 | S21-M6-selective-3var | failed | False |  |  | 0.11.0 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | 2026-12-10 |
+| 14c18b0a-3167-42a0-8da3-f419a194d21a | S20-M6-atlas-D1-regime_informed | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-12-10 |
+| 509705e2-6c8e-4d7a-8066-ef1dab8f3aae | S20-M6-atlas-D4-regime_informed | failed | False |  |  | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-10 |
+| d90e8e4e-a109-4faa-8bfd-02013466f8c1 | S21-M6-selective-3var | completed | False | [] | 5 | 0.11.0 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | 2026-12-10 |
+| 3d5b2a88-4809-4f82-b4f3-dfae035020a8 | S21-M6-selective-3var | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | 2026-12-10 |
+| b44592c4-d879-45e9-9ed6-d5d585e95b8f | S20-M6-atlas-D4-regime_informed | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-10 |
 
 ## surrogate_screenings (8)
 
@@ -91,7 +103,7 @@
 | 8e82fa4d-c039-4964-9215-0df17cfdaf4d | S15-S3 = S1 with point ranking | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
 | 70c3f779-1175-4a97-915e-0bbbaca626b3 | S15-S4 = S1 on 2022 weather | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
 
-## surrogate_atlases (7)
+## surrogate_atlases (12)
 
 | id | name | status | model_id | created |
 |---|---|---|---|---|
@@ -102,11 +114,23 @@
 | f88054f8-5241-4cf3-b749-3d426a2ca4a5 | S19-A 2022 0e61a0c7 | completed | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | 2026-12-03 |
 | 840f6aaa-b76d-4b03-9ff0-a77df21f8d36 | S19-A 2023 0e61a0c7 | completed | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | 2026-12-03 |
 | 4b140b92-4ccc-4e7a-819a-0db6e4e90d26 | S19-A 2024 0e61a0c7 | completed | 0e61a0c7-0dbe-47b0-b90c-dc2a48daaae8 | 2026-12-03 |
+| 6d1f49b9-792d-4067-b5fb-5153c5c82376 | S18-V5 ranking-only check (Dubai+Guangzhou Jul 2023) | completed | a98e5b18-38fe-42bc-a9ac-419870089a91 | 2026-12-10 |
+| dda6069a-c191-4759-b9a0-e4f43630e2a5 | DRILL-V7 cancel during build | cancelled | a98e5b18-38fe-42bc-a9ac-419870089a91 | 2026-12-10 |
+| ad70b926-eaf5-4c7e-bf3e-4c2dfe613778 | S21-Y0b D1 2023 in-training | completed | 14c18b0a-3167-42a0-8da3-f419a194d21a | 2026-12-10 |
+| b850a3fd-0e8b-4d47-b1c9-0aaed182cc2f | S21-Y0b D1 2022 unvalidated | completed | 14c18b0a-3167-42a0-8da3-f419a194d21a | 2026-12-10 |
+| 936acc42-1e86-4651-9307-4931c2769464 | S21-Y0b D4 2024 LOYO-validated | completed | b44592c4-d879-45e9-9ed6-d5d585e95b8f | 2026-12-10 |
 
-## optimization_jobs (48)
+## optimization_jobs (57)
 
 | prefix | status | n |
 |---|---|---|
+| DRILL-U5 | cancelled | 2 |
+| DRILL-U6 | completed | 2 |
+| DRILL-V-Q6c | completed | 1 |
+| DRILL-V-Y6c | completed | 1 |
+| DRILL-Y7a | cancelled | 2 |
+| DRILL-Y7b | cancelled | 3 |
+| DRILL-Y7b | completed | 2 |
 | Exp-A | completed | 1 |
 | Exp-B | completed | 1 |
 | Exp-C | completed | 2 |
@@ -149,14 +173,16 @@
 | S17-U1 | completed | 5 |
 | S17-U2 | completed | 5 |
 | S17-U3 | completed | 5 |
-| S21-Y2-GZ-Aug | completed | 20 |
+| S21-Y2-GZ-Aug | completed | 22 |
 | S21-Y4-Lhasa-Jul-material-demand | completed | 40 |
 | S21-Y4-Lhasa-Jul-material-demand-balanced | completed | 10 |
 | S21-Y5-Dubai-Jul-3var | completed | 1 |
+| S21-Y5-Dubai-Jul-selective-3var | completed | 10 |
 | S21-Y5b-Dubai-Jul-gray-2var | completed | 10 |
+| Y6 | completed | 2 |
 | Z8 | completed | 2 |
 
-## robustness_studies (4)
+## robustness_studies (7)
 
 | id | name | status | created |
 |---|---|---|---|
@@ -164,8 +190,11 @@
 | 94d51adb-00bb-4c40-b202-85c1163cb684 | S17-U2 Dubai Jul selective | completed | 2026-11-30 |
 | a2686b22-0b11-4465-bc83-8d5e8be7fbc6 | S17-U3 Lhasa Jul material demand | completed | 2026-11-30 |
 | 23351dc5-22ec-49de-9f00-98f22f12e4ab | Z8 weather-source robustness: Z8 Guangzhou Aug skin DH | completed | 2026-12-09 |
+| e605a130-c951-4e02-bf1d-5b95b263da11 | DRILL-U5 cancel study | cancelled | 2026-12-10 |
+| 33361da8-c462-4802-86b9-e7aa5cb8d557 | DRILL-U6 kill child | completed | 2026-12-10 |
+| e6a60975-cec4-4ee9-85f1-1de0c7a0be26 | S21-Y2-GZ-Aug assisted seed 5 – robustness | completed | 2026-12-10 |
 
-## global_batch_jobs (44)
+## global_batch_jobs (57)
 
 | id | name | status | year | created |
 |---|---|---|---|---|
@@ -213,3 +242,16 @@
 | 82d8b865-8631-4dd4-a07e-f46d1d46c041 | Z7 4-city July 2023 source comparison [open_meteo_era5] | completed | 2023 | 2026-12-09 |
 | 67386bc4-d590-4a5a-a05c-df88acc9ad72 | Z7 4-city July 2023 source comparison [nasa_power] | completed | 2023 | 2026-12-09 |
 | 24a080db-87b1-427c-978d-5e70456c1b7e | Z10 Kuwait City July 2023 | completed | 2023 | 2026-12-09 |
+| e3aab368-25d9-4c76-8644-40843e4bd64b | Atlas verification: RC base | completed | 2023 | 2026-12-10 |
+| 45ca1320-fc50-40c8-a859-91302aec36dd | DRILL-S8-4 cancel batch (2013) | cancelled | 2013 | 2026-12-10 |
+| 32eb1f31-2284-49a4-b5c7-fa482c9f533f | DRILL-S8-4 cancel batch (2014) | cancelled | 2014 | 2026-12-10 |
+| 760252bc-407d-4815-ac80-c9af186c3527 | DRILL-9-6 retry without resume | completed | 2023 | 2026-12-10 |
+| bc4d7c61-fdde-4307-88bc-d4eafd4b2f35 | DRILL-9-9 global_large (2006) | completed | 2006 | 2026-12-10 |
+| b74c4537-871e-4418-b803-09d12d5e5932 | DRILL-9-4 3-city 12-month (2007) | completed | 2007 | 2026-12-10 |
+| c26341ea-f9ee-47e7-ad2b-5d6ba5b39092 | UI Acceptance Stage 8 #1 | completed | 2023 | 2026-12-10 |
+| 8da0c683-5442-400a-8753-5b279a1f846d | UI Acceptance Stage 8 #1 (copy) | completed | 2023 | 2026-12-10 |
+| 9d62f07b-bddc-4e7e-bf46-4c4ee6b06c68 | Atlas verification: Base garment | completed | 2023 | 2026-12-10 |
+| f0392ad4-87c3-4b50-8ae5-1ab3f47e697e | Atlas verification: Base garment | completed | 2023 | 2026-12-10 |
+| f0ebd765-4326-4737-b80a-f4013b876406 | Global climate adaptation analysis | completed | 2023 | 2026-12-10 |
+| 5ad8772c-7003-4390-9b33-9f3323b34d86 | Global climate adaptation analysis | completed | 2023 | 2026-12-10 |
+| 0d21737c-e388-4456-b28a-f6a1d8d83d0e | Global climate adaptation analysis (copy) | completed | 2023 | 2026-12-10 |
