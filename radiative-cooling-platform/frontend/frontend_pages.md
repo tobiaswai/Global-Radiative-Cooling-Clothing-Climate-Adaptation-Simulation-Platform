@@ -9336,46 +9336,25 @@ export default function NewSimulationPage() {
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl px-6 py-10">
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-cyan-400">
-              Simulation Engine Prototype
-            </p>
+        <header>
+          <p className="text-sm font-medium text-cyan-400">
+            Simulation Engine Prototype
+          </p>
 
-            <h1 className="mt-2 text-3xl font-bold">
-              Create New Radiative Cooling Clothing Simulation
-            </h1>
+          <h1 className="mt-2 text-3xl font-bold">
+            Create New Radiative Cooling Clothing Simulation
+          </h1>
 
-            <p className="mt-3 max-w-3xl text-slate-400">
-              Compare the thermal performance of ordinary clothing and radiative
-              cooling clothing under specified environmental conditions. The
-              simulation tracks transient core, skin and clothing-surface
-              temperature, SET* thermal comfort, cumulative exceedance, heat flux
-              components and thermoregulatory response.
-            </p>
-          </div>
-
-          <button
-            type="submit"
-            form="create-simulation-form"
-            disabled={loading}
-            className="shrink-0 rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? "Numerical solution in progress..." : "Start simulation"}
-          </button>
+          <p className="mt-3 max-w-3xl text-slate-400">
+            Compare the thermal performance of ordinary clothing and radiative
+            cooling clothing under specified environmental conditions. The
+            simulation tracks transient core, skin and clothing-surface
+            temperature, SET* thermal comfort, cumulative exceedance, heat flux
+            components and thermoregulatory response.
+          </p>
         </header>
 
-        {error && (
-          <div className="mt-6 rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">
-            {error}
-          </div>
-        )}
-
-        <form
-          id="create-simulation-form"
-          onSubmit={handleSubmit}
-          className="mt-10 space-y-8"
-        >
+        <form onSubmit={handleSubmit} className="mt-10 space-y-8">
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-semibold">Basic Scenario</h2>
 
@@ -9473,6 +9452,20 @@ export default function NewSimulationPage() {
               </div>
             </section>
           </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loading ? "Numerical solution in progress..." : "Start simulation"}
+          </button>
+
+          {error && (
+            <div className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">
+              {error}
+            </div>
+          )}
         </form>
 
         {result && (
