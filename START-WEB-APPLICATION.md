@@ -7,7 +7,8 @@ The system includes the following services:
 - PostgreSQL database
 - Redis
 - FastAPI backend
-- Celery Worker
+- Celery Worker (serving all task queues: `default`, `global_standard`, `global_large`, `optimization`, and `surrogate`)
+- Celery Beat scheduler (lease recovery, robustness study orchestration, and optional scheduled weather refresh)
 - Next.js frontend
 
 ---
@@ -25,7 +26,9 @@ Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform/
 └── radiative-cooling-platform/
     ├── backend/
     ├── frontend/
-    └── compose.yaml
+    ├── compose.yaml
+    ├── start-all.ps1 / stop-all.ps1
+    └── start-all.sh / stop-all.sh
 ```
 
 Confirm the current repository root:
@@ -302,7 +305,16 @@ Keep this terminal running.
 
 ---
 
-## 8. Start the Celery Worker
+## 8. Start the Celery Worker and Celery Beat
+
+The backend routes background tasks across five dedicated queues defined in `app/worker/celery_app.py`:
+
+- `default` — single-city weather simulations, multi-assumption robustness ticks, weather prefetch/refresh, and lease reapers
+- `global_standard` and `global_large` — multi-city global climate-adaptation batch workers
+- `optimization` — constrained Bayesian inverse-design runs
+- `surrogate` — surrogate dataset chunk generation, GBDT / MLP ensemble training, large-grid screenings, and climate atlases
+
+> **Important:** Always pass `-Q default,global_standard,global_large,optimization,surrogate` when starting a single local development worker. Without `-Q`, Celery listens only to `default`, leaving global batches, optimizations, and surrogate jobs in `queued`.
 
 Open a third terminal:
 
@@ -318,27 +330,22 @@ Activate the virtual environment:
 .\.venv\Scripts\Activate.ps1
 ```
 
-Start the Celery Worker:
+Start the Celery Worker bound to all queues:
 
 ```powershell
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --pool=solo
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --pool=solo --prefetch-multiplier=1
 ```
 
-For local development on Windows, using `--pool=solo` is recommended.
+For local development on Windows, `--pool=solo` is required. If you want parallel execution on Windows, run `./start-all.ps1`, which launches multiple dedicated `solo` worker processes (separate main and surrogate workers) plus Celery Beat automatically.
 
 ### macOS, Linux, or WSL2
 
 ```bash
 source .venv/bin/activate
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --concurrency=2
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --concurrency=4 --prefetch-multiplier=1
 ```
 
-After the Worker starts, it should list the available simulation tasks, for example:
-
-```text
-[tasks]
-  . simulation.run_weather
-```
+After the Worker starts, confirm that `[queues]` lists all five queues (`default`, `global_standard`, `global_large`, `optimization`, `surrogate`) and `[tasks]` lists `simulation.*`, `global_batch.*`, `optimization.*`, `surrogate.*`, `robustness.*`, and `weather.*`.
 
 Check whether the Worker responds:
 
@@ -352,7 +359,15 @@ Expected output:
 pong
 ```
 
-Keep this terminal running.
+### Start Celery Beat (Recommended)
+
+Celery Beat drives expired-lease recovery, multi-assumption robustness study progression (`robustness.advance_all`), and optional periodic weather cache refresh (`weather.refresh_recent`). Open an additional terminal in `radiative-cooling-platform/backend` with the virtual environment activated and run:
+
+```bash
+celery -A app.worker.celery_app:celery_app beat --loglevel=info
+```
+
+Keep the Celery terminals running.
 
 ---
 
@@ -437,11 +452,18 @@ http://localhost:3000
 Common pages:
 
 ```text
-http://localhost:3000/materials
-http://localhost:3000/materials/new
-http://localhost:3000/simulations
-http://localhost:3000/simulations/new
-http://localhost:3000/simulations/weather
+http://localhost:3000/                        (Fast Closed-Loop Workbench & Canonical Cases)
+http://localhost:3000/materials               (Material Library & 8 Literature Presets)
+http://localhost:3000/simulations/new         (Steady / Synthetic Scenario Simulation)
+http://localhost:3000/simulations/weather     (Historical & NWP Forecast Weather Simulation + Batch Matrix)
+http://localhost:3000/simulations/compare     (Multi-Run Transient Trajectory Overlay)
+http://localhost:3000/global-analysis         (Multi-City Climate Adaptation Batch Analysis)
+http://localhost:3000/optimizations           (Constrained Inverse Material Optimization)
+http://localhost:3000/robustness              (Multi-Assumption Environmental Robustness)
+http://localhost:3000/surrogate               (Surrogate Datasets, GBDT/MLP Models, Sweep, Screenings, Atlases)
+http://localhost:3000/weather                 (Multi-Source Weather Catalog & On-Demand Refresh)
+http://localhost:3000/benchmarks/gagge        (Gagge Two-Node Reference Benchmark)
+http://localhost:3000/ops                     (Worker, Queue, Cache & Lease Operations)
 ```
 
 Keep this frontend terminal running.
@@ -477,14 +499,14 @@ source .venv/bin/activate
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-### Terminal 3: Celery Worker
+### Terminal 3: Celery Worker (and optional Terminal 3b: Celery Beat)
 
 Windows:
 
 ```powershell
 cd radiative-cooling-platform/backend
 .\.venv\Scripts\Activate.ps1
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --pool=solo
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --pool=solo --prefetch-multiplier=1
 ```
 
 macOS, Linux, or WSL2:
@@ -492,7 +514,14 @@ macOS, Linux, or WSL2:
 ```bash
 cd radiative-cooling-platform/backend
 source .venv/bin/activate
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --concurrency=2
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --concurrency=4 --prefetch-multiplier=1
+```
+
+Optional Celery Beat terminal (required for robustness studies and automatic lease/weather schedules):
+
+```bash
+cd radiative-cooling-platform/backend
+celery -A app.worker.celery_app:celery_app beat --loglevel=info
 ```
 
 ### Terminal 4: Next.js
@@ -513,7 +542,7 @@ Start the services in the following order:
 2. PostgreSQL and Redis
 3. Alembic migrations
 4. FastAPI backend
-5. Celery Worker
+5. Celery Worker (all queues) + Celery Beat
 6. Next.js frontend
 ```
 
@@ -575,6 +604,11 @@ Confirm that the API groups are displayed correctly, for example:
 - Materials
 - Simulations
 - Weather
+- Global Batches
+- Optimizations
+- Robustness
+- Surrogate & Climate Atlases
+- Operations
 
 ### 13.4 Verify the Frontend
 
@@ -650,8 +684,17 @@ cd radiative-cooling-platform/frontend
 Run:
 
 ```bash
+npm run test
 npm run lint
 npm run build
+```
+
+### Repository Language Hygiene Check
+
+From the repository root, verify that source and test files contain English-only text:
+
+```bash
+python scripts/check-non-english-text.py
 ```
 
 ---
@@ -710,18 +753,50 @@ docker compose down -v
 
 ---
 
-## 16. Quick Start
+## 16. Quick Start (One-Command Scripts & Manual Setup)
 
-### Windows PowerShell
+### Option A: Automated One-Command Startup
 
-#### Start the Infrastructure Services
+#### Windows PowerShell
+
+```powershell
+cd radiative-cooling-platform
+.\start-all.ps1 -RunMigrations
+```
+
+To stop all managed background processes:
+
+```powershell
+cd radiative-cooling-platform
+.\stop-all.ps1
+```
+
+#### macOS, Linux, WSL2, or Git Bash
+
+```bash
+cd radiative-cooling-platform
+./start-all.sh
+```
+
+To stop all managed background processes:
+
+```bash
+cd radiative-cooling-platform
+./stop-all.sh
+```
+
+### Option B: Manual Terminal Startup
+
+#### Windows PowerShell
+
+##### Start the Infrastructure Services
 
 ```powershell
 cd radiative-cooling-platform
 docker compose up -d
 ```
 
-#### Start the Backend
+##### Start the Backend
 
 ```powershell
 cd backend
@@ -730,17 +805,25 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-#### Start Celery
+##### Start Celery Worker (All Queues) and Optional Celery Beat
 
 Open a new PowerShell terminal:
 
 ```powershell
 cd radiative-cooling-platform\backend
 .\.venv\Scripts\Activate.ps1
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --pool=solo
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --pool=solo --prefetch-multiplier=1
 ```
 
-#### Start the Frontend
+(Optional additional PowerShell terminal for Celery Beat):
+
+```powershell
+cd radiative-cooling-platform\backend
+.\.venv\Scripts\Activate.ps1
+celery -A app.worker.celery_app:celery_app beat --loglevel=info
+```
+
+##### Start the Frontend
 
 Open a new PowerShell terminal:
 
@@ -749,9 +832,9 @@ cd radiative-cooling-platform\frontend
 npm run dev
 ```
 
-### macOS, Linux, or WSL2
+#### macOS, Linux, or WSL2
 
-#### Start the Infrastructure Services and Backend
+##### Start the Infrastructure Services and Backend
 
 ```bash
 cd radiative-cooling-platform
@@ -763,17 +846,25 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload --port 8000
 ```
 
-#### Start Celery
+##### Start Celery Worker (All Queues) and Optional Celery Beat
 
 Open a new terminal:
 
 ```bash
 cd radiative-cooling-platform/backend
 source .venv/bin/activate
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --concurrency=2
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --concurrency=4 --prefetch-multiplier=1
 ```
 
-#### Start the Frontend
+(Optional additional terminal for Celery Beat):
+
+```bash
+cd radiative-cooling-platform/backend
+source .venv/bin/activate
+celery -A app.worker.celery_app:celery_app beat --loglevel=info
+```
+
+##### Start the Frontend
 
 Open a new terminal:
 

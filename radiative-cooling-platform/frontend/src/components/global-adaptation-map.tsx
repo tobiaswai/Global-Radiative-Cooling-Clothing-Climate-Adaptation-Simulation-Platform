@@ -35,8 +35,8 @@ export default function GlobalAdaptationMap({
     useRef<maplibregl.Map | null>(null);
 
   /*
-   * useRef 的 initialValue 只會在第一次 render 時使用。
-   * 後續資料更新會在下方的 useEffect 中同步。
+   * The initialValue of useRef is only used during the first render.
+   * Subsequent data updates are synchronized in the useEffect below.
    */
   const dataRef =
     useRef<GeoJsonFeatureCollection>(data);
@@ -100,9 +100,8 @@ export default function GlobalAdaptationMap({
 
     map.on("load", () => {
       /*
-       * load callback 可能延後執行，因此從 dataRef
-       * 取得當時最新的 GeoJSON，而不是使用初次 render
-       * 捕獲的 data。
+       * The load callback may run asynchronously after updates, so read the
+       * latest GeoJSON from dataRef rather than the initial render closure.
        */
       map.addSource(
         ADAPTATION_SOURCE_ID,
@@ -121,8 +120,8 @@ export default function GlobalAdaptationMap({
 
         paint: {
           /*
-           * 沒有 qualifying exposure 時 adaptation rate 為 null。
-           * coalesce 將 null 視為 0，只用於決定圓形尺寸。
+           * The adaptation rate is null when there is no qualifying exposure.
+           * Coalesce treats null as 0 strictly for sizing the circle radius.
            */
           "circle-radius": [
             "interpolate",
@@ -147,8 +146,8 @@ export default function GlobalAdaptationMap({
           ],
 
           /*
-           * null 代表城市沒有符合門檻的熱暴露資料，
-           * 使用灰色顯示。
+           * A null value means the city had no qualifying heat-exposure days;
+           * render those markers in neutral slate gray.
            */
           "circle-color": [
             "case",
@@ -222,8 +221,8 @@ export default function GlobalAdaptationMap({
           ];
 
           /*
-           * 當地圖跨越日期變更線時，確保 popup 出現在
-           * 使用者點擊的世界副本，而不是另一側。
+           * When the map wraps across the antimeridian, shift the popup
+           * longitude so it opens on the world copy the user clicked.
            */
           while (
             Math.abs(
@@ -444,10 +443,10 @@ export default function GlobalAdaptationMap({
   }, []);
 
   /*
-   * React refs 不應在 render 階段讀寫。
+   * React refs should not be mutated during render.
    *
-   * 在 effect 中同步最新的 data，並更新已存在的
-   * MapLibre GeoJSON source。
+   * Synchronize the latest data inside an effect and update the existing
+   * MapLibre GeoJSON source when loaded.
    */
   useEffect(() => {
     dataRef.current = data;
@@ -462,8 +461,8 @@ export default function GlobalAdaptationMap({
     }
 
     /*
-     * getSource() 的回傳型別是通用 Source，
-     * 因此必須明確縮窄為 GeoJSONSource，才能使用 setData()。
+     * getSource() returns the base Source union type, so narrow it
+     * explicitly to GeoJSONSource before calling setData().
      */
     const source =
       map.getSource(
@@ -592,8 +591,8 @@ function readText(
 
 
 /*
- * MapLibre Popup 使用 setHTML，因此必須先 escape
- * 後端提供的城市名稱及國家名稱。
+ * MapLibre Popup uses setHTML, so city and country strings coming from
+ * the backend must be HTML-escaped before interpolation.
  */
 function escapeHtml(
   value: string,

@@ -1,2 +1,4 @@
-# Ignore local secret webhook URL
+# Ignore local secret webhook URL, Discord Bot token config, and runtime cooldown state
 hooks/discord_webhook.local.txt
+hooks/discord_bot.local.json
+hooks/.notify_state.local.json

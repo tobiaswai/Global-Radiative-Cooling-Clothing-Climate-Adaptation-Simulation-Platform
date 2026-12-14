@@ -629,14 +629,14 @@ async def analyze_city_climate_adaptation(
         "evaluated_weighted_days": evaluated_weighted_days,
         "beneficial_weighted_days": beneficial_weighted_days,
         "completed_month_count": len(monthly_results),
-        # Analytics 分位數欄位 (防護 Key 不存在)
+        # Percentile analytics fields (guard against missing keys).
         "skin_improvement_p50_c": analytics.get("skin_improvement_p50_c"),
         "skin_improvement_p90_c": analytics.get("skin_improvement_p90_c"),
         "skin_improvement_p95_c": analytics.get("skin_improvement_p95_c"),
         "core_improvement_p50_c": analytics.get("core_improvement_p50_c"),
         "core_improvement_p90_c": analytics.get("core_improvement_p90_c"),
         "core_improvement_p95_c": analytics.get("core_improvement_p95_c"),
-        # Analytics 熱浪分析欄位 (包含條件性與預設 Key，固定回傳 schema)
+        # Heatwave analytics fields (conditional and default keys for a stable response schema).
         "heatwave_analysis_available": analytics.get(
             "heatwave_analysis_available", False
         ),

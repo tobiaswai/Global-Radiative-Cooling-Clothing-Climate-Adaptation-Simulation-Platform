@@ -100,7 +100,7 @@ def test_retry_preserves_checkpoint_when_enabled(
     batch = completed_partial_batch.batch
     city_result = completed_partial_batch.city_result
 
-    # 驗證 fixture 符合 retry endpoint 的前置條件。
+    # Verify that the fixture satisfies the retry endpoint preconditions.
     assert batch.status == "failed"
     assert city_result.status == "failed"
     assert city_result.monthly_json is not None
@@ -133,7 +133,7 @@ def test_retry_preserves_checkpoint_when_enabled(
 
     assert refreshed_result is not None
 
-    # Checkpoint 不應在 retry 時被刪除。
+    # Checkpoints must be preserved across a retry.
     assert refreshed_result.monthly_json is not None
     assert (
         refreshed_result.monthly_json

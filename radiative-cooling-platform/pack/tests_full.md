@@ -3767,13 +3767,12 @@ def test_material_library_round_trip(client, monkeypatch, simulation_request):
             "name": "PR-4 Test Fabric",
             "slug": "pr-4-test-fabric",
             "institution": "Test Lab",
-            # 刪掉外層的 infrared_emissivity_window
             "initial_version": {
                 "clothing_insulation_clo": 0.4,
                 "evaporative_resistance_m2pa_w": 18.0,
                 "solar_reflectance": 0.92,
                 "infrared_emissivity": 0.95,
-                "infrared_emissivity_window": 0.97,  # ← 放這裡
+                "infrared_emissivity_window": 0.97,
                 "source_type": "measured",
                 "parameter_sources": {
                     "solar_reflectance": {
@@ -10617,7 +10616,7 @@ def test_retry_preserves_checkpoint_when_enabled(
     batch = completed_partial_batch.batch
     city_result = completed_partial_batch.city_result
 
-    # 驗證 fixture 符合 retry endpoint 的前置條件。
+    # Verify that the fixture satisfies the retry endpoint preconditions.
     assert batch.status == "failed"
     assert city_result.status == "failed"
     assert city_result.monthly_json is not None
@@ -10650,7 +10649,7 @@ def test_retry_preserves_checkpoint_when_enabled(
 
     assert refreshed_result is not None
 
-    # Checkpoint 不應在 retry 時被刪除。
+    # Checkpoints must be preserved across a retry.
     assert refreshed_result.monthly_json is not None
     assert (
         refreshed_result.monthly_json

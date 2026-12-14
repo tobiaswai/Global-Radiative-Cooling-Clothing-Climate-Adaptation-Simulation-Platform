@@ -77,7 +77,7 @@ describe("slugifySiteId", () => {
   });
 
   it("returns an empty string when nothing usable remains", () => {
-    expect(slugifySiteId("東京")).toBe("");
+    expect(slugifySiteId("\u6771\u4eac")).toBe("");
   });
 });
 

@@ -1,67 +1,59 @@
 # Global Radiative Cooling Clothing Climate Adaptation Simulation Platform
 
-An interactive research platform for evaluating how radiative-cooling clothing may perform across global climates. It combines weather data, human-clothing-environment heat transfer, asynchronous physical simulations, material optimization, robustness studies, and machine-learning surrogate models.
+An interactive virtual testing and inverse-design platform for evaluating how radiative-cooling clothing performs across global climates without requiring proprietary human or laboratory experiment data. It unifies multi-source meteorological data pipelines, a transient two-node human-clothing-environment heat-transfer solver, constrained Bayesian inverse optimization, environmental robustness analysis, and physics-labeled machine-learning surrogate models.
 
-The backend API is currently versioned as `0.4.0`.
+The backend API is currently versioned as `0.4.0` (delivered through **Stage 25 / ADR 0025**).
 
 ## 1. Research Purpose
 
-Radiative-cooling materials can dissipate heat through infrared emission, but laboratory or in-field human trials across many cities and seasons are costly and difficult to scale. This project provides a virtual testbed that maps material properties and weather scenarios to thermal and climate-adaptation outcomes.
+Radiative-cooling textiles reject human heat load by combining high solar reflectance with strong mid-infrared emission through the `8-13 um` atmospheric transparency window. Field trials across diverse climate regimes—such as hot-humid Guangzhou and Singapore, hot-arid Dubai, and high-altitude/high-UV Lhasa—across full seasonal cycles are expensive and difficult to control. This platform provides a reproducible digital twin that maps fabric optical/thermal properties and hourly meteorological forcing to physiological and thermal-comfort outcomes.
 
-The system uses:
+The platform operates on five core principles:
 
-- publicly accessible weather data and configurable historical weather scenarios;
-- a numerical human-clothing-environment heat-transfer model;
-- published or literature-derived material parameters rather than privately collected physiological experiment data;
-- physical simulations as the reference source for analysis and optimization;
-- surrogate models to accelerate parameter sweeps and coarse screening.
-
-Surrogate predictions support exploration; key results and final material recommendations should be confirmed by the physical engine.
+- **Public meteorological big data:** historical reanalysis and zero-latency numerical weather prediction (NWP) series rather than private weather stations;
+- **First-principles dynamic thermoregulation:** coupled human-clothing-environment ODE integration solving skin temperature, core temperature, skin wettedness, dynamic thermal comfort (`SET*`, `TSENS`, `DISC`), and cumulative excess degree-hours;
+- **Literature-grounded material inputs:** peer-reviewed radiative-cooling textile presets with full parameter provenance plus dual-band spectral derivation (ASTM G173-03 AM1.5G solar + Planck-weighted `8-13 um` MIR);
+- **Physics as source of truth:** forward evaluations, candidate verifications, and final material design recommendations are anchored to numerical physics;
+- **Calibrated ML acceleration:** physics-trained tabular surrogates (`gradient_boosting` and `mlp_ensemble`) provide millisecond-scale interactive sweeps, large-grid screening, global climate atlases, and optimization warm starts, falling back automatically to the physics engine whenever out of domain or unaccepted.
 
 ## 2. Main Features
 
-### Weather and materials
+### Weather pipeline and material library
 
-- Browse and fetch multi-source weather data (Open-Meteo ERA5 and NASA POWER) for built-in cities and custom sites.
-- Manage the weather catalog, configure optional scheduled refreshes, and compare weather datasets across sources.
-- Validate and inspect hourly weather timelines and weather quality.
-- Create, edit, compare, and version material specifications.
-- Model solar reflectance, infrared emissivity, thermal resistance, moisture resistance, and spectral properties.
+- **Three public weather sources:** Open-Meteo ERA5 historical archive (`open_meteo_era5`), Open-Meteo NWP forecast/recent analysis (`open_meteo_forecast`, zero-day latency for near-real-time days and forecasts), and NASA POWER (`nasa_power`).
+- **Built-in and custom sites:** preconfigured typical climate cities (Guangzhou, Singapore, Dubai, Lhasa, Phoenix, Riyadh, etc.) plus user-defined latitude/longitude/elevation sites.
+- **Caching and refresh:** standardized hourly ingestion (`T_air`, `RH`, `GHI`, `DNI`, `DHI`, wind speed, cloud cover, soil temperature), quality checks, PostgreSQL payload caching with SHA-256 provenance, on-demand Web UI refresh, optional scheduled Celery Beat refresh, and cross-source comparison (`/weather/compare`) with CSV/JSON export.
+- **Literature material presets and versioning:** 8 curated peer-reviewed textile presets (conventional cotton baseline, broadband porous polymers such as `P(VdF-HFP)`, hierarchical `PTFE`/`PEO`/`TiO2`-`PLA` fabrics, selective `8-13 um` metamaterial textiles, and nanoporous `PE`) with one-click seeding into the versioned Material Library (`/materials`).
+- **Dual-band spectral derivation:** upload `0.28-2.50 um` solar reflectance/transmittance and `2.5-25 um` MIR emissivity/transmittance curves to automatically derive optical parameters via ASTM G173-03 AM1.5G and 307 K Planck blackbody integration while enforcing optical conservation ($\rho + \tau \le 1$, $\varepsilon + \tau \le 1$).
 
-### Physical simulation
+### Physical simulation engine
 
-- Run single-city, weather-driven or representative-scenario simulations.
-- Run asynchronous jobs through Celery and Redis.
-- Inspect temperature trajectories, heat stress, exposure statistics, and cooling improvement.
-- Export simulation data and reports as JSON or CSV.
+- **Transient Gagge two-node ODE solver:** adaptive `RK45` / `Radau` / `BDF` integration of core and skin compartments with clothing dry/evaporative resistance ($I_{\text{cl}}$, $R_{\text{et}}$ / $i_m$), posture/activity pumping, shivering, vasomotor blood flow, and regulatory sweating.
+- **Dynamic thermal comfort & heat-stress metrics:** time-series and exposure-window summaries of $T_{\text{sk}}(t)$, $T_{\text{cr}}(t)$, `SET*`, `TSENS`, `DISC`, and cumulative skin/core excess degree-hours.
+- **Configurable environmental physics:** selectable sky longwave models (constant offset, Martin-Berdahl clear sky, Brutsaert + cloud cover), 1-D force-restore ground surface energy balance, and optional ISA high-altitude barometric pressure correction (`account_for_elevation_pressure` scaling convective transfer by $(P/P_0)^{0.55}$ and evaporative Lewis ratio by $P_0/P$ for plateau cities such as Lhasa at `3650 m`).
+- **Batch Matrix & multi-run comparison:** run single scenarios (`/simulations/new`), historical/forecast weather exposures and `Multi-City` / `Multi-Season` / `Multi-Material` Batch Matrices (`/simulations/weather`), and overlay 2-6 completed trajectories side-by-side (`/simulations/compare`) with raw CSV/JSON chart exports.
 
-### Global and comparative analysis
+### Global and comparative climate analysis
 
-- Launch multi-city and multi-year global analysis batches.
-- Resume and inspect batch progress and checkpoints.
-- Compare batches and individual simulation results.
-- Produce climate-adaptation summaries and GeoJSON outputs.
+- **Resumable multi-city global batches:** representative-day or daily-stride annual/multi-month evaluations with durable per-city monthly checkpoints, worker leases, SSE live progress, heatwave event detection, MapLibre GL GeoJSON mapping, and multi-batch Spearman rank comparisons (`/global-analysis`, `/global-analysis/compare`).
 
-### Optimization and robustness
+### Constrained inverse optimization and robustness
 
-- Search material parameters for target thermal-comfort or heat-stress constraints, including surrogate-assisted inverse design verified by the physical engine.
-- Inspect optimization iterations, parameter participation, and exportable results.
-- Run robustness studies across weather data sources, weather scenarios, and longwave-environment assumptions.
-- Compare sensitivity and stability of conclusions.
+- **Inverse material design (`/optimizations`):** constrained black-box optimization (Latin Hypercube Sampling + Gaussian Process Expected Improvement with Constraints `EIC` + local Nelder-Mead/Powell refinement) across broadband and selective `8-13 um` optical/thermal parameters, with optional surrogate warm-start and mandatory physics verification.
+- **Design diagnostics and library promotion:** 2-D parameter response maps, one-at-a-time / Sobol sensitivity summaries, and one-click promotion (`<SaveCandidateButton>`) of optimal or screened candidates directly into the Material Library.
+- **Environmental robustness studies (`/robustness`):** evaluate whether design rankings and feasibility hold across alternative weather sources and sky/ground longwave assumptions.
 
-### Surrogate and validation workflows
+### Surrogate modeling, screening, and fast closed-loop workbench
 
-- Train and manage single-year, multi-year, and regime-aware surrogate models from physical-simulation samples.
-- Create screening and parameter-sweep jobs.
-- Build and inspect surrogate atlases.
-- Review acceptance and aggregate acceptance metrics, leave-one-year temporal validity, domain coverage, ranking quality, and interval coverage.
-- Run Gagge and two-node benchmark comparisons against reference implementations.
+- **End-to-end Web dataset builder (`/surrogate/datasets/new`):** Sobol quasi-Monte Carlo sampling over configurable material decision variables, cities, multi-year windows, and anchored residual contexts with live simulation-budget estimation.
+- **Dual tabular model families (`/surrogate`):** train either **Quantile Gradient Boosted Trees (`gradient_boosting`)** or a **Bootstrap Neural Network Ensemble (`mlp_ensemble`)** with `StandardScaler` + cross-conformal uncertainty intervals.
+- **Rigorous scientific validation:** grouped K-fold, `leave_one_city`, `leave_one_season`, and `leave_one_year` temporal splits; Mahalanobis context-domain gating; separate acceptance gates for `prediction`, `ranking` (within-day Spearman + top-1 regret), and `aggregate` uses; structured CSV/JSON validation report export; and automatic fallback to physics when out of domain.
+- **Interactive sweep, large-grid screening, and climate atlas:** millisecond parameter sweeps (`/surrogate/sweep`), 1024-candidate multi-city coarse screenings with pessimistic lower-bound ranking and top-K physics confirmation (`/surrogate/screenings`), precomputed global Climate Atlases (`/surrogate/atlases`), and the **Home `/` Fast Material-to-Climate Closed-Loop Workbench & Canonical Case Studies Gallery**.
 
-### Operations and observability
+### Operations and benchmarks
 
-- Inspect worker, queue, cache, and system status.
-- Track job leases, cancellation, provenance, and processing state.
-- Requeue or recover relevant jobs through the operations API and dashboard.
+- **Gagge reference benchmark (`/benchmarks/gagge`):** transient cross-verification against `pythermalcomfort` reference outputs with downloadable CSV/JSON comparison curves.
+- **Operations dashboard (`/ops`):** inspect Celery workers, task queues, Redis/PostgreSQL health, weather cache statistics, active leases, and stuck-job recovery actions.
 
 ## 3. System Architecture
 
@@ -69,40 +61,37 @@ Surrogate predictions support exploration; key results and final material recomm
 Browser
   |
   v
-Next.js 16 frontend
+Next.js 16 Frontend (28 routes, Plotly, MapLibre GL, 5-menu categorized NavBar)
   |
   v
-FastAPI REST API
-  |--> PostgreSQL 17 (persistent data)
-  |--> Redis 7 (Celery broker/result backend)
-  `--> Celery worker (simulation and batch tasks)
-           |
-           `--> Physical heat-transfer engine
-                    |
-                    `--> Surrogate screening, optimization, and export workflows
+FastAPI REST API (v0.4.0)
+  |--> PostgreSQL 17 (materials, weather cache, simulations, batches, optimizations, surrogates)
+  |--> Redis 7 (Celery broker, result backend, progress events)
+  `--> Celery Workers + Celery Beat
+         |-- Queues: default, global_standard, global_large, optimization, surrogate
+         |-- Transient 2-node heat-transfer ODE solver + AM1.5G / Planck spectral integrators
+         `--> Constrained Bayesian optimizer, robustness driver, and GBDT / MLP surrogate engine
 ```
 
-Docker Compose starts PostgreSQL and Redis. The API, worker, and frontend run locally as separate processes.
+Docker Compose runs PostgreSQL 17 and Redis 7. FastAPI, Celery workers, Celery Beat, and the Next.js frontend run locally (either via one-command scripts or separate terminals).
 
 ## 4. Technology Stack
 
-- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind CSS, MapLibre GL, Plotly
-- **Backend:** Python 3.12, FastAPI, Pydantic, SQLAlchemy, Alembic
-- **Numerical engine:** NumPy, SciPy, pandas, pythermalcomfort, Numba
-- **Machine learning:** scikit-learn, joblib
-- **Asynchronous jobs:** Celery, Redis
-- **Database:** PostgreSQL
-- **Data interchange:** JSON, CSV, Parquet, GeoJSON
-- **Testing:** pytest, pytest-cov, Vitest
-- **Containers:** Docker Compose
+- **Frontend:** Next.js 16, React 19, TypeScript, Tailwind CSS, Plotly, MapLibre GL
+- **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic
+- **Numerical & Physics Engine:** NumPy, SciPy, pandas, pythermalcomfort, Numba
+- **Machine Learning:** scikit-learn (`HistGradientBoostingRegressor`, `MLPRegressor`, `StandardScaler`), joblib, PyArrow (Parquet)
+- **Asynchronous Processing:** Celery 5 (workers + Beat scheduler), Redis 7
+- **Database:** PostgreSQL 17
+- **Testing:** pytest, pytest-cov, Vitest, ESLint
 
 ## 5. Repository Layout
 
 ```text
 .
 ├── README.md
-├── README_chinese_version.md
 ├── START-WEB-APPLICATION.md
+├── sysetm_requirement.md
 ├── api-contract.json
 ├── docs/
 │   ├── english-terminology.md
@@ -113,35 +102,28 @@ Docker Compose starts PostgreSQL and Redis. The API, worker, and frontend run lo
 │   └── run_golden_case.py
 └── radiative-cooling-platform/
     ├── compose.yaml
+    ├── start-all.ps1 / stop-all.ps1
+    ├── start-all.sh / stop-all.sh
     ├── backend/
-    │   ├── app/
     │   ├── alembic/
+    │   ├── app/
+    │   ├── docs/
+    │   │   ├── acceptance/   (reproducible stage-2 .. stage-25 reports & metrics.json)
+    │   │   └── decisions/    (ADR 0001 .. ADR 0025)
+    │   ├── scripts/          (stage acceptance & experiment runners)
     │   ├── tests/
     │   └── requirements.txt
-    ├── frontend/
-    │   └── src/app/
-    └── start-all.sh / stop-all.sh
+    └── frontend/
+        └── src/
 ```
 
 ## 6. Requirements
 
 - Git
 - Python 3.12
-- Node.js 22
-- npm
+- Node.js 22 and npm
 - Docker Desktop
-- Windows PowerShell, macOS, Linux, or WSL2
-
-Verify the tools:
-
-```bash
-git --version
-python --version
-node --version
-npm --version
-docker --version
-docker compose version
-```
+- Windows PowerShell 5.1+, macOS, Linux, or WSL2
 
 ## 7. Local Setup
 
@@ -151,24 +133,6 @@ docker compose version
 cd radiative-cooling-platform
 docker compose up -d
 docker compose ps
-```
-
-Expected services:
-
-- PostgreSQL on `5432`
-- Redis on `6379`
-
-Useful health checks:
-
-```bash
-docker compose exec postgres pg_isready -U rc_user -d radiative_cooling
-docker compose exec redis redis-cli ping
-```
-
-Stop the infrastructure while preserving data:
-
-```bash
-docker compose down
 ```
 
 ### 7.2 Configure the backend
@@ -187,9 +151,7 @@ CELERY_RESULT_BACKEND=redis://localhost:6379/1
 FRONTEND_ORIGIN=http://localhost:3000
 ```
 
-Do not commit local `.env` files or credentials.
-
-Optional settings in `radiative-cooling-platform/backend/app/core/config.py` also configure multi-source weather and scheduled refreshes (such as `NASA_POWER_COMMUNITY`, `WEATHER_REFRESH_ENABLED`, `WEATHER_REFRESH_CITY_IDS`, `WEATHER_REFRESH_SOURCES`, and `WEATHER_REFRESH_INTERVAL_SECONDS`).
+Do not commit local `.env` files. Optional environment variables in `app/core/config.py` control multi-source weather defaults and scheduled Beat refreshes (`NASA_POWER_COMMUNITY`, `WEATHER_REFRESH_ENABLED`, `WEATHER_REFRESH_CITY_IDS`, `WEATHER_REFRESH_SOURCES`, `WEATHER_REFRESH_INTERVAL_SECONDS`).
 
 ### 7.3 Configure the frontend
 
@@ -199,11 +161,35 @@ Create `radiative-cooling-platform/frontend/.env.local`:
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
-Restart Next.js after changing this file.
-
 ## 8. Installation and Running
 
-### Windows PowerShell
+### Option A: One-Command Startup Scripts
+
+After creating `backend/.venv` (`python -m venv .venv && pip install -r requirements.txt`) and installing frontend packages (`npm ci`), launch the entire stack (PostgreSQL/Redis check, FastAPI, multi-queue Celery workers, Celery Beat, and Next.js):
+
+**Windows PowerShell:**
+
+```powershell
+cd radiative-cooling-platform
+.\start-all.ps1 -RunMigrations
+# Stop all managed processes:
+.\stop-all.ps1
+```
+
+**macOS, Linux, WSL2, or Git Bash:**
+
+```bash
+cd radiative-cooling-platform
+./start-all.sh
+# Stop all managed processes:
+./stop-all.sh
+```
+
+### Option B: Manual Terminal Startup
+
+#### Windows PowerShell
+
+Terminal 1 — Backend API:
 
 ```powershell
 cd radiative-cooling-platform/backend
@@ -215,15 +201,23 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-In another terminal, start Celery:
+Terminal 2 — Celery Worker (must bind all 5 queues):
 
 ```powershell
 cd radiative-cooling-platform/backend
 .\.venv\Scripts\Activate.ps1
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --pool=solo
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --pool=solo --prefetch-multiplier=1
 ```
 
-In a third terminal, start the frontend:
+Terminal 3 (optional, recommended) — Celery Beat:
+
+```powershell
+cd radiative-cooling-platform/backend
+.\.venv\Scripts\Activate.ps1
+celery -A app.worker.celery_app:celery_app beat --loglevel=info
+```
+
+Terminal 4 — Next.js Frontend:
 
 ```powershell
 cd radiative-cooling-platform/frontend
@@ -231,7 +225,9 @@ npm ci
 npm run dev
 ```
 
-### macOS, Linux, or WSL2
+#### macOS, Linux, or WSL2
+
+Terminal 1 — Backend API:
 
 ```bash
 cd radiative-cooling-platform/backend
@@ -243,15 +239,17 @@ python -m alembic upgrade head
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Start Celery in a second terminal:
+Terminal 2 — Celery Worker (all 5 queues) & optional Terminal 3 — Celery Beat:
 
 ```bash
 cd radiative-cooling-platform/backend
 source .venv/bin/activate
-celery -A app.worker.celery_app:celery_app worker --loglevel=info --concurrency=2
+celery -A app.worker.celery_app:celery_app worker -Q default,global_standard,global_large,optimization,surrogate --loglevel=info --concurrency=4 --prefetch-multiplier=1
+# Optional Beat terminal:
+# celery -A app.worker.celery_app:celery_app beat --loglevel=info
 ```
 
-Start the frontend in a third terminal:
+Terminal 4 — Next.js Frontend:
 
 ```bash
 cd radiative-cooling-platform/frontend
@@ -259,50 +257,36 @@ npm ci
 npm run dev
 ```
 
-Open:
+Service URLs:
 
-- Application: http://localhost:3000
-- API health: http://127.0.0.1:8000/api/v1/health
-- Swagger: http://127.0.0.1:8000/docs
+- Web Platform: http://localhost:3000
+- API Health: http://127.0.0.1:8000/api/v1/health
+- Swagger UI: http://127.0.0.1:8000/docs
 - ReDoc: http://127.0.0.1:8000/redoc
 
-## 9. Database and Backend Operations
+## 9. Main Web Pages
 
-Run migrations from `radiative-cooling-platform/backend`:
+The top navigation bar groups all 28 application routes into five workflow menus (**Workbench**, **Materials & Weather**, **Simulations**, **Design & ML**, and **Validation & Ops**):
 
-```bash
-python -m alembic upgrade head
-python -m alembic current
-python -m alembic check
-```
+- `/` — Fast Material-to-Climate Closed-Loop Workbench & Canonical Case Studies Gallery (Guangzhou, Dubai, Lhasa, Singapore)
+- `/materials` & `/materials/new` — Versioned Material Library, 8 literature presets, and AM1.5G / Planck spectral derivation
+- `/weather` & `/weather/compare` — Multi-source weather catalog (`open_meteo_era5`, `open_meteo_forecast`, `nasa_power`), on-demand refresh, custom sites, and cross-source comparison
+- `/simulations/new` — Steady-state or custom transient thermal simulation with raw CSV/JSON export
+- `/simulations/weather` — Historical/forecast weather simulation and `Multi-City` / `Multi-Season` / `Multi-Material` Batch Matrix launcher
+- `/simulations` & `/simulations/compare` — Asynchronous job list and 2-6 run transient trajectory overlay comparator
+- `/global-analysis`, `/global-analysis/batches`, & `/global-analysis/compare` — Multi-city climate-adaptation batch runner, MapLibre GeoJSON view, and multi-batch comparison
+- `/optimizations` & `/optimizations/new` — Constrained Bayesian inverse material optimization, 2-D response maps, and sensitivity analysis
+- `/robustness` & `/robustness/new` — Multi-assumption environmental and weather-source robustness studies
+- `/surrogate` & `/surrogate/datasets/new` — Surrogate dataset builder, GBDT & MLP ensemble model training, and validation reports
+- `/surrogate/sweep` — Interactive millisecond parameter sweep with 1-click physics confirmation
+- `/surrogate/screenings` & `/surrogate/screenings/new` — Large-grid Sobol candidate screening with top-K physics verification
+- `/surrogate/atlases` & `/surrogate/atlases/new` — Precomputed global surrogate Climate Atlases and physics verification batches
+- `/benchmarks/gagge` — Gagge two-node reference benchmark and CSV/JSON export
+- `/ops` — Worker, queue, cache, and lease operations dashboard
 
-Verify a Celery worker:
+## 10. Testing, Quality Gates, and Reproducible Acceptance
 
-```bash
-celery -A app.worker.celery_app:celery_app inspect ping
-```
-
-## 10. Main Web Pages
-
-The application redirects `/` to the new-simulation workflow.
-
-- `/materials` - material library
-- `/materials/new` - create a material
-- `/weather` - weather catalog, multi-source fetching, and custom sites
-- `/weather/compare` - cross-source weather comparison
-- `/simulations` - simulation job list
-- `/simulations/new` - create a simulation
-- `/simulations/weather` - historical weather simulation
-- `/global-analysis` - global analysis and batch runs
-- `/optimizations` - material optimization
-- `/robustness` - environmental robustness studies
-- `/surrogate` - surrogate models, screenings, atlases, and sweeps
-- `/benchmarks/gagge` - Gagge model benchmark
-- `/ops` - operations dashboard
-
-## 11. Testing
-
-Backend tests:
+Backend test suite:
 
 ```bash
 cd radiative-cooling-platform/backend
@@ -310,10 +294,9 @@ python -m pytest
 python -m pytest -m unit
 python -m pytest -m integration
 python -m pytest -m benchmark
-python -m pytest --cov=app --cov-report=term-missing --cov-report=html
 ```
 
-Frontend checks:
+Frontend unit tests, linter, and production build:
 
 ```bash
 cd radiative-cooling-platform/frontend
@@ -322,44 +305,28 @@ npm run lint
 npm run build
 ```
 
-Run the repository golden-case script from the repository root:
+Repository checks (run from repository root):
 
 ```bash
+python scripts/check-non-english-text.py
 python scripts/run_golden_case.py
-```
-
-The backend suite covers the API, weather quality, heat transfer, exposure calculations, global batches, optimization, robustness, surrogate models, exports, workers, and benchmark behavior.
-
-## 12. API Documentation
-
-The FastAPI application exposes REST endpoints grouped under:
-
-- Benchmarks
-- Materials
-- Simulations
-- Weather
-- Global analysis batches and comparisons
-- Surrogate models, screenings, sweeps, and atlases
-- Optimizations
-- Robustness studies
-- Operations
-
-The machine-readable contract is stored at [`api-contract.json`](api-contract.json). It can be regenerated with:
-
-```bash
 python scripts/dump_api_contract.py
 ```
 
-Metric definitions and display semantics are documented in [`docs/metrics.md`](docs/metrics.md).
+Reproducible architecture decision records and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
 
-## 13. Method and Scope Notes
+- **ADRs (`0001`–`0025`):** `radiative-cooling-platform/backend/docs/decisions/` (including ADR 0023 solar spectral weighting & run comparison, ADR 0024 dynamic `SET*`/`TSENS`/`DISC` & literature presets & NWP forecast, and ADR 0025 Web dataset builder, closed-loop workbench, MLP ensemble & ISA high-altitude barometric pressure)
+- **Stage Acceptance Reports (`stage-2`–`stage-25`):** `radiative-cooling-platform/backend/docs/acceptance/`
 
-- Weather values and longwave assumptions come from configured data sources and physical approximations; they are not a substitute for field measurements.
-- Gaps, skipped weather days, and weather-quality limits are reported rather than silently interpolated into scientific conclusions.
-- The project does not require privately collected human or material experiment data for core operation.
-- The machine-learning surrogate accelerates screening and exploration. It does not replace physical conservation or heat-transfer calculations.
-- Production-grade physiological or occupational-safety conclusions require independent validation and appropriate domain expertise.
+## 11. API Contract and Metrics Reference
 
-## 14. Startup Guide
+- Machine-readable OpenAPI contract: [`api-contract.json`](api-contract.json)
+- Metric definitions and physical sign conventions: [`docs/metrics.md`](docs/metrics.md)
+- Detailed step-by-step terminal setup & troubleshooting guide: [`START-WEB-APPLICATION.md`](START-WEB-APPLICATION.md)
 
-For detailed terminal setup, migration checks, Docker troubleshooting, and a complete Windows workflow, see [`START-WEB-APPLICATION.md`](START-WEB-APPLICATION.md).
+## 12. Method and Scope Boundaries
+
+- Meteorological inputs and sky/ground longwave models represent configurable public datasets and physical approximations rather than on-site radiometer measurements.
+- Missing or low-coverage weather intervals are explicitly flagged and skipped rather than silently interpolated into climate claims.
+- Core platform workflows require zero proprietary human or fabric laboratory data; literature presets carry explicit citation provenance.
+- Surrogate models accelerate exploration and coarse screening; scientific claims and final material recommendations are always verified by the numerical physics engine.

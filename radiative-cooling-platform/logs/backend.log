@@ -4,3 +4,110 @@ INFO:     Started reloader process [6384] using WatchFiles
 INFO:     Started server process [2264]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
+INFO:     127.0.0.1:51762 - "GET /api/v1/comparisons/simulations?ids=4849e3bf-b80b-4850-bf99-797c182f8b3f%2Cd2704e77-ec06-4985-94b5-f95ad39f4247%2C4036d8e4-2e5c-453f-8780-3f0d02c2c713%2C0c782d45-3cdd-484b-93b9-e89805acfec7&skin_threshold_c=35&core_threshold_c=38 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56884 - "GET /api/v1/comparisons/simulations?ids=4849e3bf-b80b-4850-bf99-797c182f8b3f%2Cd2704e77-ec06-4985-94b5-f95ad39f4247%2C4036d8e4-2e5c-453f-8780-3f0d02c2c713%2C0c782d45-3cdd-484b-93b9-e89805acfec7&skin_threshold_c=35&core_threshold_c=38 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56884 - "GET /api/v1/surrogate/atlases?limit=50&offset=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51762 - "GET /api/v1/surrogate/atlases?limit=50&offset=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51762 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55368 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56884 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55368 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59165 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53436 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52668 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62770 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64411 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49671 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54223 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54223 - "GET /api/v1/surrogate/models/b44592c4-d879-45e9-9ed6-d5d585e95b8f/context HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "GET /api/v1/surrogate/models/b44592c4-d879-45e9-9ed6-d5d585e95b8f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "OPTIONS /api/v1/surrogate/predict HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "POST /api/v1/surrogate/predict HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49671 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54223 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64411 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54223 - "GET /api/v1/surrogate/datasets/0e2dd735-23e8-4f90-82eb-b2aa778280c5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64411 - "GET /api/v1/surrogate/datasets/0e2dd735-23e8-4f90-82eb-b2aa778280c5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59288 - "GET /api/v1/surrogate/models/c6fe190d-4dea-4821-b7f5-d1d7bf2ccf83 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55651 - "GET /api/v1/surrogate/models/c6fe190d-4dea-4821-b7f5-d1d7bf2ccf83 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57307 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59890 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54450 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61790 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59890 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64337 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49684 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57307 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61790 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59890 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54450 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59890 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57307 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54450 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61790 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54450 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59890 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61790 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57307 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61790 - "GET /api/v1/ops/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57307 - "GET /api/v1/ops/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57307 - "GET /api/v1/surrogate/atlases?limit=50&offset=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61790 - "GET /api/v1/surrogate/atlases?limit=50&offset=0 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49324 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59408 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60999 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50271 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49324 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60999 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59408 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50271 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50271 - "GET /api/v1/surrogate/models/b44592c4-d879-45e9-9ed6-d5d585e95b8f HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59408 - "GET /api/v1/surrogate/models/b44592c4-d879-45e9-9ed6-d5d585e95b8f/context HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59408 - "POST /api/v1/surrogate/predict HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59908 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58737 - "GET /api/v1/surrogate/datasets?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54480 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55855 - "GET /api/v1/surrogate/models?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55043 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56063 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55063 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57992 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57996 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55043 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55063 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57992 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52008 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56063 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56063 - "OPTIONS /api/v1/surrogate/datasets/estimate HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56063 - "POST /api/v1/surrogate/datasets/estimate HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55528 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50422 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64433 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60961 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50422 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60961 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50422 - "GET /api/v1/weather/cities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60408 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49869 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60961 - "GET /api/v1/materials/presets HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55528 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64433 - "GET /api/v1/materials/versions?include_archived=false&limit=200 HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'app\services\climate_adaptation.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [2264]
+WARNING:  WatchFiles detected changes in 'tests\test_stage_4_4_checkpoint.py', 'tests\test_materials_api.py'. Reloading...
+ INFO:     Started server process [17932]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [17932]
+INFO:     Started server process [11164]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.

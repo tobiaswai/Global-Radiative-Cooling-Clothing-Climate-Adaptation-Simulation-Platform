@@ -36,3 +36,5 @@
  GET /surrogate 200 in 32ms (next.js: 10ms, application-code: 22ms)
  GET /surrogate/sweep 200 in 30ms (next.js: 7ms, application-code: 23ms)
  GET /surrogate/datasets/new 200 in 647ms (next.js: 614ms, application-code: 33ms)
+ GET /simulations/weather 200 in 197ms (next.js: 143ms, application-code: 54ms)
+[?25h
