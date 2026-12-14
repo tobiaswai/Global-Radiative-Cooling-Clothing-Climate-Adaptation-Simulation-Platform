@@ -48,7 +48,9 @@ backend/app/services/reproducibility.py
 backend/app/services/result_export.py
 backend/app/services/result_storage.py
 backend/app/services/scenario_summary.py
+backend/app/services/simulation_comparison.py
 backend/app/services/solar.py
+backend/app/services/solar_spectrum.py
 backend/app/services/spectral_summary.py
 backend/app/services/spectrum_parser.py
 backend/app/services/stored_requests.py
@@ -4824,14 +4826,15 @@ def summarize_heat_stress(monthly_results: Sequence[Any], *, skin_threshold_c: f
 
 ### File: `backend/app/services/job_service.py`
 ```python
-from sqlalchemy.orm import Session
 from datetime import datetime
-from app.services.leases import derive_lease_state
-from app.services.stored_requests import load_stored_request
+from typing import Any
+
+from sqlalchemy.orm import Session
 
 from app.models.simulation_job import (
     SimulationJob,
 )
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE
 from app.schemas.job import (
     SimulationJobDetail,
     SimulationJobResponse,
@@ -4839,10 +4842,50 @@ from app.schemas.job import (
 from app.schemas.simulation import (
     WeatherSimulationRequest,
 )
+from app.services.leases import derive_lease_state
+from app.services.stored_requests import load_stored_request
 
+
+def _extract_request_metadata(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return {
+            "start_time_local": None,
+            "duration_minutes": None,
+            "control_material_name": None,
+            "rc_material_name": None,
+            "weather_source": DEFAULT_WEATHER_SOURCE,
+        }
+    try:
+        parsed = load_stored_request(WeatherSimulationRequest, payload)
+        return {
+            "start_time_local": parsed.start_time_local,
+            "duration_minutes": parsed.duration_minutes,
+            "control_material_name": parsed.control_material.name,
+            "rc_material_name": parsed.rc_material.name,
+            "weather_source": parsed.environment_assumptions.weather_source,
+        }
+    except Exception:
+        assumptions = payload.get("environment_assumptions")
+        source = (
+            assumptions.get("weather_source")
+            if isinstance(assumptions, dict) and assumptions.get("weather_source")
+            else DEFAULT_WEATHER_SOURCE
+        )
+        control = payload.get("control_material")
+        rc = payload.get("rc_material")
+        return {
+            "start_time_local": None,
+            "duration_minutes": payload.get("duration_minutes")
+            if isinstance(payload.get("duration_minutes"), int)
+            else None,
+            "control_material_name": control.get("name") if isinstance(control, dict) else None,
+            "rc_material_name": rc.get("name") if isinstance(rc, dict) else None,
+            "weather_source": str(source),
+        }
 
 
 def job_to_response(job: SimulationJob, *, now: datetime | None = None) -> SimulationJobResponse:
+    metadata = _extract_request_metadata(getattr(job, "request_json", None))
     return SimulationJobResponse(
         id=job.id,
         celery_task_id=job.celery_task_id,
@@ -4865,13 +4908,14 @@ def job_to_response(job: SimulationJob, *, now: datetime | None = None) -> Simul
         lease_state=derive_lease_state(
             getattr(job, "lease_owner", None), getattr(job, "lease_expires_at", None), now
         ),
+        **metadata,
     )
 
 
 def job_to_detail(job: SimulationJob, *, now: datetime | None = None) -> SimulationJobDetail:
     return SimulationJobDetail(
         **job_to_response(job, now=now).model_dump(),
-        request=load_stored_request(WeatherSimulationRequest, job.request_json)
+        request=load_stored_request(WeatherSimulationRequest, job.request_json),
     )
 
 
@@ -4883,6 +4927,7 @@ def get_job_or_none(
         SimulationJob,
         job_id,
     )
+
 ```
 
 ### File: `backend/app/services/job_state.py`
@@ -9665,6 +9710,385 @@ def build_simulation_summary(
     )
 ```
 
+### File: `backend/app/services/simulation_comparison.py`
+```python
+"""Side-by-side comparison of transient weather-driven simulation jobs (Stage 23, ADR 0023)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+
+from app.schemas.simulation import WeatherSimulationRequest, WeatherSimulationResponse
+from app.schemas.simulation_comparison import (
+    DEFAULT_CORE_THRESHOLD_C,
+    DEFAULT_SKIN_THRESHOLD_C,
+    MAX_COMPARED_SIMULATIONS,
+    MIN_COMPARED_SIMULATIONS,
+    SIMULATION_COMPARISON_METRICS,
+    SimulationComparisonMember,
+    SimulationComparisonResponse,
+    SimulationMetricComparisonRow,
+    SimulationRequestDifference,
+    SimulationSeriesPointComparison,
+)
+from app.services.heat_stress import excess_degree_hours
+from app.services.reproducibility import flatten_snapshot
+from app.services.stored_requests import load_stored_request
+
+
+class SimulationComparisonError(ValueError):
+    """Invalid selection of simulation jobs for comparison."""
+
+
+@dataclass(frozen=True)
+class LoadedSimulationRun:
+    job: Any
+    request: WeatherSimulationRequest
+    result: WeatherSimulationResponse
+
+
+def _finite(value: Any) -> float | None:
+    if value is None:
+        return None
+    val = float(value)
+    return val if math.isfinite(val) else None
+
+
+def _member(run: LoadedSimulationRun) -> SimulationComparisonMember:
+    req = run.request
+    assumptions = req.environment_assumptions
+    return SimulationComparisonMember(
+        id=run.job.id,
+        city_id=req.city_id,
+        city_name=run.result.city,
+        start_time_local=req.start_time_local,
+        duration_minutes=req.duration_minutes,
+        output_interval_minutes=req.output_interval_minutes,
+        weather_source=assumptions.weather_source,
+        environment_label=(
+            f"{assumptions.mean_radiant_temperature_method} / "
+            f"{assumptions.sky_temperature_method}"
+        ),
+        model_version=run.result.model_version,
+        control_material_name=req.control_material.name,
+        rc_material_name=req.rc_material.name,
+        rc_solar_reflectance=req.rc_material.solar_reflectance,
+        rc_infrared_emissivity=req.rc_material.infrared_emissivity,
+        rc_infrared_emissivity_window=req.rc_material.infrared_emissivity_window,
+        rc_infrared_emissivity_ground_facing=req.rc_material.infrared_emissivity_ground_facing,
+        rc_clothing_insulation_clo=req.rc_material.clothing_insulation_clo,
+        met=req.person.met,
+        walking_speed_m_s=req.person.walking_speed_m_s,
+        created_at=run.job.created_at,
+    )
+
+
+def _compute_run_metrics(
+    run: LoadedSimulationRun,
+    *,
+    skin_threshold_c: float,
+    core_threshold_c: float,
+) -> dict[str, float]:
+    control = run.result.control
+    rc = run.result.radiative_cooling
+    summary = run.result.summary
+
+    control_skin_dh = excess_degree_hours(control, "skin_temperature_c", skin_threshold_c)
+    rc_skin_dh = excess_degree_hours(rc, "skin_temperature_c", skin_threshold_c)
+    control_core_dh = excess_degree_hours(control, "core_temperature_c", core_threshold_c)
+    rc_core_dh = excess_degree_hours(rc, "core_temperature_c", core_threshold_c)
+
+    return {
+        "average_skin_temperature_improvement_c": float(summary.average_skin_temperature_improvement_c),
+        "final_skin_temperature_improvement_c": float(summary.final_skin_temperature_improvement_c),
+        "final_core_temperature_improvement_c": float(summary.final_core_temperature_improvement_c),
+        "rc_peak_skin_temperature_c": float(rc.peak_skin_temperature_c),
+        "rc_peak_core_temperature_c": float(rc.peak_core_temperature_c),
+        "rc_skin_excess_degree_hours": rc_skin_dh,
+        "skin_excess_degree_hours_avoided": control_skin_dh - rc_skin_dh,
+        "rc_core_excess_degree_hours": rc_core_dh,
+        "core_excess_degree_hours_avoided": control_core_dh - rc_core_dh,
+    }
+
+
+def _request_differences(runs: Sequence[LoadedSimulationRun]) -> list[SimulationRequestDifference]:
+    flats = [
+        flatten_snapshot(run.request.model_dump(mode="json"))
+        for run in runs
+    ]
+    keys = sorted(set().union(*flats))
+    return [
+        SimulationRequestDifference(field=key, values=[flat.get(key) for flat in flats])
+        for key in keys
+        if len({repr(flat.get(key)) for flat in flats}) > 1
+    ]
+
+
+def _interp_series(
+    minutes: np.ndarray,
+    values: list[float | None],
+    target_grid: np.ndarray,
+) -> list[float | None]:
+    if len(minutes) == 0 or any(v is None for v in values):
+        return [None] * len(target_grid)
+    numeric = np.asarray(values, dtype=float)
+    min_t = float(minutes[0])
+    max_t = float(minutes[-1])
+    interpolated = np.interp(target_grid, minutes, numeric)
+    out: list[float | None] = []
+    for t, val in zip(target_grid, interpolated, strict=True):
+        if t < min_t - 1e-9 or t > max_t + 1e-9:
+            out.append(None)
+        else:
+            out.append(round(float(val), 5))
+    return out
+
+
+def _align_time_series(
+    runs: Sequence[LoadedSimulationRun],
+) -> tuple[list[float], list[SimulationSeriesPointComparison]]:
+    minute_sets = [
+        np.asarray([round(float(p.minute), 6) for p in run.result.radiative_cooling.time_series], dtype=float)
+        for run in runs
+    ]
+    union_grid = np.unique(np.concatenate(minute_sets)) if minute_sets else np.asarray([], dtype=float)
+    aligned_minutes = [round(float(m), 6) for m in union_grid]
+
+    channels = (
+        "rc_skin_temperature_c",
+        "rc_core_temperature_c",
+        "control_skin_temperature_c",
+        "skin_cooling_c",
+        "core_cooling_c",
+        "rc_clothing_surface_temperature_c",
+        "rc_longwave_radiation_w_m2",
+        "rc_evaporation_w_m2",
+        "rc_absorbed_solar_w_m2",
+    )
+    per_channel: dict[str, list[list[float | None]]] = {name: [] for name in channels}
+
+    for run, minutes in zip(runs, minute_sets, strict=True):
+        ctrl_pts = run.result.control.time_series
+        rc_pts = run.result.radiative_cooling.time_series
+
+        per_channel["rc_skin_temperature_c"].append(
+            _interp_series(minutes, [p.skin_temperature_c for p in rc_pts], union_grid)
+        )
+        per_channel["rc_core_temperature_c"].append(
+            _interp_series(minutes, [p.core_temperature_c for p in rc_pts], union_grid)
+        )
+        per_channel["control_skin_temperature_c"].append(
+            _interp_series(minutes, [p.skin_temperature_c for p in ctrl_pts], union_grid)
+        )
+        per_channel["skin_cooling_c"].append(
+            _interp_series(
+                minutes,
+                [c.skin_temperature_c - r.skin_temperature_c for c, r in zip(ctrl_pts, rc_pts, strict=True)],
+                union_grid,
+            )
+        )
+        per_channel["core_cooling_c"].append(
+            _interp_series(
+                minutes,
+                [c.core_temperature_c - r.core_temperature_c for c, r in zip(ctrl_pts, rc_pts, strict=True)],
+                union_grid,
+            )
+        )
+        per_channel["rc_clothing_surface_temperature_c"].append(
+            _interp_series(minutes, [p.clothing_surface_temperature_c for p in rc_pts], union_grid)
+        )
+        per_channel["rc_longwave_radiation_w_m2"].append(
+            _interp_series(minutes, [p.longwave_radiation_w_m2 for p in rc_pts], union_grid)
+        )
+        per_channel["rc_evaporation_w_m2"].append(
+            _interp_series(minutes, [p.evaporation_w_m2 for p in rc_pts], union_grid)
+        )
+        per_channel["rc_absorbed_solar_w_m2"].append(
+            _interp_series(minutes, [p.absorbed_solar_w_m2 for p in rc_pts], union_grid)
+        )
+
+    points: list[SimulationSeriesPointComparison] = []
+    for idx, minute in enumerate(aligned_minutes):
+        points.append(
+            SimulationSeriesPointComparison(
+                minute=minute,
+                rc_skin_temperature_c=[series[idx] for series in per_channel["rc_skin_temperature_c"]],
+                rc_core_temperature_c=[series[idx] for series in per_channel["rc_core_temperature_c"]],
+                control_skin_temperature_c=[series[idx] for series in per_channel["control_skin_temperature_c"]],
+                skin_cooling_c=[series[idx] for series in per_channel["skin_cooling_c"]],
+                core_cooling_c=[series[idx] for series in per_channel["core_cooling_c"]],
+                rc_clothing_surface_temperature_c=[
+                    series[idx] for series in per_channel["rc_clothing_surface_temperature_c"]
+                ],
+                rc_longwave_radiation_w_m2=[
+                    series[idx] for series in per_channel["rc_longwave_radiation_w_m2"]
+                ],
+                rc_evaporation_w_m2=[series[idx] for series in per_channel["rc_evaporation_w_m2"]],
+                rc_absorbed_solar_w_m2=[series[idx] for series in per_channel["rc_absorbed_solar_w_m2"]],
+            )
+        )
+    return aligned_minutes, points
+
+
+def compare_simulations(
+    jobs_and_results: Sequence[tuple[Any, WeatherSimulationResponse]],
+    *,
+    baseline_id: str | None = None,
+    skin_threshold_c: float = DEFAULT_SKIN_THRESHOLD_C,
+    core_threshold_c: float = DEFAULT_CORE_THRESHOLD_C,
+) -> SimulationComparisonResponse:
+    ids = [job.id for job, _ in jobs_and_results]
+    if not MIN_COMPARED_SIMULATIONS <= len(ids) <= MAX_COMPARED_SIMULATIONS:
+        raise SimulationComparisonError(
+            f"compare between {MIN_COMPARED_SIMULATIONS} and {MAX_COMPARED_SIMULATIONS} simulations"
+        )
+    if len(set(ids)) != len(ids):
+        raise SimulationComparisonError("simulation job ids must be unique")
+
+    baseline_id = baseline_id or ids[0]
+    if baseline_id not in ids:
+        raise SimulationComparisonError("baseline must be one of the compared simulation jobs")
+    base_idx = ids.index(baseline_id)
+
+    runs = [
+        LoadedSimulationRun(
+            job=job,
+            request=load_stored_request(WeatherSimulationRequest, job.request_json),
+            result=result,
+        )
+        for job, result in jobs_and_results
+    ]
+
+    per_run_metrics = [
+        _compute_run_metrics(run, skin_threshold_c=skin_threshold_c, core_threshold_c=core_threshold_c)
+        for run in runs
+    ]
+
+    metric_rows: list[SimulationMetricComparisonRow] = []
+    for metric in SIMULATION_COMPARISON_METRICS:
+        raw_vals = [_finite(m.get(metric)) for m in per_run_metrics]
+        base_val = raw_vals[base_idx]
+        metric_rows.append(
+            SimulationMetricComparisonRow(
+                metric=metric,
+                values=[None if v is None else round(v, 5) for v in raw_vals],
+                deltas=[
+                    None if v is None or base_val is None else round(v - base_val, 5)
+                    for v in raw_vals
+                ],
+            )
+        )
+
+    aligned_minutes, time_series = _align_time_series(runs)
+    members = [_member(run) for run in runs]
+    differences = _request_differences(runs)
+
+    warnings: list[str] = []
+    if len({m.model_version for m in members if m.model_version}) > 1:
+        warnings.append(
+            "simulations were computed with different model versions; differences mix physics and setup"
+        )
+    if len({m.weather_source for m in members}) > 1:
+        warnings.append(
+            "simulations use different weather data sources (ADR 0022); differences include reanalysis offsets"
+        )
+    if len({m.duration_minutes for m in members}) > 1:
+        warnings.append(
+            "simulations have different durations; shorter runs have blank values after their end minute"
+        )
+    if len({m.output_interval_minutes for m in members}) > 1:
+        warnings.append(
+            "simulations have different output intervals; coarser series are linearly interpolated onto the union minute grid"
+        )
+    control_snapshots = {
+        json.dumps(run.request.control_material.model_dump(mode="json", exclude={"name"}), sort_keys=True)
+        for run in runs
+    }
+    if len(control_snapshots) > 1:
+        warnings.append(
+            "simulations use different control clothing parameters; cooling improvements (control - RC) are relative to each job's own control"
+        )
+
+    return SimulationComparisonResponse(
+        baseline_job_id=baseline_id,
+        skin_threshold_c=skin_threshold_c,
+        core_threshold_c=core_threshold_c,
+        members=members,
+        metrics=list(SIMULATION_COMPARISON_METRICS),
+        metric_rows=metric_rows,
+        aligned_minutes=aligned_minutes,
+        time_series=time_series,
+        request_differences=differences,
+        warnings=warnings,
+    )
+
+
+def _member_tag(index: int, member: SimulationComparisonMember) -> str:
+    letter = chr(65 + index)
+    return f"{letter}_{member.city_id}_{member.id[:8]}"
+
+
+def simulation_comparison_summary_csv(comparison: SimulationComparisonResponse) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    tags = [_member_tag(i, m) for i, m in enumerate(comparison.members)]
+    header = ["metric"]
+    for tag in tags:
+        header.extend([f"{tag}_value", f"{tag}_delta_vs_baseline"])
+    writer.writerow(header)
+
+    for row in comparison.metric_rows:
+        line: list[Any] = [row.metric]
+        for val, delta in zip(row.values, row.deltas, strict=True):
+            line.extend(["" if val is None else val, "" if delta is None else delta])
+        writer.writerow(line)
+    return output.getvalue()
+
+
+def simulation_comparison_timeseries_csv(comparison: SimulationComparisonResponse) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    tags = [_member_tag(i, m) for i, m in enumerate(comparison.members)]
+    series_fields = (
+        "rc_skin_temperature_c",
+        "rc_core_temperature_c",
+        "control_skin_temperature_c",
+        "skin_cooling_c",
+        "core_cooling_c",
+        "rc_clothing_surface_temperature_c",
+        "rc_longwave_radiation_w_m2",
+        "rc_evaporation_w_m2",
+        "rc_absorbed_solar_w_m2",
+    )
+    header = ["minute"]
+    for tag in tags:
+        for field in series_fields:
+            header.append(f"{tag}_{field}")
+    writer.writerow(header)
+
+    for point in comparison.time_series:
+        line: list[Any] = [point.minute]
+        for idx in range(len(tags)):
+            for field in series_fields:
+                val = getattr(point, field)[idx]
+                line.append("" if val is None else val)
+        writer.writerow(line)
+    return output.getvalue()
+
+
+def simulation_comparison_json(comparison: SimulationComparisonResponse) -> str:
+    return json.dumps(comparison.model_dump(mode="json"), ensure_ascii=False, indent=2)
+
+```
+
 ### File: `backend/app/services/solar.py`
 ```python
 """Shortwave irradiance incident on the clothed body (Stage 5, ADR 0006).
@@ -9764,6 +10188,389 @@ def solar_load(
         transmitted_to_skin_w_m2=material.solar_transmittance * incident,
         split_available=split_available,
     )
+```
+
+### File: `backend/app/services/solar_spectrum.py`
+```python
+"""ASTM G173-03 AM1.5 Global Tilt solar spectral weighting and dual-band derivation (Stage 23, ADR 0023).
+
+Tabulated knots cover 0.28-2.50 um of ASTM G173-03 (Hemispherical Tilt 37 deg, AM1.5G,
+spectral irradiance in W / (m^2 um)), capturing the UV rise (0.28-0.40 um), the visible
+peak (0.40-0.70 um), and the NIR continuum with major atmospheric O2 and H2O absorption
+troughs (0.76, 0.94, 1.13, 1.38, and 1.87 um).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from app.schemas.material import (
+    SolarSpectrumBandSummary,
+    SolarSpectrumType,
+    SpectralOpticalDerivation,
+    SpectrumBandSummary,
+)
+from app.schemas.provenance import ParameterSource
+from app.schemas.simulation import _check_spectral_emissivity
+from app.services.planck import EMISSIVITY_REFERENCE_K, broadband_emissivity
+from app.services.spectral_summary import summarize_ir_spectrum
+
+REFERENCE_SPECTRUM_NAME = "ASTM G173-03 AM1.5 Global Tilt"
+SOLAR_LOWER_UM = 0.28
+UV_UPPER_UM = 0.40
+VIS_UPPER_UM = 0.70
+SOLAR_UPPER_UM = 2.50
+
+MINIMUM_SOLAR_COVERAGE = 0.90
+MINIMUM_IR_WINDOW_COVERAGE = 0.95
+SOLAR_SUBGRID_POINTS = 501
+
+# Representative ASTM G173-03 AM1.5 Global Tilt knots: (wavelength_um, irradiance_w_m2_um).
+ASTM_G173_AM15G_KNOTS: tuple[tuple[float, float], ...] = (
+    (0.280, 0.08),
+    (0.290, 0.52),
+    (0.300, 1.02),
+    (0.310, 50.9),
+    (0.320, 181.0),
+    (0.330, 395.0),
+    (0.340, 446.0),
+    (0.350, 483.0),
+    (0.360, 518.0),
+    (0.370, 642.0),
+    (0.380, 660.0),
+    (0.390, 720.0),
+    (0.400, 1114.0),
+    (0.420, 1184.0),
+    (0.440, 1390.0),
+    (0.460, 1529.0),
+    (0.480, 1618.0),
+    (0.500, 1545.0),
+    (0.520, 1524.0),
+    (0.540, 1542.0),
+    (0.560, 1496.0),
+    (0.580, 1495.0),
+    (0.600, 1475.0),
+    (0.620, 1456.0),
+    (0.650, 1388.0),
+    (0.680, 1359.0),
+    (0.700, 1298.0),
+    (0.720, 1020.0),
+    (0.740, 1211.0),
+    (0.762, 345.0),   # O2 A-band trough
+    (0.780, 1172.0),
+    (0.800, 1108.0),
+    (0.825, 868.0),   # weak H2O trough
+    (0.850, 1003.0),
+    (0.880, 948.0),
+    (0.900, 796.0),
+    (0.940, 260.0),   # H2O rho-sigma-tau trough
+    (0.980, 646.0),
+    (1.000, 742.0),
+    (1.050, 665.0),
+    (1.100, 486.0),
+    (1.130, 108.0),   # H2O phi trough
+    (1.180, 442.0),
+    (1.240, 495.0),
+    (1.300, 382.0),
+    (1.380, 2.5),     # deep H2O psi absorption band
+    (1.450, 62.0),
+    (1.520, 264.0),
+    (1.600, 248.0),
+    (1.680, 221.0),
+    (1.750, 174.0),
+    (1.800, 36.0),
+    (1.870, 1.2),     # deep H2O omega absorption band
+    (1.960, 62.0),
+    (2.050, 95.0),
+    (2.150, 86.0),
+    (2.250, 72.0),
+    (2.350, 56.0),
+    (2.450, 26.0),
+    (2.500, 9.0),
+)
+
+_REF_WAVELENGTHS = np.asarray([w for w, _ in ASTM_G173_AM15G_KNOTS], dtype=float)
+_REF_IRRADIANCE = np.asarray([e for _, e in ASTM_G173_AM15G_KNOTS], dtype=float)
+
+
+@dataclass(frozen=True)
+class SolarBandIntegral:
+    weighted_irradiance: float
+    covered_irradiance: float
+    total_band_irradiance: float
+
+    @property
+    def average(self) -> float | None:
+        if self.covered_irradiance <= 0.0:
+            return None
+        return self.weighted_irradiance / self.covered_irradiance
+
+    @property
+    def coverage(self) -> float:
+        if self.total_band_irradiance <= 0.0:
+            return 0.0
+        return min(1.0, max(0.0, self.covered_irradiance / self.total_band_irradiance))
+
+
+def am15g_irradiance(wavelengths_um: np.ndarray) -> np.ndarray:
+    """Piecewise-linear ASTM G173-03 AM1.5G spectral irradiance (W / (m^2 um))."""
+    return np.interp(wavelengths_um, _REF_WAVELENGTHS, _REF_IRRADIANCE, left=0.0, right=0.0)
+
+
+def _reference_band_irradiance(lower_um: float, upper_um: float) -> float:
+    if upper_um <= lower_um:
+        return 0.0
+    inside = _REF_WAVELENGTHS[(_REF_WAVELENGTHS > lower_um) & (_REF_WAVELENGTHS < upper_um)]
+    grid = np.unique(np.concatenate([np.linspace(lower_um, upper_um, SOLAR_SUBGRID_POINTS), inside]))
+    return float(np.trapezoid(am15g_irradiance(grid), grid))
+
+
+def solar_band_integral(
+    wavelengths: np.ndarray,
+    values: np.ndarray,
+    lower_um: float,
+    upper_um: float,
+) -> SolarBandIntegral:
+    total = _reference_band_irradiance(lower_um, upper_um)
+    lo = max(lower_um, float(wavelengths[0]))
+    hi = min(upper_um, float(wavelengths[-1]))
+    if hi <= lo or total <= 0.0:
+        return SolarBandIntegral(0.0, 0.0, total)
+
+    sample_knots = wavelengths[(wavelengths > lo) & (wavelengths < hi)]
+    ref_knots = _REF_WAVELENGTHS[(_REF_WAVELENGTHS > lo) & (_REF_WAVELENGTHS < hi)]
+    grid = np.unique(
+        np.concatenate([np.linspace(lo, hi, SOLAR_SUBGRID_POINTS), sample_knots, ref_knots])
+    )
+    optical = np.interp(grid, wavelengths, values)
+    irradiance = am15g_irradiance(grid)
+
+    weighted = float(np.trapezoid(optical * irradiance, grid))
+    covered = float(np.trapezoid(irradiance, grid))
+    return SolarBandIntegral(
+        weighted_irradiance=weighted,
+        covered_irradiance=covered,
+        total_band_irradiance=total,
+    )
+
+
+def _rounded(value: float | None, digits: int = 5) -> float | None:
+    return None if value is None else round(float(value), digits)
+
+
+def summarize_solar_spectrum(
+    points: list[dict],
+    *,
+    spectrum_type: SolarSpectrumType,
+) -> SolarSpectrumBandSummary:
+    wavelengths = np.asarray([p["wavelength_um"] for p in points], dtype=float)
+    values = np.asarray([p["value"] for p in points], dtype=float)
+
+    full = solar_band_integral(wavelengths, values, SOLAR_LOWER_UM, SOLAR_UPPER_UM)
+    uv = solar_band_integral(wavelengths, values, SOLAR_LOWER_UM, UV_UPPER_UM)
+    visible = solar_band_integral(wavelengths, values, UV_UPPER_UM, VIS_UPPER_UM)
+    nir = solar_band_integral(wavelengths, values, VIS_UPPER_UM, SOLAR_UPPER_UM)
+
+    usable = full.average is not None and full.coverage >= MINIMUM_SOLAR_COVERAGE
+
+    return SolarSpectrumBandSummary(
+        spectrum_type=spectrum_type,
+        reference_spectrum=REFERENCE_SPECTRUM_NAME,
+        solar_lower_um=SOLAR_LOWER_UM,
+        solar_upper_um=SOLAR_UPPER_UM,
+        measured_lower_um=float(wavelengths[0]),
+        measured_upper_um=float(wavelengths[-1]),
+        solar_weighted_average=_rounded(full.average),
+        solar_coverage=round(full.coverage, 5),
+        uv_average=_rounded(uv.average),
+        uv_coverage=round(uv.coverage, 5),
+        visible_average=_rounded(visible.average),
+        visible_coverage=round(visible.coverage, 5),
+        nir_average=_rounded(nir.average),
+        nir_coverage=round(nir.coverage, 5),
+        usable_for_version=usable,
+    )
+
+
+def derive_version_optical_parameters(
+    spectra_points_by_type: dict[str, list[dict]],
+    *,
+    material_version_id: str,
+    version_number: int,
+    temperature_k: float = EMISSIVITY_REFERENCE_K,
+    existing_solar_reflectance: float = 0.5,
+    existing_solar_transmittance: float = 0.0,
+    existing_infrared_emissivity: float = 0.9,
+    existing_infrared_transmittance: float = 0.0,
+) -> SpectralOpticalDerivation:
+    """Combine uploaded solar and MIR spectra on a version into validated MaterialInput fields."""
+    solar_refl_summary: SolarSpectrumBandSummary | None = None
+    solar_trans_summary: SolarSpectrumBandSummary | None = None
+    mir_emis_summary: SpectrumBandSummary | None = None
+    mir_trans_summary: SpectrumBandSummary | None = None
+
+    derived_fields: dict[str, float] = {}
+    derived_provenance: dict[str, ParameterSource] = {}
+    warnings: list[str] = []
+
+    if "solar_reflectance" in spectra_points_by_type:
+        solar_refl_summary = summarize_solar_spectrum(
+            spectra_points_by_type["solar_reflectance"],
+            spectrum_type="solar_reflectance",
+        )
+        if solar_refl_summary.usable_for_version and solar_refl_summary.solar_weighted_average is not None:
+            derived_fields["solar_reflectance"] = round(solar_refl_summary.solar_weighted_average, 4)
+            derived_provenance["solar_reflectance"] = ParameterSource(
+                source_type="derived",
+                reference=(
+                    f"{REFERENCE_SPECTRUM_NAME} weighted integral of v{version_number} "
+                    f"solar_reflectance ({SOLAR_LOWER_UM}-{SOLAR_UPPER_UM} um, "
+                    f"coverage {solar_refl_summary.solar_coverage * 100:.1f}%)"
+                ),
+            )
+        else:
+            warnings.append(
+                f"solar_reflectance covers {solar_refl_summary.solar_coverage * 100:.1f}% of AM1.5G "
+                f"irradiance (minimum {MINIMUM_SOLAR_COVERAGE * 100:.0f}% required)."
+            )
+
+    if "solar_transmittance" in spectra_points_by_type:
+        solar_trans_summary = summarize_solar_spectrum(
+            spectra_points_by_type["solar_transmittance"],
+            spectrum_type="solar_transmittance",
+        )
+        if solar_trans_summary.usable_for_version and solar_trans_summary.solar_weighted_average is not None:
+            derived_fields["solar_transmittance"] = round(solar_trans_summary.solar_weighted_average, 4)
+            derived_provenance["solar_transmittance"] = ParameterSource(
+                source_type="derived",
+                reference=(
+                    f"{REFERENCE_SPECTRUM_NAME} weighted integral of v{version_number} "
+                    f"solar_transmittance ({SOLAR_LOWER_UM}-{SOLAR_UPPER_UM} um, "
+                    f"coverage {solar_trans_summary.solar_coverage * 100:.1f}%)"
+                ),
+            )
+        else:
+            warnings.append(
+                f"solar_transmittance covers {solar_trans_summary.solar_coverage * 100:.1f}% of AM1.5G "
+                f"irradiance (minimum {MINIMUM_SOLAR_COVERAGE * 100:.0f}% required)."
+            )
+
+    if "mir_emissivity" in spectra_points_by_type:
+        mir_emis_summary = summarize_ir_spectrum(
+            spectra_points_by_type["mir_emissivity"],
+            spectrum_type="mir_emissivity",
+            temperature_k=temperature_k,
+        )
+        if (
+            mir_emis_summary.window_coverage >= MINIMUM_IR_WINDOW_COVERAGE
+            and mir_emis_summary.window_average is not None
+            and mir_emis_summary.outside_window_average is not None
+        ):
+            eps_w = round(mir_emis_summary.window_average, 4)
+            eps_broad = round(
+                broadband_emissivity(
+                    mir_emis_summary.window_average,
+                    mir_emis_summary.outside_window_average,
+                    reference_k=EMISSIVITY_REFERENCE_K,
+                ),
+                4,
+            )
+            ref = (
+                f"Planck-weighted band average of v{version_number} mir_emissivity "
+                f"at {temperature_k} K (8-13 um coverage {mir_emis_summary.window_coverage * 100:.1f}%)"
+            )
+            derived_fields["infrared_emissivity_window"] = eps_w
+            derived_fields["infrared_emissivity"] = eps_broad
+            derived_provenance["infrared_emissivity_window"] = ParameterSource(
+                source_type="derived", reference=ref
+            )
+            derived_provenance["infrared_emissivity"] = ParameterSource(
+                source_type="derived", reference=ref
+            )
+        else:
+            warnings.append(
+                f"mir_emissivity covers {mir_emis_summary.window_coverage * 100:.1f}% of 8-13 um "
+                f"blackbody emission (minimum {MINIMUM_IR_WINDOW_COVERAGE * 100:.0f}% required) "
+                "or lacks out-of-window points."
+            )
+
+    if "mir_transmittance" in spectra_points_by_type:
+        mir_trans_summary = summarize_ir_spectrum(
+            spectra_points_by_type["mir_transmittance"],
+            spectrum_type="mir_transmittance",
+            temperature_k=temperature_k,
+        )
+        if (
+            mir_trans_summary.window_coverage >= MINIMUM_IR_WINDOW_COVERAGE
+            and mir_trans_summary.window_average is not None
+        ):
+            derived_fields["infrared_transmittance"] = round(mir_trans_summary.window_average, 4)
+            derived_provenance["infrared_transmittance"] = ParameterSource(
+                source_type="derived",
+                reference=(
+                    f"Planck-weighted 8-13 um average of v{version_number} mir_transmittance "
+                    f"at {temperature_k} K"
+                ),
+            )
+        else:
+            warnings.append(
+                f"mir_transmittance covers {mir_trans_summary.window_coverage * 100:.1f}% of 8-13 um "
+                f"blackbody emission (minimum {MINIMUM_IR_WINDOW_COVERAGE * 100:.0f}% required)."
+            )
+
+    # Validate optical conservation against derived + fallback version values.
+    rho_sol = derived_fields.get("solar_reflectance", existing_solar_reflectance)
+    tau_sol = derived_fields.get("solar_transmittance", existing_solar_transmittance)
+    if rho_sol + tau_sol > 1.0 + 1e-6:
+        warnings.append(
+            f"Optical conservation violated: solar_reflectance ({rho_sol:.4f}) + "
+            f"solar_transmittance ({tau_sol:.4f}) = {rho_sol + tau_sol:.4f} > 1."
+        )
+        derived_fields.pop("solar_reflectance", None)
+        derived_fields.pop("solar_transmittance", None)
+        derived_provenance.pop("solar_reflectance", None)
+        derived_provenance.pop("solar_transmittance", None)
+
+    eps_ir = derived_fields.get("infrared_emissivity", existing_infrared_emissivity)
+    tau_ir = derived_fields.get("infrared_transmittance", existing_infrared_transmittance)
+    eps_win = derived_fields.get("infrared_emissivity_window")
+    ir_invalid = False
+    if eps_ir + tau_ir > 1.0 + 1e-6:
+        ir_invalid = True
+        warnings.append(
+            f"Optical conservation violated: infrared_emissivity ({eps_ir:.4f}) + "
+            f"infrared_transmittance ({tau_ir:.4f}) = {eps_ir + tau_ir:.4f} > 1."
+        )
+    elif eps_win is not None:
+        try:
+            _check_spectral_emissivity(eps_ir, eps_win, tau_ir)
+        except ValueError as exc:
+            ir_invalid = True
+            warnings.append(f"Infrared band conservation violated: {exc}")
+
+    if ir_invalid:
+        for key in ("infrared_emissivity", "infrared_emissivity_window", "infrared_transmittance"):
+            derived_fields.pop(key, None)
+            derived_provenance.pop(key, None)
+
+    return SpectralOpticalDerivation(
+        material_version_id=material_version_id,
+        version_number=version_number,
+        temperature_k=temperature_k,
+        minimum_solar_coverage=MINIMUM_SOLAR_COVERAGE,
+        minimum_ir_window_coverage=MINIMUM_IR_WINDOW_COVERAGE,
+        solar_reflectance_summary=solar_refl_summary,
+        solar_transmittance_summary=solar_trans_summary,
+        mir_emissivity_summary=mir_emis_summary,
+        mir_transmittance_summary=mir_trans_summary,
+        derived_fields=derived_fields,
+        derived_provenance=derived_provenance,
+        usable=bool(derived_fields),
+        warnings=warnings,
+    )
+
 ```
 
 ### File: `backend/app/services/spectral_summary.py`

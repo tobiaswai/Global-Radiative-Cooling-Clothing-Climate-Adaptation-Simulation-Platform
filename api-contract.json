@@ -112,6 +112,17 @@
               ],
               "title": "Minimum Spearman"
             },
+            "minimum_unit_count": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum Unit Count"
+            },
             "passed": {
               "title": "Passed",
               "type": "boolean"
@@ -135,10 +146,22 @@
               "title": "Target",
               "type": "string"
             },
+            "unit_count": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unit Count"
+            },
             "use": {
               "default": "prediction",
               "enum": [
                 "prediction",
+                "aggregate",
                 "ranking"
               ],
               "title": "Use",
@@ -190,6 +213,59 @@
             "reference"
           ],
           "title": "ActivityPreset",
+          "type": "object"
+        },
+        "AggregateMetrics": {
+          "properties": {
+            "basis": {
+              "enum": [
+                "eligible",
+                "all"
+              ],
+              "title": "Basis",
+              "type": "string"
+            },
+            "bias": {
+              "title": "Bias",
+              "type": "number"
+            },
+            "mae": {
+              "title": "Mae",
+              "type": "number"
+            },
+            "max_abs_error": {
+              "title": "Max Abs Error",
+              "type": "number"
+            },
+            "physics_spread": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics Spread"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            },
+            "unit_count": {
+              "title": "Unit Count",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "target",
+            "basis",
+            "unit_count",
+            "mae",
+            "bias",
+            "max_abs_error"
+          ],
+          "title": "AggregateMetrics",
           "type": "object"
         },
         "AssumptionVariant": {
@@ -890,6 +966,23 @@
               "title": "Sample Count",
               "type": "integer"
             },
+            "temporal_status": {
+              "default": "in_training",
+              "enum": [
+                "in_training",
+                "validated_extrapolation",
+                "unvalidated_extrapolation"
+              ],
+              "title": "Temporal Status",
+              "type": "string"
+            },
+            "training_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Training Years",
+              "type": "array"
+            },
             "untrained_city_ids": {
               "items": {
                 "type": "string"
@@ -1152,6 +1245,28 @@
               ],
               "title": "Passed"
             },
+            "physics_spread": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics Spread"
+            },
+            "rank_gated": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rank Gated"
+            },
             "spearman": {
               "anyOf": [
                 {
@@ -1235,6 +1350,23 @@
             "target_mode": {
               "title": "Target Mode",
               "type": "string"
+            },
+            "temporal_status": {
+              "default": "in_training",
+              "enum": [
+                "in_training",
+                "validated_extrapolation",
+                "unvalidated_extrapolation"
+              ],
+              "title": "Temporal Status",
+              "type": "string"
+            },
+            "training_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Training Years",
+              "type": "array"
             },
             "values_trusted": {
               "title": "Values Trusted",
@@ -2061,6 +2193,11 @@
               "title": "Country",
               "type": "string"
             },
+            "custom": {
+              "default": false,
+              "title": "Custom",
+              "type": "boolean"
+            },
             "elevation_m": {
               "title": "Elevation M",
               "type": "number"
@@ -2490,6 +2627,303 @@
           "title": "CrossEvaluationCell",
           "type": "object"
         },
+        "CustomSite": {
+          "properties": {
+            "archived_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Archived At"
+            },
+            "climate_type": {
+              "default": "unspecified",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "title": "Climate Type",
+              "type": "string"
+            },
+            "country": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Country",
+              "type": "string"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "elevation_m": {
+              "description": "Site elevation; Open-Meteo uses it for downscaling",
+              "maximum": 8850.0,
+              "minimum": -430.0,
+              "title": "Elevation M",
+              "type": "number"
+            },
+            "id": {
+              "description": "Lower-case slug, e.g. kuwait-city; immutable",
+              "maxLength": 40,
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "title": "Id",
+              "type": "string"
+            },
+            "latitude": {
+              "maximum": 90.0,
+              "minimum": -90.0,
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "title": "Longitude",
+              "type": "number"
+            },
+            "name": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note"
+            },
+            "timezone": {
+              "description": "IANA time zone, e.g. Asia/Kuwait",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Timezone",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "country",
+            "latitude",
+            "longitude",
+            "elevation_m",
+            "timezone",
+            "created_at"
+          ],
+          "title": "CustomSite",
+          "type": "object"
+        },
+        "CustomSiteCreate": {
+          "additionalProperties": false,
+          "properties": {
+            "climate_type": {
+              "default": "unspecified",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "title": "Climate Type",
+              "type": "string"
+            },
+            "country": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Country",
+              "type": "string"
+            },
+            "elevation_m": {
+              "description": "Site elevation; Open-Meteo uses it for downscaling",
+              "maximum": 8850.0,
+              "minimum": -430.0,
+              "title": "Elevation M",
+              "type": "number"
+            },
+            "id": {
+              "description": "Lower-case slug, e.g. kuwait-city; immutable",
+              "maxLength": 40,
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "title": "Id",
+              "type": "string"
+            },
+            "latitude": {
+              "maximum": 90.0,
+              "minimum": -90.0,
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "title": "Longitude",
+              "type": "number"
+            },
+            "name": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note"
+            },
+            "timezone": {
+              "description": "IANA time zone, e.g. Asia/Kuwait",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Timezone",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "country",
+            "latitude",
+            "longitude",
+            "elevation_m",
+            "timezone"
+          ],
+          "title": "CustomSiteCreate",
+          "type": "object"
+        },
+        "CustomSiteList": {
+          "properties": {
+            "sites": {
+              "items": {
+                "$ref": "#/components/schemas/CustomSite"
+              },
+              "title": "Sites",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sites"
+          ],
+          "title": "CustomSiteList",
+          "type": "object"
+        },
+        "CustomSiteResponse": {
+          "properties": {
+            "archived_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Archived At"
+            },
+            "climate_type": {
+              "default": "unspecified",
+              "pattern": "^[a-z0-9_]{1,40}$",
+              "title": "Climate Type",
+              "type": "string"
+            },
+            "country": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Country",
+              "type": "string"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "elevation_m": {
+              "description": "Site elevation; Open-Meteo uses it for downscaling",
+              "maximum": 8850.0,
+              "minimum": -430.0,
+              "title": "Elevation M",
+              "type": "number"
+            },
+            "id": {
+              "description": "Lower-case slug, e.g. kuwait-city; immutable",
+              "maxLength": 40,
+              "minLength": 2,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+              "title": "Id",
+              "type": "string"
+            },
+            "latitude": {
+              "maximum": 90.0,
+              "minimum": -90.0,
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "title": "Longitude",
+              "type": "number"
+            },
+            "name": {
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note"
+            },
+            "timezone": {
+              "description": "IANA time zone, e.g. Asia/Kuwait",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Timezone",
+              "type": "string"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "country",
+            "latitude",
+            "longitude",
+            "elevation_m",
+            "timezone",
+            "created_at"
+          ],
+          "title": "CustomSiteResponse",
+          "type": "object"
+        },
         "DailyAdaptationResult": {
           "properties": {
             "average_core_improvement_c": {
@@ -2905,6 +3339,18 @@
               "source_type": "assumed",
               "title": "Solar Mrt Gain K Per W M2",
               "type": "number"
+            },
+            "weather_source": {
+              "default": "open_meteo_era5",
+              "description": "Public weather data source of the hourly boundary conditions",
+              "enum": [
+                "open_meteo_era5",
+                "nasa_power"
+              ],
+              "reference": "ADR 0022",
+              "source_type": "assumed",
+              "title": "Weather Source",
+              "type": "string"
             },
             "wind_speed_scaling_factor": {
               "default": 1.0,
@@ -4727,6 +5173,35 @@
           "title": "HeatwaveEvent",
           "type": "object"
         },
+        "LagCorrelation": {
+          "properties": {
+            "lag_hours": {
+              "title": "Lag Hours",
+              "type": "integer"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "pearson_r": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pearson R"
+            }
+          },
+          "required": [
+            "lag_hours",
+            "n"
+          ],
+          "title": "LagCorrelation",
+          "type": "object"
+        },
         "LeaseSummary": {
           "properties": {
             "cancelling_batches": {
@@ -6511,6 +6986,15 @@
               "title": "Sample Days Per Month",
               "type": "integer"
             },
+            "search_mode": {
+              "default": "physics",
+              "enum": [
+                "physics",
+                "surrogate_assisted"
+              ],
+              "title": "Search Mode",
+              "type": "string"
+            },
             "secondary_demand_weight": {
               "default": 0.001,
               "description": "Weight of material_demand added to feasible objectives so ties resolve to the least demanding design",
@@ -6537,6 +7021,9 @@
               "minimum": 30.0,
               "title": "Skin Threshold C",
               "type": "number"
+            },
+            "surrogate_assist": {
+              "$ref": "#/components/schemas/SurrogateAssistSpec"
             },
             "surrogate_candidate_count": {
               "default": 1024,
@@ -6601,6 +7088,17 @@
               "title": "Optimizer Evaluation Budget",
               "type": "integer"
             },
+            "physics_de_evaluation_budget": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics De Evaluation Budget"
+            },
             "population_size": {
               "title": "Population Size",
               "type": "integer"
@@ -6613,9 +7111,23 @@
               "title": "Sample Count",
               "type": "integer"
             },
+            "search_mode": {
+              "default": "physics",
+              "enum": [
+                "physics",
+                "surrogate_assisted"
+              ],
+              "title": "Search Mode",
+              "type": "string"
+            },
             "sensitivity_evaluations": {
               "default": 0,
               "title": "Sensitivity Evaluations",
+              "type": "integer"
+            },
+            "surrogate_context_simulations": {
+              "default": 0,
+              "title": "Surrogate Context Simulations",
               "type": "integer"
             },
             "thermal_simulation_budget": {
@@ -7285,6 +7797,16 @@
               "title": "Sample Count",
               "type": "integer"
             },
+            "search": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SurrogateSearchReport"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "sensitivities": {
               "items": {
                 "$ref": "#/components/schemas/ParameterSensitivity"
@@ -7719,6 +8241,54 @@
             "maximum_absolute_difference_c"
           ],
           "title": "ReferencePortParity",
+          "type": "object"
+        },
+        "RegimeError": {
+          "properties": {
+            "bias": {
+              "title": "Bias",
+              "type": "number"
+            },
+            "bin": {
+              "title": "Bin",
+              "type": "string"
+            },
+            "count": {
+              "title": "Count",
+              "type": "integer"
+            },
+            "feature": {
+              "title": "Feature",
+              "type": "string"
+            },
+            "mae": {
+              "title": "Mae",
+              "type": "number"
+            },
+            "p90_abs_error": {
+              "title": "P90 Abs Error",
+              "type": "number"
+            },
+            "share": {
+              "title": "Share",
+              "type": "number"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target",
+            "feature",
+            "bin",
+            "count",
+            "share",
+            "mae",
+            "bias",
+            "p90_abs_error"
+          ],
+          "title": "RegimeError",
           "type": "object"
         },
         "RequestDifference": {
@@ -9340,6 +9910,22 @@
               "title": "Target Mode",
               "type": "string"
             },
+            "temporal_status": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "in_training",
+                    "validated_extrapolation",
+                    "unvalidated_extrapolation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Temporal Status"
+            },
             "top1_confirmed": {
               "anyOf": [
                 {
@@ -9465,6 +10051,206 @@
           "title": "ScreeningTargetError",
           "type": "object"
         },
+        "SimulationComparisonMember": {
+          "properties": {
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "control_material_name": {
+              "title": "Control Material Name",
+              "type": "string"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "duration_minutes": {
+              "title": "Duration Minutes",
+              "type": "integer"
+            },
+            "environment_label": {
+              "title": "Environment Label",
+              "type": "string"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "met": {
+              "title": "Met",
+              "type": "number"
+            },
+            "model_version": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Version"
+            },
+            "output_interval_minutes": {
+              "title": "Output Interval Minutes",
+              "type": "integer"
+            },
+            "rc_clothing_insulation_clo": {
+              "title": "Rc Clothing Insulation Clo",
+              "type": "number"
+            },
+            "rc_infrared_emissivity": {
+              "title": "Rc Infrared Emissivity",
+              "type": "number"
+            },
+            "rc_infrared_emissivity_ground_facing": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Infrared Emissivity Ground Facing"
+            },
+            "rc_infrared_emissivity_window": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Infrared Emissivity Window"
+            },
+            "rc_material_name": {
+              "title": "Rc Material Name",
+              "type": "string"
+            },
+            "rc_solar_reflectance": {
+              "title": "Rc Solar Reflectance",
+              "type": "number"
+            },
+            "start_time_local": {
+              "format": "date-time",
+              "title": "Start Time Local",
+              "type": "string"
+            },
+            "walking_speed_m_s": {
+              "title": "Walking Speed M S",
+              "type": "number"
+            },
+            "weather_source": {
+              "title": "Weather Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "city_id",
+            "city_name",
+            "start_time_local",
+            "duration_minutes",
+            "output_interval_minutes",
+            "weather_source",
+            "environment_label",
+            "control_material_name",
+            "rc_material_name",
+            "rc_solar_reflectance",
+            "rc_infrared_emissivity",
+            "rc_clothing_insulation_clo",
+            "met",
+            "walking_speed_m_s",
+            "created_at"
+          ],
+          "title": "SimulationComparisonMember",
+          "type": "object"
+        },
+        "SimulationComparisonResponse": {
+          "properties": {
+            "aligned_minutes": {
+              "items": {
+                "type": "number"
+              },
+              "title": "Aligned Minutes",
+              "type": "array"
+            },
+            "baseline_job_id": {
+              "title": "Baseline Job Id",
+              "type": "string"
+            },
+            "core_threshold_c": {
+              "default": 38.0,
+              "title": "Core Threshold C",
+              "type": "number"
+            },
+            "members": {
+              "items": {
+                "$ref": "#/components/schemas/SimulationComparisonMember"
+              },
+              "title": "Members",
+              "type": "array"
+            },
+            "metric_rows": {
+              "items": {
+                "$ref": "#/components/schemas/SimulationMetricComparisonRow"
+              },
+              "title": "Metric Rows",
+              "type": "array"
+            },
+            "metrics": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Metrics",
+              "type": "array"
+            },
+            "request_differences": {
+              "items": {
+                "$ref": "#/components/schemas/SimulationRequestDifference"
+              },
+              "title": "Request Differences",
+              "type": "array"
+            },
+            "skin_threshold_c": {
+              "default": 35.0,
+              "title": "Skin Threshold C",
+              "type": "number"
+            },
+            "time_series": {
+              "items": {
+                "$ref": "#/components/schemas/SimulationSeriesPointComparison"
+              },
+              "title": "Time Series",
+              "type": "array"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "baseline_job_id",
+            "members",
+            "metric_rows",
+            "aligned_minutes",
+            "time_series",
+            "request_differences"
+          ],
+          "title": "SimulationComparisonResponse",
+          "type": "object"
+        },
         "SimulationJobDetail": {
           "properties": {
             "attempt": {
@@ -9499,6 +10285,17 @@
               ],
               "title": "Completed At"
             },
+            "control_material_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Material Name"
+            },
             "control_material_version_id": {
               "anyOf": [
                 {
@@ -9514,6 +10311,17 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "duration_minutes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Minutes"
             },
             "error_message": {
               "anyOf": [
@@ -9579,6 +10387,17 @@
               "title": "Progress",
               "type": "integer"
             },
+            "rc_material_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Material Name"
+            },
             "rc_material_version_id": {
               "anyOf": [
                 {
@@ -9596,6 +10415,18 @@
             "stage": {
               "title": "Stage",
               "type": "string"
+            },
+            "start_time_local": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Time Local"
             },
             "started_at": {
               "anyOf": [
@@ -9636,6 +10467,11 @@
             "updated_at": {
               "format": "date-time",
               "title": "Updated At",
+              "type": "string"
+            },
+            "weather_source": {
+              "default": "open_meteo_era5",
+              "title": "Weather Source",
               "type": "string"
             }
           },
@@ -9722,6 +10558,17 @@
               ],
               "title": "Completed At"
             },
+            "control_material_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Material Name"
+            },
             "control_material_version_id": {
               "anyOf": [
                 {
@@ -9737,6 +10584,17 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "duration_minutes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Minutes"
             },
             "error_message": {
               "anyOf": [
@@ -9802,6 +10660,17 @@
               "title": "Progress",
               "type": "integer"
             },
+            "rc_material_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Material Name"
+            },
             "rc_material_version_id": {
               "anyOf": [
                 {
@@ -9816,6 +10685,18 @@
             "stage": {
               "title": "Stage",
               "type": "string"
+            },
+            "start_time_local": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Time Local"
             },
             "started_at": {
               "anyOf": [
@@ -9857,6 +10738,11 @@
               "format": "date-time",
               "title": "Updated At",
               "type": "string"
+            },
+            "weather_source": {
+              "default": "open_meteo_era5",
+              "title": "Weather Source",
+              "type": "string"
             }
           },
           "required": [
@@ -9874,6 +10760,49 @@
             "completed_at"
           ],
           "title": "SimulationJobResponse",
+          "type": "object"
+        },
+        "SimulationMetricComparisonRow": {
+          "properties": {
+            "deltas": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Deltas",
+              "type": "array"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "values": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "metric",
+            "values",
+            "deltas"
+          ],
+          "title": "SimulationMetricComparisonRow",
           "type": "object"
         },
         "SimulationRequest": {
@@ -9918,6 +10847,25 @@
             "rc_material"
           ],
           "title": "SimulationRequest",
+          "type": "object"
+        },
+        "SimulationRequestDifference": {
+          "properties": {
+            "field": {
+              "title": "Field",
+              "type": "string"
+            },
+            "values": {
+              "items": {},
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "field",
+            "values"
+          ],
+          "title": "SimulationRequestDifference",
           "type": "object"
         },
         "SimulationResponse": {
@@ -9973,6 +10921,154 @@
             "warning"
           ],
           "title": "SimulationResponse",
+          "type": "object"
+        },
+        "SimulationSeriesPointComparison": {
+          "properties": {
+            "control_skin_temperature_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Control Skin Temperature C",
+              "type": "array"
+            },
+            "core_cooling_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Core Cooling C",
+              "type": "array"
+            },
+            "minute": {
+              "title": "Minute",
+              "type": "number"
+            },
+            "rc_absorbed_solar_w_m2": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Absorbed Solar W M2",
+              "type": "array"
+            },
+            "rc_clothing_surface_temperature_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Clothing Surface Temperature C",
+              "type": "array"
+            },
+            "rc_core_temperature_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Core Temperature C",
+              "type": "array"
+            },
+            "rc_evaporation_w_m2": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Evaporation W M2",
+              "type": "array"
+            },
+            "rc_longwave_radiation_w_m2": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Longwave Radiation W M2",
+              "type": "array"
+            },
+            "rc_skin_temperature_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Skin Temperature C",
+              "type": "array"
+            },
+            "skin_cooling_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Skin Cooling C",
+              "type": "array"
+            }
+          },
+          "required": [
+            "minute",
+            "rc_skin_temperature_c",
+            "rc_core_temperature_c",
+            "control_skin_temperature_c",
+            "skin_cooling_c",
+            "core_cooling_c",
+            "rc_clothing_surface_temperature_c",
+            "rc_longwave_radiation_w_m2",
+            "rc_evaporation_w_m2",
+            "rc_absorbed_solar_w_m2"
+          ],
+          "title": "SimulationSeriesPointComparison",
           "type": "object"
         },
         "SimulationSummary": {
@@ -10063,6 +11159,300 @@
             "message"
           ],
           "title": "SkippedSample",
+          "type": "object"
+        },
+        "SkyLongwaveCheck": {
+          "properties": {
+            "bias_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bias W M2"
+            },
+            "mean_model_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Model W M2"
+            },
+            "mean_reference_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Reference W M2"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "pearson_r": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pearson R"
+            },
+            "rmse_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rmse W M2"
+            },
+            "sky_method": {
+              "title": "Sky Method",
+              "type": "string"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "source",
+            "sky_method",
+            "n"
+          ],
+          "title": "SkyLongwaveCheck",
+          "type": "object"
+        },
+        "SolarSpectrumBandSummary": {
+          "description": "ASTM G173-03 AM1.5 Global Tilt weighted averages of a solar spectrum (Stage 23, ADR 0023).",
+          "properties": {
+            "measured_lower_um": {
+              "title": "Measured Lower Um",
+              "type": "number"
+            },
+            "measured_upper_um": {
+              "title": "Measured Upper Um",
+              "type": "number"
+            },
+            "nir_average": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Nir Average"
+            },
+            "nir_coverage": {
+              "title": "Nir Coverage",
+              "type": "number"
+            },
+            "reference_spectrum": {
+              "title": "Reference Spectrum",
+              "type": "string"
+            },
+            "solar_coverage": {
+              "title": "Solar Coverage",
+              "type": "number"
+            },
+            "solar_lower_um": {
+              "title": "Solar Lower Um",
+              "type": "number"
+            },
+            "solar_upper_um": {
+              "title": "Solar Upper Um",
+              "type": "number"
+            },
+            "solar_weighted_average": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Solar Weighted Average"
+            },
+            "spectrum_type": {
+              "enum": [
+                "solar_reflectance",
+                "solar_transmittance"
+              ],
+              "title": "Spectrum Type",
+              "type": "string"
+            },
+            "usable_for_version": {
+              "title": "Usable For Version",
+              "type": "boolean"
+            },
+            "uv_average": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Uv Average"
+            },
+            "uv_coverage": {
+              "title": "Uv Coverage",
+              "type": "number"
+            },
+            "visible_average": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Visible Average"
+            },
+            "visible_coverage": {
+              "title": "Visible Coverage",
+              "type": "number"
+            }
+          },
+          "required": [
+            "spectrum_type",
+            "reference_spectrum",
+            "solar_lower_um",
+            "solar_upper_um",
+            "measured_lower_um",
+            "measured_upper_um",
+            "solar_weighted_average",
+            "solar_coverage",
+            "uv_average",
+            "uv_coverage",
+            "visible_average",
+            "visible_coverage",
+            "nir_average",
+            "nir_coverage",
+            "usable_for_version"
+          ],
+          "title": "SolarSpectrumBandSummary",
+          "type": "object"
+        },
+        "SpectralOpticalDerivation": {
+          "description": "Combined Solar (ASTM G173-03) and MIR (Planck) optical derivation for a version (Stage 23).",
+          "properties": {
+            "derived_fields": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Derived Fields",
+              "type": "object"
+            },
+            "derived_provenance": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ParameterSource"
+              },
+              "title": "Derived Provenance",
+              "type": "object"
+            },
+            "material_version_id": {
+              "title": "Material Version Id",
+              "type": "string"
+            },
+            "minimum_ir_window_coverage": {
+              "title": "Minimum Ir Window Coverage",
+              "type": "number"
+            },
+            "minimum_solar_coverage": {
+              "title": "Minimum Solar Coverage",
+              "type": "number"
+            },
+            "mir_emissivity_summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SpectrumBandSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "mir_transmittance_summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SpectrumBandSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "solar_reflectance_summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SolarSpectrumBandSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "solar_transmittance_summary": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SolarSpectrumBandSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "temperature_k": {
+              "title": "Temperature K",
+              "type": "number"
+            },
+            "usable": {
+              "default": false,
+              "title": "Usable",
+              "type": "boolean"
+            },
+            "version_number": {
+              "title": "Version Number",
+              "type": "integer"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "material_version_id",
+            "version_number",
+            "temperature_k",
+            "minimum_solar_coverage",
+            "minimum_ir_window_coverage"
+          ],
+          "title": "SpectralOpticalDerivation",
           "type": "object"
         },
         "SpectrumBandSummary": {
@@ -10244,6 +11634,20 @@
         },
         "SplitReport": {
           "properties": {
+            "aggregate": {
+              "items": {
+                "$ref": "#/components/schemas/AggregateMetrics"
+              },
+              "title": "Aggregate",
+              "type": "array"
+            },
+            "error_breakdown": {
+              "items": {
+                "$ref": "#/components/schemas/RegimeError"
+              },
+              "title": "Error Breakdown",
+              "type": "array"
+            },
             "fold_count": {
               "title": "Fold Count",
               "type": "integer"
@@ -10311,8 +11715,125 @@
           "title": "SplitReport",
           "type": "object"
         },
+        "SurrogateAssistSpec": {
+          "description": "Trust-region model management around a fixed surrogate (Stage 21, ADR 0021).",
+          "properties": {
+            "infill_per_round": {
+              "default": 4,
+              "maximum": 20.0,
+              "minimum": 1.0,
+              "title": "Infill Per Round",
+              "type": "integer"
+            },
+            "initial_radius": {
+              "default": 0.5,
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "title": "Initial Radius",
+              "type": "number"
+            },
+            "max_infill_error_factor": {
+              "default": 3.0,
+              "exclusiveMinimum": 0.0,
+              "maximum": 50.0,
+              "title": "Max Infill Error Factor",
+              "type": "number"
+            },
+            "max_rounds": {
+              "default": 8,
+              "maximum": 30.0,
+              "minimum": 1.0,
+              "title": "Max Rounds",
+              "type": "integer"
+            },
+            "minimum_in_domain_share": {
+              "default": 0.5,
+              "exclusiveMinimum": 0.0,
+              "maximum": 1.0,
+              "title": "Minimum In Domain Share",
+              "type": "number"
+            },
+            "minimum_radius": {
+              "default": 0.05,
+              "exclusiveMinimum": 0.0,
+              "maximum": 0.5,
+              "title": "Minimum Radius",
+              "type": "number"
+            },
+            "physics_budget": {
+              "default": 48,
+              "description": "Maximum new physics evaluations in the assisted rounds (polish excluded)",
+              "maximum": 2000.0,
+              "minimum": 2.0,
+              "title": "Physics Budget",
+              "type": "integer"
+            },
+            "polish_generations": {
+              "default": 6,
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Polish Generations",
+              "type": "integer"
+            },
+            "polish_population_multiplier": {
+              "default": 5,
+              "maximum": 30.0,
+              "minimum": 2.0,
+              "title": "Polish Population Multiplier",
+              "type": "integer"
+            },
+            "ranking": {
+              "default": "pessimistic",
+              "enum": [
+                "point",
+                "pessimistic"
+              ],
+              "title": "Ranking",
+              "type": "string"
+            },
+            "residual_correction": {
+              "default": true,
+              "title": "Residual Correction",
+              "type": "boolean"
+            },
+            "stall_rounds": {
+              "default": 2,
+              "maximum": 10.0,
+              "minimum": 1.0,
+              "title": "Stall Rounds",
+              "type": "integer"
+            },
+            "surrogate_generations": {
+              "default": 60,
+              "maximum": 500.0,
+              "minimum": 5.0,
+              "title": "Surrogate Generations",
+              "type": "integer"
+            },
+            "surrogate_population_multiplier": {
+              "default": 15,
+              "maximum": 50.0,
+              "minimum": 4.0,
+              "title": "Surrogate Population Multiplier",
+              "type": "integer"
+            }
+          },
+          "title": "SurrogateAssistSpec",
+          "type": "object"
+        },
         "SurrogateDatasetChunkResponse": {
           "properties": {
+            "anchor_format": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Anchor Format"
+            },
             "attempt": {
               "title": "Attempt",
               "type": "integer"
@@ -10374,6 +11895,17 @@
               ],
               "title": "Status",
               "type": "string"
+            },
+            "year": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
             }
           },
           "required": [
@@ -10497,6 +12029,24 @@
               "minimum": 1940.0,
               "title": "Year",
               "type": "integer"
+            },
+            "years": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maximum": 2100.0,
+                    "minimum": 1940.0,
+                    "type": "integer"
+                  },
+                  "maxItems": 6,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Years"
             }
           },
           "required": [
@@ -10610,6 +12160,13 @@
             "valid_material_count": {
               "title": "Valid Material Count",
               "type": "integer"
+            },
+            "years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Years",
+              "type": "array"
             }
           },
           "required": [
@@ -10794,6 +12351,13 @@
             "valid_material_count": {
               "title": "Valid Material Count",
               "type": "integer"
+            },
+            "years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Years",
+              "type": "array"
             }
           },
           "required": [
@@ -10965,6 +12529,20 @@
               "title": "Targets",
               "type": "array"
             },
+            "temporal_mae": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Temporal Mae",
+              "type": "object"
+            },
+            "temporal_validated_uses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Temporal Validated Uses",
+              "type": "array"
+            },
             "training": {
               "$ref": "#/components/schemas/SurrogateTrainingCreate"
             },
@@ -10973,6 +12551,13 @@
                 "type": "string"
               },
               "title": "Training Cities",
+              "type": "array"
+            },
+            "training_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Training Years",
               "type": "array"
             },
             "updated_at": {
@@ -10990,6 +12575,13 @@
             "year": {
               "title": "Year",
               "type": "integer"
+            },
+            "years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Years",
+              "type": "array"
             }
           },
           "required": [
@@ -11168,6 +12760,27 @@
               "title": "Targets",
               "type": "array"
             },
+            "temporal_mae": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "title": "Temporal Mae",
+              "type": "object"
+            },
+            "temporal_validated_uses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Temporal Validated Uses",
+              "type": "array"
+            },
+            "training_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Training Years",
+              "type": "array"
+            },
             "updated_at": {
               "format": "date-time",
               "title": "Updated At",
@@ -11343,6 +12956,22 @@
               "title": "Target Mode",
               "type": "string"
             },
+            "temporal_status": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "in_training",
+                    "validated_extrapolation",
+                    "unvalidated_extrapolation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Temporal Status"
+            },
             "warnings": {
               "items": {
                 "type": "string"
@@ -11397,6 +13026,241 @@
           "title": "SurrogatePredictResponse",
           "type": "object"
         },
+        "SurrogateRoundRecord": {
+          "properties": {
+            "improved": {
+              "title": "Improved",
+              "type": "boolean"
+            },
+            "improvement_ratio": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Improvement Ratio"
+            },
+            "incumbent_score": {
+              "title": "Incumbent Score",
+              "type": "number"
+            },
+            "infill_count": {
+              "title": "Infill Count",
+              "type": "integer"
+            },
+            "monitored_mae": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Monitored Mae"
+            },
+            "monitored_metric": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Monitored Metric"
+            },
+            "physics_best_score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Physics Best Score"
+            },
+            "predicted_best_score": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Predicted Best Score"
+            },
+            "radius": {
+              "title": "Radius",
+              "type": "number"
+            },
+            "round": {
+              "title": "Round",
+              "type": "integer"
+            },
+            "surrogate_candidates": {
+              "title": "Surrogate Candidates",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "round",
+            "radius",
+            "surrogate_candidates",
+            "infill_count",
+            "predicted_best_score",
+            "physics_best_score",
+            "incumbent_score",
+            "improvement_ratio",
+            "improved"
+          ],
+          "title": "SurrogateRoundRecord",
+          "type": "object"
+        },
+        "SurrogateSearchReport": {
+          "properties": {
+            "anchor_simulations": {
+              "default": 0,
+              "title": "Anchor Simulations",
+              "type": "integer"
+            },
+            "assisted_physics_evaluations": {
+              "default": 0,
+              "title": "Assisted Physics Evaluations",
+              "type": "integer"
+            },
+            "final_radius": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Final Radius"
+            },
+            "in_domain_samples": {
+              "default": 0,
+              "title": "In Domain Samples",
+              "type": "integer"
+            },
+            "in_domain_weight_share": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "In Domain Weight Share"
+            },
+            "model_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            },
+            "out_of_domain_samples": {
+              "default": 0,
+              "title": "Out Of Domain Samples",
+              "type": "integer"
+            },
+            "physics_de_equivalent_evaluations": {
+              "default": 0,
+              "title": "Physics De Equivalent Evaluations",
+              "type": "integer"
+            },
+            "polish_physics_evaluations": {
+              "default": 0,
+              "title": "Polish Physics Evaluations",
+              "type": "integer"
+            },
+            "ranking": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "point",
+                    "pessimistic"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ranking"
+            },
+            "requested": {
+              "default": "surrogate_assisted",
+              "enum": [
+                "physics",
+                "surrogate_assisted"
+              ],
+              "title": "Requested",
+              "type": "string"
+            },
+            "rounds": {
+              "items": {
+                "$ref": "#/components/schemas/SurrogateRoundRecord"
+              },
+              "title": "Rounds",
+              "type": "array"
+            },
+            "stop_reason": {
+              "default": "",
+              "title": "Stop Reason",
+              "type": "string"
+            },
+            "strategy": {
+              "enum": [
+                "surrogate_assisted",
+                "physics_fallback"
+              ],
+              "title": "Strategy",
+              "type": "string"
+            },
+            "surrogate_predictions": {
+              "default": 0,
+              "title": "Surrogate Predictions",
+              "type": "integer"
+            },
+            "target_mode": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Target Mode"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "strategy"
+          ],
+          "title": "SurrogateSearchReport",
+          "type": "object"
+        },
         "SurrogateTrainingCreate": {
           "properties": {
             "acceptance_basis": {
@@ -11407,6 +13271,50 @@
               ],
               "title": "Acceptance Basis",
               "type": "string"
+            },
+            "aggregate_exposure_match_mode": {
+              "default": "all",
+              "enum": [
+                "all",
+                "any"
+              ],
+              "title": "Aggregate Exposure Match Mode",
+              "type": "string"
+            },
+            "aggregate_mae_factor": {
+              "default": 1.0,
+              "exclusiveMinimum": 0.0,
+              "maximum": 3.0,
+              "title": "Aggregate Mae Factor",
+              "type": "number"
+            },
+            "aggregate_minimum_air_temperature_c": {
+              "anyOf": [
+                {
+                  "maximum": 70.0,
+                  "minimum": -50.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 30.0,
+              "title": "Aggregate Minimum Air Temperature C"
+            },
+            "aggregate_minimum_solar_radiation_w_m2": {
+              "anyOf": [
+                {
+                  "maximum": 1500.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 300.0,
+              "title": "Aggregate Minimum Solar Radiation W M2"
             },
             "dataset_id": {
               "title": "Dataset Id",
@@ -11423,7 +13331,8 @@
               "default": "physics_informed",
               "enum": [
                 "base",
-                "physics_informed"
+                "physics_informed",
+                "regime_informed"
               ],
               "title": "Feature Set",
               "type": "string"
@@ -11569,7 +13478,8 @@
                 "enum": [
                   "grouped_kfold",
                   "leave_one_city",
-                  "leave_one_season"
+                  "leave_one_season",
+                  "leave_one_year"
                 ],
                 "type": "string"
               },
@@ -11872,6 +13782,7 @@
               "items": {
                 "enum": [
                   "prediction",
+                  "aggregate",
                   "ranking"
                 ],
                 "type": "string"
@@ -11966,6 +13877,11 @@
               "title": "Targets",
               "type": "array"
             },
+            "temporal_validation": {
+              "default": false,
+              "title": "Temporal Validation",
+              "type": "boolean"
+            },
             "training_cities": {
               "items": {
                 "type": "string"
@@ -11976,6 +13892,13 @@
             "training_seconds": {
               "title": "Training Seconds",
               "type": "number"
+            },
+            "training_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Training Years",
+              "type": "array"
             }
           },
           "required": [
@@ -11992,6 +13915,106 @@
             "sklearn_version"
           ],
           "title": "ValidationReport",
+          "type": "object"
+        },
+        "VariableAgreement": {
+          "properties": {
+            "bias_b_minus_a": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bias B Minus A"
+            },
+            "mae": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mae"
+            },
+            "mean_a": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean A"
+            },
+            "mean_b": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean B"
+            },
+            "n": {
+              "title": "N",
+              "type": "integer"
+            },
+            "note": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Note"
+            },
+            "pearson_r": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pearson R"
+            },
+            "rmse": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rmse"
+            },
+            "unit": {
+              "title": "Unit",
+              "type": "string"
+            },
+            "variable": {
+              "title": "Variable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "variable",
+            "unit",
+            "n"
+          ],
+          "title": "VariableAgreement",
           "type": "object"
         },
         "VariantOutcome": {
@@ -12150,6 +14173,305 @@
           "title": "VariantPresetCatalog",
           "type": "object"
         },
+        "WeatherCatalogEntry": {
+          "properties": {
+            "byte_size": {
+              "default": 0,
+              "title": "Byte Size",
+              "type": "integer"
+            },
+            "cache_file": {
+              "title": "Cache File",
+              "type": "string"
+            },
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "end_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            },
+            "first_timestamp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Timestamp"
+            },
+            "gap_count": {
+              "default": 0,
+              "title": "Gap Count",
+              "type": "integer"
+            },
+            "last_timestamp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Timestamp"
+            },
+            "missing_steps": {
+              "default": 0,
+              "title": "Missing Steps",
+              "type": "integer"
+            },
+            "payload_sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Payload Sha256"
+            },
+            "point_count": {
+              "default": 0,
+              "title": "Point Count",
+              "type": "integer"
+            },
+            "recorded_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Recorded At"
+            },
+            "source": {
+              "default": "open_meteo_era5",
+              "title": "Source",
+              "type": "string"
+            },
+            "start_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            },
+            "variables": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Variables",
+              "type": "array"
+            }
+          },
+          "required": [
+            "cache_file",
+            "city_id"
+          ],
+          "title": "WeatherCatalogEntry",
+          "type": "object"
+        },
+        "WeatherCatalogResponse": {
+          "properties": {
+            "entries": {
+              "items": {
+                "$ref": "#/components/schemas/WeatherCatalogEntry"
+              },
+              "title": "Entries",
+              "type": "array"
+            },
+            "total_bytes": {
+              "title": "Total Bytes",
+              "type": "integer"
+            },
+            "unindexed_payloads": {
+              "description": "Cached payloads without a sidecar (written before Stage 22); run scripts/backfill_weather_catalog.py or re-request them",
+              "title": "Unindexed Payloads",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "entries",
+            "total_bytes",
+            "unindexed_payloads"
+          ],
+          "title": "WeatherCatalogResponse",
+          "type": "object"
+        },
+        "WeatherComparisonCreate": {
+          "properties": {
+            "city_id": {
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "City Id",
+              "type": "string"
+            },
+            "end_date": {
+              "format": "date",
+              "title": "End Date",
+              "type": "string"
+            },
+            "environment_assumptions": {
+              "$ref": "#/components/schemas/EnvironmentAssumptions"
+            },
+            "sources": {
+              "items": {
+                "enum": [
+                  "open_meteo_era5",
+                  "nasa_power"
+                ],
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "title": "Sources",
+              "type": "array"
+            },
+            "start_date": {
+              "format": "date",
+              "title": "Start Date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "city_id",
+            "start_date",
+            "end_date"
+          ],
+          "title": "WeatherComparisonCreate",
+          "type": "object"
+        },
+        "WeatherComparisonResponse": {
+          "properties": {
+            "aligned_hours": {
+              "title": "Aligned Hours",
+              "type": "integer"
+            },
+            "city": {
+              "$ref": "#/components/schemas/CityResponse"
+            },
+            "end_date": {
+              "format": "date",
+              "title": "End Date",
+              "type": "string"
+            },
+            "ghi_best_lag_hours": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ghi Best Lag Hours"
+            },
+            "ghi_lag": {
+              "items": {
+                "$ref": "#/components/schemas/LagCorrelation"
+              },
+              "title": "Ghi Lag",
+              "type": "array"
+            },
+            "payload_sha256": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Payload Sha256",
+              "type": "object"
+            },
+            "reference_longwave_source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reference Longwave Source"
+            },
+            "sky_longwave": {
+              "items": {
+                "$ref": "#/components/schemas/SkyLongwaveCheck"
+              },
+              "title": "Sky Longwave",
+              "type": "array"
+            },
+            "sources": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Sources",
+              "type": "array"
+            },
+            "start_date": {
+              "format": "date",
+              "title": "Start Date",
+              "type": "string"
+            },
+            "substitutions": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "title": "Substitutions",
+              "type": "object"
+            },
+            "variables": {
+              "items": {
+                "$ref": "#/components/schemas/VariableAgreement"
+              },
+              "title": "Variables",
+              "type": "array"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            }
+          },
+          "required": [
+            "city",
+            "start_date",
+            "end_date",
+            "sources",
+            "aligned_hours",
+            "variables",
+            "ghi_lag"
+          ],
+          "title": "WeatherComparisonResponse",
+          "type": "object"
+        },
         "WeatherGap": {
           "description": "A break in the hourly timeline between two consecutive points.",
           "properties": {
@@ -12210,6 +14532,17 @@
               "title": "Ghi W M2",
               "type": "number"
             },
+            "longwave_down_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Longwave Down W M2"
+            },
             "relative_humidity_percent": {
               "title": "Relative Humidity Percent",
               "type": "number"
@@ -12246,6 +14579,208 @@
             "dni_w_m2"
           ],
           "title": "WeatherPoint",
+          "type": "object"
+        },
+        "WeatherPrefetchCreate": {
+          "properties": {
+            "city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 30,
+              "minItems": 1,
+              "title": "City Ids",
+              "type": "array"
+            },
+            "duration_minutes": {
+              "default": 120,
+              "maximum": 1440.0,
+              "minimum": 1.0,
+              "title": "Duration Minutes",
+              "type": "integer"
+            },
+            "end_month": {
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "title": "End Month",
+              "type": "string"
+            },
+            "environment_preset": {
+              "default": "open_ground_physical",
+              "description": "Decides the optional variables (cloud cover, soil temperature) and thus the cache key",
+              "enum": [
+                "open_ground_physical",
+                "legacy_stage1"
+              ],
+              "title": "Environment Preset",
+              "type": "string"
+            },
+            "local_start_hour": {
+              "default": 12,
+              "maximum": 23.0,
+              "minimum": 0.0,
+              "title": "Local Start Hour",
+              "type": "integer"
+            },
+            "source": {
+              "default": "open_meteo_era5",
+              "enum": [
+                "open_meteo_era5",
+                "nasa_power"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "start_month": {
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+              "title": "Start Month",
+              "type": "string"
+            }
+          },
+          "required": [
+            "city_ids",
+            "start_month",
+            "end_month"
+          ],
+          "title": "WeatherPrefetchCreate",
+          "type": "object"
+        },
+        "WeatherPrefetchItem": {
+          "properties": {
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "gap_count": {
+              "default": 0,
+              "title": "Gap Count",
+              "type": "integer"
+            },
+            "month": {
+              "title": "Month",
+              "type": "integer"
+            },
+            "payload_sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Payload Sha256"
+            },
+            "point_count": {
+              "default": 0,
+              "title": "Point Count",
+              "type": "integer"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "downloaded",
+                "cached",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "year": {
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "city_id",
+            "source",
+            "year",
+            "month",
+            "status"
+          ],
+          "title": "WeatherPrefetchItem",
+          "type": "object"
+        },
+        "WeatherPrefetchStatus": {
+          "properties": {
+            "done": {
+              "default": 0,
+              "title": "Done",
+              "type": "integer"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/WeatherPrefetchItem"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "summary": {
+              "additionalProperties": true,
+              "title": "Summary",
+              "type": "object"
+            },
+            "task_id": {
+              "title": "Task Id",
+              "type": "string"
+            },
+            "total": {
+              "default": 0,
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "task_id",
+            "state"
+          ],
+          "title": "WeatherPrefetchStatus",
+          "type": "object"
+        },
+        "WeatherPrefetchSubmitted": {
+          "properties": {
+            "task_id": {
+              "title": "Task Id",
+              "type": "string"
+            },
+            "total_items": {
+              "title": "Total Items",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "task_id",
+            "total_items"
+          ],
+          "title": "WeatherPrefetchSubmitted",
           "type": "object"
         },
         "WeatherQualityReport": {
@@ -12440,6 +14975,92 @@
           "title": "WeatherSimulationResponse",
           "type": "object"
         },
+        "WeatherSourceInfo": {
+          "properties": {
+            "attribution": {
+              "title": "Attribution",
+              "type": "string"
+            },
+            "dataset": {
+              "title": "Dataset",
+              "type": "string"
+            },
+            "default": {
+              "default": false,
+              "title": "Default",
+              "type": "boolean"
+            },
+            "first_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Date"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "latency_days": {
+              "title": "Latency Days",
+              "type": "integer"
+            },
+            "model": {
+              "title": "Model",
+              "type": "string"
+            },
+            "native_resolution": {
+              "title": "Native Resolution",
+              "type": "string"
+            },
+            "notes": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Notes",
+              "type": "array"
+            },
+            "provider": {
+              "title": "Provider",
+              "type": "string"
+            },
+            "provides_longwave": {
+              "title": "Provides Longwave",
+              "type": "boolean"
+            },
+            "short_label": {
+              "title": "Short Label",
+              "type": "string"
+            },
+            "time_convention": {
+              "title": "Time Convention",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "short_label",
+            "provider",
+            "dataset",
+            "model",
+            "attribution",
+            "latency_days",
+            "native_resolution",
+            "time_convention",
+            "provides_longwave"
+          ],
+          "title": "WeatherSourceInfo",
+          "type": "object"
+        },
         "WeatherSourceMetadata": {
           "properties": {
             "attribution": {
@@ -12499,6 +15120,35 @@
                   "type": "null"
                 }
               ]
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Id"
+            },
+            "substitutions": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Substitutions",
+              "type": "array"
+            },
+            "time_convention": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Time Convention"
             },
             "timezone": {
               "title": "Timezone",
@@ -12740,6 +15390,187 @@
             }
           },
           "summary": "Export Global Batch Comparison",
+          "tags": [
+            "comparisons"
+          ]
+        }
+      },
+      "/api/v1/comparisons/simulations": {
+        "get": {
+          "operationId": "compare_simulation_jobs_api_v1_comparisons_simulations_get",
+          "parameters": [
+            {
+              "description": "comma-separated simulation job ids (2-6)",
+              "in": "query",
+              "name": "ids",
+              "required": true,
+              "schema": {
+                "description": "comma-separated simulation job ids (2-6)",
+                "title": "Ids",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "baseline",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Baseline"
+              }
+            },
+            {
+              "in": "query",
+              "name": "skin_threshold_c",
+              "required": false,
+              "schema": {
+                "default": 35.0,
+                "maximum": 45.0,
+                "minimum": 20.0,
+                "title": "Skin Threshold C",
+                "type": "number"
+              }
+            },
+            {
+              "in": "query",
+              "name": "core_threshold_c",
+              "required": false,
+              "schema": {
+                "default": 38.0,
+                "maximum": 43.0,
+                "minimum": 35.0,
+                "title": "Core Threshold C",
+                "type": "number"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/SimulationComparisonResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Compare Simulation Jobs",
+          "tags": [
+            "comparisons"
+          ]
+        }
+      },
+      "/api/v1/comparisons/simulations/export": {
+        "get": {
+          "operationId": "export_simulation_comparison_api_v1_comparisons_simulations_export_get",
+          "parameters": [
+            {
+              "description": "comma-separated simulation job ids (2-6)",
+              "in": "query",
+              "name": "ids",
+              "required": true,
+              "schema": {
+                "description": "comma-separated simulation job ids (2-6)",
+                "title": "Ids",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "baseline",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Baseline"
+              }
+            },
+            {
+              "in": "query",
+              "name": "skin_threshold_c",
+              "required": false,
+              "schema": {
+                "default": 35.0,
+                "maximum": 45.0,
+                "minimum": 20.0,
+                "title": "Skin Threshold C",
+                "type": "number"
+              }
+            },
+            {
+              "in": "query",
+              "name": "core_threshold_c",
+              "required": false,
+              "schema": {
+                "default": 38.0,
+                "maximum": 43.0,
+                "minimum": 35.0,
+                "title": "Core Threshold C",
+                "type": "number"
+              }
+            },
+            {
+              "in": "query",
+              "name": "kind",
+              "required": false,
+              "schema": {
+                "default": "timeseries",
+                "enum": [
+                  "timeseries",
+                  "summary",
+                  "json"
+                ],
+                "title": "Kind",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Simulation Comparison",
           "tags": [
             "comparisons"
           ]
@@ -13629,6 +16460,111 @@
             }
           },
           "summary": "Get Spectrum Band Summary",
+          "tags": [
+            "materials"
+          ]
+        }
+      },
+      "/api/v1/materials/versions/{version_id}/spectra/{spectrum_type}/solar-summary": {
+        "get": {
+          "operationId": "get_solar_spectrum_summary_api_v1_materials_versions__version_id__spectra__spectrum_type__solar_summary_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "version_id",
+              "required": true,
+              "schema": {
+                "title": "Version Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "path",
+              "name": "spectrum_type",
+              "required": true,
+              "schema": {
+                "title": "Spectrum Type",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/SolarSpectrumBandSummary"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Solar Spectrum Summary",
+          "tags": [
+            "materials"
+          ]
+        }
+      },
+      "/api/v1/materials/versions/{version_id}/spectral-derivation": {
+        "get": {
+          "operationId": "get_version_spectral_derivation_api_v1_materials_versions__version_id__spectral_derivation_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "version_id",
+              "required": true,
+              "schema": {
+                "title": "Version Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "temperature_k",
+              "required": false,
+              "schema": {
+                "default": 305.0,
+                "maximum": 400.0,
+                "minimum": 200.0,
+                "title": "Temperature K",
+                "type": "number"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/SpectralOpticalDerivation"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Version Spectral Derivation",
           "tags": [
             "materials"
           ]
@@ -15569,7 +18505,7 @@
       },
       "/api/v1/surrogate/datasets/{dataset_id}/backfill-anchors": {
         "post": {
-          "description": "Physics anchors for chunks generated before Stage 15 (ADR 0014).",
+          "description": "Physics anchors and optional Stage 20 state features.",
           "operationId": "backfill_anchors_api_v1_surrogate_datasets__dataset_id__backfill_anchors_post",
           "parameters": [
             {
@@ -15579,6 +18515,16 @@
               "schema": {
                 "title": "Dataset Id",
                 "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "include_state",
+              "required": false,
+              "schema": {
+                "default": false,
+                "title": "Include State",
+                "type": "boolean"
               }
             }
           ],
@@ -16135,9 +19081,91 @@
           ]
         }
       },
+      "/api/v1/weather/catalog": {
+        "get": {
+          "operationId": "weather_catalog_api_v1_weather_catalog_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "city_id",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "City Id"
+              }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "open_meteo_era5",
+                      "nasa_power"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherCatalogResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Weather Catalog",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
       "/api/v1/weather/cities": {
         "get": {
+          "description": "Built-in cities plus active custom sites (Stage 22).",
           "operationId": "list_cities_api_v1_weather_cities_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "include_archived",
+              "required": false,
+              "schema": {
+                "default": false,
+                "title": "Include Archived",
+                "type": "boolean"
+              }
+            }
+          ],
           "responses": {
             "200": {
               "content": {
@@ -16152,9 +19180,60 @@
                 }
               },
               "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
             }
           },
           "summary": "List Cities",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/compare": {
+        "post": {
+          "operationId": "compare_sources_api_v1_weather_compare_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherComparisonCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherComparisonResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Compare Sources",
           "tags": [
             "weather"
           ]
@@ -16194,6 +19273,20 @@
                 "title": "Duration Minutes",
                 "type": "integer"
               }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": false,
+              "schema": {
+                "default": "open_meteo_era5",
+                "enum": [
+                  "open_meteo_era5",
+                  "nasa_power"
+                ],
+                "title": "Source",
+                "type": "string"
+              }
             }
           ],
           "responses": {
@@ -16219,6 +19312,239 @@
             }
           },
           "summary": "Weather History",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/prefetch": {
+        "post": {
+          "operationId": "submit_prefetch_api_v1_weather_prefetch_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherPrefetchCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherPrefetchSubmitted"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Submit Prefetch",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/prefetch/{task_id}": {
+        "get": {
+          "operationId": "prefetch_status_api_v1_weather_prefetch__task_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "task_id",
+              "required": true,
+              "schema": {
+                "title": "Task Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherPrefetchStatus"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Prefetch Status",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/sites": {
+        "get": {
+          "operationId": "list_sites_api_v1_weather_sites_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "include_archived",
+              "required": false,
+              "schema": {
+                "default": false,
+                "title": "Include Archived",
+                "type": "boolean"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CustomSiteList"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Sites",
+          "tags": [
+            "weather"
+          ]
+        },
+        "post": {
+          "operationId": "create_site_api_v1_weather_sites_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomSiteCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "201": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CustomSiteResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Site",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/sites/{site_id}": {
+        "delete": {
+          "description": "Archive (hide) a custom site. Stored jobs that reference it keep resolving.",
+          "operationId": "archive_site_api_v1_weather_sites__site_id__delete",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "site_id",
+              "required": true,
+              "schema": {
+                "title": "Site Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/CustomSite"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Archive Site",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/sources": {
+        "get": {
+          "operationId": "list_weather_sources_api_v1_weather_sources_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "items": {
+                      "$ref": "#/components/schemas/WeatherSourceInfo"
+                    },
+                    "title": "Response List Weather Sources Api V1 Weather Sources Get",
+                    "type": "array"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "List Weather Sources",
           "tags": [
             "weather"
           ]

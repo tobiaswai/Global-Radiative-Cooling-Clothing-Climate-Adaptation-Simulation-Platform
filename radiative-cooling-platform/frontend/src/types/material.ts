@@ -134,3 +134,39 @@ export type SpectrumBandSummary = {
   broadband_coverage: number;
   outside_window_average: number | null;
 };
+
+export type SolarSpectrumType = "solar_reflectance" | "solar_transmittance";
+
+export type SolarSpectrumBandSummary = {
+  spectrum_type: SolarSpectrumType;
+  reference_spectrum: string;
+  solar_lower_um: number;
+  solar_upper_um: number;
+  measured_lower_um: number;
+  measured_upper_um: number;
+  solar_weighted_average: number | null;
+  solar_coverage: number;
+  uv_average: number | null;
+  uv_coverage: number;
+  visible_average: number | null;
+  visible_coverage: number;
+  nir_average: number | null;
+  nir_coverage: number;
+  usable_for_version: boolean;
+};
+
+export type SpectralOpticalDerivation = {
+  material_version_id: string;
+  version_number: number;
+  temperature_k: number;
+  minimum_solar_coverage: number;
+  minimum_ir_window_coverage: number;
+  solar_reflectance_summary: SolarSpectrumBandSummary | null;
+  solar_transmittance_summary: SolarSpectrumBandSummary | null;
+  mir_emissivity_summary: SpectrumBandSummary | null;
+  mir_transmittance_summary: SpectrumBandSummary | null;
+  derived_fields: Record<string, number>;
+  derived_provenance: Record<string, ParameterSource>;
+  usable: boolean;
+  warnings: string[];
+};

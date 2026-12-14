@@ -14,6 +14,7 @@ backend/app/schemas/optimization.py
 backend/app/schemas/provenance.py
 backend/app/schemas/robustness.py
 backend/app/schemas/simulation.py
+backend/app/schemas/simulation_comparison.py
 backend/app/schemas/site.py
 backend/app/schemas/surrogate.py
 backend/app/schemas/weather.py
@@ -1148,6 +1149,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE
 from app.schemas.simulation import (
     WeatherSimulationRequest,
 )
@@ -1189,7 +1191,14 @@ class SimulationJobResponse(BaseModel):
     lease_expires_at: datetime | None = None
     last_heartbeat_at: datetime | None = None
     lease_state: LeaseState = "none"
-    
+    # Stage 23 (ADR 0023): compact metadata hydrated from request_json for list & comparison views.
+    start_time_local: datetime | None = None
+    duration_minutes: int | None = None
+    control_material_name: str | None = None
+    rc_material_name: str | None = None
+    weather_source: str = DEFAULT_WEATHER_SOURCE
+
+
 class SimulationJobDetail(
     SimulationJobResponse
 ):
@@ -1201,23 +1210,25 @@ class SimulationJobListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
 ```
 
 ### File: `backend/app/schemas/material.py`
 ```python
 from datetime import datetime
 from typing import Literal
-from app.schemas.provenance import (
-    ParameterSource,
-    validate_parameter_source_keys,
-)
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    model_validator,
     field_validator,
+    model_validator,
+)
+
+from app.schemas.provenance import (
+    ParameterSource,
+    validate_parameter_source_keys,
 )
 
 _NON_NULLABLE_UPDATE_FIELDS = frozenset({"name", "is_archived"})
@@ -1234,6 +1245,11 @@ SpectrumType = Literal[
     "solar_transmittance",
     "mir_emissivity",
     "mir_transmittance",
+]
+
+SolarSpectrumType = Literal[
+    "solar_reflectance",
+    "solar_transmittance",
 ]
 
 
@@ -1273,9 +1289,9 @@ class MaterialVersionCreate(BaseModel):
     )
 
     infrared_emissivity_window: float | None = Field(default=None, ge=0, le=1)
-    
+
     infrared_emissivity_ground_facing: float | None = Field(default=None, ge=0, le=1)
-    
+
     infrared_transmittance: float = Field(
         default=0,
         ge=0,
@@ -1317,7 +1333,6 @@ class MaterialVersionCreate(BaseModel):
     notes: str | None = None
     parameter_sources: dict[str, ParameterSource] | None = None
 
-# 3. MaterialVersionCreate validator: also check provenance keys
     @model_validator(mode="after")
     def validate_version(self):
         if self.solar_reflectance + self.solar_transmittance > 1.0 + 1e-6:
@@ -1330,6 +1345,7 @@ class MaterialVersionCreate(BaseModel):
             )
         if self.infrared_emissivity_window is not None:
             from app.schemas.simulation import _check_spectral_emissivity
+
             _check_spectral_emissivity(
                 self.infrared_emissivity,
                 self.infrared_emissivity_window,
@@ -1422,13 +1438,13 @@ class MaterialVersionResponse(BaseModel):
 
     clothing_insulation_clo: float
     evaporative_resistance_m2pa_w: float | None
-    
+
     solar_reflectance: float
     solar_transmittance: float
     infrared_emissivity: float
     infrared_transmittance: float
     infrared_emissivity_ground_facing: float | None = None
-    
+
     projected_solar_area_factor: float
     absorbed_solar_to_body_fraction: float
 
@@ -1491,6 +1507,7 @@ class SpectrumResponse(BaseModel):
     summary: SpectrumSummary
     points: list[SpectrumPoint]
 
+
 class MaterialVersionListItem(BaseModel):
     """Flat row for version pickers: one line per material version."""
 
@@ -1522,6 +1539,7 @@ class MaterialVersionListResponse(BaseModel):
     limit: int
     offset: int
 
+
 class SpectrumBandSummary(BaseModel):
     """Planck-weighted band averages of one IR spectrum (Stage 10)."""
 
@@ -1536,6 +1554,45 @@ class SpectrumBandSummary(BaseModel):
     broadband_average: float | None   # over the measured range
     broadband_coverage: float         # share of total blackbody emission covered
     outside_window_average: float | None
+
+
+class SolarSpectrumBandSummary(BaseModel):
+    """ASTM G173-03 AM1.5 Global Tilt weighted averages of a solar spectrum (Stage 23, ADR 0023)."""
+
+    spectrum_type: SolarSpectrumType
+    reference_spectrum: str
+    solar_lower_um: float
+    solar_upper_um: float
+    measured_lower_um: float
+    measured_upper_um: float
+    solar_weighted_average: float | None
+    solar_coverage: float
+    uv_average: float | None
+    uv_coverage: float
+    visible_average: float | None
+    visible_coverage: float
+    nir_average: float | None
+    nir_coverage: float
+    usable_for_version: bool
+
+
+class SpectralOpticalDerivation(BaseModel):
+    """Combined Solar (ASTM G173-03) and MIR (Planck) optical derivation for a version (Stage 23)."""
+
+    material_version_id: str
+    version_number: int
+    temperature_k: float
+    minimum_solar_coverage: float
+    minimum_ir_window_coverage: float
+    solar_reflectance_summary: SolarSpectrumBandSummary | None = None
+    solar_transmittance_summary: SolarSpectrumBandSummary | None = None
+    mir_emissivity_summary: SpectrumBandSummary | None = None
+    mir_transmittance_summary: SpectrumBandSummary | None = None
+    derived_fields: dict[str, float] = Field(default_factory=dict)
+    derived_provenance: dict[str, ParameterSource] = Field(default_factory=dict)
+    usable: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
 ```
 
 ### File: `backend/app/schemas/ops.py`
@@ -2912,6 +2969,95 @@ class WeatherSimulationResponse(
     weather: WeatherTimeSeries
     environment_model_note: str
     environment_assumptions: EnvironmentAssumptions | None = None
+```
+
+### File: `backend/app/schemas/simulation_comparison.py`
+```python
+"""Schemas for multi-material and multi-city transient simulation comparison (Stage 23, ADR 0023)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+DEFAULT_SKIN_THRESHOLD_C = 35.0
+DEFAULT_CORE_THRESHOLD_C = 38.0
+MIN_COMPARED_SIMULATIONS = 2
+MAX_COMPARED_SIMULATIONS = 6
+
+SIMULATION_COMPARISON_METRICS: tuple[str, ...] = (
+    "average_skin_temperature_improvement_c",
+    "final_skin_temperature_improvement_c",
+    "final_core_temperature_improvement_c",
+    "rc_peak_skin_temperature_c",
+    "rc_peak_core_temperature_c",
+    "rc_skin_excess_degree_hours",
+    "skin_excess_degree_hours_avoided",
+    "rc_core_excess_degree_hours",
+    "core_excess_degree_hours_avoided",
+)
+
+
+class SimulationComparisonMember(BaseModel):
+    id: str
+    city_id: str
+    city_name: str
+    start_time_local: datetime
+    duration_minutes: int
+    output_interval_minutes: int
+    weather_source: str
+    environment_label: str
+    model_version: str | None = None
+    control_material_name: str
+    rc_material_name: str
+    rc_solar_reflectance: float
+    rc_infrared_emissivity: float
+    rc_infrared_emissivity_window: float | None = None
+    rc_infrared_emissivity_ground_facing: float | None = None
+    rc_clothing_insulation_clo: float
+    met: float
+    walking_speed_m_s: float
+    created_at: datetime
+
+
+class SimulationMetricComparisonRow(BaseModel):
+    metric: str
+    values: list[float | None]
+    deltas: list[float | None]
+
+
+class SimulationSeriesPointComparison(BaseModel):
+    minute: float
+    rc_skin_temperature_c: list[float | None]
+    rc_core_temperature_c: list[float | None]
+    control_skin_temperature_c: list[float | None]
+    skin_cooling_c: list[float | None]
+    core_cooling_c: list[float | None]
+    rc_clothing_surface_temperature_c: list[float | None]
+    rc_longwave_radiation_w_m2: list[float | None]
+    rc_evaporation_w_m2: list[float | None]
+    rc_absorbed_solar_w_m2: list[float | None]
+
+
+class SimulationRequestDifference(BaseModel):
+    field: str
+    values: list[Any]
+
+
+class SimulationComparisonResponse(BaseModel):
+    baseline_job_id: str
+    skin_threshold_c: float = Field(default=DEFAULT_SKIN_THRESHOLD_C)
+    core_threshold_c: float = Field(default=DEFAULT_CORE_THRESHOLD_C)
+    members: list[SimulationComparisonMember]
+    metrics: list[str] = Field(default_factory=lambda: list(SIMULATION_COMPARISON_METRICS))
+    metric_rows: list[SimulationMetricComparisonRow]
+    aligned_minutes: list[float]
+    time_series: list[SimulationSeriesPointComparison]
+    request_differences: list[SimulationRequestDifference]
+    warnings: list[str] = Field(default_factory=list)
+
 ```
 
 ### File: `backend/app/schemas/site.py`

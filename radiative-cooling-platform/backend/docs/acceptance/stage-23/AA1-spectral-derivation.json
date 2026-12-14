@@ -1,0 +1,63 @@
+{
+  "material_version_id": "9b7504b1-4e2a-46db-8dd7-cc8d8040c42c",
+  "version_number": 1,
+  "temperature_k": 305.0,
+  "minimum_solar_coverage": 0.9,
+  "minimum_ir_window_coverage": 0.95,
+  "solar_reflectance_summary": {
+    "spectrum_type": "solar_reflectance",
+    "reference_spectrum": "ASTM G173-03 AM1.5 Global Tilt",
+    "solar_lower_um": 0.28,
+    "solar_upper_um": 2.5,
+    "measured_lower_um": 0.28,
+    "measured_upper_um": 2.5,
+    "solar_weighted_average": 0.92958,
+    "solar_coverage": 1.0,
+    "uv_average": 0.87056,
+    "uv_coverage": 1.0,
+    "visible_average": 0.95924,
+    "visible_coverage": 1.0,
+    "nir_average": 0.91,
+    "nir_coverage": 1.0,
+    "usable_for_version": true
+  },
+  "solar_transmittance_summary": null,
+  "mir_emissivity_summary": {
+    "spectrum_type": "mir_emissivity",
+    "temperature_k": 305.0,
+    "window_lower_um": 8.0,
+    "window_upper_um": 13.0,
+    "measured_lower_um": 2.5,
+    "measured_upper_um": 25.0,
+    "window_average": 0.96,
+    "window_coverage": 1.0,
+    "broadband_average": 0.4853,
+    "broadband_coverage": 0.84021,
+    "outside_window_average": 0.18455
+  },
+  "mir_transmittance_summary": null,
+  "derived_fields": {
+    "solar_reflectance": 0.9296,
+    "infrared_emissivity_window": 0.96,
+    "infrared_emissivity": 0.4372
+  },
+  "derived_provenance": {
+    "solar_reflectance": {
+      "source_type": "derived",
+      "reference": "ASTM G173-03 AM1.5 Global Tilt weighted integral of v1 solar_reflectance (0.28-2.5 um, coverage 100.0%)",
+      "note": null
+    },
+    "infrared_emissivity_window": {
+      "source_type": "derived",
+      "reference": "Planck-weighted band average of v1 mir_emissivity at 305.0 K (8-13 um coverage 100.0%)",
+      "note": null
+    },
+    "infrared_emissivity": {
+      "source_type": "derived",
+      "reference": "Planck-weighted band average of v1 mir_emissivity at 305.0 K (8-13 um coverage 100.0%)",
+      "note": null
+    }
+  },
+  "usable": true,
+  "warnings": []
+}

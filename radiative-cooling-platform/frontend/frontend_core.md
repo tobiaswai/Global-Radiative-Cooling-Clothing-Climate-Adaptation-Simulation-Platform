@@ -23,6 +23,7 @@ frontend/src/components/layout/NavBar.tsx
 frontend/src/components/materials/material-header.tsx
 frontend/src/components/materials/material-version-fields.tsx
 frontend/src/components/materials/provenance-editor.tsx
+frontend/src/components/materials/solar-spectrum-panel.tsx
 frontend/src/components/materials/spectrum-band-panel.tsx
 frontend/src/components/simulation/environment-assumptions-fields.tsx
 frontend/src/components/simulation/environment-input-fields.tsx
@@ -48,6 +49,7 @@ frontend/src/lib/planck.ts
 frontend/src/lib/relative-time.ts
 frontend/src/lib/robustness.ts
 frontend/src/lib/screening.ts
+frontend/src/lib/simulation-comparison.ts
 frontend/src/lib/surrogate-assist.ts
 frontend/src/lib/surrogate-training.ts
 frontend/src/lib/temporal.ts
@@ -55,7 +57,6 @@ frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
 frontend/src/lib/use-simulation-job.ts
 frontend/src/lib/weather-sources.ts
-frontend/src/locales/en.ts
 frontend/src/types/atlas.ts
 frontend/src/types/benchmark.ts
 frontend/src/types/comparison.ts
@@ -1255,94 +1256,227 @@ export function TextField({
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { NAV_LINKS } from "@/config/navigation";
-
-function isActivePath(pathname: string, href: string): boolean {
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
+import { NAV_GROUPS, resolveActiveNav } from "@/config/navigation";
 
 export function NavBar() {
   const pathname = usePathname();
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  const active = useMemo(() => resolveActiveNav(pathname), [pathname]);
+
+  useEffect(() => {
+    function handlePointerDown(event: MouseEvent) {
+      if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
+        setOpenGroupId(null);
+      }
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpenGroupId(null);
+        setIsMobileMenuOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  function closeAll() {
+    setOpenGroupId(null);
+    setIsMobileMenuOpen(false);
+  }
 
   return (
-    <header className="border-b border-slate-800 bg-slate-950">
-      <nav className="mx-auto flex min-h-16 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 backdrop-blur"
+    >
+      <nav
+        aria-label="Primary navigation"
+        className="mx-auto flex min-h-16 max-w-[95rem] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
+      >
         <Link
-          href="/simulations/new"
-          className="font-semibold text-white"
-          onClick={() => setIsMobileMenuOpen(false)}
+          href="/simulations/weather"
+          onClick={closeAll}
+          className="flex items-center gap-3 text-white transition hover:opacity-90"
         >
-          Global Radiative Cooling Clothing Climate Adaptation Simulation Platform
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-950 font-mono text-xs font-bold text-cyan-300">
+            RC
+          </span>
+          <span className="flex flex-col">
+            <span className="text-sm font-semibold leading-tight sm:text-base">
+              Radiative Cooling Climate Platform
+            </span>
+            <span className="hidden text-xs text-slate-400 xl:inline">
+              Heat-Transfer Simulation · Inverse Design · ML Surrogate
+            </span>
+          </span>
         </Link>
 
-        {/* Desktop navigation */}
-        <div className="hidden items-center gap-6 md:flex">
-          {NAV_LINKS.map((link) => {
-            const active = isActivePath(pathname, link.href);
+        {/* Desktop categorized dropdown navigation */}
+        <div className="hidden items-center gap-1.5 lg:flex">
+          {NAV_GROUPS.map((group) => {
+            const isOpen = openGroupId === group.id;
+            const isGroupActive = active.groupId === group.id;
 
             return (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={active ? "page" : undefined}
-                className={
-                  active
-                    ? "text-sm font-semibold text-blue-400"
-                    : "text-sm font-medium text-slate-300 transition-colors hover:text-white"
-                }
+              <div
+                key={group.id}
+                className="relative"
+                onMouseEnter={() => {
+                  if (openGroupId !== null && openGroupId !== group.id) {
+                    setOpenGroupId(group.id);
+                  }
+                }}
               >
-                {link.label}
-              </Link>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={isOpen}
+                  onClick={() =>
+                    setOpenGroupId((current) => (current === group.id ? null : group.id))
+                  }
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                    isGroupActive
+                      ? "bg-cyan-950/70 text-cyan-300 ring-1 ring-cyan-800/70"
+                      : isOpen
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                  }`}
+                >
+                  <span>{group.label}</span>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    className={`h-4 w-4 text-slate-400 transition-transform ${
+                      isOpen ? "rotate-180 text-cyan-300" : ""
+                    }`}
+                  >
+                    <path
+                      fillRule="evenodd"
+                      d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </button>
+
+                {isOpen && (
+                  <div
+                    role="menu"
+                    aria-label={group.label}
+                    className="absolute right-0 mt-2 w-80 rounded-xl border border-slate-800 bg-slate-900/95 p-2 shadow-2xl shadow-black/60 backdrop-blur"
+                  >
+                    <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      {group.label}
+                    </p>
+                    <div className="mt-1 space-y-0.5">
+                      {group.items.map((item) => {
+                        const isItemActive = active.itemHref === item.href;
+
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            role="menuitem"
+                            aria-current={isItemActive ? "page" : undefined}
+                            onClick={closeAll}
+                            className={`block rounded-lg px-3 py-2.5 transition ${
+                              isItemActive
+                                ? "bg-cyan-950/80 text-cyan-300"
+                                : "text-slate-200 hover:bg-slate-800/80 hover:text-white"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-medium">{item.label}</span>
+                              {isItemActive && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                              )}
+                            </div>
+                            {item.description && (
+                              <p className="mt-0.5 text-xs text-slate-400">
+                                {item.description}
+                              </p>
+                            )}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
 
-        {/* Mobile menu button */}
+        {/* Mobile / tablet menu button */}
         <button
           type="button"
-          className="rounded-md border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900 md:hidden"
+          className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900 lg:hidden"
           aria-label="Toggle navigation menu"
           aria-expanded={isMobileMenuOpen}
           onClick={() => {
             setIsMobileMenuOpen((current) => !current);
+            setOpenGroupId(null);
           }}
         >
           {isMobileMenuOpen ? "Close" : "Menu"}
         </button>
       </nav>
 
-      {/* Mobile navigation */}
+      {/* Mobile / tablet grouped drawer */}
       {isMobileMenuOpen && (
-        <div className="border-t border-slate-800 bg-slate-950 px-4 py-3 md:hidden">
-          <div className="flex flex-col gap-1">
-            {NAV_LINKS.map((link) => {
-              const active = isActivePath(pathname, link.href);
+        <div className="max-h-[80vh] overflow-y-auto border-t border-slate-800 bg-slate-950 px-4 py-4 lg:hidden">
+          <div className="grid gap-5 sm:grid-cols-2">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.id}>
+                <p className="px-2 text-xs font-semibold uppercase tracking-wider text-cyan-400/90">
+                  {group.label}
+                </p>
+                <div className="mt-1.5 flex flex-col gap-1">
+                  {group.items.map((item) => {
+                    const isItemActive = active.itemHref === item.href;
 
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className={
-                    active
-                      ? "rounded-md bg-blue-950/50 px-3 py-2 text-sm font-semibold text-blue-400"
-                      : "rounded-md px-3 py-2 text-sm font-medium text-slate-300 hover:bg-slate-900 hover:text-white"
-                  }
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-current={isItemActive ? "page" : undefined}
+                        onClick={closeAll}
+                        className={`rounded-lg px-3 py-2 transition ${
+                          isItemActive
+                            ? "bg-cyan-950/70 font-semibold text-cyan-300"
+                            : "text-slate-300 hover:bg-slate-900 hover:text-white"
+                        }`}
+                      >
+                        <span className="block text-sm">{item.label}</span>
+                        {item.description && (
+                          <span className="block text-xs text-slate-500">
+                            {item.description}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
     </header>
   );
 }
+
 ```
 
 ### File: `frontend/src/components/materials/material-header.tsx`
@@ -1944,30 +2078,33 @@ export function ProvenanceEditor({
 }
 ```
 
-### File: `frontend/src/components/materials/spectrum-band-panel.tsx`
+### File: `frontend/src/components/materials/solar-spectrum-panel.tsx`
 ```tsx
 "use client";
 
 import Link from "next/link";
 import { useState } from "react";
 
-import { getSpectrumBandSummary } from "@/lib/api-client";
+import { getSolarSpectrumSummary, getVersionSpectralDerivation } from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
-import { broadbandEmissivity } from "@/lib/planck";
-import type { SpectrumBandSummary } from "@/types/material";
+import { buildNewVersionHrefFromDerivation } from "@/lib/simulation-comparison";
+import type {
+  SolarSpectrumBandSummary,
+  SolarSpectrumType,
+  SpectralOpticalDerivation,
+} from "@/types/material";
 
-const MINIMUM_COVERAGE = 0.95;
-
-export function SpectrumBandPanel({
+export function SolarSpectrumPanel({
   materialId,
   versionId,
-  versionNumber,
+  spectrumType,
 }: {
   materialId: string;
   versionId: string;
-  versionNumber: number;
+  spectrumType: SolarSpectrumType;
 }) {
-  const [summary, setSummary] = useState<SpectrumBandSummary | null>(null);
+  const [summary, setSummary] = useState<SolarSpectrumBandSummary | null>(null);
+  const [derivation, setDerivation] = useState<SpectralOpticalDerivation | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -1975,57 +2112,69 @@ export function SpectrumBandPanel({
     setLoading(true);
     setError("");
     try {
-      setSummary(await getSpectrumBandSummary(versionId, "mir_emissivity"));
+      const [solar, combined] = await Promise.all([
+        getSolarSpectrumSummary(versionId, spectrumType),
+        getVersionSpectralDerivation(versionId),
+      ]);
+      setSummary(solar);
+      setDerivation(combined);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to summarise spectrum");
+      setError(caught instanceof Error ? caught.message : "Unable to integrate solar spectrum");
     } finally {
       setLoading(false);
     }
   }
 
-  const windowValue = summary?.window_average ?? null;
-  const outside = summary?.outside_window_average ?? null;
-  const broadband = windowValue !== null && outside !== null ? broadbandEmissivity(windowValue, outside) : null;
-  const usable = summary !== null && windowValue !== null && broadband !== null && summary.window_coverage >= MINIMUM_COVERAGE;
-
-  const href =
-    usable && broadband !== null && windowValue !== null
-      ? `/materials/${materialId}/versions/new?ir_window=${windowValue.toFixed(4)}` +
-        `&ir_broadband=${broadband.toFixed(4)}&from_version=${versionNumber}&t=${summary!.temperature_k}`
-      : null;
+  const href = derivation ? buildNewVersionHrefFromDerivation(materialId, derivation) : null;
+  const label = spectrumType === "solar_reflectance" ? "Solar reflectance" : "Solar transmittance";
 
   return (
     <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
-      <button type="button" onClick={() => void load()} disabled={loading}
-        className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50">
-        {loading ? "Integrating…" : "Derive band emissivities (Planck-weighted)"}
+      <button
+        type="button"
+        onClick={() => void load()}
+        disabled={loading}
+        className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
+      >
+        {loading ? "Integrating..." : `Derive ${label.toLowerCase()} (ASTM G173-03 AM1.5G)`}
       </button>
 
       {error && <p className="mt-2 text-red-300">{error}</p>}
 
       {summary && (
         <>
-          <dl className="mt-3 grid gap-3 sm:grid-cols-4">
-            <Pair label={`ε_W (${summary.window_lower_um}–${summary.window_upper_um} µm)`} value={formatNumber(windowValue, 3)} />
-            <Pair label="ε_N (measured, outside window)" value={formatNumber(outside, 3)} />
-            <Pair label={`Broadband ε (${summary.temperature_k} K)`} value={formatNumber(broadband, 3)} />
-            <Pair label="Window / total coverage"
-              value={`${(summary.window_coverage * 100).toFixed(1)} % / ${(summary.broadband_coverage * 100).toFixed(1)} %`} />
+          <dl className="mt-3 grid gap-3 sm:grid-cols-5">
+            <Pair
+              label={`Full solar (${summary.solar_lower_um}-${summary.solar_upper_um} um)`}
+              value={formatNumber(summary.solar_weighted_average, 4)}
+            />
+            <Pair label="UV (0.28-0.40 um)" value={formatNumber(summary.uv_average, 4)} />
+            <Pair label="Visible (0.40-0.70 um)" value={formatNumber(summary.visible_average, 4)} />
+            <Pair label="NIR (0.70-2.50 um)" value={formatNumber(summary.nir_average, 4)} />
+            <Pair
+              label="AM1.5G energy coverage"
+              value={`${(summary.solar_coverage * 100).toFixed(1)} %`}
+            />
           </dl>
-          {summary.window_coverage < MINIMUM_COVERAGE && (
+
+          {!summary.usable_for_version && (
             <p className="mt-2 text-amber-300">
-              The spectrum covers less than {MINIMUM_COVERAGE * 100} % of the window&apos;s blackbody emission; values are not used.
+              Spectrum covers less than 90% of ASTM G173-03 AM1.5G solar irradiance; value is reported
+              for diagnostics only and excluded from version creation.
             </p>
           )}
-          {summary.broadband_coverage < MINIMUM_COVERAGE && (
-            <p className="mt-2 text-xs text-slate-500">
-              Broadband ε assumes the measured out-of-window average also holds outside{" "}
-              {summary.measured_lower_um}–{summary.measured_upper_um} µm.
-            </p>
+
+          {derivation && derivation.warnings.length > 0 && (
+            <ul className="mt-2 list-inside list-disc text-xs text-amber-300">
+              {derivation.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
           )}
+
           {href && (
             <Link href={href} className="mt-3 inline-block text-cyan-300 underline">
-              Create a new version with these values →
+              Create a new version from uploaded spectra ({Object.keys(derivation?.derived_fields ?? {}).join(", ")}) -&gt;
             </Link>
           )}
         </>
@@ -2042,6 +2191,144 @@ function Pair({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+```
+
+### File: `frontend/src/components/materials/spectrum-band-panel.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { getSpectrumBandSummary, getVersionSpectralDerivation } from "@/lib/api-client";
+import { formatNumber } from "@/lib/format";
+import { broadbandEmissivity } from "@/lib/planck";
+import { buildNewVersionHrefFromDerivation } from "@/lib/simulation-comparison";
+import type { SpectralOpticalDerivation, SpectrumBandSummary } from "@/types/material";
+
+const MINIMUM_COVERAGE = 0.95;
+
+export function SpectrumBandPanel({
+  materialId,
+  versionId,
+  versionNumber,
+  spectrumType = "mir_emissivity",
+}: {
+  materialId: string;
+  versionId: string;
+  versionNumber: number;
+  spectrumType?: "mir_emissivity" | "mir_transmittance";
+}) {
+  const [summary, setSummary] = useState<SpectrumBandSummary | null>(null);
+  const [derivation, setDerivation] = useState<SpectralOpticalDerivation | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      const [band, combined] = await Promise.all([
+        getSpectrumBandSummary(versionId, spectrumType),
+        getVersionSpectralDerivation(versionId),
+      ]);
+      setSummary(band);
+      setDerivation(combined);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to summarise spectrum");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const windowValue = summary?.window_average ?? null;
+  const outside = summary?.outside_window_average ?? null;
+  const broadband =
+    spectrumType === "mir_emissivity" && windowValue !== null && outside !== null
+      ? broadbandEmissivity(windowValue, outside)
+      : summary?.broadband_average ?? null;
+
+  const combinedHref = derivation ? buildNewVersionHrefFromDerivation(materialId, derivation) : null;
+  const fallbackUsable =
+    spectrumType === "mir_emissivity" &&
+    summary !== null &&
+    windowValue !== null &&
+    broadband !== null &&
+    summary.window_coverage >= MINIMUM_COVERAGE;
+  const fallbackHref =
+    fallbackUsable && broadband !== null && windowValue !== null
+      ? `/materials/${materialId}/versions/new?ir_window=${windowValue.toFixed(4)}` +
+        `&ir_broadband=${broadband.toFixed(4)}&from_version=${versionNumber}&t=${summary!.temperature_k}`
+      : null;
+  const href = combinedHref ?? fallbackHref;
+
+  return (
+    <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
+      <button
+        type="button"
+        onClick={() => void load()}
+        disabled={loading}
+        className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
+      >
+        {loading
+          ? "Integrating..."
+          : spectrumType === "mir_emissivity"
+            ? "Derive band emissivities (Planck-weighted)"
+            : "Derive IR transmittance (Planck-weighted)"}
+      </button>
+
+      {error && <p className="mt-2 text-red-300">{error}</p>}
+
+      {summary && (
+        <>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-4">
+            <Pair
+              label={`Window (${summary.window_lower_um}-${summary.window_upper_um} um)`}
+              value={formatNumber(windowValue, 3)}
+            />
+            <Pair label="Outside window (measured)" value={formatNumber(outside, 3)} />
+            <Pair
+              label={`Broadband (${summary.temperature_k} K)`}
+              value={formatNumber(broadband, 3)}
+            />
+            <Pair
+              label="Window / total coverage"
+              value={`${(summary.window_coverage * 100).toFixed(1)} % / ${(summary.broadband_coverage * 100).toFixed(1)} %`}
+            />
+          </dl>
+          {summary.window_coverage < MINIMUM_COVERAGE && (
+            <p className="mt-2 text-amber-300">
+              The spectrum covers less than {MINIMUM_COVERAGE * 100} % of the window&apos;s blackbody
+              emission; values are not used.
+            </p>
+          )}
+          {summary.broadband_coverage < MINIMUM_COVERAGE && (
+            <p className="mt-2 text-xs text-slate-500">
+              Broadband average assumes the measured out-of-window average also holds outside{" "}
+              {summary.measured_lower_um}-{summary.measured_upper_um} um.
+            </p>
+          )}
+          {href && (
+            <Link href={href} className="mt-3 inline-block text-cyan-300 underline">
+              Create a new version with derived spectral values -&gt;
+            </Link>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Pair({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt className="text-xs text-slate-500">{label}</dt>
+      <dd className="mt-1 font-mono text-cyan-300">{value}</dd>
+    </div>
+  );
+}
+
 ```
 
 ### File: `frontend/src/components/simulation/environment-assumptions-fields.tsx`
@@ -3315,19 +3602,180 @@ export function WeatherSourceBadge({ source }: { source: WeatherTimeSeries["sour
 export type NavLink = {
   href: string;
   label: string;
+  description?: string;
+  extraPrefixes?: string[];
 };
 
-export const NAV_LINKS: NavLink[] = [
-  { href: "/simulations", label: "Simulations" },
-  { href: "/materials", label: "Materials" },
-  { href: "/global-analysis", label: "Global Analysis" },
-  { href: "/benchmarks/gagge", label: "Gagge Benchmark" },
-  { href: "/optimizations", label: "Inverse Design" },
-  { href: "/surrogate", label: "Surrogate" },
-  { href: "/robustness", label: "Robustness" },
-  { href: "/weather", label: "Weather Data" },
-  { href: "/ops", label: "Operations" },
+export type NavGroup = {
+  id: string;
+  label: string;
+  items: NavLink[];
+};
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "data-materials",
+    label: "Data & Materials",
+    items: [
+      {
+        href: "/materials",
+        label: "Material Library",
+        description: "Garment versions, provenance, and solar/MIR spectra",
+      },
+      {
+        href: "/materials/new",
+        label: "New Material",
+        description: "Register a textile specification and initial version",
+      },
+      {
+        href: "/weather",
+        label: "Weather Pipeline",
+        description: "ERA5 & NASA POWER catalog, custom sites, and prefetch",
+      },
+      {
+        href: "/weather/compare",
+        label: "Source Comparison",
+        description: "Cross-source meteorology and sky-longwave diagnostics",
+      },
+    ],
+  },
+  {
+    id: "simulation-analysis",
+    label: "Simulation & Analysis",
+    items: [
+      {
+        href: "/simulations",
+        label: "Transient Jobs",
+        description: "Browse runs and compare 2-6 multi-material or multi-city curves",
+        extraPrefixes: ["/simulations/compare"],
+      },
+      {
+        href: "/simulations/weather",
+        label: "Weather Simulation",
+        description: "Run dynamic 2-node heat transfer on historical weather",
+      },
+      {
+        href: "/simulations/new",
+        label: "Fixed-Scene Simulation",
+        description: "Run constant-environment transient scenarios",
+      },
+      {
+        href: "/global-analysis",
+        label: "Global Analysis",
+        description: "Multi-city climate adaptation and heat-stress maps",
+      },
+      {
+        href: "/global-analysis/batches",
+        label: "Global Batch List",
+        description: "Inspect city checkpoints and compare global batches",
+        extraPrefixes: ["/global-analysis/compare"],
+      },
+    ],
+  },
+  {
+    id: "design-robustness",
+    label: "Design & Robustness",
+    items: [
+      {
+        href: "/optimizations",
+        label: "Inverse Design",
+        description: "Differential evolution and surrogate-assisted search",
+      },
+      {
+        href: "/optimizations/new",
+        label: "New Optimization",
+        description: "Configure constraints, objectives, and requirement maps",
+      },
+      {
+        href: "/robustness",
+        label: "Robustness Studies",
+        description: "Sensitivity across environment and weather-source variants",
+      },
+    ],
+  },
+  {
+    id: "ml-surrogate",
+    label: "ML Surrogate",
+    items: [
+      {
+        href: "/surrogate",
+        label: "Datasets & Models",
+        description: "Physics-trained models, validation splits, and acceptance",
+        extraPrefixes: ["/surrogate/models"],
+      },
+      {
+        href: "/surrogate/sweep",
+        label: "Interactive Sweep",
+        description: "Millisecond parameter sweeps with physics fallback",
+      },
+      {
+        href: "/surrogate/screenings",
+        label: "Large-Space Screening",
+        description: "Sobol screening with top-k physics verification",
+      },
+      {
+        href: "/surrogate/atlases",
+        label: "Climate Atlases",
+        description: "Instant global city queries and batch verification",
+      },
+    ],
+  },
+  {
+    id: "validation-ops",
+    label: "Validation & Ops",
+    items: [
+      {
+        href: "/benchmarks/gagge",
+        label: "Gagge Benchmark",
+        description: "ASHRAE 55 two-node reference parity check",
+      },
+      {
+        href: "/ops",
+        label: "Operations",
+        description: "Workers, queues, leases, cache status, and recovery",
+      },
+    ],
+  },
 ];
+
+/** Flattened link list kept for backward compatibility. */
+export const NAV_LINKS: NavLink[] = NAV_GROUPS.flatMap((group) => group.items);
+
+function prefixScore(pathname: string, prefix: string): number {
+  if (pathname === prefix) return prefix.length + 1000;
+  if (pathname.startsWith(`${prefix}/`)) return prefix.length;
+  return -1;
+}
+
+/**
+ * Return the active group id and item href using longest-prefix matching so
+ * child routes (e.g. `/simulations/weather`) do not also highlight `/simulations`.
+ */
+export function resolveActiveNav(
+  pathname: string,
+  groups: NavGroup[] = NAV_GROUPS,
+): { groupId: string | null; itemHref: string | null } {
+  let bestScore = -1;
+  let bestGroupId: string | null = null;
+  let bestItemHref: string | null = null;
+
+  for (const group of groups) {
+    for (const item of group.items) {
+      const candidates = [item.href, ...(item.extraPrefixes ?? [])];
+      for (const candidate of candidates) {
+        const score = prefixScore(pathname, candidate);
+        if (score > bestScore) {
+          bestScore = score;
+          bestGroupId = group.id;
+          bestItemHref = item.href;
+        }
+      }
+    }
+  }
+
+  return { groupId: bestGroupId, itemHref: bestItemHref };
+}
+
 ```
 
 ### File: `frontend/src/lib/activity-presets.ts`
@@ -3359,7 +3807,7 @@ import type {
   GaggeBenchmarkRequest,
   GaggeBenchmarkResponse,
 } from "@/types/benchmark";
-import type { BatchComparison } from "@/types/comparison";
+import type { BatchComparison, SimulationComparison } from "@/types/comparison";
 import type {
   GeoJsonFeatureCollection,
   GlobalBatch,
@@ -3375,6 +3823,9 @@ import type {
   MaterialCreate,
   MaterialListResponse,
   SpectrumBandSummary,
+  SolarSpectrumBandSummary,
+  SolarSpectrumType,
+  SpectralOpticalDerivation,
   MaterialVersionListResponse,
   MaterialUpdate,
   MaterialVersion,
@@ -4147,6 +4598,25 @@ export async function getSpectrumBandSummary(
   return response.json() as Promise<SpectrumBandSummary>;
 }
 
+export const getSolarSpectrumSummary = (
+  versionId: string,
+  spectrumType: SolarSpectrumType,
+) =>
+  getJson<SolarSpectrumBandSummary>(
+    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra/${spectrumType}/solar-summary`,
+    "Unable to summarise solar spectrum",
+  );
+
+export const getVersionSpectralDerivation = (
+  versionId: string,
+  temperatureK?: number,
+) =>
+  getJson<SpectralOpticalDerivation>(
+    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectral-derivation` +
+      (temperatureK != null ? `?temperature_k=${temperatureK}` : ""),
+    "Unable to derive optical parameters from spectra",
+  );
+
 export const listSurrogateDatasets = () =>
   getJson<Paged<SurrogateDataset>>(
     "/api/v1/surrogate/datasets?limit=50",
@@ -4263,6 +4733,55 @@ export function getComparisonExportUrl(
   baseline?: string | null,
 ): string {
   return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
+}
+
+function simulationComparisonQuery(
+  ids: string[],
+  options?: {
+    baseline?: string | null;
+    skinThresholdC?: number;
+    coreThresholdC?: number;
+    kind?: "timeseries" | "summary" | "json";
+  },
+): string {
+  const parameters = new URLSearchParams({ ids: ids.join(",") });
+  if (options?.baseline) parameters.set("baseline", options.baseline);
+  if (options?.skinThresholdC != null) {
+    parameters.set("skin_threshold_c", String(options.skinThresholdC));
+  }
+  if (options?.coreThresholdC != null) {
+    parameters.set("core_threshold_c", String(options.coreThresholdC));
+  }
+  if (options?.kind) parameters.set("kind", options.kind);
+  return parameters.toString();
+}
+
+export const compareSimulations = (
+  ids: string[],
+  options?: {
+    baseline?: string | null;
+    skinThresholdC?: number;
+    coreThresholdC?: number;
+  },
+) =>
+  getJson<SimulationComparison>(
+    `/api/v1/comparisons/simulations?${simulationComparisonQuery(ids, options)}`,
+    "Simulation comparison failed",
+  );
+
+export function getSimulationComparisonExportUrl(
+  ids: string[],
+  kind: "timeseries" | "summary" | "json",
+  options?: {
+    baseline?: string | null;
+    skinThresholdC?: number;
+    coreThresholdC?: number;
+  },
+): string {
+  return `${API_BASE_URL}/api/v1/comparisons/simulations/export?${simulationComparisonQuery(ids, {
+    ...options,
+    kind,
+  })}`;
 }
 
 export function getOptimizationExportUrl(id: string): string {
@@ -5239,6 +5758,241 @@ export function defaultSense(metric: string): "minimize" | "maximize" {
 }
 ```
 
+### File: `frontend/src/lib/simulation-comparison.ts`
+```typescript
+/**
+ * Stage 23 (ADR 0023): pure helpers and mirrored constants for transient simulation
+ * comparison, ASTM G173-03 solar spectral derivation links, and optimization handoff.
+ */
+import { broadbandEmissivity, outsideWindowEmissivity } from "@/lib/planck";
+import type { SimulationSeriesChannel } from "@/types/comparison";
+import type { SpectralOpticalDerivation } from "@/types/material";
+import type { OptimizationJobDetail } from "@/types/optimization";
+import type { MaterialInput, TimeSeriesPoint, WeatherSimulationRequest } from "@/types/simulation";
+
+export const DEFAULT_SKIN_THRESHOLD_C = 35;
+export const DEFAULT_CORE_THRESHOLD_C = 38;
+export const MIN_COMPARED_SIMULATIONS = 2;
+export const MAX_COMPARED_SIMULATIONS = 6;
+
+export const SOLAR_LOWER_UM = 0.28;
+export const SOLAR_UPPER_UM = 2.5;
+export const MINIMUM_SOLAR_COVERAGE = 0.9;
+
+export const SIMULATION_COMPARISON_METRICS = [
+  "average_skin_temperature_improvement_c",
+  "final_skin_temperature_improvement_c",
+  "final_core_temperature_improvement_c",
+  "rc_peak_skin_temperature_c",
+  "rc_peak_core_temperature_c",
+  "rc_skin_excess_degree_hours",
+  "skin_excess_degree_hours_avoided",
+  "rc_core_excess_degree_hours",
+  "core_excess_degree_hours_avoided",
+] as const;
+
+export type SimulationComparisonMetric = (typeof SIMULATION_COMPARISON_METRICS)[number];
+
+export const SIMULATION_METRIC_LABELS: Record<SimulationComparisonMetric, string> = {
+  average_skin_temperature_improvement_c: "Mean skin cooling (°C)",
+  final_skin_temperature_improvement_c: "Final skin cooling (°C)",
+  final_core_temperature_improvement_c: "Final core cooling (°C)",
+  rc_peak_skin_temperature_c: "Peak RC skin temperature (°C)",
+  rc_peak_core_temperature_c: "Peak RC core temperature (°C)",
+  rc_skin_excess_degree_hours: "RC skin excess degree-hours (°C·h)",
+  skin_excess_degree_hours_avoided: "Skin excess degree-hours avoided (°C·h)",
+  rc_core_excess_degree_hours: "RC core excess degree-hours (°C·h)",
+  core_excess_degree_hours_avoided: "Core excess degree-hours avoided (°C·h)",
+};
+
+export const SIMULATION_SERIES_OPTIONS: {
+  value: SimulationSeriesChannel;
+  label: string;
+  yAxisTitle: string;
+}[] = [
+  { value: "rc_skin_temperature_c", label: "RC skin temperature", yAxisTitle: "Skin temperature (°C)" },
+  { value: "rc_core_temperature_c", label: "RC core temperature", yAxisTitle: "Core temperature (°C)" },
+  { value: "skin_cooling_c", label: "Skin cooling (Control - RC)", yAxisTitle: "Skin cooling (°C)" },
+  { value: "core_cooling_c", label: "Core cooling (Control - RC)", yAxisTitle: "Core cooling (°C)" },
+  {
+    value: "rc_clothing_surface_temperature_c",
+    label: "RC clothing surface temperature",
+    yAxisTitle: "Clothing surface temperature (°C)",
+  },
+  {
+    value: "rc_longwave_radiation_w_m2",
+    label: "RC net longwave heat loss",
+    yAxisTitle: "Heat flux (W/m²)",
+  },
+  {
+    value: "rc_evaporation_w_m2",
+    label: "RC evaporative heat loss",
+    yAxisTitle: "Heat flux (W/m²)",
+  },
+  {
+    value: "rc_absorbed_solar_w_m2",
+    label: "RC solar entering system",
+    yAxisTitle: "Heat flux (W/m²)",
+  },
+  {
+    value: "control_skin_temperature_c",
+    label: "Control skin temperature",
+    yAxisTitle: "Skin temperature (°C)",
+  },
+];
+
+/**
+ * Exact piecewise-linear integral of max(0, T(t) - threshold) in degree-hours (°C·h),
+ * matching backend app/services/optimization/metrics.py::excess_integral / 60.
+ */
+export function piecewiseExcessDegreeHours(
+  points: Pick<TimeSeriesPoint, "minute" | "skin_temperature_c" | "core_temperature_c">[],
+  field: "skin_temperature_c" | "core_temperature_c",
+  thresholdC: number,
+): number {
+  if (points.length < 2) return 0;
+  let degreeMinutes = 0;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const dt = points[i + 1].minute - points[i].minute;
+    if (dt <= 0) continue;
+    const y0 = points[i][field] - thresholdC;
+    const y1 = points[i + 1][field] - thresholdC;
+    if (y0 <= 0 && y1 <= 0) continue;
+    if (y0 >= 0 && y1 >= 0) {
+      degreeMinutes += 0.5 * (y0 + y1) * dt;
+    } else if (y0 > 0 && y1 < 0) {
+      const frac = y0 / (y0 - y1);
+      degreeMinutes += 0.5 * y0 * (frac * dt);
+    } else {
+      const frac = -y0 / (y1 - y0);
+      degreeMinutes += 0.5 * y1 * ((1 - frac) * dt);
+    }
+  }
+  return degreeMinutes / 60;
+}
+
+/** Add or remove a simulation job id while enforcing MAX_COMPARED_SIMULATIONS. */
+export function toggleComparedJobId(selected: string[], jobId: string): string[] {
+  if (selected.includes(jobId)) {
+    return selected.filter((id) => id !== jobId);
+  }
+  if (selected.length >= MAX_COMPARED_SIMULATIONS) {
+    return selected;
+  }
+  return [...selected, jobId];
+}
+
+/** Format "2023-07-15T12:00:00+04:00" or "2023-07-15T12:00:00" for datetime-local input. */
+export function toDateTimeLocalInput(iso: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/.exec(iso);
+  return match ? match[1] : iso.slice(0, 16);
+}
+
+/**
+ * Mirror of backend app/services/optimization/variables.py::candidate_material.
+ * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
+ * and detaches library version ids so the resolved candidate validates cleanly.
+ */
+export function applyOptimizationCandidateToMaterial(
+  base: MaterialInput,
+  parameters: Record<string, number>,
+  label = "Optimized RC candidate",
+): MaterialInput {
+  const copy: MaterialInput = {
+    ...base,
+    name: label,
+    material_version_id: null,
+    parameter_sources: null,
+    source_type: "derived",
+    source_reference: "optimization candidate",
+  };
+
+  const hasWindowUpdate = Object.prototype.hasOwnProperty.call(parameters, "infrared_emissivity_window");
+  const hasOutsideUpdate = Object.prototype.hasOwnProperty.call(
+    parameters,
+    "infrared_emissivity_outside_window",
+  );
+
+  for (const [key, val] of Object.entries(parameters)) {
+    if (key === "infrared_emissivity_outside_window") continue;
+    (copy as Record<string, unknown>)[key] = val;
+  }
+
+  if (hasWindowUpdate || hasOutsideUpdate) {
+    const baseWindow = base.infrared_emissivity_window ?? base.infrared_emissivity;
+    const baseOutside =
+      base.infrared_emissivity_window != null
+        ? outsideWindowEmissivity(base.infrared_emissivity, base.infrared_emissivity_window)
+        : base.infrared_emissivity;
+
+    const windowVal = hasWindowUpdate ? parameters.infrared_emissivity_window : baseWindow;
+    const outsideVal = hasOutsideUpdate ? parameters.infrared_emissivity_outside_window : baseOutside;
+    copy.infrared_emissivity_window = Number(windowVal.toFixed(5));
+    copy.infrared_emissivity = Number(broadbandEmissivity(windowVal, outsideVal).toFixed(5));
+  }
+
+  return copy;
+}
+
+/** Build a ready-to-run WeatherSimulationRequest from a completed OptimizationJobDetail. */
+export function optimizationToWeatherSimulationRequest(
+  detail: OptimizationJobDetail,
+): WeatherSimulationRequest | null {
+  if (!detail.result) return null;
+  const req = detail.request;
+  const month = req.months[0] ?? 7;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const startLocal = `${req.year}-${pad(month)}-15T${pad(req.local_start_hour)}:00`;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    req.base_material,
+    detail.result.best.parameters,
+    `${detail.name} (best candidate)`.slice(0, 100),
+  );
+  return {
+    city_id: req.city_id,
+    start_time_local: startLocal,
+    duration_minutes: req.duration_minutes,
+    output_interval_minutes: req.output_interval_minutes,
+    person: req.person,
+    control_material: req.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: req.environment_assumptions,
+  };
+}
+
+/** Build the query URL for `/materials/[id]/versions/new` from a SpectralOpticalDerivation. */
+export function buildNewVersionHrefFromDerivation(
+  materialId: string,
+  derivation: SpectralOpticalDerivation,
+): string | null {
+  if (!derivation.usable || Object.keys(derivation.derived_fields).length === 0) {
+    return null;
+  }
+  const params = new URLSearchParams({
+    from_version: String(derivation.version_number),
+    t: String(derivation.temperature_k),
+  });
+  const fields = derivation.derived_fields;
+  if (fields.solar_reflectance != null) {
+    params.set("solar_reflectance", fields.solar_reflectance.toFixed(4));
+  }
+  if (fields.solar_transmittance != null) {
+    params.set("solar_transmittance", fields.solar_transmittance.toFixed(4));
+  }
+  if (fields.infrared_emissivity_window != null) {
+    params.set("ir_window", fields.infrared_emissivity_window.toFixed(4));
+  }
+  if (fields.infrared_emissivity != null) {
+    params.set("ir_broadband", fields.infrared_emissivity.toFixed(4));
+  }
+  if (fields.infrared_transmittance != null) {
+    params.set("ir_transmittance", fields.infrared_transmittance.toFixed(4));
+  }
+  return `/materials/${materialId}/versions/new?${params.toString()}`;
+}
+
+```
+
 ### File: `frontend/src/lib/surrogate-assist.ts`
 ```typescript
 import type {
@@ -6208,42 +6962,6 @@ export const COMPARISON_MAX_DAYS = 62;
 
 ```
 
-### File: `frontend/src/locales/en.ts`
-```typescript
-export const en = {
-  common: {
-    loading: "Loading...",
-    noData: "No data available.",
-    save: "Save",
-    cancel: "Cancel",
-    delete: "Delete",
-    back: "Back",
-  },
-
-  materials: {
-    title: "Material Management",
-    create: "Create Material",
-    edit: "Edit Material",
-    loadError: "Failed to load materials.",
-  },
-
-  simulations: {
-    title: "Simulation Jobs",
-    create: "New Simulation",
-    loading: "Loading simulation jobs...",
-  },
-
-  status: {
-    pending: "Pending",
-    queued: "Queued",
-    running: "Running",
-    completed: "Completed",
-    failed: "Failed",
-    cancelled: "Cancelled",
-  },
-} as const;
-```
-
 ### File: `frontend/src/types/atlas.ts`
 ```typescript
 import type { ExposureMatchMode } from "@/types/global-batch";
@@ -6547,6 +7265,63 @@ export type BatchComparison = {
   request_differences: { field: string; values: unknown[] }[];
   warnings: string[];
 };
+
+export type SimulationComparisonMember = {
+  id: string;
+  city_id: string;
+  city_name: string;
+  start_time_local: string;
+  duration_minutes: number;
+  output_interval_minutes: number;
+  weather_source: string;
+  environment_label: string;
+  model_version: string | null;
+  control_material_name: string;
+  rc_material_name: string;
+  rc_solar_reflectance: number;
+  rc_infrared_emissivity: number;
+  rc_infrared_emissivity_window: number | null;
+  rc_infrared_emissivity_ground_facing: number | null;
+  rc_clothing_insulation_clo: number;
+  met: number;
+  walking_speed_m_s: number;
+  created_at: string;
+};
+
+export type SimulationMetricComparisonRow = {
+  metric: string;
+  values: (number | null)[];
+  deltas: (number | null)[];
+};
+
+export type SimulationSeriesChannel =
+  | "rc_skin_temperature_c"
+  | "rc_core_temperature_c"
+  | "control_skin_temperature_c"
+  | "skin_cooling_c"
+  | "core_cooling_c"
+  | "rc_clothing_surface_temperature_c"
+  | "rc_longwave_radiation_w_m2"
+  | "rc_evaporation_w_m2"
+  | "rc_absorbed_solar_w_m2";
+
+export type SimulationSeriesPointComparison = {
+  minute: number;
+} & Record<SimulationSeriesChannel, (number | null)[]>;
+
+export type SimulationComparison = {
+  baseline_job_id: string;
+  skin_threshold_c: number;
+  core_threshold_c: number;
+  members: SimulationComparisonMember[];
+  metrics: string[];
+  metric_rows: SimulationMetricComparisonRow[];
+  aligned_minutes: number[];
+  time_series: SimulationSeriesPointComparison[];
+  request_differences: { field: string; values: unknown[] }[];
+  warnings: string[];
+};
+
 ```
 
 ### File: `frontend/src/types/global-batch.ts`
@@ -7306,6 +8081,42 @@ export type SpectrumBandSummary = {
   broadband_average: number | null;
   broadband_coverage: number;
   outside_window_average: number | null;
+};
+
+export type SolarSpectrumType = "solar_reflectance" | "solar_transmittance";
+
+export type SolarSpectrumBandSummary = {
+  spectrum_type: SolarSpectrumType;
+  reference_spectrum: string;
+  solar_lower_um: number;
+  solar_upper_um: number;
+  measured_lower_um: number;
+  measured_upper_um: number;
+  solar_weighted_average: number | null;
+  solar_coverage: number;
+  uv_average: number | null;
+  uv_coverage: number;
+  visible_average: number | null;
+  visible_coverage: number;
+  nir_average: number | null;
+  nir_coverage: number;
+  usable_for_version: boolean;
+};
+
+export type SpectralOpticalDerivation = {
+  material_version_id: string;
+  version_number: number;
+  temperature_k: number;
+  minimum_solar_coverage: number;
+  minimum_ir_window_coverage: number;
+  solar_reflectance_summary: SolarSpectrumBandSummary | null;
+  solar_transmittance_summary: SolarSpectrumBandSummary | null;
+  mir_emissivity_summary: SpectrumBandSummary | null;
+  mir_transmittance_summary: SpectrumBandSummary | null;
+  derived_fields: Record<string, number>;
+  derived_provenance: Record<string, ParameterSource>;
+  usable: boolean;
+  warnings: string[];
 };
 ```
 
@@ -8067,6 +8878,12 @@ export type SimulationJob = {
   lease_expires_at?: string | null;
   last_heartbeat_at?: string | null;
   lease_state?: LeaseState;
+  /** Stage 23 (ADR 0023): hydrated from request_json for list and comparison UI. */
+  start_time_local?: string | null;
+  duration_minutes?: number | null;
+  control_material_name?: string | null;
+  rc_material_name?: string | null;
+  weather_source?: string;
 };
 
 export type SimulationJobDetail = SimulationJob & {

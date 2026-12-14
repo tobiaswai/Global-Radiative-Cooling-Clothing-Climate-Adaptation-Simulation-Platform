@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE
 from app.schemas.simulation import (
     WeatherSimulationRequest,
 )
@@ -44,7 +45,14 @@ class SimulationJobResponse(BaseModel):
     lease_expires_at: datetime | None = None
     last_heartbeat_at: datetime | None = None
     lease_state: LeaseState = "none"
-    
+    # Stage 23 (ADR 0023): compact metadata hydrated from request_json for list & comparison views.
+    start_time_local: datetime | None = None
+    duration_minutes: int | None = None
+    control_material_name: str | None = None
+    rc_material_name: str | None = None
+    weather_source: str = DEFAULT_WEATHER_SOURCE
+
+
 class SimulationJobDetail(
     SimulationJobResponse
 ):

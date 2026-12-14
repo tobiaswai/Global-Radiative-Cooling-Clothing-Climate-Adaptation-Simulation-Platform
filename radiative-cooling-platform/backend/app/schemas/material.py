@@ -1,16 +1,17 @@
 from datetime import datetime
 from typing import Literal
-from app.schemas.provenance import (
-    ParameterSource,
-    validate_parameter_source_keys,
-)
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    model_validator,
     field_validator,
+    model_validator,
+)
+
+from app.schemas.provenance import (
+    ParameterSource,
+    validate_parameter_source_keys,
 )
 
 _NON_NULLABLE_UPDATE_FIELDS = frozenset({"name", "is_archived"})
@@ -27,6 +28,11 @@ SpectrumType = Literal[
     "solar_transmittance",
     "mir_emissivity",
     "mir_transmittance",
+]
+
+SolarSpectrumType = Literal[
+    "solar_reflectance",
+    "solar_transmittance",
 ]
 
 
@@ -66,9 +72,9 @@ class MaterialVersionCreate(BaseModel):
     )
 
     infrared_emissivity_window: float | None = Field(default=None, ge=0, le=1)
-    
+
     infrared_emissivity_ground_facing: float | None = Field(default=None, ge=0, le=1)
-    
+
     infrared_transmittance: float = Field(
         default=0,
         ge=0,
@@ -110,7 +116,6 @@ class MaterialVersionCreate(BaseModel):
     notes: str | None = None
     parameter_sources: dict[str, ParameterSource] | None = None
 
-# 3. MaterialVersionCreate validator: also check provenance keys
     @model_validator(mode="after")
     def validate_version(self):
         if self.solar_reflectance + self.solar_transmittance > 1.0 + 1e-6:
@@ -123,6 +128,7 @@ class MaterialVersionCreate(BaseModel):
             )
         if self.infrared_emissivity_window is not None:
             from app.schemas.simulation import _check_spectral_emissivity
+
             _check_spectral_emissivity(
                 self.infrared_emissivity,
                 self.infrared_emissivity_window,
@@ -215,13 +221,13 @@ class MaterialVersionResponse(BaseModel):
 
     clothing_insulation_clo: float
     evaporative_resistance_m2pa_w: float | None
-    
+
     solar_reflectance: float
     solar_transmittance: float
     infrared_emissivity: float
     infrared_transmittance: float
     infrared_emissivity_ground_facing: float | None = None
-    
+
     projected_solar_area_factor: float
     absorbed_solar_to_body_fraction: float
 
@@ -284,6 +290,7 @@ class SpectrumResponse(BaseModel):
     summary: SpectrumSummary
     points: list[SpectrumPoint]
 
+
 class MaterialVersionListItem(BaseModel):
     """Flat row for version pickers: one line per material version."""
 
@@ -315,6 +322,7 @@ class MaterialVersionListResponse(BaseModel):
     limit: int
     offset: int
 
+
 class SpectrumBandSummary(BaseModel):
     """Planck-weighted band averages of one IR spectrum (Stage 10)."""
 
@@ -329,3 +337,41 @@ class SpectrumBandSummary(BaseModel):
     broadband_average: float | None   # over the measured range
     broadband_coverage: float         # share of total blackbody emission covered
     outside_window_average: float | None
+
+
+class SolarSpectrumBandSummary(BaseModel):
+    """ASTM G173-03 AM1.5 Global Tilt weighted averages of a solar spectrum (Stage 23, ADR 0023)."""
+
+    spectrum_type: SolarSpectrumType
+    reference_spectrum: str
+    solar_lower_um: float
+    solar_upper_um: float
+    measured_lower_um: float
+    measured_upper_um: float
+    solar_weighted_average: float | None
+    solar_coverage: float
+    uv_average: float | None
+    uv_coverage: float
+    visible_average: float | None
+    visible_coverage: float
+    nir_average: float | None
+    nir_coverage: float
+    usable_for_version: bool
+
+
+class SpectralOpticalDerivation(BaseModel):
+    """Combined Solar (ASTM G173-03) and MIR (Planck) optical derivation for a version (Stage 23)."""
+
+    material_version_id: str
+    version_number: int
+    temperature_k: float
+    minimum_solar_coverage: float
+    minimum_ir_window_coverage: float
+    solar_reflectance_summary: SolarSpectrumBandSummary | None = None
+    solar_transmittance_summary: SolarSpectrumBandSummary | None = None
+    mir_emissivity_summary: SpectrumBandSummary | None = None
+    mir_transmittance_summary: SpectrumBandSummary | None = None
+    derived_fields: dict[str, float] = Field(default_factory=dict)
+    derived_provenance: dict[str, ParameterSource] = Field(default_factory=dict)
+    usable: bool = False
+    warnings: list[str] = Field(default_factory=list)

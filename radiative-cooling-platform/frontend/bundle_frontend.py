@@ -83,11 +83,10 @@ def is_core_file(rel_path: str) -> bool:
     if rel_path in INCLUDE_FILES:
         return True
 
-    # types / lib / config / locales
+    # types / lib / config
     if rel_path.startswith("src/types/") or \
        rel_path.startswith("src/lib/") or \
-       rel_path.startswith("src/config/") or \
-       rel_path.startswith("src/locales/"):
+       rel_path.startswith("src/config/"):
         return True
 
     # 共用元件

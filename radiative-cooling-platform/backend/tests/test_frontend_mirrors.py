@@ -164,3 +164,39 @@ def test_weather_sources_are_mirrored():
     assert re.findall(r'"([a-z0-9_]+)"', ids.group(1)) == list(WEATHER_SOURCE_IDS)
     default = re.search(r'DEFAULT_WEATHER_SOURCE[^=]*=\s*"([a-z0-9_]+)"', text)
     assert default and default.group(1) == DEFAULT_WEATHER_SOURCE
+
+
+@pytest.mark.unit
+def test_simulation_comparison_and_solar_spectrum_constants_are_mirrored():
+    """Stage 23 (ADR 0023): simulation comparison metrics, bounds, and solar spectrum gates."""
+    from app.schemas.simulation_comparison import (
+        DEFAULT_CORE_THRESHOLD_C,
+        DEFAULT_SKIN_THRESHOLD_C,
+        MAX_COMPARED_SIMULATIONS,
+        MIN_COMPARED_SIMULATIONS,
+        SIMULATION_COMPARISON_METRICS,
+    )
+    from app.services.solar_spectrum import (
+        MINIMUM_SOLAR_COVERAGE,
+        SOLAR_LOWER_UM,
+        SOLAR_UPPER_UM,
+    )
+
+    text = _read("simulation-comparison.ts")
+    block = re.search(r"export const SIMULATION_COMPARISON_METRICS\s*=\s*\[(.*?)\]", text, flags=re.S)
+    assert block, "SIMULATION_COMPARISON_METRICS not found"
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', block.group(1))) == SIMULATION_COMPARISON_METRICS
+
+    expected_numbers = {
+        "DEFAULT_SKIN_THRESHOLD_C": DEFAULT_SKIN_THRESHOLD_C,
+        "DEFAULT_CORE_THRESHOLD_C": DEFAULT_CORE_THRESHOLD_C,
+        "MIN_COMPARED_SIMULATIONS": MIN_COMPARED_SIMULATIONS,
+        "MAX_COMPARED_SIMULATIONS": MAX_COMPARED_SIMULATIONS,
+        "SOLAR_LOWER_UM": SOLAR_LOWER_UM,
+        "SOLAR_UPPER_UM": SOLAR_UPPER_UM,
+        "MINIMUM_SOLAR_COVERAGE": MINIMUM_SOLAR_COVERAGE,
+    }
+    for name, expected in expected_numbers.items():
+        match = re.search(rf"export const {name} = ([0-9.]+)", text)
+        assert match, f"{name} missing in simulation-comparison.ts"
+        assert float(match.group(1)) == pytest.approx(expected), name

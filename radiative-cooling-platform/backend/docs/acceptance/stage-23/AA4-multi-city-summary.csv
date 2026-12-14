@@ -1,0 +1,10 @@
+﻿metric,A_guangzhou_ca7cab94_value,A_guangzhou_ca7cab94_delta_vs_baseline,B_dubai_997215d9_value,B_dubai_997215d9_delta_vs_baseline,C_lhasa_16984b1d_value,C_lhasa_16984b1d_delta_vs_baseline,D_singapore_2e16a344_value,D_singapore_2e16a344_delta_vs_baseline
+average_skin_temperature_improvement_c,1.6156,0.0,1.4743,-0.1413,1.3191,-0.2965,1.2532,-0.3624
+final_skin_temperature_improvement_c,2.4775,0.0,2.3645,-0.113,1.3777,-1.0998,1.883,-0.5945
+final_core_temperature_improvement_c,2.2597,0.0,2.1396,-0.1201,0.2813,-1.9784,1.6846,-0.5751
+rc_peak_skin_temperature_c,38.5655,0.0,38.6753,0.1098,34.5814,-3.9841,36.1137,-2.4518
+rc_peak_core_temperature_c,39.746,0.0,39.7969,0.0509,37.1142,-2.6318,37.4992,-2.2468
+rc_skin_excess_degree_hours,4.97675,0.0,5.12885,0.1521,0.0,-4.97675,1.68462,-3.29214
+skin_excess_degree_hours_avoided,3.21912,0.0,2.94252,-0.2766,0.47744,-2.74167,2.46346,-0.75566
+rc_core_excess_degree_hours,1.41262,0.0,1.43821,0.02559,0.0,-1.41262,0.0,-1.41262
+core_excess_degree_hours_avoided,2.36456,0.0,2.18539,-0.17917,0.0,-2.36456,0.81995,-1.54461

@@ -75,6 +75,8 @@ backend/tests/test_stage22_comparison.py
 backend/tests/test_stage22_custom_sites.py
 backend/tests/test_stage22_nasa_power.py
 backend/tests/test_stage22_weather_source.py
+backend/tests/test_stage23_simulation_comparison.py
+backend/tests/test_stage23_solar_spectrum.py
 backend/tests/test_stage_20_surrogate.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
@@ -2717,6 +2719,42 @@ def test_weather_sources_are_mirrored():
     assert re.findall(r'"([a-z0-9_]+)"', ids.group(1)) == list(WEATHER_SOURCE_IDS)
     default = re.search(r'DEFAULT_WEATHER_SOURCE[^=]*=\s*"([a-z0-9_]+)"', text)
     assert default and default.group(1) == DEFAULT_WEATHER_SOURCE
+
+
+@pytest.mark.unit
+def test_simulation_comparison_and_solar_spectrum_constants_are_mirrored():
+    """Stage 23 (ADR 0023): simulation comparison metrics, bounds, and solar spectrum gates."""
+    from app.schemas.simulation_comparison import (
+        DEFAULT_CORE_THRESHOLD_C,
+        DEFAULT_SKIN_THRESHOLD_C,
+        MAX_COMPARED_SIMULATIONS,
+        MIN_COMPARED_SIMULATIONS,
+        SIMULATION_COMPARISON_METRICS,
+    )
+    from app.services.solar_spectrum import (
+        MINIMUM_SOLAR_COVERAGE,
+        SOLAR_LOWER_UM,
+        SOLAR_UPPER_UM,
+    )
+
+    text = _read("simulation-comparison.ts")
+    block = re.search(r"export const SIMULATION_COMPARISON_METRICS\s*=\s*\[(.*?)\]", text, flags=re.S)
+    assert block, "SIMULATION_COMPARISON_METRICS not found"
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', block.group(1))) == SIMULATION_COMPARISON_METRICS
+
+    expected_numbers = {
+        "DEFAULT_SKIN_THRESHOLD_C": DEFAULT_SKIN_THRESHOLD_C,
+        "DEFAULT_CORE_THRESHOLD_C": DEFAULT_CORE_THRESHOLD_C,
+        "MIN_COMPARED_SIMULATIONS": MIN_COMPARED_SIMULATIONS,
+        "MAX_COMPARED_SIMULATIONS": MAX_COMPARED_SIMULATIONS,
+        "SOLAR_LOWER_UM": SOLAR_LOWER_UM,
+        "SOLAR_UPPER_UM": SOLAR_UPPER_UM,
+        "MINIMUM_SOLAR_COVERAGE": MINIMUM_SOLAR_COVERAGE,
+    }
+    for name, expected in expected_numbers.items():
+        match = re.search(rf"export const {name} = ([0-9.]+)", text)
+        assert match, f"{name} missing in simulation-comparison.ts"
+        assert float(match.group(1)) == pytest.approx(expected), name
 ```
 
 ### File: `backend/tests/test_gagge_benchmark.py`
@@ -8226,6 +8264,517 @@ def test_openapi_is_generated(client):
     response = client.get("/openapi.json")
     assert response.status_code == 200
     assert "/api/v1/weather/compare" in response.json()["paths"]
+
+```
+
+### File: `backend/tests/test_stage23_simulation_comparison.py`
+```python
+from datetime import datetime, timezone
+
+import pytest
+
+from app.models.simulation_job import SimulationJob
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.simulation import (
+    EnergyDiagnostics,
+    MaterialInput,
+    PersonInput,
+    ScenarioResult,
+    SimulationSummary,
+    TimeSeriesPoint,
+    WeatherSimulationRequest,
+    WeatherSimulationResponse,
+)
+from app.schemas.weather import CityResponse, WeatherPoint, WeatherSourceMetadata, WeatherTimeSeries
+from app.services.result_storage import save_simulation_result
+from app.services.simulation_comparison import SimulationComparisonError, compare_simulations
+
+
+def _make_series(
+    minutes: list[float],
+    skin_start: float,
+    skin_end: float,
+    core_start: float,
+    core_end: float,
+) -> list[TimeSeriesPoint]:
+    n = max(1, len(minutes) - 1)
+    pts: list[TimeSeriesPoint] = []
+    for idx, minute in enumerate(minutes):
+        frac = idx / n
+        pts.append(
+            TimeSeriesPoint(
+                minute=minute,
+                core_temperature_c=core_start + frac * (core_end - core_start),
+                skin_temperature_c=skin_start + frac * (skin_end - skin_start),
+                convection_w_m2=15.0,
+                longwave_radiation_w_m2=40.0,
+                evaporation_w_m2=85.0,
+                absorbed_solar_w_m2=55.0,
+                core_to_skin_w_m2=110.0,
+                clothing_surface_temperature_c=35.5,
+            )
+        )
+    return pts
+
+
+def _make_response(
+    *,
+    city_id: str,
+    city_name: str,
+    rc_name: str,
+    minutes: list[float],
+    rc_skin_end: float,
+    rc_core_end: float,
+    weather_source: str = "open_meteo_era5",
+) -> tuple[WeatherSimulationRequest, WeatherSimulationResponse]:
+    assumptions = EnvironmentAssumptions(weather_source=weather_source)  # type: ignore[arg-type]
+    req = WeatherSimulationRequest(
+        city_id=city_id,
+        start_time_local=datetime(2023, 7, 15, 12, 0),
+        duration_minutes=int(minutes[-1]),
+        output_interval_minutes=max(1, int(minutes[1] - minutes[0])),
+        person=PersonInput(met=2.8, walking_speed_m_s=1.11),
+        control_material=MaterialInput(
+            name="Conventional cotton",
+            clothing_insulation_clo=0.5,
+            solar_reflectance=0.35,
+            solar_transmittance=0.0,
+            infrared_emissivity=0.90,
+        ),
+        rc_material=MaterialInput(
+            name=rc_name,
+            clothing_insulation_clo=0.4,
+            solar_reflectance=0.92,
+            solar_transmittance=0.0,
+            infrared_emissivity=0.95,
+        ),
+        environment_assumptions=assumptions,
+    )
+    diag = EnergyDiagnostics(
+        stored_energy_change_j_m2=100.0,
+        integrated_net_heat_j_m2=100.0,
+        energy_residual_j_m2=0.0,
+        normalized_residual_percent=0.0,
+        maximum_core_step_c=0.02,
+        maximum_skin_step_c=0.05,
+        solver_function_evaluations=120,
+    )
+    control_series = _make_series(minutes, 34.5, 36.5, 36.8, 38.2)
+    rc_series = _make_series(minutes, 34.5, rc_skin_end, 36.8, rc_core_end)
+
+    control = ScenarioResult(
+        material_name="Conventional cotton",
+        time_series=control_series,
+        final_core_temperature_c=38.2,
+        final_skin_temperature_c=36.5,
+        peak_core_temperature_c=38.2,
+        peak_skin_temperature_c=36.5,
+        diagnostics=diag,
+    )
+    rc = ScenarioResult(
+        material_name=rc_name,
+        time_series=rc_series,
+        final_core_temperature_c=rc_core_end,
+        final_skin_temperature_c=rc_skin_end,
+        peak_core_temperature_c=max(36.8, rc_core_end),
+        peak_skin_temperature_c=max(34.5, rc_skin_end),
+        diagnostics=diag,
+    )
+    weather = WeatherTimeSeries(
+        city=CityResponse(
+            id=city_id,
+            name=city_name,
+            country="Test",
+            latitude=25.2,
+            longitude=55.2,
+            elevation_m=16.0,
+            timezone="Asia/Dubai",
+            climate_type="hot_dry",
+        ),
+        requested_start_time=datetime(2023, 7, 15, 12, 0),
+        requested_end_time=datetime(2023, 7, 15, 14, 0),
+        points=[
+            WeatherPoint(
+                timestamp=datetime(2023, 7, 15, 12, 0),
+                air_temperature_c=40.0,
+                relative_humidity_percent=30.0,
+                wind_speed_m_s=2.0,
+                ghi_w_m2=900.0,
+                direct_radiation_w_m2=700.0,
+                diffuse_radiation_w_m2=200.0,
+                dni_w_m2=850.0,
+                cloud_cover_percent=10.0,
+                soil_temperature_c=46.0,
+            ),
+            WeatherPoint(
+                timestamp=datetime(2023, 7, 15, 14, 0),
+                air_temperature_c=41.0,
+                relative_humidity_percent=28.0,
+                wind_speed_m_s=2.2,
+                ghi_w_m2=860.0,
+                direct_radiation_w_m2=670.0,
+                diffuse_radiation_w_m2=190.0,
+                dni_w_m2=820.0,
+                cloud_cover_percent=10.0,
+                soil_temperature_c=47.0,
+            ),
+        ],
+        source=WeatherSourceMetadata(
+            provider="Open-Meteo",
+            dataset="ERA5",
+            model="ERA5",
+            latitude=25.2,
+            longitude=55.2,
+            elevation_m=16.0,
+            timezone="Asia/Dubai",
+            downloaded_at=datetime.now(timezone.utc),
+            from_cache=True,
+            attribution="Test",
+            source_id=weather_source,
+        ),
+    )
+    avg_skin_imp = 0.5 * ((36.5 - rc_skin_end) + 0.0)
+    resp = WeatherSimulationResponse(
+        model_name="Weather-driven transient two-node prototype",
+        model_version="0.11.0",
+        city=city_name,
+        duration_minutes=int(minutes[-1]),
+        control=control,
+        radiative_cooling=rc,
+        summary=SimulationSummary(
+            final_skin_temperature_improvement_c=round(36.5 - rc_skin_end, 4),
+            final_core_temperature_improvement_c=round(38.2 - rc_core_end, 4),
+            average_skin_temperature_improvement_c=round(avg_skin_imp, 4),
+            averaging_method="time_weighted_trapezoid",
+        ),
+        warning="Test warning",
+        weather=weather,
+        environment_model_note="Test note",
+        environment_assumptions=assumptions,
+    )
+    return req, resp
+
+
+@pytest.mark.unit
+def test_compare_simulations_aligns_mixed_intervals_and_warns_on_source():
+    now = datetime.now(timezone.utc)
+    req_a, res_a = _make_response(
+        city_id="dubai",
+        city_name="Dubai",
+        rc_name="Gray RC",
+        minutes=[0.0, 30.0, 60.0, 90.0, 120.0],
+        rc_skin_end=35.4,
+        rc_core_end=37.9,
+        weather_source="open_meteo_era5",
+    )
+    req_b, res_b = _make_response(
+        city_id="dubai",
+        city_name="Dubai",
+        rc_name="Selective RC",
+        minutes=[0.0, 60.0, 120.0],
+        rc_skin_end=34.8,
+        rc_core_end=37.7,
+        weather_source="nasa_power",
+    )
+    job_a = SimulationJob(
+        id="job-aaaa-1111",
+        city_id="dubai",
+        status="completed",
+        stage="completed",
+        progress=100,
+        request_json=req_a.model_dump(mode="json"),
+        created_at=now,
+        updated_at=now,
+    )
+    job_b = SimulationJob(
+        id="job-bbbb-2222",
+        city_id="dubai",
+        status="completed",
+        stage="completed",
+        progress=100,
+        request_json=req_b.model_dump(mode="json"),
+        created_at=now,
+        updated_at=now,
+    )
+
+    comparison = compare_simulations([(job_a, res_a), (job_b, res_b)])
+    assert comparison.baseline_job_id == "job-aaaa-1111"
+    assert comparison.aligned_minutes == [0.0, 30.0, 60.0, 90.0, 120.0]
+    pt_30 = next(p for p in comparison.time_series if p.minute == 30.0)
+    assert pt_30.rc_skin_temperature_c[1] is not None
+    assert any("different weather data sources" in w for w in comparison.warnings)
+    assert any("different output intervals" in w for w in comparison.warnings)
+
+    final_skin_row = next(
+        r for r in comparison.metric_rows if r.metric == "final_skin_temperature_improvement_c"
+    )
+    assert final_skin_row.values == [pytest.approx(1.1), pytest.approx(1.7)]
+    assert final_skin_row.deltas == [pytest.approx(0.0), pytest.approx(0.6)]
+
+
+@pytest.mark.unit
+def test_compare_simulations_rejects_fewer_than_two_or_duplicate_ids():
+    now = datetime.now(timezone.utc)
+    req, res = _make_response(
+        city_id="dubai",
+        city_name="Dubai",
+        rc_name="Gray RC",
+        minutes=[0.0, 60.0, 120.0],
+        rc_skin_end=35.2,
+        rc_core_end=37.8,
+    )
+    job = SimulationJob(
+        id="job-only-1",
+        city_id="dubai",
+        status="completed",
+        stage="completed",
+        progress=100,
+        request_json=req.model_dump(mode="json"),
+        created_at=now,
+        updated_at=now,
+    )
+    with pytest.raises(SimulationComparisonError):
+        compare_simulations([(job, res)])
+    with pytest.raises(SimulationComparisonError):
+        compare_simulations([(job, res), (job, res)])
+
+
+@pytest.mark.integration
+def test_simulation_comparison_api_and_exports(client, db_session, tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "result_directory", tmp_path)
+
+    req_1, res_1 = _make_response(
+        city_id="dubai",
+        city_name="Dubai",
+        rc_name="Candidate A",
+        minutes=[0.0, 60.0, 120.0],
+        rc_skin_end=35.4,
+        rc_core_end=37.9,
+    )
+    req_2, res_2 = _make_response(
+        city_id="guangzhou",
+        city_name="Guangzhou",
+        rc_name="Candidate A",
+        minutes=[0.0, 60.0, 120.0],
+        rc_skin_end=35.1,
+        rc_core_end=37.8,
+    )
+
+    path_1 = save_simulation_result("sim-stage23-1", res_1)
+    path_2 = save_simulation_result("sim-stage23-2", res_2)
+
+    job_1 = SimulationJob(
+        id="sim-stage23-1",
+        city_id="dubai",
+        status="completed",
+        stage="completed",
+        progress=100,
+        request_json=req_1.model_dump(mode="json"),
+        summary_json=res_1.summary.model_dump(mode="json"),
+        result_path=str(path_1),
+    )
+    job_2 = SimulationJob(
+        id="sim-stage23-2",
+        city_id="guangzhou",
+        status="completed",
+        stage="completed",
+        progress=100,
+        request_json=req_2.model_dump(mode="json"),
+        summary_json=res_2.summary.model_dump(mode="json"),
+        result_path=str(path_2),
+    )
+    job_queued = SimulationJob(
+        id="sim-stage23-queued",
+        city_id="lhasa",
+        status="queued",
+        stage="queued",
+        progress=0,
+        request_json=req_1.model_dump(mode="json"),
+    )
+    db_session.add_all([job_1, job_2, job_queued])
+    db_session.commit()
+
+    conflict = client.get("/api/v1/comparisons/simulations?ids=sim-stage23-1,sim-stage23-queued")
+    assert conflict.status_code == 409
+
+    missing = client.get("/api/v1/comparisons/simulations?ids=sim-stage23-1,does-not-exist")
+    assert missing.status_code == 404
+
+    ok = client.get("/api/v1/comparisons/simulations?ids=sim-stage23-1,sim-stage23-2")
+    assert ok.status_code == 200
+    payload = ok.json()
+    assert payload["baseline_job_id"] == "sim-stage23-1"
+    assert [m["city_id"] for m in payload["members"]] == ["dubai", "guangzhou"]
+    assert any(d["field"] == "city_id" for d in payload["request_differences"])
+
+    ts_csv = client.get(
+        "/api/v1/comparisons/simulations/export?ids=sim-stage23-1,sim-stage23-2&kind=timeseries"
+    )
+    assert ts_csv.status_code == 200
+    assert "text/csv" in ts_csv.headers["content-type"]
+    assert "A_dubai_sim-stag_rc_skin_temperature_c" in ts_csv.text
+
+    sum_csv = client.get(
+        "/api/v1/comparisons/simulations/export?ids=sim-stage23-1,sim-stage23-2&kind=summary"
+    )
+    assert sum_csv.status_code == 200
+    assert "skin_excess_degree_hours_avoided" in sum_csv.text
+
+    raw_json = client.get(
+        "/api/v1/comparisons/simulations/export?ids=sim-stage23-1,sim-stage23-2&kind=json"
+    )
+    assert raw_json.status_code == 200
+    assert raw_json.json()["baseline_job_id"] == "sim-stage23-1"
+
+```
+
+### File: `backend/tests/test_stage23_solar_spectrum.py`
+```python
+import io
+
+import pytest
+
+from app.services.solar_spectrum import (
+    MINIMUM_SOLAR_COVERAGE,
+    SOLAR_LOWER_UM,
+    SOLAR_UPPER_UM,
+    derive_version_optical_parameters,
+    summarize_solar_spectrum,
+)
+
+
+def make_spectrum(fn, start: float = 0.28, stop: float = 2.50, step: float = 0.01) -> list[dict]:
+    count = int(round((stop - start) / step)) + 1
+    return [
+        {"wavelength_um": round(start + i * step, 4), "value": float(fn(start + i * step))}
+        for i in range(count)
+    ]
+
+
+def to_csv_bytes(points: list[dict]) -> bytes:
+    lines = ["wavelength_um,value"]
+    lines.extend(f"{p['wavelength_um']},{p['value']}" for p in points)
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+@pytest.mark.unit
+def test_constant_solar_spectrum_preserves_constant_value():
+    summary = summarize_solar_spectrum(
+        make_spectrum(lambda _: 0.92),
+        spectrum_type="solar_reflectance",
+    )
+    assert summary.solar_lower_um == pytest.approx(SOLAR_LOWER_UM)
+    assert summary.solar_upper_um == pytest.approx(SOLAR_UPPER_UM)
+    assert summary.solar_weighted_average == pytest.approx(0.92, abs=1e-4)
+    assert summary.uv_average == pytest.approx(0.92, abs=1e-4)
+    assert summary.visible_average == pytest.approx(0.92, abs=1e-4)
+    assert summary.nir_average == pytest.approx(0.92, abs=1e-4)
+    assert summary.solar_coverage == pytest.approx(1.0, abs=1e-4)
+    assert summary.usable_for_version is True
+
+
+@pytest.mark.unit
+def test_subband_step_reflectance_separates_uv_visible_and_nir():
+    points = make_spectrum(
+        lambda w: 0.20 if w <= 0.40 else (0.95 if w <= 0.70 else 0.75),
+        step=0.005,
+    )
+    summary = summarize_solar_spectrum(points, spectrum_type="solar_reflectance")
+    assert summary.uv_average == pytest.approx(0.20, abs=0.01)
+    assert summary.visible_average == pytest.approx(0.95, abs=0.02)
+    assert summary.nir_average == pytest.approx(0.75, abs=0.02)
+    assert 0.75 < (summary.solar_weighted_average or 0.0) < 0.95
+
+
+@pytest.mark.unit
+def test_narrow_solar_spectrum_is_rejected_for_version_derivation():
+    # Visible-only 0.45-0.65 um covers less than 90% of total AM1.5G energy.
+    points = make_spectrum(lambda _: 0.90, start=0.45, stop=0.65, step=0.01)
+    summary = summarize_solar_spectrum(points, spectrum_type="solar_reflectance")
+    assert summary.solar_coverage < MINIMUM_SOLAR_COVERAGE
+    assert summary.usable_for_version is False
+
+
+@pytest.mark.unit
+def test_combined_derivation_flags_optical_conservation_conflict():
+    derivation = derive_version_optical_parameters(
+        {
+            "solar_reflectance": make_spectrum(lambda _: 0.85),
+            "solar_transmittance": make_spectrum(lambda _: 0.30),
+        },
+        material_version_id="ver-1",
+        version_number=1,
+    )
+    assert derivation.usable is False
+    assert "solar_reflectance" not in derivation.derived_fields
+    assert any("Optical conservation violated" in w for w in derivation.warnings)
+
+
+@pytest.mark.integration
+def test_solar_summary_and_combined_derivation_endpoints(client):
+    created = client.post(
+        "/api/v1/materials",
+        json={
+            "name": "Stage 23 Spectral RC Polymer",
+            "slug": "stage-23-spectral-rc-polymer",
+            "description": "Test material for ASTM G173-03 + Planck derivation",
+            "institution": "Test Lab",
+            "initial_version": {
+                "mode": "opaque_emitter",
+                "clothing_insulation_clo": 0.4,
+                "solar_reflectance": 0.80,
+                "solar_transmittance": 0.0,
+                "infrared_emissivity": 0.90,
+                "infrared_transmittance": 0.0,
+                "projected_solar_area_factor": 0.25,
+                "source_type": "measured",
+            },
+        },
+    )
+    assert created.status_code == 201
+    version_id = created.json()["versions"][0]["id"]
+
+    solar_csv = to_csv_bytes(make_spectrum(lambda w: 0.94 if w >= 0.40 else 0.82))
+    mir_csv = to_csv_bytes(
+        make_spectrum(lambda w: 0.96 if 8.0 <= w <= 13.0 else 0.25, start=2.5, stop=25.0, step=0.05)
+    )
+
+    r1 = client.post(
+        f"/api/v1/materials/versions/{version_id}/spectra",
+        data={"spectrum_type": "solar_reflectance"},
+        files={"file": ("solar_refl.csv", io.BytesIO(solar_csv), "text/csv")},
+    )
+    assert r1.status_code == 200
+
+    r2 = client.post(
+        f"/api/v1/materials/versions/{version_id}/spectra",
+        data={"spectrum_type": "mir_emissivity"},
+        files={"file": ("mir_emis.csv", io.BytesIO(mir_csv), "text/csv")},
+    )
+    assert r2.status_code == 200
+
+    # Reject solar-summary on an IR spectrum type.
+    bad = client.get(f"/api/v1/materials/versions/{version_id}/spectra/mir_emissivity/solar-summary")
+    assert bad.status_code == 422
+
+    solar_res = client.get(
+        f"/api/v1/materials/versions/{version_id}/spectra/solar_reflectance/solar-summary"
+    )
+    assert solar_res.status_code == 200
+    solar_body = solar_res.json()
+    assert solar_body["usable_for_version"] is True
+    assert 0.90 < solar_body["solar_weighted_average"] < 0.95
+
+    deriv_res = client.get(f"/api/v1/materials/versions/{version_id}/spectral-derivation")
+    assert deriv_res.status_code == 200
+    deriv = deriv_res.json()
+    assert deriv["usable"] is True
+    assert "solar_reflectance" in deriv["derived_fields"]
+    assert "infrared_emissivity" in deriv["derived_fields"]
+    assert "infrared_emissivity_window" in deriv["derived_fields"]
+    assert deriv["derived_fields"]["infrared_emissivity_window"] == pytest.approx(0.96, abs=0.02)
 
 ```
 

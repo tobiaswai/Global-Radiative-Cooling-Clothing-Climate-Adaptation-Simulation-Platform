@@ -1,19 +1,15 @@
 "use client";
 
-import {
-  useEffect,
-  useState,
-} from "react";
-import { useParams } from "next/navigation";
-
 import Link from "next/link";
-import { getMaterial, getSimulationJobs, uploadMaterialSpectrum } from "@/lib/api-client";
-import type { SimulationJob } from "@/types/simulation";
-import type {
-  Material,
-} from "@/types/material";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+
 import { MaterialHeader } from "@/components/materials/material-header";
+import { SolarSpectrumPanel } from "@/components/materials/solar-spectrum-panel";
 import { SpectrumBandPanel } from "@/components/materials/spectrum-band-panel";
+import { getMaterial, getSimulationJobs, uploadMaterialSpectrum } from "@/lib/api-client";
+import type { Material } from "@/types/material";
+import type { SimulationJob } from "@/types/simulation";
 
 type SpectrumType =
   | "solar_reflectance"
@@ -22,46 +18,20 @@ type SpectrumType =
   | "mir_transmittance";
 
 export default function MaterialDetailPage() {
-  const parameters =
-    useParams<{ materialId: string }>();
-
+  const parameters = useParams<{ materialId: string }>();
   const materialId = parameters.materialId;
 
-  return (
-    <MaterialDetailContent
-      key={materialId}
-      materialId={materialId}
-    />
-  );
+  return <MaterialDetailContent key={materialId} materialId={materialId} />;
 }
 
-function MaterialDetailContent({
-  materialId,
-}: {
-  materialId: string;
-}) {
-  const [material, setMaterial] =
-    useState<Material | null>(null);
-
-  const [file, setFile] =
-    useState<File | null>(null);
-
-  const [spectrumType, setSpectrumType] =
-    useState<SpectrumType>(
-      "mir_emissivity",
-    );
-
-  const [message, setMessage] =
-    useState("");
-
-  const [error, setError] =
-    useState("");
-
-  const [loading, setLoading] =
-    useState(true);
-
-  const [uploading, setUploading] =
-    useState(false);
+function MaterialDetailContent({ materialId }: { materialId: string }) {
+  const [material, setMaterial] = useState<Material | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [spectrumType, setSpectrumType] = useState<SpectrumType>("mir_emissivity");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     let ignore = false;
@@ -75,9 +45,7 @@ function MaterialDetailContent({
       .catch((caughtError: unknown) => {
         if (!ignore) {
           setError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "Loading material failed",
+            caughtError instanceof Error ? caughtError.message : "Loading material failed",
           );
         }
       })
@@ -88,42 +56,26 @@ function MaterialDetailContent({
       });
 
     return () => {
-
       ignore = true;
     };
   }, [materialId]);
 
   async function handleUpload() {
-    const latestVersion =
-      material?.versions.at(-1);
-
-    if (!file || !latestVersion) {
-      return;
-    }
+    const latestVersion = material?.versions.at(-1);
+    if (!file || !latestVersion) return;
 
     setUploading(true);
     setMessage("");
     setError("");
 
     try {
-      await uploadMaterialSpectrum(
-        latestVersion.id,
-        spectrumType,
-        file,
-      );
-
-      const refreshedMaterial =
-        await getMaterial(materialId);
-
+      await uploadMaterialSpectrum(latestVersion.id, spectrumType, file);
+      const refreshedMaterial = await getMaterial(materialId);
       setMaterial(refreshedMaterial);
       setFile(null);
       setMessage("Spectrum uploaded successfully");
     } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "Upload failed",
-      );
+      setError(caughtError instanceof Error ? caughtError.message : "Upload failed");
     } finally {
       setUploading(false);
     }
@@ -132,7 +84,7 @@ function MaterialDetailContent({
   if (loading) {
     return (
       <main className="min-h-screen bg-slate-950 p-10 text-white">
-        Loading material…
+        Loading material...
       </main>
     );
   }
@@ -155,8 +107,7 @@ function MaterialDetailContent({
     );
   }
 
-  const latestVersion =
-    material.versions.at(-1);
+  const latestVersion = material.versions.at(-1);
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -176,192 +127,134 @@ function MaterialDetailContent({
         )}
 
         <section className="mt-8 space-y-5">
-          {material.versions.map(
-            (version) => (
-              <article
-                key={version.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <h2 className="text-xl font-semibold">
-                    Version{" "}
-                    {version.version_number}
-                  </h2>
+          {material.versions.map((version) => (
+            <article
+              key={version.id}
+              className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <h2 className="text-xl font-semibold">Version {version.version_number}</h2>
+                <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300">
+                  {version.mode}
+                </span>
+              </div>
 
-                  <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300">
-                    {version.mode}
-                  </span>
-                </div>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 md:grid-cols-5">
+                <Metric label="solar reflectance" value={version.solar_reflectance} />
+                <Metric label="solar transmittance" value={version.solar_transmittance} />
+                <Metric label="infrared emissivity" value={version.infrared_emissivity} />
+                <Metric label="infrared transmittance" value={version.infrared_transmittance} />
+                <Metric
+                  label="clothing insulation"
+                  value={version.clothing_insulation_clo}
+                  unit="clo"
+                />
+                <Metric
+                  label="clothing area factor"
+                  value={version.clothing_area_factor}
+                  fallback="Derived from clo"
+                />
+                <Metric
+                  label="evaporative resistance"
+                  value={version.evaporative_resistance_m2pa_w}
+                  unit="m2*Pa/W"
+                  fallback="Derived from clo"
+                  digits={1}
+                />
+                <Metric
+                  label="IR emissivity, 8-13 um"
+                  value={version.infrared_emissivity_window}
+                  fallback="Gray"
+                />
+                <Metric
+                  label="IR emissivity, ground-facing"
+                  value={version.infrared_emissivity_ground_facing}
+                  fallback="Uniform"
+                />
+              </div>
 
-                <div className="mt-4 grid gap-4 sm:grid-cols-2 md:grid-cols-5">
-                  <Metric
-                    label="solar reflectance"
-                    value={
-                      version.solar_reflectance
-                    }
-                  />
+              <div className="mt-5">
+                <p className="text-sm text-slate-400">
+                  Spectra uploaded: {version.spectra.length}
+                </p>
 
-                  <Metric
-                    label="infrared emissivity"
-                    value={
-                      version.infrared_emissivity
-                    }
-                  />
+                {version.spectra.length > 0 && (
+                  <ul className="mt-3 space-y-2">
+                    {version.spectra.map((spectrum) => (
+                      <li
+                        key={spectrum.id}
+                        className="rounded-lg bg-slate-950 px-4 py-3 text-sm text-slate-300"
+                      >
+                        <span className="font-medium text-cyan-300">
+                          {spectrum.spectrum_type}
+                        </span>
+                        <span className="ml-3 text-slate-500">
+                          {spectrum.point_count} data points
+                        </span>
+                        <span className="ml-3 text-slate-500">
+                          {spectrum.minimum_wavelength_um}-{spectrum.maximum_wavelength_um} um
+                        </span>
 
-                  <Metric
-                    label="infrared transmittance"
-                    value={
-                      version.infrared_transmittance
-                    }
-                  />
+                        {(spectrum.spectrum_type === "mir_emissivity" ||
+                          spectrum.spectrum_type === "mir_transmittance") && (
+                          <SpectrumBandPanel
+                            materialId={material.id}
+                            versionId={version.id}
+                            versionNumber={version.version_number}
+                            spectrumType={spectrum.spectrum_type}
+                          />
+                        )}
 
-                  <Metric
-                    label="clothing insulation"
-                    value={
-                      version.clothing_insulation_clo
-                    }
-                    unit="clo"
-                  />
-
-                  <Metric
-                    label="clothing area factor"
-                    value={version.clothing_area_factor}
-                    fallback="Derived from clo"
-                  />
-
-                  <Metric
-                    label="evaporative resistance"
-                    value={version.evaporative_resistance_m2pa_w}
-                    unit="m²·Pa/W"
-                    fallback="Derived from clo"
-                    digits={1}
-                  />
-                  <Metric
-                    label="IR emissivity, 8–13 µm"
-                    value={version.infrared_emissivity_window}
-                    fallback="Gray"
-                  />
-                  <Metric
-                    label="IR emissivity, ground-facing"
-                    value={version.infrared_emissivity_ground_facing}
-                    fallback="Uniform"
-                  />
-                </div>
-
-                <div className="mt-5">
-                  <p className="text-sm text-slate-400">
-                    Spectra uploaded:
-                    {version.spectra.length}
-                  </p>
-
-                  {version.spectra.length >
-                    0 && (
-                    <ul className="mt-3 space-y-2">
-                      {version.spectra.map(
-                        (spectrum) => (
-                          <li
-                            key={spectrum.id}
-                            className="rounded-lg bg-slate-950 px-4 py-3 text-sm text-slate-300"
-                          >
-                            <span className="font-medium text-cyan-300">
-                              {
-                                spectrum.spectrum_type
-                              }
-                            </span>
-
-                            <span className="ml-3 text-slate-500">
-                              {
-                                spectrum.point_count
-                              }{" "}
-                              data points
-                            </span>
-
-                            <span className="ml-3 text-slate-500">
-                              {
-                                spectrum.minimum_wavelength_um
-                              }
-                              –
-                              {
-                                spectrum.maximum_wavelength_um
-                              }{" "}
-                              μm
-                            </span>
-                            {spectrum.spectrum_type === "mir_emissivity" && (
-                              <SpectrumBandPanel
-                                materialId={material.id}
-                                versionId={version.id}
-                                versionNumber={version.version_number}
-                              />
-                            )}
-                          </li>
-                        ),
-                      )}
-                    </ul>
-                  )}
-                </div>
-                <ProvenanceTable sources={version.parameter_sources ?? null} />
-                <LinkedSimulations versionId={version.id} />
-              </article>
-            ),
-          )}
+                        {(spectrum.spectrum_type === "solar_reflectance" ||
+                          spectrum.spectrum_type === "solar_transmittance") && (
+                          <SolarSpectrumPanel
+                            materialId={material.id}
+                            versionId={version.id}
+                            spectrumType={spectrum.spectrum_type}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <ProvenanceTable sources={version.parameter_sources ?? null} />
+              <LinkedSimulations versionId={version.id} />
+            </article>
+          ))}
         </section>
 
         {latestVersion && (
           <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-semibold">
-              Upload Version{" "}
-              {latestVersion.version_number}{" "}
-              Spectra
+              Upload Version {latestVersion.version_number} Spectra
             </h2>
 
             <p className="mt-2 text-sm text-slate-400">
-              CSV must contain
-              wavelength_um and value
-              two columns.
+              CSV must contain wavelength_um and value columns. Solar spectra (0.28-2.50 um) are
+              weighted against ASTM G173-03 AM1.5G; MIR spectra are Planck-weighted at 305 K.
             </p>
 
             <div className="mt-5 flex flex-wrap gap-4">
               <select
                 value={spectrumType}
                 disabled={uploading}
-                onChange={(event) =>
-                  setSpectrumType(
-                    event.target
-                      .value as SpectrumType,
-                  )
-                }
+                onChange={(event) => setSpectrumType(event.target.value as SpectrumType)}
                 className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 disabled:opacity-50"
               >
-                <option value="solar_reflectance">
-                  Solar Reflectance Spectra
-                </option>
-
-                <option value="solar_transmittance">
-                  Solar Transmittance Spectra
-                </option>
-
-                <option value="mir_emissivity">
-                  Infrared Emissivity Spectra
-                </option>
-
-                <option value="mir_transmittance">
-                  Infrared Transmittance Spectra
-                </option>
+                <option value="solar_reflectance">Solar Reflectance Spectra</option>
+                <option value="solar_transmittance">Solar Transmittance Spectra</option>
+                <option value="mir_emissivity">Infrared Emissivity Spectra</option>
+                <option value="mir_transmittance">Infrared Transmittance Spectra</option>
               </select>
 
               <input
-                key={
-                  file?.name ??
-                  "empty-file-input"
-                }
+                key={file?.name ?? "empty-file-input"}
                 type="file"
                 accept=".csv,text/csv"
                 disabled={uploading}
                 onChange={(event) => {
-                  setFile(
-                    event.target.files?.[0] ??
-                      null,
-                  );
+                  setFile(event.target.files?.[0] ?? null);
                   setMessage("");
                   setError("");
                 }}
@@ -374,16 +267,12 @@ function MaterialDetailContent({
                 disabled={!file || uploading}
                 className="rounded-lg bg-cyan-400 px-5 py-2 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {uploading
-                  ? "Uploading…"
-                  : "Upload"}
+                {uploading ? "Uploading..." : "Upload"}
               </button>
             </div>
 
             {file && (
-              <p className="mt-4 text-sm text-slate-400">
-                File selected: {file.name}
-              </p>
+              <p className="mt-4 text-sm text-slate-400">File selected: {file.name}</p>
             )}
           </section>
         )}
@@ -396,7 +285,7 @@ function Metric({
   label,
   value,
   unit,
-  fallback = "—",
+  fallback = "-",
   digits = 3,
 }: {
   label: string;
@@ -410,10 +299,8 @@ function Metric({
   return (
     <div className="rounded-lg bg-slate-950 p-4">
       <p className="text-sm text-slate-400">{label}</p>
-
       <p className="mt-1 text-xl font-semibold text-cyan-300">
         {hasValue ? value.toFixed(digits) : fallback}
-
         {hasValue && unit && (
           <span className="ml-1 text-sm font-normal text-slate-400">{unit}</span>
         )}
@@ -446,7 +333,7 @@ function ProvenanceTable({
             <tr key={field} className="border-t border-slate-800">
               <td className="py-2 pr-4 font-mono text-slate-300">{field}</td>
               <td className="py-2 pr-4 text-cyan-300">{source.source_type}</td>
-              <td className="py-2 text-slate-400">{source.reference ?? "—"}</td>
+              <td className="py-2 text-slate-400">{source.reference ?? "-"}</td>
             </tr>
           ))}
         </tbody>

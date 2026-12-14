@@ -45,8 +45,16 @@ from app.services.spectrum_parser import (
     parse_spectrum_csv,
 )
 
-from app.schemas.material import SpectrumBandSummary
+from app.schemas.material import (
+    SpectrumBandSummary,
+    SolarSpectrumBandSummary,
+    SpectralOpticalDerivation,
+)
 from app.services.planck import EMISSIVITY_REFERENCE_K
+from app.services.solar_spectrum import (
+    derive_version_optical_parameters,
+    summarize_solar_spectrum,
+)
 from app.services.spectral_summary import summarize_ir_spectrum
 
 router = APIRouter(
@@ -641,4 +649,63 @@ def get_spectrum_band_summary(
 
     return summarize_ir_spectrum(
         spectrum.points_json, spectrum_type=spectrum_type, temperature_k=temperature_k
+    )
+
+
+@router.get(
+    "/versions/{version_id}/spectra/{spectrum_type}/solar-summary",
+    response_model=SolarSpectrumBandSummary,
+)
+def get_solar_spectrum_summary(
+    version_id: str,
+    spectrum_type: str,
+    session: Session = Depends(get_db),
+) -> SolarSpectrumBandSummary:
+    if spectrum_type not in {"solar_reflectance", "solar_transmittance"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Solar summary is defined for solar_reflectance and solar_transmittance only",
+        )
+
+    spectrum = session.scalar(
+        select(MaterialSpectrum).where(
+            MaterialSpectrum.material_version_id == version_id,
+            MaterialSpectrum.spectrum_type == spectrum_type,
+        )
+    )
+    if spectrum is None:
+        raise HTTPException(status_code=404, detail="Spectrum data not found")
+
+    return summarize_solar_spectrum(
+        spectrum.points_json,
+        spectrum_type=spectrum_type,  # type: ignore[arg-type]
+    )
+
+
+@router.get(
+    "/versions/{version_id}/spectral-derivation",
+    response_model=SpectralOpticalDerivation,
+)
+def get_version_spectral_derivation(
+    version_id: str,
+    temperature_k: float = Query(default=EMISSIVITY_REFERENCE_K, ge=200.0, le=400.0),
+    session: Session = Depends(get_db),
+) -> SpectralOpticalDerivation:
+    version = session.get(MaterialVersion, version_id)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Material version not found")
+
+    spectra = session.scalars(
+        select(MaterialSpectrum).where(MaterialSpectrum.material_version_id == version_id)
+    ).all()
+    spectra_map = {spec.spectrum_type: spec.points_json for spec in spectra}
+    return derive_version_optical_parameters(
+        spectra_map,
+        material_version_id=version.id,
+        version_number=version.version_number,
+        temperature_k=temperature_k,
+        existing_solar_reflectance=version.solar_reflectance,
+        existing_solar_transmittance=version.solar_transmittance,
+        existing_infrared_emissivity=version.infrared_emissivity,
+        existing_infrared_transmittance=version.infrared_transmittance,
     )

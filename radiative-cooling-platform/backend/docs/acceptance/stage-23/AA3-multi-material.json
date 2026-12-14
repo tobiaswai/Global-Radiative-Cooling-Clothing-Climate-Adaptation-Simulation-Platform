@@ -1,0 +1,1750 @@
+{
+  "baseline_job_id": "847fd0b4-fdd8-43ec-8efa-94e44636d0b4",
+  "skin_threshold_c": 35.0,
+  "core_threshold_c": 38.0,
+  "members": [
+    {
+      "id": "847fd0b4-fdd8-43ec-8efa-94e44636d0b4",
+      "city_id": "dubai",
+      "city_name": "Dubai",
+      "start_time_local": "2023-07-15T12:00:00",
+      "duration_minutes": 120,
+      "output_interval_minutes": 5,
+      "weather_source": "open_meteo_era5",
+      "environment_label": "ground_energy_balance / brutsaert_cloud",
+      "model_version": "0.11.0",
+      "control_material_name": "Conventional dark cotton",
+      "rc_material_name": "White Cotton (rho=0.70, eps=0.90)",
+      "rc_solar_reflectance": 0.7,
+      "rc_infrared_emissivity": 0.9,
+      "rc_infrared_emissivity_window": null,
+      "rc_infrared_emissivity_ground_facing": null,
+      "rc_clothing_insulation_clo": 0.45,
+      "met": 2.8,
+      "walking_speed_m_s": 1.11,
+      "created_at": "2026-12-14T01:49:35.745682Z"
+    },
+    {
+      "id": "e9c96a79-a3bb-4817-83c2-8bb9c4ec3e55",
+      "city_id": "dubai",
+      "city_name": "Dubai",
+      "start_time_local": "2023-07-15T12:00:00",
+      "duration_minutes": 120,
+      "output_interval_minutes": 5,
+      "weather_source": "open_meteo_era5",
+      "environment_label": "ground_energy_balance / brutsaert_cloud",
+      "model_version": "0.11.0",
+      "control_material_name": "Conventional dark cotton",
+      "rc_material_name": "Broadband RC (rho=0.94, eps=0.95)",
+      "rc_solar_reflectance": 0.94,
+      "rc_infrared_emissivity": 0.95,
+      "rc_infrared_emissivity_window": null,
+      "rc_infrared_emissivity_ground_facing": null,
+      "rc_clothing_insulation_clo": 0.4,
+      "met": 2.8,
+      "walking_speed_m_s": 1.11,
+      "created_at": "2026-12-14T01:49:35.860400Z"
+    },
+    {
+      "id": "26c7fa59-ee5a-44ef-98fd-27ff6ca5b446",
+      "city_id": "dubai",
+      "city_name": "Dubai",
+      "start_time_local": "2023-07-15T12:00:00",
+      "duration_minutes": 120,
+      "output_interval_minutes": 5,
+      "weather_source": "open_meteo_era5",
+      "environment_label": "ground_energy_balance / brutsaert_cloud",
+      "model_version": "0.11.0",
+      "control_material_name": "Conventional dark cotton",
+      "rc_material_name": "Selective Window RC (rho=0.94, eps_W=0.95, eps=0.45)",
+      "rc_solar_reflectance": 0.94,
+      "rc_infrared_emissivity": 0.45,
+      "rc_infrared_emissivity_window": 0.95,
+      "rc_infrared_emissivity_ground_facing": null,
+      "rc_clothing_insulation_clo": 0.4,
+      "met": 2.8,
+      "walking_speed_m_s": 1.11,
+      "created_at": "2026-12-14T01:49:35.882229Z"
+    },
+    {
+      "id": "4238b10e-724a-489e-83e6-5814e377d8c4",
+      "city_id": "dubai",
+      "city_name": "Dubai",
+      "start_time_local": "2023-07-15T12:00:00",
+      "duration_minutes": 120,
+      "output_interval_minutes": 5,
+      "weather_source": "open_meteo_era5",
+      "environment_label": "ground_energy_balance / brutsaert_cloud",
+      "model_version": "0.11.0",
+      "control_material_name": "Conventional dark cotton",
+      "rc_material_name": "Two-Zone Asymmetric RC (rho=0.94, eps=0.95, eps_ground=0.15)",
+      "rc_solar_reflectance": 0.94,
+      "rc_infrared_emissivity": 0.95,
+      "rc_infrared_emissivity_window": null,
+      "rc_infrared_emissivity_ground_facing": 0.15,
+      "rc_clothing_insulation_clo": 0.4,
+      "met": 2.8,
+      "walking_speed_m_s": 1.11,
+      "created_at": "2026-12-14T01:49:35.904151Z"
+    }
+  ],
+  "metrics": [
+    "average_skin_temperature_improvement_c",
+    "final_skin_temperature_improvement_c",
+    "final_core_temperature_improvement_c",
+    "rc_peak_skin_temperature_c",
+    "rc_peak_core_temperature_c",
+    "rc_skin_excess_degree_hours",
+    "skin_excess_degree_hours_avoided",
+    "rc_core_excess_degree_hours",
+    "core_excess_degree_hours_avoided"
+  ],
+  "metric_rows": [
+    {
+      "metric": "average_skin_temperature_improvement_c",
+      "values": [
+        0.899,
+        1.5161,
+        1.7655,
+        1.7732
+      ],
+      "deltas": [
+        0.0,
+        0.6171,
+        0.8665,
+        0.8742
+      ]
+    },
+    {
+      "metric": "final_skin_temperature_improvement_c",
+      "values": [
+        1.4251,
+        2.4287,
+        2.8301,
+        2.8543
+      ],
+      "deltas": [
+        0.0,
+        1.0036,
+        1.405,
+        1.4292
+      ]
+    },
+    {
+      "metric": "final_core_temperature_improvement_c",
+      "values": [
+        1.2911,
+        2.1981,
+        2.5587,
+        2.5765
+      ],
+      "deltas": [
+        0.0,
+        0.907,
+        1.2676,
+        1.2854
+      ]
+    },
+    {
+      "metric": "rc_peak_skin_temperature_c",
+      "values": [
+        39.6147,
+        38.6111,
+        38.2097,
+        38.1855
+      ],
+      "deltas": [
+        0.0,
+        -1.0036,
+        -1.405,
+        -1.4292
+      ]
+    },
+    {
+      "metric": "rc_peak_core_temperature_c",
+      "values": [
+        40.6454,
+        39.7384,
+        39.3778,
+        39.36
+      ],
+      "deltas": [
+        0.0,
+        -0.907,
+        -1.2676,
+        -1.2854
+      ]
+    },
+    {
+      "metric": "rc_skin_excess_degree_hours",
+      "values": [
+        6.27704,
+        5.04575,
+        4.54911,
+        4.53382
+      ],
+      "deltas": [
+        0.0,
+        -1.23129,
+        -1.72793,
+        -1.74322
+      ]
+    },
+    {
+      "metric": "skin_excess_degree_hours_avoided",
+      "values": [
+        1.79433,
+        3.02562,
+        3.52226,
+        3.53755
+      ],
+      "deltas": [
+        0.0,
+        1.23129,
+        1.72793,
+        1.74322
+      ]
+    },
+    {
+      "metric": "rc_core_excess_degree_hours",
+      "values": [
+        2.28236,
+        1.37882,
+        1.02956,
+        1.01957
+      ],
+      "deltas": [
+        0.0,
+        -0.90354,
+        -1.2528,
+        -1.26279
+      ]
+    },
+    {
+      "metric": "core_excess_degree_hours_avoided",
+      "values": [
+        1.34123,
+        2.24478,
+        2.59403,
+        2.60402
+      ],
+      "deltas": [
+        0.0,
+        0.90354,
+        1.2528,
+        1.26279
+      ]
+    }
+  ],
+  "aligned_minutes": [
+    0.0,
+    5.0,
+    10.0,
+    15.0,
+    20.0,
+    25.0,
+    30.0,
+    35.0,
+    40.0,
+    45.0,
+    50.0,
+    55.0,
+    60.0,
+    65.0,
+    70.0,
+    75.0,
+    80.0,
+    85.0,
+    90.0,
+    95.0,
+    100.0,
+    105.0,
+    110.0,
+    115.0,
+    120.0
+  ],
+  "time_series": [
+    {
+      "minute": 0.0,
+      "rc_skin_temperature_c": [
+        33.7,
+        33.7,
+        33.7,
+        33.7
+      ],
+      "rc_core_temperature_c": [
+        36.8,
+        36.8,
+        36.8,
+        36.8
+      ],
+      "control_skin_temperature_c": [
+        33.7,
+        33.7,
+        33.7,
+        33.7
+      ],
+      "skin_cooling_c": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "core_cooling_c": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rc_clothing_surface_temperature_c": [
+        42.4879,
+        40.4966,
+        39.675,
+        39.6939
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -22.8316,
+        -34.2729,
+        -4.4927,
+        -5.1782
+      ],
+      "rc_evaporation_w_m2": [
+        14.2292,
+        15.5098,
+        15.5098,
+        15.5098
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.6782,
+        16.9356,
+        16.9356,
+        16.9356
+      ]
+    },
+    {
+      "minute": 5.0,
+      "rc_skin_temperature_c": [
+        36.1903,
+        35.9643,
+        35.8101,
+        35.8125
+      ],
+      "rc_core_temperature_c": [
+        37.0608,
+        37.0503,
+        37.0433,
+        37.0434
+      ],
+      "control_skin_temperature_c": [
+        36.5646,
+        36.5646,
+        36.5646,
+        36.5646
+      ],
+      "skin_cooling_c": [
+        0.3743,
+        0.6003,
+        0.7545,
+        0.7521
+      ],
+      "core_cooling_c": [
+        0.0185,
+        0.029,
+        0.036,
+        0.0359
+      ],
+      "rc_clothing_surface_temperature_c": [
+        43.4529,
+        41.4324,
+        40.5925,
+        40.6023
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -19.0556,
+        -30.5626,
+        -2.7111,
+        -3.0252
+      ],
+      "rc_evaporation_w_m2": [
+        84.2771,
+        79.8145,
+        75.8015,
+        75.866
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.7923,
+        16.9585,
+        16.9585,
+        16.9585
+      ]
+    },
+    {
+      "minute": 10.0,
+      "rc_skin_temperature_c": [
+        36.8279,
+        36.6298,
+        36.4979,
+        36.4991
+      ],
+      "rc_core_temperature_c": [
+        37.3435,
+        37.3063,
+        37.2828,
+        37.283
+      ],
+      "control_skin_temperature_c": [
+        37.1263,
+        37.1263,
+        37.1263,
+        37.1263
+      ],
+      "skin_cooling_c": [
+        0.2984,
+        0.4965,
+        0.6284,
+        0.6272
+      ],
+      "core_cooling_c": [
+        0.0654,
+        0.1026,
+        0.1261,
+        0.1259
+      ],
+      "rc_clothing_surface_temperature_c": [
+        43.7491,
+        41.747,
+        40.9217,
+        40.9258
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -18.6396,
+        -30.0603,
+        -2.4776,
+        -2.6057
+      ],
+      "rc_evaporation_w_m2": [
+        135.6634,
+        127.2536,
+        120.8645,
+        120.9304
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.9065,
+        16.9813,
+        16.9813,
+        16.9813
+      ]
+    },
+    {
+      "minute": 15.0,
+      "rc_skin_temperature_c": [
+        36.9407,
+        36.7856,
+        36.6786,
+        36.6789
+      ],
+      "rc_core_temperature_c": [
+        37.5787,
+        37.5178,
+        37.4812,
+        37.4815
+      ],
+      "control_skin_temperature_c": [
+        37.3284,
+        37.3284,
+        37.3284,
+        37.3284
+      ],
+      "skin_cooling_c": [
+        0.3877,
+        0.5428,
+        0.6498,
+        0.6495
+      ],
+      "core_cooling_c": [
+        0.1204,
+        0.1813,
+        0.2179,
+        0.2176
+      ],
+      "rc_clothing_surface_temperature_c": [
+        43.8553,
+        41.8631,
+        41.0402,
+        41.0406
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -19.19,
+        -30.5963,
+        -2.8048,
+        -2.8114
+      ],
+      "rc_evaporation_w_m2": [
+        164.9564,
+        158.9269,
+        151.0908,
+        151.1392
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.0206,
+        17.0041,
+        17.0041,
+        17.0041
+      ]
+    },
+    {
+      "minute": 20.0,
+      "rc_skin_temperature_c": [
+        37.0895,
+        36.8012,
+        36.7163,
+        36.7161
+      ],
+      "rc_core_temperature_c": [
+        37.7789,
+        37.6813,
+        37.6327,
+        37.633
+      ],
+      "control_skin_temperature_c": [
+        37.5682,
+        37.5682,
+        37.5682,
+        37.5682
+      ],
+      "skin_cooling_c": [
+        0.4787,
+        0.767,
+        0.8519,
+        0.8521
+      ],
+      "core_cooling_c": [
+        0.1961,
+        0.2937,
+        0.3423,
+        0.342
+      ],
+      "rc_clothing_surface_temperature_c": [
+        43.9751,
+        41.9244,
+        41.0991,
+        41.0963
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -19.6783,
+        -31.4253,
+        -3.294,
+        -3.1967
+      ],
+      "rc_evaporation_w_m2": [
+        166.9638,
+        177.4233,
+        171.7714,
+        171.7934
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.1348,
+        17.027,
+        17.027,
+        17.027
+      ]
+    },
+    {
+      "minute": 25.0,
+      "rc_skin_temperature_c": [
+        37.256,
+        36.8965,
+        36.756,
+        36.7556
+      ],
+      "rc_core_temperature_c": [
+        37.9703,
+        37.8175,
+        37.7523,
+        37.7523
+      ],
+      "control_skin_temperature_c": [
+        37.8017,
+        37.8017,
+        37.8017,
+        37.8017
+      ],
+      "skin_cooling_c": [
+        0.5457,
+        0.9052,
+        1.0457,
+        1.0461
+      ],
+      "core_cooling_c": [
+        0.2713,
+        0.4241,
+        0.4893,
+        0.4893
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.102,
+        42.0173,
+        41.1589,
+        41.153
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -20.1377,
+        -32.097,
+        -3.7847,
+        -3.582
+      ],
+      "rc_evaporation_w_m2": [
+        169.2372,
+        178.7399,
+        176.5821,
+        176.5749
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.249,
+        17.0498,
+        17.0498,
+        17.0498
+      ]
+    },
+    {
+      "minute": 30.0,
+      "rc_skin_temperature_c": [
+        37.4182,
+        37.0102,
+        36.8495,
+        36.8485
+      ],
+      "rc_core_temperature_c": [
+        38.1554,
+        37.9476,
+        37.8619,
+        37.8618
+      ],
+      "control_skin_temperature_c": [
+        38.0277,
+        38.0277,
+        38.0277,
+        38.0277
+      ],
+      "skin_cooling_c": [
+        0.6095,
+        1.0175,
+        1.1782,
+        1.1792
+      ],
+      "core_cooling_c": [
+        0.3442,
+        0.552,
+        0.6377,
+        0.6378
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.2278,
+        42.1178,
+        41.2413,
+        41.232
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -20.6092,
+        -32.7366,
+        -4.2188,
+        -3.9032
+      ],
+      "rc_evaporation_w_m2": [
+        171.4627,
+        180.3445,
+        177.865,
+        177.8501
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.3631,
+        17.0726,
+        17.0726,
+        17.0726
+      ]
+    },
+    {
+      "minute": 35.0,
+      "rc_skin_temperature_c": [
+        37.5753,
+        37.1215,
+        36.9432,
+        36.9416
+      ],
+      "rc_core_temperature_c": [
+        38.3344,
+        38.0736,
+        37.9679,
+        37.9676
+      ],
+      "control_skin_temperature_c": [
+        38.2465,
+        38.2465,
+        38.2465,
+        38.2465
+      ],
+      "skin_cooling_c": [
+        0.6712,
+        1.125,
+        1.3033,
+        1.3049
+      ],
+      "core_cooling_c": [
+        0.4147,
+        0.6755,
+        0.7812,
+        0.7815
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.3524,
+        42.2178,
+        41.324,
+        41.3112
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -21.0943,
+        -33.3869,
+        -4.6562,
+        -4.2267
+      ],
+      "rc_evaporation_w_m2": [
+        173.6287,
+        181.9165,
+        179.1535,
+        179.1294
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.4773,
+        17.0955,
+        17.0955,
+        17.0955
+      ]
+    },
+    {
+      "minute": 40.0,
+      "rc_skin_temperature_c": [
+        37.7276,
+        37.2297,
+        37.0343,
+        37.0321
+      ],
+      "rc_core_temperature_c": [
+        38.5077,
+        38.1958,
+        38.0708,
+        38.07
+      ],
+      "control_skin_temperature_c": [
+        38.4583,
+        38.4583,
+        38.4583,
+        38.4583
+      ],
+      "skin_cooling_c": [
+        0.7307,
+        1.2286,
+        1.424,
+        1.4262
+      ],
+      "core_cooling_c": [
+        0.4828,
+        0.7947,
+        0.9197,
+        0.9205
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.4758,
+        42.3169,
+        41.4058,
+        41.3894
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -21.5926,
+        -34.0495,
+        -5.0998,
+        -4.5561
+      ],
+      "rc_evaporation_w_m2": [
+        175.7364,
+        183.4442,
+        180.4052,
+        180.3708
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.5915,
+        17.1183,
+        17.1183,
+        17.1183
+      ]
+    },
+    {
+      "minute": 45.0,
+      "rc_skin_temperature_c": [
+        37.8753,
+        37.3349,
+        37.1229,
+        37.1199
+      ],
+      "rc_core_temperature_c": [
+        38.6755,
+        38.3143,
+        38.1706,
+        38.1694
+      ],
+      "control_skin_temperature_c": [
+        38.6635,
+        38.6635,
+        38.6635,
+        38.6635
+      ],
+      "skin_cooling_c": [
+        0.7882,
+        1.3286,
+        1.5406,
+        1.5436
+      ],
+      "core_cooling_c": [
+        0.5486,
+        0.9098,
+        1.0535,
+        1.0547
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.598,
+        42.4151,
+        41.4867,
+        41.4666
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -22.1041,
+        -34.7244,
+        -5.5498,
+        -4.8915
+      ],
+      "rc_evaporation_w_m2": [
+        177.7872,
+        184.9289,
+        181.6196,
+        181.5736
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.7056,
+        17.1411,
+        17.1411,
+        17.1411
+      ]
+    },
+    {
+      "minute": 50.0,
+      "rc_skin_temperature_c": [
+        38.0186,
+        37.4372,
+        37.2091,
+        37.2054
+      ],
+      "rc_core_temperature_c": [
+        38.8381,
+        38.4293,
+        38.2675,
+        38.2658
+      ],
+      "control_skin_temperature_c": [
+        38.8623,
+        38.8623,
+        38.8623,
+        38.8623
+      ],
+      "skin_cooling_c": [
+        0.8437,
+        1.4251,
+        1.6532,
+        1.6569
+      ],
+      "core_cooling_c": [
+        0.6122,
+        1.021,
+        1.1828,
+        1.1845
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.7191,
+        42.5126,
+        41.5667,
+        41.5428
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -22.6284,
+        -35.4115,
+        -6.0062,
+        -5.2327
+      ],
+      "rc_evaporation_w_m2": [
+        179.7829,
+        186.3721,
+        182.798,
+        182.7393
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.8198,
+        17.164,
+        17.164,
+        17.164
+      ]
+    },
+    {
+      "minute": 55.0,
+      "rc_skin_temperature_c": [
+        38.1576,
+        37.5369,
+        37.293,
+        37.2884
+      ],
+      "rc_core_temperature_c": [
+        38.9956,
+        38.541,
+        38.3616,
+        38.3593
+      ],
+      "control_skin_temperature_c": [
+        39.055,
+        39.055,
+        39.055,
+        39.055
+      ],
+      "skin_cooling_c": [
+        0.8974,
+        1.5181,
+        1.762,
+        1.7666
+      ],
+      "core_cooling_c": [
+        0.6736,
+        1.1282,
+        1.3076,
+        1.3099
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.8393,
+        42.6094,
+        41.6458,
+        41.6181
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -23.1655,
+        -36.1105,
+        -6.4689,
+        -5.5798
+      ],
+      "rc_evaporation_w_m2": [
+        181.7251,
+        187.7752,
+        183.9415,
+        183.869
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.9339,
+        17.1868,
+        17.1868,
+        17.1868
+      ]
+    },
+    {
+      "minute": 60.0,
+      "rc_skin_temperature_c": [
+        38.2927,
+        37.6339,
+        37.3748,
+        37.3692
+      ],
+      "rc_core_temperature_c": [
+        39.1482,
+        38.6496,
+        38.453,
+        38.4501
+      ],
+      "control_skin_temperature_c": [
+        39.2418,
+        39.2418,
+        39.2418,
+        39.2418
+      ],
+      "skin_cooling_c": [
+        0.9491,
+        1.6079,
+        1.867,
+        1.8726
+      ],
+      "core_cooling_c": [
+        0.733,
+        1.2316,
+        1.4282,
+        1.4311
+      ],
+      "rc_clothing_surface_temperature_c": [
+        44.9586,
+        42.7055,
+        41.7242,
+        41.6926
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -23.715,
+        -36.8213,
+        -6.9379,
+        -5.9326
+      ],
+      "rc_evaporation_w_m2": [
+        183.6154,
+        189.1397,
+        185.0513,
+        184.9639
+      ],
+      "rc_absorbed_solar_w_m2": [
+        86.0481,
+        17.2096,
+        17.2096,
+        17.2096
+      ]
+    },
+    {
+      "minute": 65.0,
+      "rc_skin_temperature_c": [
+        38.4226,
+        37.7278,
+        37.4542,
+        37.4475
+      ],
+      "rc_core_temperature_c": [
+        39.2961,
+        38.7551,
+        38.5419,
+        38.5382
+      ],
+      "control_skin_temperature_c": [
+        39.421,
+        39.421,
+        39.421,
+        39.421
+      ],
+      "skin_cooling_c": [
+        0.9984,
+        1.6932,
+        1.9668,
+        1.9735
+      ],
+      "core_cooling_c": [
+        0.7903,
+        1.3313,
+        1.5445,
+        1.5482
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.0645,
+        42.7959,
+        41.8034,
+        41.7668
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -24.3172,
+        -37.5462,
+        -7.6128,
+        -6.4546
+      ],
+      "rc_evaporation_w_m2": [
+        185.5037,
+        190.5326,
+        186.2025,
+        186.0976
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.9071,
+        17.1814,
+        17.1814,
+        17.1814
+      ]
+    },
+    {
+      "minute": 70.0,
+      "rc_skin_temperature_c": [
+        38.548,
+        37.8187,
+        37.5314,
+        37.5236
+      ],
+      "rc_core_temperature_c": [
+        39.4392,
+        38.8575,
+        38.6283,
+        38.6238
+      ],
+      "control_skin_temperature_c": [
+        39.5936,
+        39.5936,
+        39.5936,
+        39.5936
+      ],
+      "skin_cooling_c": [
+        1.0456,
+        1.7749,
+        2.0622,
+        2.07
+      ],
+      "core_cooling_c": [
+        0.8454,
+        1.4271,
+        1.6563,
+        1.6608
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.1691,
+        42.8854,
+        41.8819,
+        41.8402
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -24.9298,
+        -38.2798,
+        -8.2922,
+        -6.9812
+      ],
+      "rc_evaporation_w_m2": [
+        187.3321,
+        191.883,
+        187.3212,
+        187.1969
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.7662,
+        17.1532,
+        17.1532,
+        17.1532
+      ]
+    },
+    {
+      "minute": 75.0,
+      "rc_skin_temperature_c": [
+        38.6695,
+        37.9072,
+        37.6067,
+        37.5975
+      ],
+      "rc_core_temperature_c": [
+        39.5776,
+        38.9569,
+        38.7123,
+        38.7068
+      ],
+      "control_skin_temperature_c": [
+        39.7603,
+        39.7603,
+        39.7603,
+        39.7603
+      ],
+      "skin_cooling_c": [
+        1.0908,
+        1.8531,
+        2.1536,
+        2.1628
+      ],
+      "core_cooling_c": [
+        0.8985,
+        1.5192,
+        1.7638,
+        1.7693
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.2727,
+        42.9742,
+        41.9596,
+        41.9127
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -25.5516,
+        -39.0213,
+        -8.9762,
+        -7.5121
+      ],
+      "rc_evaporation_w_m2": [
+        189.1086,
+        193.1963,
+        188.4099,
+        188.2649
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.6252,
+        17.125,
+        17.125,
+        17.125
+      ]
+    },
+    {
+      "minute": 80.0,
+      "rc_skin_temperature_c": [
+        38.7873,
+        37.9933,
+        37.6801,
+        37.6696
+      ],
+      "rc_core_temperature_c": [
+        39.7116,
+        39.0535,
+        38.7941,
+        38.7875
+      ],
+      "control_skin_temperature_c": [
+        39.9216,
+        39.9216,
+        39.9216,
+        39.9216
+      ],
+      "skin_cooling_c": [
+        1.1343,
+        1.9283,
+        2.2415,
+        2.252
+      ],
+      "core_cooling_c": [
+        0.9494,
+        1.6075,
+        1.8669,
+        1.8735
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.3751,
+        43.0622,
+        42.0367,
+        41.9846
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -26.1825,
+        -39.7705,
+        -9.6645,
+        -8.0473
+      ],
+      "rc_evaporation_w_m2": [
+        190.8351,
+        194.4742,
+        189.4697,
+        189.3026
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.4843,
+        17.0969,
+        17.0969,
+        17.0969
+      ]
+    },
+    {
+      "minute": 85.0,
+      "rc_skin_temperature_c": [
+        38.9015,
+        38.0772,
+        37.7517,
+        37.7397
+      ],
+      "rc_core_temperature_c": [
+        39.8414,
+        39.1473,
+        38.8736,
+        38.866
+      ],
+      "control_skin_temperature_c": [
+        40.0776,
+        40.0776,
+        40.0776,
+        40.0776
+      ],
+      "skin_cooling_c": [
+        1.1761,
+        2.0004,
+        2.3259,
+        2.3379
+      ],
+      "core_cooling_c": [
+        0.9983,
+        1.6924,
+        1.9661,
+        1.9737
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.4766,
+        43.1496,
+        42.1131,
+        42.0557
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -26.8222,
+        -40.5272,
+        -10.3571,
+        -8.5866
+      ],
+      "rc_evaporation_w_m2": [
+        192.5132,
+        195.7181,
+        190.5018,
+        190.3112
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.3433,
+        17.0687,
+        17.0687,
+        17.0687
+      ]
+    },
+    {
+      "minute": 90.0,
+      "rc_skin_temperature_c": [
+        39.0124,
+        38.159,
+        37.8216,
+        37.8081
+      ],
+      "rc_core_temperature_c": [
+        39.9671,
+        39.2386,
+        38.9511,
+        38.9423
+      ],
+      "control_skin_temperature_c": [
+        40.2285,
+        40.2285,
+        40.2285,
+        40.2285
+      ],
+      "skin_cooling_c": [
+        1.2161,
+        2.0695,
+        2.4069,
+        2.4204
+      ],
+      "core_cooling_c": [
+        1.0453,
+        1.7738,
+        2.0613,
+        2.0701
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.5772,
+        43.2364,
+        42.189,
+        42.1261
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -27.4705,
+        -41.2914,
+        -11.054,
+        -9.13
+      ],
+      "rc_evaporation_w_m2": [
+        194.1446,
+        196.9292,
+        191.5071,
+        191.2917
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.2023,
+        17.0405,
+        17.0405,
+        17.0405
+      ]
+    },
+    {
+      "minute": 95.0,
+      "rc_skin_temperature_c": [
+        39.12,
+        38.2388,
+        37.8899,
+        37.8748
+      ],
+      "rc_core_temperature_c": [
+        40.0888,
+        39.3273,
+        39.0266,
+        39.0165
+      ],
+      "control_skin_temperature_c": [
+        40.3746,
+        40.3746,
+        40.3746,
+        40.3746
+      ],
+      "skin_cooling_c": [
+        1.2546,
+        2.1358,
+        2.4847,
+        2.4998
+      ],
+      "core_cooling_c": [
+        1.0906,
+        1.8521,
+        2.1528,
+        2.1629
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.6769,
+        43.3226,
+        42.2642,
+        42.1959
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -28.1272,
+        -42.0629,
+        -11.7551,
+        -9.6774
+      ],
+      "rc_evaporation_w_m2": [
+        195.7308,
+        198.1089,
+        192.4867,
+        192.2453
+      ],
+      "rc_absorbed_solar_w_m2": [
+        85.0614,
+        17.0123,
+        17.0123,
+        17.0123
+      ]
+    },
+    {
+      "minute": 100.0,
+      "rc_skin_temperature_c": [
+        39.2245,
+        38.3167,
+        37.9566,
+        37.9399
+      ],
+      "rc_core_temperature_c": [
+        40.2069,
+        39.4138,
+        39.1003,
+        39.0887
+      ],
+      "control_skin_temperature_c": [
+        40.5161,
+        40.5161,
+        40.5161,
+        40.5161
+      ],
+      "skin_cooling_c": [
+        1.2916,
+        2.1994,
+        2.5595,
+        2.5762
+      ],
+      "core_cooling_c": [
+        1.134,
+        1.9271,
+        2.2406,
+        2.2522
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.7758,
+        43.4082,
+        42.339,
+        42.265
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -28.792,
+        -42.8415,
+        -12.4605,
+        -10.2288
+      ],
+      "rc_evaporation_w_m2": [
+        197.2734,
+        199.2583,
+        193.4415,
+        193.1728
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.9204,
+        16.9841,
+        16.9841,
+        16.9841
+      ]
+    },
+    {
+      "minute": 105.0,
+      "rc_skin_temperature_c": [
+        39.3262,
+        38.3928,
+        38.0219,
+        38.0034
+      ],
+      "rc_core_temperature_c": [
+        40.3214,
+        39.498,
+        39.1721,
+        39.1591
+      ],
+      "control_skin_temperature_c": [
+        40.6532,
+        40.6532,
+        40.6532,
+        40.6532
+      ],
+      "skin_cooling_c": [
+        1.327,
+        2.2604,
+        2.6313,
+        2.6498
+      ],
+      "core_cooling_c": [
+        1.1757,
+        1.9991,
+        2.325,
+        2.338
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.8739,
+        43.4934,
+        42.4132,
+        42.3336
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -29.4648,
+        -43.6271,
+        -13.17,
+        -10.7842
+      ],
+      "rc_evaporation_w_m2": [
+        198.774,
+        200.3786,
+        194.3724,
+        194.0752
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.7794,
+        16.9559,
+        16.9559,
+        16.9559
+      ]
+    },
+    {
+      "minute": 110.0,
+      "rc_skin_temperature_c": [
+        39.425,
+        38.4672,
+        38.0858,
+        38.0655
+      ],
+      "rc_core_temperature_c": [
+        40.4326,
+        39.5801,
+        39.2423,
+        39.2277
+      ],
+      "control_skin_temperature_c": [
+        40.786,
+        40.786,
+        40.786,
+        40.786
+      ],
+      "skin_cooling_c": [
+        1.361,
+        2.3188,
+        2.7002,
+        2.7205
+      ],
+      "core_cooling_c": [
+        1.2157,
+        2.0682,
+        2.406,
+        2.4206
+      ],
+      "rc_clothing_surface_temperature_c": [
+        45.9713,
+        43.578,
+        42.4869,
+        42.4016
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -30.1454,
+        -44.4196,
+        -13.8836,
+        -11.3434
+      ],
+      "rc_evaporation_w_m2": [
+        200.2339,
+        201.471,
+        195.2803,
+        194.9534
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.6385,
+        16.9277,
+        16.9277,
+        16.9277
+      ]
+    },
+    {
+      "minute": 115.0,
+      "rc_skin_temperature_c": [
+        39.5211,
+        38.5399,
+        38.1484,
+        38.1262
+      ],
+      "rc_core_temperature_c": [
+        40.5405,
+        39.6602,
+        39.3108,
+        39.2947
+      ],
+      "control_skin_temperature_c": [
+        40.9148,
+        40.9148,
+        40.9148,
+        40.9148
+      ],
+      "skin_cooling_c": [
+        1.3937,
+        2.3749,
+        2.7664,
+        2.7886
+      ],
+      "core_cooling_c": [
+        1.2542,
+        2.1345,
+        2.4839,
+        2.5
+      ],
+      "rc_clothing_surface_temperature_c": [
+        46.068,
+        43.6623,
+        42.5602,
+        42.4691
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -30.8336,
+        -45.2189,
+        -14.6014,
+        -11.9064
+      ],
+      "rc_evaporation_w_m2": [
+        201.6547,
+        202.5366,
+        196.166,
+        195.8083
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.4975,
+        16.8995,
+        16.8995,
+        16.8995
+      ]
+    },
+    {
+      "minute": 120.0,
+      "rc_skin_temperature_c": [
+        39.6147,
+        38.6111,
+        38.2097,
+        38.1855
+      ],
+      "rc_core_temperature_c": [
+        40.6454,
+        39.7384,
+        39.3778,
+        39.36
+      ],
+      "control_skin_temperature_c": [
+        41.0398,
+        41.0398,
+        41.0398,
+        41.0398
+      ],
+      "skin_cooling_c": [
+        1.4251,
+        2.4287,
+        2.8301,
+        2.8543
+      ],
+      "core_cooling_c": [
+        1.2911,
+        2.1981,
+        2.5587,
+        2.5765
+      ],
+      "rc_clothing_surface_temperature_c": [
+        46.1642,
+        43.7462,
+        42.6331,
+        42.5361
+      ],
+      "rc_longwave_radiation_w_m2": [
+        -31.5293,
+        -46.0248,
+        -15.3232,
+        -12.4732
+      ],
+      "rc_evaporation_w_m2": [
+        203.0378,
+        203.5763,
+        197.0304,
+        196.6407
+      ],
+      "rc_absorbed_solar_w_m2": [
+        84.3565,
+        16.8713,
+        16.8713,
+        16.8713
+      ]
+    }
+  ],
+  "request_differences": [
+    {
+      "field": "rc_material.clothing_insulation_clo",
+      "values": [
+        0.45,
+        0.4,
+        0.4,
+        0.4
+      ]
+    },
+    {
+      "field": "rc_material.infrared_emissivity",
+      "values": [
+        0.9,
+        0.95,
+        0.45,
+        0.95
+      ]
+    },
+    {
+      "field": "rc_material.infrared_emissivity_ground_facing",
+      "values": [
+        null,
+        null,
+        null,
+        0.15
+      ]
+    },
+    {
+      "field": "rc_material.infrared_emissivity_window",
+      "values": [
+        null,
+        null,
+        0.95,
+        null
+      ]
+    },
+    {
+      "field": "rc_material.name",
+      "values": [
+        "White Cotton (rho=0.70, eps=0.90)",
+        "Broadband RC (rho=0.94, eps=0.95)",
+        "Selective Window RC (rho=0.94, eps_W=0.95, eps=0.45)",
+        "Two-Zone Asymmetric RC (rho=0.94, eps=0.95, eps_ground=0.15)"
+      ]
+    },
+    {
+      "field": "rc_material.solar_reflectance",
+      "values": [
+        0.7,
+        0.94,
+        0.94,
+        0.94
+      ]
+    }
+  ],
+  "warnings": []
+}

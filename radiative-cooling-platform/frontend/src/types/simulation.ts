@@ -332,6 +332,12 @@ export type SimulationJob = {
   lease_expires_at?: string | null;
   last_heartbeat_at?: string | null;
   lease_state?: LeaseState;
+  /** Stage 23 (ADR 0023): hydrated from request_json for list and comparison UI. */
+  start_time_local?: string | null;
+  duration_minutes?: number | null;
+  control_material_name?: string | null;
+  rc_material_name?: string | null;
+  weather_source?: string;
 };
 
 export type SimulationJobDetail = SimulationJob & {

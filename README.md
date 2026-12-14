@@ -22,7 +22,8 @@ Surrogate predictions support exploration; key results and final material recomm
 
 ### Weather and materials
 
-- Browse and fetch weather data for supported cities.
+- Browse and fetch multi-source weather data (Open-Meteo ERA5 and NASA POWER) for built-in cities and custom sites.
+- Manage the weather catalog, configure optional scheduled refreshes, and compare weather datasets across sources.
 - Validate and inspect hourly weather timelines and weather quality.
 - Create, edit, compare, and version material specifications.
 - Model solar reflectance, infrared emissivity, thermal resistance, moisture resistance, and spectral properties.
@@ -43,17 +44,17 @@ Surrogate predictions support exploration; key results and final material recomm
 
 ### Optimization and robustness
 
-- Search material parameters for target thermal-comfort or heat-stress constraints.
+- Search material parameters for target thermal-comfort or heat-stress constraints, including surrogate-assisted inverse design verified by the physical engine.
 - Inspect optimization iterations, parameter participation, and exportable results.
-- Run robustness studies across weather and longwave-environment assumptions.
+- Run robustness studies across weather data sources, weather scenarios, and longwave-environment assumptions.
 - Compare sensitivity and stability of conclusions.
 
 ### Surrogate and validation workflows
 
-- Train and manage surrogate models from physical-simulation samples.
+- Train and manage single-year, multi-year, and regime-aware surrogate models from physical-simulation samples.
 - Create screening and parameter-sweep jobs.
 - Build and inspect surrogate atlases.
-- Review acceptance metrics, domain coverage, ranking quality, and interval coverage.
+- Review acceptance and aggregate acceptance metrics, leave-one-year temporal validity, domain coverage, ranking quality, and interval coverage.
 - Run Gagge and two-node benchmark comparisons against reference implementations.
 
 ### Operations and observability
@@ -107,6 +108,7 @@ Docker Compose starts PostgreSQL and Redis. The API, worker, and frontend run lo
 │   ├── english-terminology.md
 │   └── metrics.md
 ├── scripts/
+│   ├── check-non-english-text.py
 │   ├── dump_api_contract.py
 │   └── run_golden_case.py
 └── radiative-cooling-platform/
@@ -186,6 +188,8 @@ FRONTEND_ORIGIN=http://localhost:3000
 ```
 
 Do not commit local `.env` files or credentials.
+
+Optional settings in `radiative-cooling-platform/backend/app/core/config.py` also configure multi-source weather and scheduled refreshes (such as `NASA_POWER_COMMUNITY`, `WEATHER_REFRESH_ENABLED`, `WEATHER_REFRESH_CITY_IDS`, `WEATHER_REFRESH_SOURCES`, and `WEATHER_REFRESH_INTERVAL_SECONDS`).
 
 ### 7.3 Configure the frontend
 
@@ -284,6 +288,8 @@ The application redirects `/` to the new-simulation workflow.
 
 - `/materials` - material library
 - `/materials/new` - create a material
+- `/weather` - weather catalog, multi-source fetching, and custom sites
+- `/weather/compare` - cross-source weather comparison
 - `/simulations` - simulation job list
 - `/simulations/new` - create a simulation
 - `/simulations/weather` - historical weather simulation

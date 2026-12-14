@@ -2,7 +2,7 @@ import type {
   GaggeBenchmarkRequest,
   GaggeBenchmarkResponse,
 } from "@/types/benchmark";
-import type { BatchComparison } from "@/types/comparison";
+import type { BatchComparison, SimulationComparison } from "@/types/comparison";
 import type {
   GeoJsonFeatureCollection,
   GlobalBatch,
@@ -18,6 +18,9 @@ import type {
   MaterialCreate,
   MaterialListResponse,
   SpectrumBandSummary,
+  SolarSpectrumBandSummary,
+  SolarSpectrumType,
+  SpectralOpticalDerivation,
   MaterialVersionListResponse,
   MaterialUpdate,
   MaterialVersion,
@@ -790,6 +793,25 @@ export async function getSpectrumBandSummary(
   return response.json() as Promise<SpectrumBandSummary>;
 }
 
+export const getSolarSpectrumSummary = (
+  versionId: string,
+  spectrumType: SolarSpectrumType,
+) =>
+  getJson<SolarSpectrumBandSummary>(
+    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra/${spectrumType}/solar-summary`,
+    "Unable to summarise solar spectrum",
+  );
+
+export const getVersionSpectralDerivation = (
+  versionId: string,
+  temperatureK?: number,
+) =>
+  getJson<SpectralOpticalDerivation>(
+    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectral-derivation` +
+      (temperatureK != null ? `?temperature_k=${temperatureK}` : ""),
+    "Unable to derive optical parameters from spectra",
+  );
+
 export const listSurrogateDatasets = () =>
   getJson<Paged<SurrogateDataset>>(
     "/api/v1/surrogate/datasets?limit=50",
@@ -906,6 +928,55 @@ export function getComparisonExportUrl(
   baseline?: string | null,
 ): string {
   return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
+}
+
+function simulationComparisonQuery(
+  ids: string[],
+  options?: {
+    baseline?: string | null;
+    skinThresholdC?: number;
+    coreThresholdC?: number;
+    kind?: "timeseries" | "summary" | "json";
+  },
+): string {
+  const parameters = new URLSearchParams({ ids: ids.join(",") });
+  if (options?.baseline) parameters.set("baseline", options.baseline);
+  if (options?.skinThresholdC != null) {
+    parameters.set("skin_threshold_c", String(options.skinThresholdC));
+  }
+  if (options?.coreThresholdC != null) {
+    parameters.set("core_threshold_c", String(options.coreThresholdC));
+  }
+  if (options?.kind) parameters.set("kind", options.kind);
+  return parameters.toString();
+}
+
+export const compareSimulations = (
+  ids: string[],
+  options?: {
+    baseline?: string | null;
+    skinThresholdC?: number;
+    coreThresholdC?: number;
+  },
+) =>
+  getJson<SimulationComparison>(
+    `/api/v1/comparisons/simulations?${simulationComparisonQuery(ids, options)}`,
+    "Simulation comparison failed",
+  );
+
+export function getSimulationComparisonExportUrl(
+  ids: string[],
+  kind: "timeseries" | "summary" | "json",
+  options?: {
+    baseline?: string | null;
+    skinThresholdC?: number;
+    coreThresholdC?: number;
+  },
+): string {
+  return `${API_BASE_URL}/api/v1/comparisons/simulations/export?${simulationComparisonQuery(ids, {
+    ...options,
+    kind,
+  })}`;
 }
 
 export function getOptimizationExportUrl(id: string): string {

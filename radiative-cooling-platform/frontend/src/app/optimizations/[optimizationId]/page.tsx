@@ -127,13 +127,21 @@ export default function OptimizationDetailPage() {
                 {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
               </p>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3">
               <LeaseBadge
                 leaseState={job.lease_state}
                 leaseOwner={job.lease_owner}
                 lastHeartbeatAt={job.last_heartbeat_at}
                 leaseExpiresAt={job.lease_expires_at}
               />
+              {result && (
+                <Link
+                  href={`/simulations/weather?optimization=${job.id}`}
+                  className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+                >
+                  Simulate best candidate
+                </Link>
+              )}
               {terminal && !job.robustness_study_id && (
                 <Link
                   href={`/robustness/new?from=${job.id}`}

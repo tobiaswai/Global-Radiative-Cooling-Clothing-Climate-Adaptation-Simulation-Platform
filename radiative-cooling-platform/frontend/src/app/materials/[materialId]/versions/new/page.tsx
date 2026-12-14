@@ -8,6 +8,7 @@ import { MaterialVersionFields } from "@/components/materials/material-version-f
 import { ProvenanceEditor } from "@/components/materials/provenance-editor";
 import { createMaterialVersion, getMaterial } from "@/lib/api-client";
 import type { Material, MaterialVersion, MaterialVersionInput } from "@/types/material";
+import type { ParameterSource } from "@/types/simulation";
 
 /** Pre-fill from an existing version. Deprecated fields are not copied. */
 function versionToInput(version: MaterialVersion): MaterialVersionInput {
@@ -32,6 +33,65 @@ function versionToInput(version: MaterialVersion): MaterialVersionInput {
   };
 }
 
+function applySpectralQueryOverrides(
+  base: MaterialVersionInput,
+  query: URLSearchParams,
+): MaterialVersionInput {
+  const fromVer = query.get("from_version") ?? "previous";
+  const tempK = query.get("t") ?? "305";
+  let next = { ...base };
+  const sources: Record<string, ParameterSource> = { ...(next.parameter_sources ?? {}) };
+  const notes: string[] = [];
+
+  const solarRefl = Number(query.get("solar_reflectance"));
+  if (query.has("solar_reflectance") && Number.isFinite(solarRefl)) {
+    const ref = `ASTM G173-03 AM1.5 Global Tilt weighted average of v${fromVer} solar_reflectance (0.28-2.50 um)`;
+    next = { ...next, solar_reflectance: solarRefl };
+    sources.solar_reflectance = { source_type: "derived", reference: ref };
+    notes.push(`solar_reflectance derived via ASTM G173-03 AM1.5G (v${fromVer})`);
+  }
+
+  const solarTrans = Number(query.get("solar_transmittance"));
+  if (query.has("solar_transmittance") && Number.isFinite(solarTrans)) {
+    const ref = `ASTM G173-03 AM1.5 Global Tilt weighted average of v${fromVer} solar_transmittance (0.28-2.50 um)`;
+    next = { ...next, solar_transmittance: solarTrans };
+    sources.solar_transmittance = { source_type: "derived", reference: ref };
+    notes.push(`solar_transmittance derived via ASTM G173-03 AM1.5G (v${fromVer})`);
+  }
+
+  const irWindow = Number(query.get("ir_window"));
+  const irBroadband = Number(query.get("ir_broadband"));
+  if (query.has("ir_window") && Number.isFinite(irWindow) && Number.isFinite(irBroadband)) {
+    const ref = `Planck-weighted band average of the mir_emissivity spectrum of v${fromVer} at ${tempK} K`;
+    next = {
+      ...next,
+      infrared_emissivity_window: irWindow,
+      infrared_emissivity: irBroadband,
+    };
+    sources.infrared_emissivity_window = { source_type: "derived", reference: ref };
+    sources.infrared_emissivity = { source_type: "derived", reference: ref };
+    notes.push(`IR emissivities derived via ${tempK} K Planck weighting (v${fromVer})`);
+  }
+
+  const irTrans = Number(query.get("ir_transmittance"));
+  if (query.has("ir_transmittance") && Number.isFinite(irTrans)) {
+    const ref = `Planck-weighted 8-13 um average of v${fromVer} mir_transmittance at ${tempK} K`;
+    next = { ...next, infrared_transmittance: irTrans };
+    sources.infrared_transmittance = { source_type: "derived", reference: ref };
+    notes.push(`infrared_transmittance derived via ${tempK} K Planck weighting (v${fromVer})`);
+  }
+
+  if (notes.length > 0) {
+    next = {
+      ...next,
+      source_type: "derived",
+      notes: notes.join("; ") + ".",
+      parameter_sources: sources,
+    };
+  }
+  return next;
+}
+
 export default function NewMaterialVersionPage() {
   const { materialId } = useParams<{ materialId: string }>();
   return <NewVersionContent key={materialId} materialId={materialId} />;
@@ -54,27 +114,8 @@ function NewVersionContent({ materialId }: { materialId: string }) {
         const latest = response.versions.at(-1);
         setMaterial(response);
         if (latest) {
-          let next = versionToInput(latest);
           const query = new URLSearchParams(window.location.search);
-          const irWindow = Number(query.get("ir_window"));
-          const irBroadband = Number(query.get("ir_broadband"));
-          if (query.has("ir_window") && Number.isFinite(irWindow) && Number.isFinite(irBroadband)) {
-            const reference =
-              `Planck-weighted band average of the mir_emissivity spectrum of v${query.get("from_version")} ` +
-              `at ${query.get("t")} K`;
-            next = {
-              ...next,
-              infrared_emissivity_window: irWindow,
-              infrared_emissivity: irBroadband,
-              notes: `Band emissivities derived from the uploaded spectrum (${reference}).`,
-              parameter_sources: {
-                ...(next.parameter_sources ?? {}),
-                infrared_emissivity_window: { source_type: "derived", reference },
-                infrared_emissivity: { source_type: "derived", reference },
-              },
-            };
-          }
-          setDraft(next);
+          setDraft(applySpectralQueryOverrides(versionToInput(latest), query));
         }
       })
       .catch((caught: unknown) => {
@@ -117,7 +158,7 @@ function NewVersionContent({ materialId }: { materialId: string }) {
   }
 
   if (!material || !draft) {
-    return <main className="min-h-screen bg-slate-950 p-10 text-white">Loading material…</main>;
+    return <main className="min-h-screen bg-slate-950 p-10 text-white">Loading material...</main>;
   }
 
   const base = material.versions.at(-1);
@@ -209,7 +250,7 @@ function NewVersionContent({ materialId }: { materialId: string }) {
             disabled={submitting}
             className="rounded-lg bg-cyan-400 px-7 py-3 font-semibold text-slate-950 disabled:opacity-50"
           >
-            {submitting ? "Creating version…" : "Create Version"}
+            {submitting ? "Creating version..." : "Create Version"}
           </button>
         </form>
       </div>
