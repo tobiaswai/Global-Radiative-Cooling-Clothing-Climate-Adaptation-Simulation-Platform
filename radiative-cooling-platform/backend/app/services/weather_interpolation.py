@@ -41,6 +41,8 @@ class WeatherInterpolator:
     # Stage 11 (instantaneous variables, linear interpolation)
     cloud_values: np.ndarray | None = None
     soil_values: np.ndarray | None = None
+    # Stage 25 (ADR 0025): site elevation in metres (used only when account_for_elevation_pressure=True).
+    elevation_m: float | None = None
 
     def __post_init__(self) -> None:
         arrays = [self.relative_seconds, self.temperatures, self.humidities, self.wind_speeds, self.ghi_values]
@@ -127,6 +129,7 @@ class WeatherInterpolator:
             dhi_values=np.asarray([p.diffuse_radiation_w_m2 for p in weather.points], dtype=float),
             cloud_values=cls._optional_array(weather, CLOUD_COVER, CLOUD_COVER in required),
             soil_values=cls._optional_array(weather, SOIL_TEMPERATURE, SOIL_TEMPERATURE in required),
+            elevation_m=float(weather.city.elevation_m),
         )
 
         if check_requested_window:
@@ -181,4 +184,5 @@ class WeatherInterpolator:
             cloud_cover_percent=self._interpolate_optional(self.cloud_values, elapsed_seconds),
             soil_temperature_c=self._interpolate_optional(self.soil_values, elapsed_seconds),
             assumptions=self.assumptions,
+            elevation_m=self.elevation_m,
         )

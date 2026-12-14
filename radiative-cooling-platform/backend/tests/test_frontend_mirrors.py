@@ -222,3 +222,29 @@ def test_stage24_optional_timeseries_keys_and_channels_are_mirrored():
         "rc_cumulative_skin_excess_degree_hours",
     ):
         assert f'"{channel}"' in comp_text, f"{channel} missing in simulation-comparison.ts"
+
+
+@pytest.mark.unit
+def test_stage25_regressor_types_and_canonical_cities_are_mirrored():
+    """Stage 25 (ADR 0025): regressor types and four canonical climate cities."""
+    from app.core.cities import CITIES
+    from app.schemas.surrogate import DEFAULT_REGRESSOR_TYPE, REGRESSOR_TYPES
+    from app.services.environment_model import barometric_pressure_pa
+
+    train_text = _read("surrogate-training.ts")
+    block = re.search(r"REGRESSOR_TYPES[^=]*=\s*\[(.*?)\]", train_text, flags=re.S)
+    assert block, "REGRESSOR_TYPES not found"
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', block.group(1))) == REGRESSOR_TYPES
+    default = re.search(r'DEFAULT_REGRESSOR_TYPE[^=]*=\s*"([a-z0-9_]+)"', train_text)
+    assert default and default.group(1) == DEFAULT_REGRESSOR_TYPE
+
+    cases_text = _read("canonical-cases.ts")
+    cities_block = re.search(r"FOUR_TYPICAL_CLIMATE_CITIES\s*=\s*\[(.*?)\]", cases_text, flags=re.S)
+    assert cities_block, "FOUR_TYPICAL_CLIMATE_CITIES not found"
+    mirrored_cities = re.findall(r'"([a-z0-9\-]+)"', cities_block.group(1))
+    assert mirrored_cities == ["guangzhou", "singapore", "dubai", "lhasa"]
+    for cid in mirrored_cities:
+        assert cid in CITIES
+
+    lhasa_p = round(barometric_pressure_pa(CITIES["lhasa"].elevation_m), 2)
+    assert str(lhasa_p) in cases_text

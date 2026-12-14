@@ -2,8 +2,9 @@ import type { EnvironmentAssumptions } from "@/types/simulation";
 
 /**
  * Mirrors the backend defaults (ADR 0009): open-ground physical environment.
- * Deliberately without `weather_source`: the backend omits the default source from its
- * schema dump and a backend test compares these keys with it.
+ * Deliberately without `weather_source` or `account_for_elevation_pressure`: the
+ * backend omits both default values from its schema dump and `test_frontend_mirrors.py`
+ * compares these keys with it.
  */
 export const DEFAULT_ENVIRONMENT_ASSUMPTIONS: EnvironmentAssumptions = {
   mean_radiant_temperature_method: "ground_energy_balance",
@@ -44,6 +45,22 @@ export function presetAssumptions(name: EnvironmentPresetName): EnvironmentAssum
 }
 
 /**
+ * Toggle Stage 25 ISA elevation barometric pressure correction while omitting
+ * the key when disabled so default payloads remain byte-identical.
+ */
+export function withElevationPressure(
+  current: EnvironmentAssumptions,
+  enabled: boolean,
+): EnvironmentAssumptions {
+  if (enabled) {
+    return { ...current, account_for_elevation_pressure: true };
+  }
+  const rest = { ...current };
+  delete rest.account_for_elevation_pressure;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -57,6 +74,7 @@ export function applyPreset(
 
 /** Only preset keys are compared, so `weather_source` never makes a preset "custom". */
 export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetName | "custom" {
+  if (value.account_for_elevation_pressure) return "custom";
   for (const name of Object.keys(ENVIRONMENT_PRESETS) as EnvironmentPresetName[]) {
     const preset = presetAssumptions(name);
     const keys = Object.keys(preset) as (keyof EnvironmentAssumptions)[];

@@ -14,10 +14,15 @@ import {
   RegimeBreakdown,
   targetLabel,
 } from "@/components/surrogate/validation-tables";
-import { getSurrogateModel, getSurrogateReportUrl } from "@/lib/api-client";
+import {
+  getSurrogateModel,
+  getSurrogateModelExportUrl,
+  getSurrogateReportUrl,
+} from "@/lib/api-client";
 import { describeAggregateRule } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import { MODEL_USES } from "@/lib/screening";
+import { DEFAULT_REGRESSOR_TYPE, REGRESSOR_LABELS } from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { ModelUse, SurrogateModelDetail } from "@/types/surrogate";
 
@@ -70,6 +75,11 @@ export default function SurrogateModelPage() {
   const focus = target ?? report?.targets[0] ?? null;
   const checks = (report?.acceptance ?? []).filter((item) => use === "all" || item.use === use);
   const rule = describeAggregateRule(detail.training);
+  const regressorKey =
+    detail.regressor_type ??
+    detail.training.regressor_type ??
+    report?.regressor_type ??
+    DEFAULT_REGRESSOR_TYPE;
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -91,14 +101,32 @@ export default function SurrogateModelPage() {
               </p>
             </div>
             {detail.status === "completed" && (
-              <a href={getSurrogateReportUrl(detail.id)} className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300">
-                report.md
-              </a>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <a
+                  href={getSurrogateReportUrl(detail.id)}
+                  className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300 hover:bg-cyan-950"
+                >
+                  report.md
+                </a>
+                <a
+                  href={getSurrogateModelExportUrl(detail.id, "csv")}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export CSV
+                </a>
+                <a
+                  href={getSurrogateModelExportUrl(detail.id, "json")}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export JSON
+                </a>
+              </div>
             )}
           </div>
           {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
           {detail.error_message && <p className="mt-3 text-sm text-red-300">{detail.error_message}</p>}
           <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <Item label="Regressor family" value={REGRESSOR_LABELS[regressorKey] ?? regressorKey} />
             <Item label="Feature set" value={detail.training.feature_set ?? report?.feature_set ?? "—"} />
             <Item label="Target mode" value={detail.target_mode} />
             <Item label="Rows" value={report ? report.row_count.toLocaleString() : "—"} />

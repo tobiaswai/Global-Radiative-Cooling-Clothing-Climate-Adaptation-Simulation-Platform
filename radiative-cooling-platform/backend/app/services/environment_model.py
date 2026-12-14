@@ -1,4 +1,4 @@
-"""Derive model boundary conditions from ERA5 variables (Stage 2, 11)."""
+"""Derive model boundary conditions from ERA5 / reanalysis variables (Stage 2, 11, 25)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,23 @@ from app.services.weather_quality import WeatherMissingVariableError
 SWINBANK_COEFFICIENT = get_parameter_value("swinbank_coefficient")
 KELVIN_OFFSET = 273.15
 
+SEA_LEVEL_PRESSURE_PA = 101325.0
+ISA_LAPSE_FACTOR_PER_M = 2.25577e-5
+ISA_PRESSURE_EXPONENT = 5.25588
+
 CLOUD_COVER = "cloud_cover"
 SOIL_TEMPERATURE = "soil_temperature_0_to_7cm"
+
+
+def barometric_pressure_pa(elevation_m: float) -> float:
+    """International Standard Atmosphere (ISA) barometric pressure P(z) in Pa.
+
+    Clamped to [-500 m, 9000 m] so synthetic or Dead-Sea-like sites remain inside
+    the troposphere validity range and within EnvironmentInput bounds [30000, 110000] Pa.
+    """
+    z = min(9000.0, max(-500.0, float(elevation_m)))
+    pressure = SEA_LEVEL_PRESSURE_PA * ((1.0 - ISA_LAPSE_FACTOR_PER_M * z) ** ISA_PRESSURE_EXPONENT)
+    return min(110000.0, max(30000.0, pressure))
 
 
 def required_weather_variables(assumptions: EnvironmentAssumptions) -> tuple[str, ...]:
@@ -87,6 +102,7 @@ def derive_environment(
     diffuse_horizontal_irradiance_w_m2: float | None = None,
     cloud_cover_percent: float | None = None,
     soil_temperature_c: float | None = None,
+    elevation_m: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
     ghi = max(0.0, float(ghi_w_m2))
@@ -120,6 +136,10 @@ def derive_environment(
     if (dni is None) != (dhi is None):
         raise ValueError("DNI and DHI must be supplied together")
 
+    pressure_pa: float | None = None
+    if assumptions.account_for_elevation_pressure and elevation_m is not None:
+        pressure_pa = round(barometric_pressure_pa(elevation_m), 2)
+
     return EnvironmentInput(
         air_temperature_c=air,
         mean_radiant_temperature_c=mean_radiant,
@@ -131,5 +151,6 @@ def derive_environment(
         direct_normal_irradiance_w_m2=dni,
         diffuse_horizontal_irradiance_w_m2=dhi,
         ground_albedo=assumptions.ground_albedo,
-        zone_view_separation=zone_view_separation,   # was missing
+        zone_view_separation=zone_view_separation,
+        atmospheric_pressure_pa=pressure_pa,
     )

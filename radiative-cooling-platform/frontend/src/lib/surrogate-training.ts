@@ -1,6 +1,7 @@
 import type {
   AggregateRuleFields,
   FeatureSet,
+  RegressorType,
   SurrogateDataset,
   SurrogateDatasetChunk,
   SurrogateTrainingCreate,
@@ -10,6 +11,21 @@ import type {
 export const ANCHORED_TARGET_MODE: TargetMode = "anchored_residual";
 export const REGIME_FEATURE_SET: FeatureSet = "regime_informed";
 export const ANCHOR_FORMAT_STATE = 2;
+
+export const REGRESSOR_TYPES: readonly RegressorType[] = [
+  "gradient_boosting",
+  "mlp_ensemble",
+] as const;
+export const DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting";
+
+export const REGRESSOR_LABELS: Record<RegressorType, string> = {
+  gradient_boosting: "Gradient Boosting + Quantile / Conformal",
+  mlp_ensemble: "Small Neural Network (MLP) Ensemble + Spread / Conformal",
+};
+
+export const DATASET_MATERIAL_COUNTS = [
+  16, 32, 64, 128, 256, 512, 1024, 2048, 4096,
+] as const;
 
 export type AggregateOptions = Required<AggregateRuleFields>;
 
@@ -66,14 +82,17 @@ export function trainingRequest(
   featureSet: FeatureSet,
   targetMode: TargetMode,
   aggregate: AggregateOptions,
+  regressorType: RegressorType = DEFAULT_REGRESSOR_TYPE,
 ): SurrogateTrainingCreate {
   const resolved = normalizeFeatureSet(featureSet, targetMode);
   const suffix = targetMode === ANCHORED_TARGET_MODE ? "anchored" : "absolute";
+  const familySuffix = regressorType === "mlp_ensemble" ? " mlp-ensemble" : "";
   return {
-    name: `${dataset.name} ${suffix} ${resolved}`,
+    name: `${dataset.name} ${suffix} ${resolved}${familySuffix}`,
     dataset_id: dataset.id,
     feature_set: resolved,
     target_mode: targetMode,
+    regressor_type: regressorType,
     ...aggregate,
   };
 }

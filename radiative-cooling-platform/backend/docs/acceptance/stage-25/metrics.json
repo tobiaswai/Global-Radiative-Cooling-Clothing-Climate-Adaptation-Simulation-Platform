@@ -1,0 +1,38 @@
+{
+  "all_passed": true,
+  "AC0": {
+    "passed": true,
+    "audited_rows": 59,
+    "datasets": 23,
+    "models": 24,
+    "atlases": 12,
+    "mismatches": []
+  },
+  "AC1": {
+    "passed": true,
+    "rows": 128,
+    "gbdt_kfold_skin_mae_c": 0.03063,
+    "gbdt_kfold_skin_coverage": 1.0,
+    "mlp_kfold_skin_mae_c": 0.031422,
+    "mlp_kfold_skin_r2": 0.988476,
+    "mlp_kfold_skin_coverage": 0.960938,
+    "csv_export_rows": 10
+  },
+  "AC2": {
+    "passed": true,
+    "lhasa_elevation_m": 3650.0,
+    "isa_pressure_pa": 64504.14,
+    "sea_level_final_skin_c": 34.4361,
+    "hypobaric_final_skin_c": 34.4062,
+    "sea_level_emax_w_m2": 350.4334,
+    "hypobaric_emax_w_m2": 500.6952,
+    "hypobaric_energy_residual_percent": 0.001105
+  },
+  "AC3": {
+    "passed": true,
+    "dataset_estimate_chunks": 24,
+    "dataset_estimate_simulations": 18576,
+    "lhasa_closed_loop_skin_cooling_c": 1.7963,
+    "closed_loop_latency_ms": 33.43
+  }
+}

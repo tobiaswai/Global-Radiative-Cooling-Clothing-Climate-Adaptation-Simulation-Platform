@@ -52,6 +52,11 @@ export type EnvironmentAssumptions = {
    * "open_meteo_era5"; treat a missing value as the default.
    */
   weather_source?: WeatherSourceId;
+  /**
+   * Stage 25 (ADR 0025). Optional ISA elevation barometric pressure correction.
+   * Omitted when false so default context hashes stay byte-identical.
+   */
+  account_for_elevation_pressure?: boolean;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -83,6 +88,8 @@ export type EnvironmentInput = {
   diffuse_horizontal_irradiance_w_m2: number | null;
   ground_albedo: number;
   zone_view_separation?: number;
+  /** Stage 25 (ADR 0025): optional barometric pressure in Pa (null/absent = 101325 Pa). */
+  atmospheric_pressure_pa?: number | null;
 };
 
 export type PersonInput = {

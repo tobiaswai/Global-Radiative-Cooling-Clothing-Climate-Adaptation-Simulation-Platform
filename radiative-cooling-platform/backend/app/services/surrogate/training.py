@@ -1,22 +1,27 @@
 """Training and validation of surrogate models.
 
 Stage 13 (ADR 0011), Stage 14 calibration fix, Stage 15 anchored residuals (ADR 0014),
-Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016).
+Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016),
+Stage 25 selectable MLP neural network ensemble with spread + conformal uncertainty (ADR 0025).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import warnings
 from collections.abc import Sequence
+from dataclasses import dataclass
 from time import perf_counter
 
 import numpy as np
 import pandas as pd
 import sklearn
-from scipy.stats import spearmanr
+from scipy.stats import norm, spearmanr
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroupOut
+from sklearn.neural_network import MLPRegressor
+from sklearn.preprocessing import StandardScaler
 
 from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
@@ -31,10 +36,10 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
+from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.anchors import (
     ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, REGIME_FEATURE_SET, anchor_column,
 )
-from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
 from app.services.surrogate.features import (
@@ -54,6 +59,7 @@ TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
 MIN_CALIBRATION_GROUPS = 3
 MIN_RANKING_MATERIALS = 8
+LBFGS_MAX_ROWS = 5_000
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
@@ -136,7 +142,7 @@ def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None,
     missing_columns = sorted(set(anchor_columns) - set(available))
     if missing_columns:
         raise ValueError(
-            f"dataset anchor chunks lack state features; POST /datasets/{{id}}/backfill-anchors"
+            "dataset anchor chunks lack state features; POST /datasets/{id}/backfill-anchors"
             "?include_state=true first"
         )
     merged = frame.merge(anchors[keys + anchor_columns], on=keys, how="left", validate="many_to_one")
@@ -167,6 +173,42 @@ class TargetEstimator:
         return point, lower, upper
 
 
+@dataclass
+class MlpEnsembleEstimator:
+    """Small neural network bootstrap ensemble with Gaussian spread + conformal margin (ADR 0025)."""
+
+    feature_scaler: StandardScaler
+    target_scaler: StandardScaler
+    members: list[MLPRegressor]
+    lower_z: float
+    upper_z: float
+    margin: float = 0.0
+
+    def raw_bounds(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        scaled_x = self.feature_scaler.transform(features)
+        member_predictions = np.vstack([
+            self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+            for member in self.members
+        ])
+        point = np.mean(member_predictions, axis=0)
+        if len(self.members) > 1:
+            spread = np.std(member_predictions, axis=0, ddof=1)
+        else:
+            spread = np.zeros_like(point)
+        raw_lower = point + self.lower_z * spread
+        raw_upper = point + self.upper_z * spread
+        return point, raw_lower, raw_upper
+
+    def predict(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        point, raw_lower, raw_upper = self.raw_bounds(features)
+        lower = np.minimum(raw_lower - self.margin, point)
+        upper = np.maximum(raw_upper + self.margin, point)
+        return point, lower, upper
+
+
+SurrogateTargetEstimator = TargetEstimator | MlpEnsembleEstimator
+
+
 def _regressor(training: SurrogateTrainingCreate, quantile: float | None = None) -> HistGradientBoostingRegressor:
     params: dict = dict(
         max_iter=training.max_iter, learning_rate=training.learning_rate,
@@ -179,8 +221,58 @@ def _regressor(training: SurrogateTrainingCreate, quantile: float | None = None)
     return HistGradientBoostingRegressor(**params)
 
 
+def _fit_mlp_ensemble_core(
+    features: np.ndarray,
+    target: np.ndarray,
+    training: SurrogateTrainingCreate,
+) -> MlpEnsembleEstimator:
+    feature_scaler = StandardScaler().fit(features)
+    target_scaler = StandardScaler().fit(target.reshape(-1, 1))
+    scaled_x = feature_scaler.transform(features)
+    scaled_y = target_scaler.transform(target.reshape(-1, 1)).ravel()
+
+    n_rows = len(features)
+    solver = "lbfgs" if n_rows <= LBFGS_MAX_ROWS else "adam"
+    alpha = max(float(training.l2_regularization), 1e-2)
+    hidden = tuple(int(w) for w in training.mlp_hidden_layers)
+    max_iter = min(int(training.max_iter), 400)
+    lr_init = min(float(training.learning_rate), 0.01)
+
+    rng = np.random.default_rng(training.random_seed)
+    subsample_size = max(4, int(round(0.8 * n_rows)))
+    members: list[MLPRegressor] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        for idx in range(training.mlp_ensemble_size):
+            if idx == 0 or n_rows < 6:
+                sample_idx = np.arange(n_rows)
+            else:
+                sample_idx = rng.choice(n_rows, size=subsample_size, replace=True)
+            member_seed = int((training.random_seed * 1009 + idx * 997) % (2**31 - 1))
+            mlp = MLPRegressor(
+                hidden_layer_sizes=hidden,
+                activation="relu",
+                solver=solver,
+                alpha=alpha,
+                learning_rate_init=lr_init,
+                max_iter=max_iter,
+                random_state=member_seed,
+            )
+            mlp.fit(scaled_x[sample_idx], scaled_y[sample_idx])
+            members.append(mlp)
+
+    return MlpEnsembleEstimator(
+        feature_scaler=feature_scaler,
+        target_scaler=target_scaler,
+        members=members,
+        lower_z=float(norm.ppf(training.lower_quantile)),
+        upper_z=float(norm.ppf(training.upper_quantile)),
+        margin=0.0,
+    )
+
+
 def conformal_margin(y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha: float) -> float:
-    """Split-conformal quantile regression (Romano et al., 2019)."""
+    """Split-conformal quantile/ensemble regression (Romano et al., 2019)."""
     scores = np.maximum(lower - y, y - upper)
     n = len(scores)
     level = min(1.0, np.ceil((n + 1) * (1.0 - alpha)) / n)
@@ -221,8 +313,49 @@ def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
     return _groups(frame, "grouped_kfold")
 
 
-def fit_target(features: np.ndarray, target: np.ndarray, training: SurrogateTrainingCreate,
-               groups: np.ndarray | None = None) -> TargetEstimator:
+def fit_target(
+    features: np.ndarray,
+    target: np.ndarray,
+    training: SurrogateTrainingCreate,
+    groups: np.ndarray | None = None,
+) -> SurrogateTargetEstimator:
+    if training.regressor_type == "mlp_ensemble":
+        margin = 0.0
+        n_groups = 0 if groups is None else len(np.unique(groups))
+        if groups is not None and n_groups >= MIN_CALIBRATION_GROUPS:
+            if n_groups <= 5:
+                oof_lower = np.empty(len(target), dtype=float)
+                oof_upper = np.empty(len(target), dtype=float)
+                for fit_index, cal_index in GroupKFold(n_splits=n_groups).split(features, groups=groups):
+                    cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                    _, raw_l, raw_u = cal_ensemble.raw_bounds(features[cal_index])
+                    oof_lower[cal_index] = raw_l
+                    oof_upper[cal_index] = raw_u
+                margin = conformal_margin(
+                    target,
+                    oof_lower,
+                    oof_upper,
+                    alpha=1.0 - training.nominal_coverage,
+                )
+            else:
+                splitter = GroupShuffleSplit(
+                    n_splits=1,
+                    test_size=CALIBRATION_FRACTION,
+                    random_state=training.random_seed,
+                )
+                fit_index, calibration_index = next(splitter.split(features, groups=groups))
+                cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                _, raw_lower, raw_upper = cal_ensemble.raw_bounds(features[calibration_index])
+                margin = conformal_margin(
+                    target[calibration_index],
+                    raw_lower,
+                    raw_upper,
+                    alpha=1.0 - training.nominal_coverage,
+                )
+        final_ensemble = _fit_mlp_ensemble_core(features, target, training)
+        final_ensemble.margin = margin
+        return final_ensemble
+
     margin = 0.0
     if groups is not None and len(np.unique(groups)) >= MIN_CALIBRATION_GROUPS:
         splitter = GroupShuffleSplit(n_splits=1, test_size=CALIBRATION_FRACTION,
@@ -466,7 +599,7 @@ def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
 @dataclass
 class TrainingOutcome:
     report: ValidationReport
-    estimators: dict[str, TargetEstimator]
+    estimators: dict[str, SurrogateTargetEstimator]
     feature_columns: list[str]
     feature_ranges: dict[str, tuple[float, float]]
     target_mode: str = "absolute"
@@ -536,6 +669,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         feature_set=training.feature_set,
         conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
         target_mode=training.target_mode,
+        regressor_type=training.regressor_type,
         accepted_uses=uses,
         acceptance_basis=training.acceptance_basis,
         context_domain_columns=[] if context_domain is None else context_domain.columns,
@@ -548,7 +682,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                            training.target_mode, context_domain)
 
 
-def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
+def evaluate_estimators(estimators: dict[str, SurrogateTargetEstimator], columns: list[str],
                         frame: pd.DataFrame, target_mode: str = "absolute") -> list[TargetMetrics]:
     features = frame[columns].to_numpy(dtype=float)
     results = []
@@ -570,6 +704,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
         "feature_set": training.feature_set,
+        "regressor_type": training.regressor_type,
         "anchor_state": training.feature_set == REGIME_FEATURE_SET,
         "target_mode": outcome.target_mode,
         "targets": list(outcome.estimators),

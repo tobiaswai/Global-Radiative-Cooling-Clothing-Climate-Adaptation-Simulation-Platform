@@ -175,11 +175,26 @@ class EnvironmentAssumptions(BaseModel):
         json_schema_extra={"source_type": "assumed", "reference": "ADR 0022"},
     )
 
+    # Stage 25 (ADR 0025). Optional hypobaric / high-altitude barometric correction
+    # derived from city elevation via the ISA troposphere formula. Omitted when False
+    # so default context hashes and parameter fingerprints remain byte-identical.
+    account_for_elevation_pressure: bool = Field(
+        default=False,
+        description=(
+            "Derive barometric pressure P(z) from site elevation and scale convective "
+            "and evaporative heat transfer for high-altitude cities (Nishi & Gagge 1977)"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "Nishi & Gagge 1977; ADR 0025"},
+    )
+
     @model_serializer(mode="wrap")
-    def _omit_default_weather_source(self, handler):
+    def _omit_default_optional_assumptions(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("weather_source") == DEFAULT_WEATHER_SOURCE:
-            data.pop("weather_source", None)
+        if isinstance(data, dict):
+            if data.get("weather_source") == DEFAULT_WEATHER_SOURCE:
+                data.pop("weather_source", None)
+            if data.get("account_for_elevation_pressure") is False:
+                data.pop("account_for_elevation_pressure", None)
         return data
 
     def describe(self) -> list[str]:
@@ -254,6 +269,12 @@ class EnvironmentAssumptions(BaseModel):
             notes.append(
                 "Open-Meteo Forecast provides 0 cm surface soil temperature (soil_temperature_0cm) "
                 "in place of ERA5 0-7 cm soil temperature, recorded in source substitutions (ADR 0024)."
+            )
+        if self.account_for_elevation_pressure:
+            notes.append(
+                "Elevation barometric pressure correction enabled: P(z) from the ISA troposphere "
+                "formula scales convective heat transfer by (P/P0)^0.55 and evaporative mass "
+                "transfer via LR(P) = LR0 * (P0/P) (Nishi & Gagge 1977, ADR 0025)."
             )
         return notes
 

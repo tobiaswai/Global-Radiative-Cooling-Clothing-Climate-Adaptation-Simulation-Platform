@@ -33,9 +33,17 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
     years = ", ".join(str(y) for y in report.training_years) or "—"
     temporal = ("leave-one-year evaluated (part of acceptance)" if report.temporal_validation
                 else "not evaluated (single year: every other year is an unvalidated extrapolation, ADR 0019)")
+    regressor_note = f"`{report.regressor_type}`"
+    if training.regressor_type == "mlp_ensemble":
+        layers = "x".join(str(w) for w in training.mlp_hidden_layers)
+        regressor_note = (
+            f"`mlp_ensemble` ({training.mlp_ensemble_size} x MLP [{layers}], "
+            "Gaussian spread + split-conformal calibration)"
+        )
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
+        f"- Regressor family: {regressor_note}",
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
         f"- Weather years: {years}; temporal validation: {temporal}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "

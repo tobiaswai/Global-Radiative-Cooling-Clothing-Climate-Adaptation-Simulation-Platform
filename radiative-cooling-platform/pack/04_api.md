@@ -3115,6 +3115,10 @@ from app.services.surrogate.jobs import (
     dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
     model_to_response, screening_to_detail, screening_to_response,
 )
+from app.services.surrogate.model_export import (
+    export_model_validation_csv,
+    export_model_validation_json,
+)
 from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArtifactOutdatedError
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
@@ -3324,6 +3328,33 @@ def get_model_report(model_id: str, session: Session = Depends(get_db)):
         name=model.name, model_id=model.id, dataset_id=model.dataset_id,
         report=ValidationReport.model_validate(model.report_json),
         training=SurrogateTrainingCreate.model_validate(model.training_spec_json),
+    )
+
+
+@router.get("/models/{model_id}/export")
+def export_model_validation(
+    model_id: str,
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    session: Session = Depends(get_db),
+) -> Response:
+    model = _model_or_404(session, model_id)
+    if model.report_json is None:
+        raise HTTPException(status_code=409, detail=f"model is {model.status}")
+
+    detail = model_to_detail(model)
+    if format == "json":
+        content = export_model_validation_json(detail)
+        media_type = "application/json"
+        filename = f"surrogate-model-{model_id}.json"
+    else:
+        content = export_model_validation_csv(detail)
+        media_type = "text/csv"
+        filename = f"surrogate-model-{model_id}.csv"
+
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

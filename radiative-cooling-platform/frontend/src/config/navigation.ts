@@ -99,8 +99,8 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         href: "/surrogate",
         label: "Datasets & Models",
-        description: "Physics-trained models, validation splits, and acceptance",
-        extraPrefixes: ["/surrogate/models"],
+        description: "Generate Sobol datasets, train GBDT/MLP models, and validate",
+        extraPrefixes: ["/surrogate/models", "/surrogate/datasets"],
       },
       {
         href: "/surrogate/sweep",

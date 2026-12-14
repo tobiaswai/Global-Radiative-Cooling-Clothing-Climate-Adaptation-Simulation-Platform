@@ -1,8 +1,10 @@
 /**
- * Stage 24 (ADR 0024): pure client-side CSV and JSON serializers plus browser
- * file-download helper for interactive views without server-persisted job IDs
- * (/simulations/new, /surrogate/sweep, /weather/compare).
+ * Stage 24 & Stage 25 (ADR 0024, ADR 0025): pure client-side CSV and JSON
+ * serializers plus browser file-download helper for interactive views without
+ * server-persisted job IDs (/simulations/new, /surrogate/sweep, /weather/compare,
+ * /benchmarks/gagge).
  */
+import type { GaggeBenchmarkResponse } from "@/types/benchmark";
 import type { MetricName } from "@/types/optimization";
 import type { SimulationResponse } from "@/types/simulation";
 import type { MaterialPrediction } from "@/types/surrogate";
@@ -258,5 +260,34 @@ export function weatherComparisonToCsv(result: WeatherComparisonResponse): strin
     ]);
   }
 
+  return encodeCsv(headers, rows);
+}
+
+/** Stage 25 (ADR 0025): Serialize Gagge Two-Node Benchmark trajectory (/benchmarks/gagge) to CSV. */
+export function gaggeBenchmarkToCsv(result: GaggeBenchmarkResponse): string {
+  const headers = [
+    "minute",
+    "prototype_core_temperature_c",
+    "reference_core_temperature_c",
+    "core_difference_c",
+    "prototype_skin_temperature_c",
+    "reference_skin_temperature_c",
+    "skin_difference_c",
+    "prototype_evaporation_w_m2",
+    "reference_evaporation_w_m2",
+    "evaporation_difference_w_m2",
+  ];
+  const rows: unknown[][] = result.time_series.map((pt) => [
+    pt.minute,
+    pt.prototype_core_temperature_c,
+    pt.reference_core_temperature_c,
+    Number((pt.prototype_core_temperature_c - pt.reference_core_temperature_c).toFixed(6)),
+    pt.prototype_skin_temperature_c,
+    pt.reference_skin_temperature_c,
+    Number((pt.prototype_skin_temperature_c - pt.reference_skin_temperature_c).toFixed(6)),
+    pt.prototype_evaporation_w_m2,
+    pt.reference_evaporation_w_m2,
+    Number((pt.prototype_evaporation_w_m2 - pt.reference_evaporation_w_m2).toFixed(6)),
+  ]);
   return encodeCsv(headers, rows);
 }

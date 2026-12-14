@@ -19,6 +19,7 @@ import {
   getSimulationJob,
   getSurrogateModelContext,
 } from "@/lib/api-client";
+import { applyWeatherCanonicalCase } from "@/lib/canonical-cases";
 import { getDefaultSimulationDateTime } from "@/lib/date-defaults";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import {
@@ -108,6 +109,7 @@ export default function WeatherSimulationPage() {
 function WeatherSimulationForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const canonicalCase = searchParams.get("case");
   const fromJobId = searchParams.get("from");
   const fromOptimizationId = searchParams.get("optimization");
   const fromSurrogateModelId = searchParams.get("surrogate_model");
@@ -116,6 +118,11 @@ function WeatherSimulationForm() {
   const paramCity = searchParams.get("city");
   const paramDate = searchParams.get("date");
   const paramJson = searchParams.get("params");
+  const paramName = searchParams.get("name");
+  const paramRho = searchParams.get("rho");
+  const paramEps = searchParams.get("eps");
+  const paramClo = searchParams.get("clo");
+  const paramRe = searchParams.get("re");
 
   const [mode, setMode] = useState<SubmissionMode>("single");
   const [cities, setCities] = useState<City[]>([]);
@@ -158,7 +165,22 @@ function WeatherSimulationForm() {
           setPresets(presetList);
         }
 
-        if (fromJobId) {
+        if (canonicalCase) {
+          const applied = applyWeatherCanonicalCase(initialRequest, canonicalCase, {
+            city: paramCity,
+            name: paramName,
+            rho: paramRho,
+            eps: paramEps,
+            clo: paramClo,
+            re: paramRe,
+          });
+          if (!cancelled && applied) {
+            setMode(applied.mode);
+            if (applied.batchCities) setBatchCities(applied.batchCities);
+            setRequest(applied.request);
+            setPrefillBanner(applied.banner);
+          }
+        } else if (fromJobId) {
           const sourceJob = await getSimulationJob(fromJobId);
           if (!cancelled) {
             setRequest({
@@ -257,6 +279,7 @@ function WeatherSimulationForm() {
       cancelled = true;
     };
   }, [
+    canonicalCase,
     fromJobId,
     fromOptimizationId,
     fromSurrogateModelId,
@@ -265,6 +288,11 @@ function WeatherSimulationForm() {
     paramCity,
     paramDate,
     paramJson,
+    paramName,
+    paramRho,
+    paramEps,
+    paramClo,
+    paramRe,
   ]);
 
   useEffect(() => {

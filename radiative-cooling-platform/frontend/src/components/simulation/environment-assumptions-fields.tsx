@@ -9,6 +9,7 @@ import {
   type EnvironmentPresetName,
   applyPreset,
   matchPreset,
+  withElevationPressure,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -32,6 +33,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
   const mrt = value.mean_radiant_temperature_method;
   const sky = value.sky_temperature_method;
   const weatherSource = effectiveWeatherSource(value);
+  const elevationPressure = Boolean(value.account_for_elevation_pressure);
 
   return (
     <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
@@ -183,6 +185,29 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           min={0} max={1} step={0.05} disabled={disabled}
           hint="Two-zone garments only: 0 = zones see the same field, 1 = sky zone sees only sky."
           onChange={(v) => update("zone_view_separation", v)} />
+      </div>
+
+      <div className="mt-5 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={elevationPressure}
+            disabled={disabled}
+            onChange={(e) => onChange(withElevationPressure(value, e.target.checked))}
+            className="mt-1 h-4 w-4 accent-cyan-400"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Account for elevation barometric pressure (ISA hypobaric correction, ADR 0025)
+            </span>
+            <span className="mt-1 block text-xs text-slate-400">
+              Derives atmospheric pressure P(z) from site elevation (e.g. Lhasa 3650 m -&gt; 64.5 kPa),
+              scaling convective heat transfer by (P/P0)^0.55 and evaporative mass transfer via
+              LR(P) = LR0 * (P0/P) (Nishi &amp; Gagge 1977). Leave unchecked when matching sea-level-trained
+              surrogate contexts.
+            </span>
+          </span>
+        </label>
       </div>
     </details>
   );

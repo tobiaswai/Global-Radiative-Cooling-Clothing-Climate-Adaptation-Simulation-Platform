@@ -38,6 +38,7 @@ from app.schemas.simulation import (
 from app.schemas.weather import WeatherTimeSeries
 from app.services.body import BodyHeatCapacities, body_heat_capacities
 from app.services.clothing import (
+    SEA_LEVEL_PRESSURE_PA,
     ClothingResistances,
     assumptions_applied,
     maximum_evaporation_w_m2,
@@ -105,6 +106,7 @@ KELVIN_OFFSET = 273.15
 BODY_SETPOINT = (
     SKIN_MASS_FRACTION * SKIN_SETPOINT + (1.0 - SKIN_MASS_FRACTION) * CORE_SETPOINT
 )
+HYPOBARIC_CONVECTION_EXPONENT = 0.55  # Nishi & Gagge (1977), ASHRAE Fundamentals Ch. 9
 
 # Numerical (not physical) settings.
 SOLVER_METHOD = "RK45"
@@ -168,11 +170,17 @@ def effective_radiation_area_ratio(position: BodyPosition) -> float:
 
 
 
-def convection_coefficient_w_m2k(wind_speed_m_s: float) -> float:
-    return max(
+def convection_coefficient_w_m2k(
+    wind_speed_m_s: float,
+    atmospheric_pressure_pa: float | None = None,
+) -> float:
+    base = max(
         NATURAL_CONVECTION_MINIMUM,
         FORCED_CONVECTION_COEFFICIENT * sqrt(max(wind_speed_m_s, 0.0)),
     )
+    if atmospheric_pressure_pa is None:
+        return base
+    return base * ((atmospheric_pressure_pa / SEA_LEVEL_PRESSURE_PA) ** HYPOBARIC_CONVECTION_EXPONENT)
 
 
 def environment_radiant_fourth_power_k4(environment: EnvironmentInput) -> float:
@@ -296,7 +304,10 @@ def calculate_fluxes(
 
     # --- dry heat: clothing surface balance with the solar source -----------
     air_speed = relative_air_speed_m_s(environment.wind_speed_m_s, person.walking_speed_m_s)
-    convection_coefficient = convection_coefficient_w_m2k(air_speed)
+    convection_coefficient = convection_coefficient_w_m2k(
+        air_speed,
+        environment.atmospheric_pressure_pa,
+    )
 
     zones = prepare_longwave_zones(material, environment, optics)
     if zones is not None:
@@ -372,6 +383,7 @@ def calculate_fluxes(
         convection_coefficient,
         skin_vapor_pressure_kpa,
         ambient_vapor_pressure_kpa,
+        atmospheric_pressure_pa=environment.atmospheric_pressure_pa,
     )
 
     regulatory_sweating_g_h_m2 = min(
@@ -490,6 +502,17 @@ def _energy_diagnostics(
         solver_function_evaluations=int(solver_function_evaluations),
         diagnostic_interval_seconds=DIAGNOSTIC_INTERVAL_SECONDS,
     )
+
+
+def barometric_notes(environment: EnvironmentInput) -> list[str]:
+    if environment.atmospheric_pressure_pa is None:
+        return []
+    ratio = environment.atmospheric_pressure_pa / SEA_LEVEL_PRESSURE_PA
+    return [
+        f"hypobaric / altitude pressure correction enabled (P = {environment.atmospheric_pressure_pa:.0f} Pa, "
+        f"P/P0 = {ratio:.4f}): h_c scaled by (P/P0)^0.55, Lewis relation scaled by P0/P, "
+        "and Re,cl scaled by P/P0 (Nishi & Gagge 1977, ADR 0025)"
+    ]
 
 
 def _integrate(
@@ -635,7 +658,10 @@ def _integrate(
         ),
         assumptions_applied=(
             assumptions_applied(clothing, solar_split_available=solar_split_available)
-            + longwave_notes(optics) + zone_notes(initial_zones) + activity_notes(person)
+            + longwave_notes(optics)
+            + zone_notes(initial_zones)
+            + activity_notes(person)
+            + barometric_notes(initial_environment)
         ),
         body=BodyThermalSummary(
             body_mass_kg=person.body_mass_kg,

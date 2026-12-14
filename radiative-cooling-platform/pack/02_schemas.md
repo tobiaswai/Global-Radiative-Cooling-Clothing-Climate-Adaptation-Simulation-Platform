@@ -496,11 +496,26 @@ class EnvironmentAssumptions(BaseModel):
         json_schema_extra={"source_type": "assumed", "reference": "ADR 0022"},
     )
 
+    # Stage 25 (ADR 0025). Optional hypobaric / high-altitude barometric correction
+    # derived from city elevation via the ISA troposphere formula. Omitted when False
+    # so default context hashes and parameter fingerprints remain byte-identical.
+    account_for_elevation_pressure: bool = Field(
+        default=False,
+        description=(
+            "Derive barometric pressure P(z) from site elevation and scale convective "
+            "and evaporative heat transfer for high-altitude cities (Nishi & Gagge 1977)"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "Nishi & Gagge 1977; ADR 0025"},
+    )
+
     @model_serializer(mode="wrap")
-    def _omit_default_weather_source(self, handler):
+    def _omit_default_optional_assumptions(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("weather_source") == DEFAULT_WEATHER_SOURCE:
-            data.pop("weather_source", None)
+        if isinstance(data, dict):
+            if data.get("weather_source") == DEFAULT_WEATHER_SOURCE:
+                data.pop("weather_source", None)
+            if data.get("account_for_elevation_pressure") is False:
+                data.pop("account_for_elevation_pressure", None)
         return data
 
     def describe(self) -> list[str]:
@@ -575,6 +590,12 @@ class EnvironmentAssumptions(BaseModel):
             notes.append(
                 "Open-Meteo Forecast provides 0 cm surface soil temperature (soil_temperature_0cm) "
                 "in place of ERA5 0-7 cm soil temperature, recorded in source substitutions (ADR 0024)."
+            )
+        if self.account_for_elevation_pressure:
+            notes.append(
+                "Elevation barometric pressure correction enabled: P(z) from the ISA troposphere "
+                "formula scales convective heat transfer by (P/P0)^0.55 and evaporative mass "
+                "transfer via LR(P) = LR0 * (P0/P) (Nishi & Gagge 1977, ADR 0025)."
             )
         return notes
 
@@ -2608,6 +2629,12 @@ class EnvironmentInput(BaseModel):
         default=0.5, ge=0, le=1,
         description="Hemisphere separation of the two garment zones (two-zone garments only)",
     )
+    # Stage 25 (ADR 0025). Optional barometric pressure in Pa for high-altitude sites.
+    # None preserves sea-level standard pressure (101325 Pa) with bit-identical trajectories.
+    atmospheric_pressure_pa: float | None = Field(
+        default=None, ge=30000.0, le=110000.0,
+        description="Barometric pressure in Pa (None = 101325 Pa sea-level standard atmosphere)",
+    )
     
     @model_validator(mode="after")
     def validate_solar_split(self):
@@ -3229,6 +3256,11 @@ PredictionSource = Literal["surrogate", "physics", "none"]
 FeatureSet = Literal["base", "physics_informed", "regime_informed"]
 # Stage 15 (ADR 0014)
 TargetMode = Literal["absolute", "anchored_residual"]
+# Stage 25 (ADR 0025): selectable tabular regressor family.
+RegressorType = Literal["gradient_boosting", "mlp_ensemble"]
+REGRESSOR_TYPES: tuple[str, ...] = ("gradient_boosting", "mlp_ensemble")
+DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting"
+
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
 CandidateRole = Literal["top", "audit", "base"]
@@ -3434,6 +3466,10 @@ class SurrogateTrainingCreate(BaseModel):
     feature_set: FeatureSet = "physics_informed"
     # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
     target_mode: TargetMode = "absolute"
+    # Stage 25 (ADR 0025): selectable regressor family ("gradient_boosting" or "mlp_ensemble").
+    regressor_type: RegressorType = DEFAULT_REGRESSOR_TYPE
+    mlp_hidden_layers: list[int] = Field(default_factory=lambda: [64, 32], min_length=1, max_length=3)
+    mlp_ensemble_size: int = Field(default=5, ge=3, le=15)
     # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
     acceptance_basis: AcceptanceBasis = "in_domain"
     minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -3455,6 +3491,8 @@ class SurrogateTrainingCreate(BaseModel):
         if self.feature_set == "regime_informed" and self.target_mode != "anchored_residual":
             raise ValueError("feature_set regime_informed requires target_mode anchored_residual "
                              "(state features come from the anchor run)")
+        if any(width < 8 or width > 256 for width in self.mlp_hidden_layers):
+            raise ValueError("mlp_hidden_layers widths must be between 8 and 256")
         return self
 
     @property
@@ -3550,6 +3588,7 @@ class ValidationReport(BaseModel):
     feature_set: str = "base"
     conformal_margins: dict[str, float] = Field(default_factory=dict)
     target_mode: str = "absolute"
+    regressor_type: str = DEFAULT_REGRESSOR_TYPE
     # Stage 16
     accepted_uses: list[ModelUse] = Field(default_factory=list)
     acceptance_basis: str = "all"
@@ -3579,6 +3618,7 @@ class SurrogateModelResponse(BaseModel):
     bundle_format: int | None = None
     outdated: bool = False
     target_mode: str = "absolute"
+    regressor_type: str = DEFAULT_REGRESSOR_TYPE
     accepted_uses: list[str] = Field(default_factory=list)
     training_years: list[int] = Field(default_factory=list)
     temporal_validated_uses: list[str] = Field(default_factory=list)

@@ -29,6 +29,7 @@ frontend/src/app/simulations/weather/page.tsx
 frontend/src/app/surrogate/atlases/[atlasId]/page.tsx
 frontend/src/app/surrogate/atlases/new/page.tsx
 frontend/src/app/surrogate/atlases/page.tsx
+frontend/src/app/surrogate/datasets/new/page.tsx
 frontend/src/app/surrogate/models/[modelId]/page.tsx
 frontend/src/app/surrogate/page.tsx
 frontend/src/app/surrogate/screenings/[screeningId]/page.tsx
@@ -80,6 +81,7 @@ import { EnvironmentInputFields } from "@/components/simulation/environment-inpu
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { compareWithGagge } from "@/lib/api-client";
+import { gaggeBenchmarkToCsv, triggerTextDownload } from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import type {
   BenchmarkMetric,
@@ -156,6 +158,24 @@ export default function GaggeBenchmarkPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleExportCsv() {
+    if (!result) return;
+    triggerTextDownload(
+      "gagge-benchmark-trajectory.csv",
+      gaggeBenchmarkToCsv(result),
+      "text/csv;charset=utf-8",
+    );
+  }
+
+  function handleExportJson() {
+    if (!result) return;
+    triggerTextDownload(
+      "gagge-benchmark-result.json",
+      JSON.stringify(result, null, 2),
+      "application/json;charset=utf-8",
+    );
   }
 
   return (
@@ -280,6 +300,26 @@ export default function GaggeBenchmarkPage() {
 
         {result && (
           <section className="mt-12 space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h2 className="text-2xl font-bold">Benchmark Results</h2>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export Trajectory CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export Full JSON
+                </button>
+              </div>
+            </div>
+
             <VerdictBanner result={result} />
 
             <div className="grid gap-4 lg:grid-cols-2">
@@ -5656,8 +5696,8 @@ function RunRecord({ result }: { result: OptimizationResult }) {
 ```tsx
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 
 import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
@@ -5672,6 +5712,7 @@ import {
   getSurrogateModelContext,
   listSurrogateModels,
 } from "@/lib/api-client";
+import { applyOptimizationCanonicalCase } from "@/lib/canonical-cases";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import { DEFAULT_SURROGATE_ASSIST } from "@/lib/optimization-assist";
 import {
@@ -5851,8 +5892,29 @@ function blockedReason(
 }
 
 export default function NewOptimizationPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-slate-950 p-10 text-slate-400">
+          Loading optimization form...
+        </main>
+      }
+    >
+      <NewOptimizationContent />
+    </Suspense>
+  );
+}
+
+function NewOptimizationContent() {
   const router = useRouter();
-  const [request, setRequest] = useState<OptimizationCreate>(initialRequest);
+  const canonicalCase = useSearchParams().get("case");
+  const initialCase = canonicalCase
+    ? applyOptimizationCanonicalCase(initialRequest, canonicalCase)
+    : null;
+  const [request, setRequest] = useState<OptimizationCreate>(
+    () => initialCase?.request ?? initialRequest,
+  );
+  const prefillBanner = initialCase?.banner ?? "";
   const [cities, setCities] = useState<City[]>([]);
   const [estimate, setEstimate] = useState<{
     key: string;
@@ -6083,6 +6145,12 @@ export default function NewOptimizationPage() {
             the minimum properties that meet the constraints.
           </p>
         </header>
+
+        {prefillBanner && (
+          <div className="rounded-xl border border-cyan-800 bg-cyan-950/40 p-4 text-sm text-cyan-200">
+            {prefillBanner}
+          </div>
+        )}
 
         {error && (
           <div
@@ -6846,11 +6914,822 @@ export default function OptimizationListPage() {
 
 ### File: `frontend/src/app/page.tsx`
 ```tsx
-import { redirect } from "next/navigation";
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { OptionalNumberField } from "@/components/forms/number-field";
+import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
+import {
+  getAtlas,
+  getMaterialPresets,
+  getSurrogateModelContext,
+  listAtlases,
+  queryAtlas,
+  runSimulation,
+} from "@/lib/api-client";
+import {
+  CANONICAL_CASE_CARDS,
+  DEFAULT_DEMO_CONTROL_MATERIAL,
+  DEFAULT_DEMO_PERSON,
+  DEFAULT_DEMO_RC_MATERIAL,
+  FOUR_REPRESENTATIVE_CLIMATE_SCENES,
+  buildCustomMaterialQuery,
+  type RepresentativeClimateScene,
+} from "@/lib/canonical-cases";
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { materialPresetToInput } from "@/lib/simulation-comparison";
+import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
+import type { MaterialPresetItem } from "@/types/material";
+import type { MaterialInput, SimulationResponse } from "@/types/simulation";
+
+type PhysicsPreviewRow = {
+  scene: RepresentativeClimateScene;
+  response: SimulationResponse;
+  setReductionC: number | null;
+  excessAvoidedDegHours: number | null;
+};
+
+const ARCHITECTURE_PILLARS = [
+  {
+    step: "01",
+    title: "Material Library & Spectral Derivation",
+    detail:
+      "Literature presets, versioned textile parameters, ASTM G173 AM1.5G solar weighting, and 8-13 um Planck window integration.",
+    href: "/materials",
+    cta: "Open Material Library",
+  },
+  {
+    step: "02",
+    title: "Multi-Source Global Climate Pipeline",
+    detail:
+      "ERA5 reanalysis, NASA POWER, and 0-day-latency Open-Meteo Forecast NWP with custom site registration and refresh.",
+    href: "/weather",
+    cta: "Open Weather Pipeline",
+  },
+  {
+    step: "03",
+    title: "2-Node Transient Physics & Plateau Hypobarics",
+    detail:
+      "Coupled core-skin-clothing solver with solar/MIR optics, transient SET*/TSENS/DISC, and ISA elevation pressure.",
+    href: "/simulations/weather",
+    cta: "Run Weather Simulation",
+  },
+  {
+    step: "04",
+    title: "Global Adaptation & Inverse Optimization",
+    detail:
+      "Multi-city climate maps, heatwave stress analytics, Differential Evolution inverse design, and robustness studies.",
+    href: "/global-analysis",
+    cta: "Open Global Analysis",
+  },
+  {
+    step: "05",
+    title: "Physics-Trained GBDT & MLP Surrogates",
+    detail:
+      "Browser Sobol dataset builder, anchored-residual GBDT or MLP ensemble training, conformal intervals, and Climate Atlases.",
+    href: "/surrogate",
+    cta: "Open ML Surrogate Hub",
+  },
+] as const;
+
+function buildAtlasParameters(
+  material: MaterialInput,
+  variableNames: string[],
+): Record<string, number> {
+  const values: Record<string, number> = {
+    solar_reflectance: material.solar_reflectance,
+    solar_transmittance: material.solar_transmittance,
+    infrared_emissivity: material.infrared_emissivity,
+    infrared_emissivity_window:
+      material.infrared_emissivity_window ?? material.infrared_emissivity,
+    infrared_emissivity_outside_window: material.infrared_emissivity,
+    infrared_transmittance: material.infrared_transmittance ?? 0,
+    clothing_insulation_clo: material.clothing_insulation_clo,
+    evaporative_resistance_m2pa_w:
+      material.evaporative_resistance_m2pa_w ?? 14.0,
+    infrared_emissivity_ground_facing:
+      material.infrared_emissivity_ground_facing ?? material.infrared_emissivity,
+  };
+  if (variableNames.length === 0) {
+    return {
+      solar_reflectance: material.solar_reflectance,
+      infrared_emissivity: material.infrared_emissivity,
+    };
+  }
+  const out: Record<string, number> = {};
+  for (const name of variableNames) {
+    if (name in values) out[name] = values[name];
+  }
+  return out;
+}
 
 export default function HomePage() {
-  redirect("/simulations/new");
+  const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+  const [selectedPresetSlug, setSelectedPresetSlug] = useState(
+    "tio2-pla-ptfe-metafabric",
+  );
+  const [candidate, setCandidate] = useState<MaterialInput>(
+    DEFAULT_DEMO_RC_MATERIAL,
+  );
+
+  const [physicsRows, setPhysicsRows] = useState<PhysicsPreviewRow[] | null>(
+    null,
+  );
+  const [physicsElapsedMs, setPhysicsElapsedMs] = useState<number | null>(null);
+  const [runningPhysics, setRunningPhysics] = useState(false);
+
+  const [atlases, setAtlases] = useState<Atlas[]>([]);
+  const [selectedAtlasId, setSelectedAtlasId] = useState<string>("");
+  const [atlasVariableNames, setAtlasVariableNames] = useState<string[]>([]);
+  const [atlasResult, setAtlasResult] = useState<AtlasQueryResponse | null>(
+    null,
+  );
+  const [queryingAtlas, setQueryingAtlas] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    Promise.all([
+      getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
+      listAtlases(20, 0).catch(() => ({ items: [] as Atlas[], total: 0, limit: 20, offset: 0 })),
+    ]).then(([presetList, atlasPage]) => {
+      if (disposed) return;
+      setPresets(presetList);
+      const completed = atlasPage.items.filter((a) => a.status === "completed");
+      setAtlases(completed);
+      if (completed.length > 0) {
+        setSelectedAtlasId(completed[0].id);
+      }
+    });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedAtlasId) return;
+    let disposed = false;
+    getAtlas(selectedAtlasId)
+      .then(async (detail) => {
+        if (!detail.model_id) return [];
+        const ctx = await getSurrogateModelContext(detail.model_id);
+        return ctx.variables.map((v) => v.name);
+      })
+      .then((names) => {
+        if (!disposed) setAtlasVariableNames(names);
+      })
+      .catch(() => {
+        if (!disposed) setAtlasVariableNames([]);
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [selectedAtlasId]);
+
+  function handleSelectPreset(slug: string) {
+    setSelectedPresetSlug(slug);
+    const match = presets.find((p) => p.slug === slug);
+    if (!match) return;
+    const next = materialPresetToInput(match);
+    setCandidate({
+      ...next,
+      solar_transmittance: 0,
+      infrared_transmittance: 0,
+      infrared_emissivity_window: null,
+    });
+  }
+
+  async function handleRunPhysicsPreview() {
+    if (runningPhysics) return;
+    setRunningPhysics(true);
+    setError("");
+    const started = performance.now();
+    try {
+      const responses = await Promise.all(
+        FOUR_REPRESENTATIVE_CLIMATE_SCENES.map(async (scene) => {
+          const response = await runSimulation({
+            city: scene.cityName,
+            duration_minutes: 120,
+            output_interval_minutes: 5,
+            environment: scene.environment,
+            person: DEFAULT_DEMO_PERSON,
+            control_material: DEFAULT_DEMO_CONTROL_MATERIAL,
+            rc_material: candidate,
+          });
+          const cLast = response.control.time_series.at(-1);
+          const rLast = response.radiative_cooling.time_series.at(-1);
+          const setReductionC =
+            cLast?.set_temperature_c != null && rLast?.set_temperature_c != null
+              ? cLast.set_temperature_c - rLast.set_temperature_c
+              : null;
+          const excessAvoidedDegHours =
+            cLast?.cumulative_skin_excess_degree_hours != null &&
+            rLast?.cumulative_skin_excess_degree_hours != null
+              ? cLast.cumulative_skin_excess_degree_hours -
+                rLast.cumulative_skin_excess_degree_hours
+              : null;
+          return {
+            scene,
+            response,
+            setReductionC,
+            excessAvoidedDegHours,
+          };
+        }),
+      );
+      setPhysicsRows(responses);
+      setPhysicsElapsedMs(Math.round(performance.now() - started));
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Four-climate physics evaluation failed",
+      );
+    } finally {
+      setRunningPhysics(false);
+    }
+  }
+
+  async function handleQueryAtlas() {
+    if (!selectedAtlasId || queryingAtlas) return;
+    setQueryingAtlas(true);
+    setError("");
+    try {
+      const parameters = buildAtlasParameters(candidate, atlasVariableNames);
+      const res = await queryAtlas(selectedAtlasId, [
+        { label: candidate.name, parameters },
+      ]);
+      setAtlasResult(res);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Climate Atlas query failed",
+      );
+    } finally {
+      setQueryingAtlas(false);
+    }
+  }
+
+  const currentParams: Record<string, number> = {
+    solar_reflectance: candidate.solar_reflectance,
+    infrared_emissivity: candidate.infrared_emissivity,
+    clothing_insulation_clo: candidate.clothing_insulation_clo,
+    ...(candidate.evaporative_resistance_m2pa_w != null
+      ? { evaporative_resistance_m2pa_w: candidate.evaporative_resistance_m2pa_w }
+      : {}),
+  };
+
+  const atlasMaterial = atlasResult?.materials[0] ?? null;
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl space-y-10 px-6 py-10">
+        <header className="rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-cyan-950/40 p-8">
+          <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
+            Virtual Climate Adaptation Testing Platform
+          </p>
+          <h1 className="mt-3 max-w-4xl text-3xl font-bold leading-tight sm:text-4xl">
+            Global Radiative-Cooling Clothing Simulation, Inverse Design &amp;
+            ML Surrogate Workbench
+          </h1>
+          <p className="mt-4 max-w-4xl text-sm leading-relaxed text-slate-300 sm:text-base">
+            Enter key textile optical and thermal parameters—solar reflectance,
+            mid-infrared emissivity, thermal insulation, and evaporative
+            resistance—to predict human thermoregulation and global climate
+            adaptation across hot-humid, equatorial, hot-arid, and high-altitude
+            plateau environments before physical prototyping.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3 text-sm">
+            <Link
+              href="/simulations/weather?case=dubai_2h_walk"
+              className="rounded-xl bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              Launch Dubai 2h Walk Case →
+            </Link>
+            <Link
+              href="/optimizations/new?case=guangzhou_august"
+              className="rounded-xl border border-cyan-700 px-5 py-2.5 font-medium text-cyan-300 hover:bg-cyan-950"
+            >
+              Guangzhou Aug Inverse Design →
+            </Link>
+            <Link
+              href="/surrogate"
+              className="rounded-xl border border-slate-700 px-5 py-2.5 font-medium text-slate-200 hover:border-slate-500"
+            >
+              Surrogate Models &amp; Atlases
+            </Link>
+            <Link
+              href="/benchmarks/gagge"
+              className="rounded-xl border border-slate-700 px-5 py-2.5 font-medium text-slate-200 hover:border-slate-500"
+            >
+              ASHRAE 55 Gagge Benchmark
+            </Link>
+          </div>
+        </header>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-900 bg-red-950 p-4 text-sm text-red-300"
+          >
+            {error}
+          </div>
+        )}
+
+        <section className="rounded-2xl border border-cyan-900/60 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                Fast Material-to-Climate Closed-Loop Demo
+              </p>
+              <h2 className="mt-1 text-2xl font-bold">
+                1. Tune Virtual Textile → 2. Predict Global Cooling → 3. Verify
+                or Persist
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                Evaluate your virtual garment instantly across the four
+                canonical climate zones (2-node physics solver, including Lhasa
+                3650 m hypobaric pressure) or query a trained Global Climate
+                Atlas in milliseconds.
+              </p>
+            </div>
+            <SaveCandidateButton
+              baseMaterial={candidate}
+              parameters={currentParams}
+              defaultName={candidate.name}
+              sourceReference="Home closed-loop workbench"
+            />
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/70 p-5 lg:col-span-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-slate-300">
+                  <span className="mb-1 block">Literature preset quick-load</span>
+                  <select
+                    value={selectedPresetSlug}
+                    onChange={(e) => handleSelectPreset(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  >
+                    {presets.length === 0 && (
+                      <option value="tio2-pla-ptfe-metafabric">
+                        TiO2-PLA / PTFE Metafabric (default)
+                      </option>
+                    )}
+                    {presets.map((p) => (
+                      <option key={p.slug} value={p.slug}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-xs text-slate-300">
+                  <span className="mb-1 block">Virtual garment label</span>
+                  <input
+                    value={candidate.name}
+                    maxLength={100}
+                    onChange={(e) =>
+                      setCandidate({ ...candidate, name: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
+                  />
+                </label>
+              </div>
+
+              <SliderControl
+                label="Solar reflectance (0.3-2.5 um)"
+                symbol="rho_sol"
+                value={candidate.solar_reflectance}
+                min={0.05}
+                max={0.99}
+                step={0.01}
+                onChange={(solar_reflectance) =>
+                  setCandidate({ ...candidate, solar_reflectance })
+                }
+              />
+
+              <SliderControl
+                label="Broadband mid-IR emissivity"
+                symbol="eps_LW"
+                value={candidate.infrared_emissivity}
+                min={0.1}
+                max={0.99}
+                step={0.01}
+                onChange={(infrared_emissivity) =>
+                  setCandidate({ ...candidate, infrared_emissivity })
+                }
+              />
+
+              <SliderControl
+                label="Thermal insulation (clo)"
+                symbol="I_cl"
+                value={candidate.clothing_insulation_clo}
+                min={0.15}
+                max={1.2}
+                step={0.05}
+                unit=" clo"
+                onChange={(clothing_insulation_clo) =>
+                  setCandidate({ ...candidate, clothing_insulation_clo })
+                }
+              />
+
+              <OptionalNumberField
+                label="Intrinsic evaporative resistance Re,cl"
+                suffix="m²·Pa/W"
+                value={candidate.evaporative_resistance_m2pa_w ?? null}
+                placeholder="Derived from clo"
+                min={2}
+                max={100}
+                step={0.5}
+                onChange={(evaporative_resistance_m2pa_w) =>
+                  setCandidate({ ...candidate, evaporative_resistance_m2pa_w })
+                }
+              />
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={runningPhysics}
+                  onClick={() => void handleRunPhysicsPreview()}
+                  className="rounded-xl bg-cyan-400 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-cyan-300 disabled:opacity-50"
+                >
+                  {runningPhysics
+                    ? "Simulating 4 climates..."
+                    : "Run 4-Climate Physics Preview (2h ODE)"}
+                </button>
+                {atlases.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={queryingAtlas}
+                    onClick={() => void handleQueryAtlas()}
+                    className="rounded-xl border border-cyan-700 px-4 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-950 disabled:opacity-50"
+                  >
+                    {queryingAtlas
+                      ? "Querying Atlas..."
+                      : "Query Global ML Atlas"}
+                  </button>
+                )}
+              </div>
+
+              {atlases.length > 1 && (
+                <label className="block pt-1 text-xs text-slate-400">
+                  <span className="mb-1 block">Active Climate Atlas</span>
+                  <select
+                    value={selectedAtlasId}
+                    onChange={(e) => setSelectedAtlasId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200"
+                  >
+                    {atlases.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <div className="flex flex-wrap gap-2 border-t border-slate-800 pt-3 text-xs">
+                <Link
+                  href={buildCustomMaterialQuery("custom", candidate, "dubai")}
+                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:border-cyan-600"
+                >
+                  2h Historical Weather Run →
+                </Link>
+                <Link
+                  href={buildCustomMaterialQuery(
+                    "four_climates_matrix",
+                    candidate,
+                  )}
+                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:border-cyan-600"
+                >
+                  4-Climate ERA5 Batch Matrix →
+                </Link>
+              </div>
+            </div>
+
+            <div className="space-y-5 lg:col-span-7">
+              {!physicsRows && !atlasResult && (
+                <div className="flex h-full min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/40 p-8 text-center">
+                  <p className="text-base font-medium text-slate-200">
+                    Ready for Instant Closed-Loop Evaluation
+                  </p>
+                  <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-400">
+                    Click{" "}
+                    <strong className="text-cyan-300">
+                      Run 4-Climate Physics Preview (2h ODE)
+                    </strong>{" "}
+                    to solve the transient two-node differential equations across
+                    Guangzhou, Singapore, Dubai, and Lhasa (3650 m) against a
+                    conventional summer shirt (rho = 0.35, eps = 0.90, clo =
+                    0.50).
+                  </p>
+                </div>
+              )}
+
+              {physicsRows && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-cyan-300">
+                      Four Typical Climates — 2-Hour Transient Physics Results (vs
+                      Conventional Shirt)
+                    </h3>
+                    {physicsElapsedMs !== null && (
+                      <span className="font-mono text-xs text-slate-400">
+                        4x RK45 ODE solved in {physicsElapsedMs} ms
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-800 text-slate-400">
+                        <tr>
+                          <th className="py-2 pr-3">City &amp; Climate</th>
+                          <th className="px-3 py-2">Mean Skin Cooling</th>
+                          <th className="px-3 py-2">Final Core Cooling</th>
+                          <th className="px-3 py-2">SET* Drop</th>
+                          <th className="px-3 py-2">EDH Avoided</th>
+                          <th className="py-2 pl-3 text-right">ERA5 Handoff</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {physicsRows.map((row) => (
+                          <tr
+                            key={row.scene.cityId}
+                            className="border-b border-slate-800/70"
+                          >
+                            <td className="py-2.5 pr-3">
+                              <span className="font-semibold text-slate-100">
+                                {row.scene.cityName}
+                              </span>
+                              <span className="block text-[11px] text-slate-400">
+                                {row.scene.climateLabel}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-emerald-300">
+                              {formatSignedNumber(
+                                row.response.summary
+                                  .average_skin_temperature_improvement_c,
+                                2,
+                                " °C",
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-cyan-300">
+                              {formatSignedNumber(
+                                row.response.summary
+                                  .final_core_temperature_improvement_c,
+                                2,
+                                " °C",
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-slate-200">
+                              {row.setReductionC != null
+                                ? formatSignedNumber(row.setReductionC, 2, " °C")
+                                : "—"}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-slate-200">
+                              {row.excessAvoidedDegHours != null
+                                ? formatSignedNumber(
+                                    row.excessAvoidedDegHours,
+                                    2,
+                                    " °C·h",
+                                  )
+                                : "—"}
+                            </td>
+                            <td className="py-2.5 pl-3 text-right">
+                              <Link
+                                href={buildCustomMaterialQuery(
+                                  "custom",
+                                  candidate,
+                                  row.scene.cityId,
+                                )}
+                                className="text-cyan-300 underline hover:text-cyan-200"
+                              >
+                                Simulate →
+                              </Link>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {atlasResult && atlasMaterial && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-cyan-300">
+                      Global Surrogate Climate Atlas Prediction (
+                      {atlasMaterial.summary?.surrogate_city_count ?? 0} cities
+                      in-domain)
+                    </h3>
+                    <span className="font-mono text-xs text-slate-400">
+                      {formatNumber(atlasResult.elapsed_ms, 1)} ms ·{" "}
+                      {atlasResult.values_trusted
+                        ? "aggregate-accepted"
+                        : "ranking-accepted"}
+                    </span>
+                  </div>
+                  {!atlasMaterial.valid ? (
+                    <p className="mt-3 text-xs text-amber-300">
+                      {atlasMaterial.message ??
+                        `Parameters outside training range: ${atlasMaterial.out_of_range_variables.join(", ")}`}
+                    </p>
+                  ) : (
+                    <>
+                      <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
+                        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+                          <dt className="text-slate-500">Global mean cooling</dt>
+                          <dd className="mt-1 font-mono text-base font-semibold text-emerald-300">
+                            {formatNumber(
+                              atlasMaterial.summary?.mean_annual_skin_cooling_c,
+                              2,
+                              " °C",
+                            )}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+                          <dt className="text-slate-500">Best city</dt>
+                          <dd className="mt-1 font-semibold text-slate-200">
+                            {atlasMaterial.summary?.best_city_id ?? "—"}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+                          <dt className="text-slate-500">Full Atlas view</dt>
+                          <dd className="mt-1">
+                            <Link
+                              href={`/surrogate/atlases/${atlasResult.atlas_id}`}
+                              className="text-cyan-300 underline"
+                            >
+                              Inspect map &amp; verify →
+                            </Link>
+                          </dd>
+                        </div>
+                      </dl>
+                      <div className="mt-3 max-h-56 overflow-y-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-slate-800 text-slate-400">
+                            <tr>
+                              <th className="py-1.5 pr-2">City</th>
+                              <th className="px-2 py-1.5">Annual Skin Cooling</th>
+                              <th className="px-2 py-1.5">Conformal Interval</th>
+                              <th className="py-1.5 pl-2">Adaptation Rate</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {atlasMaterial.cities.slice(0, 10).map((city) => (
+                              <tr
+                                key={city.city_id}
+                                className="border-b border-slate-800/60"
+                              >
+                                <td className="py-1.5 pr-2 text-slate-200">
+                                  {city.city_name}
+                                </td>
+                                <td className="px-2 py-1.5 font-mono text-emerald-300">
+                                  {city.annual_mean_skin_cooling_c
+                                    ? `${formatNumber(city.annual_mean_skin_cooling_c.value, 2)} °C`
+                                    : city.source}
+                                </td>
+                                <td className="px-2 py-1.5 font-mono text-slate-400">
+                                  {city.annual_mean_skin_cooling_c
+                                    ? `[${formatNumber(city.annual_mean_skin_cooling_c.lower, 2)}, ${formatNumber(city.annual_mean_skin_cooling_c.upper, 2)}]`
+                                    : "—"}
+                                </td>
+                                <td className="py-1.5 pl-2 font-mono text-cyan-300">
+                                  {city.adaptation_rate_percent != null
+                                    ? `${formatNumber(city.adaptation_rate_percent, 1)} %`
+                                    : "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        <section className="space-y-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+              Built-In Benchmark Scenarios
+            </p>
+            <h2 className="mt-1 text-2xl font-bold">
+              Canonical Forward, Multi-Climate &amp; Inverse-Design Case Studies
+            </h2>
+          </div>
+          <div className="grid gap-5 md:grid-cols-2">
+            {CANONICAL_CASE_CARDS.map((card) => (
+              <Link
+                key={card.id}
+                href={card.href}
+                className="group rounded-2xl border border-slate-800 bg-slate-900 p-6 transition hover:border-cyan-600"
+              >
+                <span className="inline-block rounded-full border border-cyan-800 bg-cyan-950/60 px-3 py-0.5 text-xs font-medium text-cyan-300">
+                  {card.badge}
+                </span>
+                <h3 className="mt-3 text-lg font-semibold text-white group-hover:text-cyan-300">
+                  {card.title} →
+                </h3>
+                <p className="mt-1 text-sm text-slate-400">{card.subtitle}</p>
+                <ul className="mt-3 space-y-1 text-xs text-slate-300">
+                  {card.highlights.map((item) => (
+                    <li key={item}>• {item}</li>
+                  ))}
+                </ul>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+              Five-Module Architecture
+            </p>
+            <h2 className="mt-1 text-2xl font-bold">
+              End-to-End Research Workflow
+            </h2>
+          </div>
+          <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-5">
+            {ARCHITECTURE_PILLARS.map((pillar) => (
+              <div
+                key={pillar.step}
+                className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900 p-5"
+              >
+                <div>
+                  <span className="font-mono text-xs text-cyan-400">
+                    Module {pillar.step}
+                  </span>
+                  <h3 className="mt-2 text-base font-semibold text-slate-100">
+                    {pillar.title}
+                  </h3>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                    {pillar.detail}
+                  </p>
+                </div>
+                <Link
+                  href={pillar.href}
+                  className="mt-4 inline-block text-xs font-medium text-cyan-300 underline hover:text-cyan-200"
+                >
+                  {pillar.cta} →
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
 }
+
+function SliderControl({
+  label,
+  symbol,
+  value,
+  min,
+  max,
+  step,
+  unit = "",
+  onChange,
+}: {
+  label: string;
+  symbol: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+  onChange: (next: number) => void;
+}) {
+  return (
+    <label className="block">
+      <div className="flex items-center justify-between text-xs">
+        <span className="text-slate-300">
+          {label} <span className="font-mono text-slate-500">({symbol})</span>
+        </span>
+        <span className="font-mono font-semibold text-cyan-300">
+          {value.toFixed(2)}
+          {unit}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="mt-1.5 w-full accent-cyan-400"
+      />
+    </label>
+  );
+}
+
 ```
 
 ### File: `frontend/src/app/robustness/[studyId]/page.tsx`
@@ -8765,6 +9644,7 @@ import {
   getSimulationJob,
   getSurrogateModelContext,
 } from "@/lib/api-client";
+import { applyWeatherCanonicalCase } from "@/lib/canonical-cases";
 import { getDefaultSimulationDateTime } from "@/lib/date-defaults";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import {
@@ -8854,6 +9734,7 @@ export default function WeatherSimulationPage() {
 function WeatherSimulationForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const canonicalCase = searchParams.get("case");
   const fromJobId = searchParams.get("from");
   const fromOptimizationId = searchParams.get("optimization");
   const fromSurrogateModelId = searchParams.get("surrogate_model");
@@ -8862,6 +9743,11 @@ function WeatherSimulationForm() {
   const paramCity = searchParams.get("city");
   const paramDate = searchParams.get("date");
   const paramJson = searchParams.get("params");
+  const paramName = searchParams.get("name");
+  const paramRho = searchParams.get("rho");
+  const paramEps = searchParams.get("eps");
+  const paramClo = searchParams.get("clo");
+  const paramRe = searchParams.get("re");
 
   const [mode, setMode] = useState<SubmissionMode>("single");
   const [cities, setCities] = useState<City[]>([]);
@@ -8904,7 +9790,22 @@ function WeatherSimulationForm() {
           setPresets(presetList);
         }
 
-        if (fromJobId) {
+        if (canonicalCase) {
+          const applied = applyWeatherCanonicalCase(initialRequest, canonicalCase, {
+            city: paramCity,
+            name: paramName,
+            rho: paramRho,
+            eps: paramEps,
+            clo: paramClo,
+            re: paramRe,
+          });
+          if (!cancelled && applied) {
+            setMode(applied.mode);
+            if (applied.batchCities) setBatchCities(applied.batchCities);
+            setRequest(applied.request);
+            setPrefillBanner(applied.banner);
+          }
+        } else if (fromJobId) {
           const sourceJob = await getSimulationJob(fromJobId);
           if (!cancelled) {
             setRequest({
@@ -9003,6 +9904,7 @@ function WeatherSimulationForm() {
       cancelled = true;
     };
   }, [
+    canonicalCase,
     fromJobId,
     fromOptimizationId,
     fromSurrogateModelId,
@@ -9011,6 +9913,11 @@ function WeatherSimulationForm() {
     paramCity,
     paramDate,
     paramJson,
+    paramName,
+    paramRho,
+    paramEps,
+    paramClo,
+    paramRe,
   ]);
 
   useEffect(() => {
@@ -10295,6 +11202,667 @@ export default function AtlasListPage() {
 }
 ```
 
+### File: `frontend/src/app/surrogate/datasets/new/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+
+import { NumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
+import { MaterialInputFields } from "@/components/simulation/material-input-fields";
+import { PersonInputFields } from "@/components/simulation/person-input-fields";
+import {
+  createSurrogateDataset,
+  estimateSurrogateDataset,
+  getCities,
+} from "@/lib/api-client";
+import { FOUR_TYPICAL_CLIMATE_CITIES } from "@/lib/canonical-cases";
+import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  DEFAULT_DEMAND_DIRECTION,
+  EMISSIVITY_BAND_VARIABLES,
+  VARIABLE_LABELS,
+} from "@/lib/optimization-labels";
+import { DATASET_MATERIAL_COUNTS } from "@/lib/surrogate-training";
+import type { DecisionVariable, DecisionVariableName } from "@/types/optimization";
+import type { City } from "@/types/simulation";
+import type {
+  SurrogateDatasetCreate,
+  SurrogateDatasetEstimate,
+} from "@/types/surrogate";
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+const CANDIDATE_YEARS = [2019, 2020, 2021, 2022, 2023, 2024];
+const MAX_DATASET_YEARS = 6;
+const MAX_VARIABLES = 8;
+
+const VARIABLE_DEFAULTS: Record<
+  DecisionVariableName,
+  { lower: number; upper: number; step: number }
+> = {
+  solar_reflectance: { lower: 0.2, upper: 0.98, step: 0.01 },
+  solar_transmittance: { lower: 0, upper: 0.3, step: 0.01 },
+  infrared_emissivity: { lower: 0.3, upper: 0.99, step: 0.01 },
+  infrared_emissivity_window: { lower: 0.4, upper: 0.99, step: 0.01 },
+  infrared_emissivity_outside_window: { lower: 0.05, upper: 0.99, step: 0.01 },
+  infrared_transmittance: { lower: 0, upper: 0.5, step: 0.01 },
+  clothing_insulation_clo: { lower: 0.2, upper: 0.9, step: 0.05 },
+  evaporative_resistance_m2pa_w: { lower: 5, upper: 35, step: 0.5 },
+  infrared_emissivity_ground_facing: { lower: 0.05, upper: 0.99, step: 0.01 },
+};
+
+function newVariable(name: DecisionVariableName): DecisionVariable {
+  const { lower, upper } = VARIABLE_DEFAULTS[name];
+  return {
+    name,
+    lower,
+    upper,
+    demand_direction: DEFAULT_DEMAND_DIRECTION[name],
+    demand_weight: 1,
+  };
+}
+
+const initialSpec: SurrogateDatasetCreate = {
+  name: "Global multi-climate Sobol dataset",
+  city_ids: [...FOUR_TYPICAL_CLIMATE_CITIES],
+  year: 2023,
+  years: [2022, 2023],
+  months: [6, 7, 8],
+  sample_days_per_month: 3,
+  local_start_hour: 12,
+  duration_minutes: 120,
+  output_interval_minutes: 5,
+  skin_threshold_c: 35.0,
+  core_threshold_c: 38.0,
+  person: {
+    met: 2.6,
+    walking_speed_m_s: 1.1,
+    body_mass_kg: 70,
+    body_surface_area_m2: 1.8,
+    initial_core_temperature_c: 36.8,
+    initial_skin_temperature_c: 33.7,
+    position: "standing",
+  },
+  control_material: {
+    name: "Conventional clothing",
+    clothing_insulation_clo: 0.5,
+    clothing_area_factor: null,
+    solar_reflectance: 0.3,
+    solar_transmittance: 0,
+    infrared_emissivity: 0.9,
+    projected_solar_area_factor: 0.25,
+  },
+  base_material: {
+    name: "RC anchor garment",
+    clothing_insulation_clo: 0.4,
+    clothing_area_factor: null,
+    solar_reflectance: 0.9,
+    solar_transmittance: 0,
+    infrared_emissivity: 0.95,
+    projected_solar_area_factor: 0.25,
+  },
+  environment_assumptions: DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  variables: [
+    newVariable("solar_reflectance"),
+    newVariable("infrared_emissivity"),
+    newVariable("clothing_insulation_clo"),
+  ],
+  material_count: 256,
+  seed: 0,
+};
+
+function blockedReason(
+  name: DecisionVariableName,
+  spec: SurrogateDatasetCreate,
+): string | null {
+  const names = new Set(spec.variables.map((v) => v.name));
+  if (names.has(name)) return null;
+  if (name === "infrared_emissivity") {
+    if ([...EMISSIVITY_BAND_VARIABLES].some((n) => names.has(n))) {
+      return "Not combinable with band emissivities.";
+    }
+    if (spec.base_material.infrared_emissivity_window != null) {
+      return "Anchor garment is selective; use band emissivity variables.";
+    }
+  }
+  if (EMISSIVITY_BAND_VARIABLES.has(name) && names.has("infrared_emissivity")) {
+    return "Not combinable with broadband gray emissivity.";
+  }
+  if (spec.variables.length >= MAX_VARIABLES) {
+    return `At most ${MAX_VARIABLES} decision variables.`;
+  }
+  return null;
+}
+
+export default function NewSurrogateDatasetPage() {
+  const router = useRouter();
+  const [cities, setCities] = useState<City[]>([]);
+  const [spec, setSpec] = useState<SurrogateDatasetCreate>(initialSpec);
+  const [estimate, setEstimate] = useState<{
+    key: string;
+    data: SurrogateDatasetEstimate | null;
+    error: string;
+  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    getCities()
+      .then((list) => {
+        if (!disposed) setCities(list);
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(caught instanceof Error ? caught.message : "Unable to load cities");
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  const specKey = JSON.stringify(spec);
+
+  useEffect(() => {
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      estimateSurrogateDataset(spec)
+        .then((data) => {
+          if (!disposed) setEstimate({ key: specKey, data, error: "" });
+        })
+        .catch((caught: unknown) => {
+          if (!disposed) {
+            setEstimate({
+              key: specKey,
+              data: null,
+              error: caught instanceof Error ? caught.message : "Estimate failed",
+            });
+          }
+        });
+    }, 400);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [spec, specKey]);
+
+  const currentEstimate = estimate?.key === specKey ? estimate : null;
+  const activeYears = spec.years && spec.years.length > 0 ? spec.years : [spec.year];
+
+  function update<K extends keyof SurrogateDatasetCreate>(
+    key: K,
+    value: SurrogateDatasetCreate[K],
+  ) {
+    setSpec((current) => ({ ...current, [key]: value }));
+  }
+
+  function toggleCity(cityId: string) {
+    const selected = spec.city_ids.includes(cityId);
+    const next = selected
+      ? spec.city_ids.filter((id) => id !== cityId)
+      : [...spec.city_ids, cityId];
+    if (next.length > 0) update("city_ids", next);
+  }
+
+  function toggleYear(year: number) {
+    const selected = activeYears.includes(year);
+    if (selected && activeYears.length <= 1) return;
+    if (!selected && activeYears.length >= MAX_DATASET_YEARS) return;
+    const next = selected
+      ? activeYears.filter((y) => y !== year)
+      : [...activeYears, year].sort((a, b) => a - b);
+    setSpec((current) => ({
+      ...current,
+      years: next,
+      year: next[next.length - 1],
+    }));
+  }
+
+  function toggleMonth(month: number) {
+    const selected = spec.months.includes(month);
+    const next = selected
+      ? spec.months.filter((m) => m !== month)
+      : [...spec.months, month].sort((a, b) => a - b);
+    if (next.length > 0) update("months", next);
+  }
+
+  function toggleVariable(name: DecisionVariableName) {
+    setSpec((current) => {
+      const exists = current.variables.some((v) => v.name === name);
+      if (exists && current.variables.length <= 1) return current;
+      const variables = exists
+        ? current.variables.filter((v) => v.name !== name)
+        : [...current.variables, newVariable(name)];
+      return { ...current, variables };
+    });
+  }
+
+  function updateVariable(
+    name: DecisionVariableName,
+    patch: Partial<DecisionVariable>,
+  ) {
+    update(
+      "variables",
+      spec.variables.map((v) => (v.name === name ? { ...v, ...patch } : v)),
+    );
+  }
+
+  async function submit() {
+    if (submitting) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      await createSurrogateDataset(spec);
+      router.push("/surrogate");
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Unable to create dataset",
+      );
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
+        <nav className="text-sm text-slate-400">
+          <Link href="/surrogate" className="hover:text-white">
+            Surrogate models
+          </Link>{" "}
+          / <span className="text-slate-200">New dataset</span>
+        </nav>
+
+        <header>
+          <p className="text-sm text-cyan-400">Machine Learning Pipeline</p>
+          <h1 className="mt-2 text-3xl font-bold">
+            New Physics-Labelled Surrogate Dataset
+          </h1>
+          <p className="mt-2 max-w-4xl text-slate-400">
+            Generate balanced Sobol garment samples across selected cities, weather
+            years, and months using the two-node physics engine. Every sample day
+            records both control and anchor garment runs so downstream Gradient
+            Boosting or MLP Ensemble models can train on anchored residuals.
+          </p>
+        </header>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300"
+          >
+            {error}
+          </div>
+        )}
+
+        <Section title="Dataset scope and exposure window">
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+            <label className="block md:col-span-2">
+              <span className="mb-2 block text-sm text-slate-300">Dataset name</span>
+              <input
+                value={spec.name}
+                onChange={(e) => update("name", e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2"
+              />
+            </label>
+            <NumberField
+              label="Sample days / month"
+              value={spec.sample_days_per_month}
+              min={1}
+              max={10}
+              onChange={(v) => update("sample_days_per_month", v)}
+            />
+            <NumberField
+              label="Local start hour"
+              value={spec.local_start_hour}
+              min={0}
+              max={23}
+              onChange={(v) => update("local_start_hour", v)}
+            />
+            <NumberField
+              label="Exposure duration"
+              suffix="min"
+              value={spec.duration_minutes}
+              min={30}
+              max={480}
+              step={10}
+              onChange={(v) => update("duration_minutes", v)}
+            />
+            <NumberField
+              label="Output interval"
+              suffix="min"
+              value={spec.output_interval_minutes}
+              min={1}
+              max={30}
+              onChange={(v) => update("output_interval_minutes", v)}
+            />
+            <NumberField
+              label="Skin threshold"
+              suffix="°C"
+              value={spec.skin_threshold_c}
+              min={30}
+              max={42}
+              step={0.1}
+              onChange={(v) => update("skin_threshold_c", v)}
+            />
+            <NumberField
+              label="Core threshold"
+              suffix="°C"
+              value={spec.core_threshold_c}
+              min={36.5}
+              max={41}
+              step={0.1}
+              onChange={(v) => update("core_threshold_c", v)}
+            />
+          </div>
+
+          <div className="mt-5">
+            <p className="mb-2 text-sm text-slate-300">
+              Weather years ({activeYears.length} selected, 2+ enables leave-one-year temporal validation)
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {CANDIDATE_YEARS.map((year) => {
+                const active = activeYears.includes(year);
+                return (
+                  <button
+                    key={year}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleYear(year)}
+                    className={`rounded-lg border px-3.5 py-1.5 font-mono text-sm ${
+                      active
+                        ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                        : "border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {year}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-300">
+                Months ({spec.months.length} selected)
+              </p>
+              <div className="flex gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => update("months", [6, 7, 8])}
+                  className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-700"
+                >
+                  NH Summer (Jun-Aug)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => update("months", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])}
+                  className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-700"
+                >
+                  All 12 Months
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {MONTHS.map((label, idx) => {
+                const month = idx + 1;
+                const active = spec.months.includes(month);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleMonth(month)}
+                    className={`rounded-lg border px-3 py-1.5 text-sm ${
+                      active
+                        ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                        : "border-slate-700 text-slate-400"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Section>
+
+        <Section title={`Cities (${spec.city_ids.length} selected)`}>
+          <div className="mb-4 flex flex-wrap gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => update("city_ids", [...FOUR_TYPICAL_CLIMATE_CITIES])}
+              className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 hover:bg-cyan-950"
+            >
+              4 Typical Climates (Guangzhou · Singapore · Dubai · Lhasa)
+            </button>
+            {cities.length > 0 && (
+              <button
+                type="button"
+                onClick={() => update("city_ids", cities.map((c) => c.id))}
+                className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 hover:border-slate-500"
+              >
+                Select All ({cities.length})
+              </button>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {cities.map((city) => {
+              const active = spec.city_ids.includes(city.id);
+              return (
+                <button
+                  key={city.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleCity(city.id)}
+                  className={`rounded-lg border px-3 py-2 text-left text-sm ${
+                    active
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-100"
+                      : "border-slate-700 bg-slate-950 text-slate-300"
+                  }`}
+                >
+                  <span className="font-medium">{city.name}</span>
+                  <span className="block text-xs text-slate-400">
+                    {city.climate_type} · {city.elevation_m} m
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section title="Sobol material space">
+          <div className="grid gap-5 md:grid-cols-3">
+            <SelectField
+              label="Sampled materials (Sobol, power of two)"
+              value={String(spec.material_count)}
+              options={DATASET_MATERIAL_COUNTS.map((n) => ({
+                value: String(n),
+                label: n.toLocaleString(),
+              }))}
+              onChange={(v) => update("material_count", Number(v))}
+            />
+            <NumberField
+              label="Random seed"
+              value={spec.seed}
+              min={0}
+              onChange={(v) => update("seed", v)}
+            />
+          </div>
+
+          <div className="mt-5 space-y-3">
+            {(Object.keys(VARIABLE_DEFAULTS) as DecisionVariableName[]).map(
+              (name) => {
+                const variable = spec.variables.find((v) => v.name === name);
+                const blocked = blockedReason(name, spec);
+                const { step } = VARIABLE_DEFAULTS[name];
+                return (
+                  <div
+                    key={name}
+                    className="grid items-end gap-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4 md:grid-cols-[18rem_1fr_1fr]"
+                  >
+                    <label
+                      className={`flex items-center gap-3 ${
+                        blocked ? "opacity-50" : ""
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(variable)}
+                        disabled={
+                          Boolean(blocked) ||
+                          (Boolean(variable) && spec.variables.length <= 1)
+                        }
+                        onChange={() => toggleVariable(name)}
+                        className="h-4 w-4 accent-cyan-400"
+                      />
+                      <span className="text-sm">{VARIABLE_LABELS[name]}</span>
+                    </label>
+                    {variable ? (
+                      <>
+                        <NumberField
+                          label="Lower bound"
+                          value={variable.lower}
+                          step={step}
+                          onChange={(lower) => updateVariable(name, { lower })}
+                        />
+                        <NumberField
+                          label="Upper bound"
+                          value={variable.upper}
+                          step={step}
+                          onChange={(upper) => updateVariable(name, { upper })}
+                        />
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-500 md:col-span-2">
+                        {blocked ?? "Held fixed at the anchor garment value."}
+                      </p>
+                    )}
+                  </div>
+                );
+              },
+            )}
+          </div>
+        </Section>
+
+        <Section title="Person and metabolic activity">
+          <PersonInputFields
+            person={spec.person}
+            disabled={submitting}
+            onChange={(person) => update("person", person)}
+          />
+        </Section>
+
+        <EnvironmentAssumptionsFields
+          value={spec.environment_assumptions}
+          disabled={submitting}
+          onChange={(environment_assumptions) =>
+            update("environment_assumptions", environment_assumptions)
+          }
+        />
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Section title="Control clothing">
+            <MaterialInputFields
+              material={spec.control_material}
+              showName
+              enableLibrary
+              disabled={submitting}
+              onChange={(control_material) =>
+                update("control_material", control_material)
+              }
+            />
+          </Section>
+          <Section title="Anchor / base garment (fixed fields)">
+            <MaterialInputFields
+              material={spec.base_material}
+              showName
+              enableLibrary
+              disabled={submitting}
+              onChange={(base_material) =>
+                update("base_material", base_material)
+              }
+            />
+          </Section>
+        </div>
+
+        <Section title="Physics simulation cost estimate">
+          {currentEstimate?.data ? (
+            <dl className="grid gap-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+              <Stat label="Chunks (city×yr×mo)" value={currentEstimate.data.chunk_count} />
+              <Stat label="Weather sample days" value={currentEstimate.data.weather_sample_count} />
+              <Stat label="Sobol draws" value={currentEstimate.data.material_count} />
+              <Stat label="Valid garments" value={currentEstimate.data.valid_material_count} />
+              <Stat label="Rejected (optical)" value={currentEstimate.data.rejected_material_count} />
+              <Stat label="Thermal simulations" value={currentEstimate.data.thermal_simulation_count} />
+            </dl>
+          ) : currentEstimate?.error ? (
+            <p className="text-sm text-amber-300">{currentEstimate.error}</p>
+          ) : (
+            <p className="text-sm text-slate-400">Estimating physics workload...</p>
+          )}
+        </Section>
+
+        <button
+          type="button"
+          onClick={() => void submit()}
+          disabled={submitting || Boolean(currentEstimate?.error)}
+          className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {submitting ? "Dispatching dataset chunks..." : "Generate Surrogate Dataset"}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <h2 className="mb-5 text-xl font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+      <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-2 text-lg font-semibold text-cyan-300">
+        {value.toLocaleString()}
+      </dd>
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/app/surrogate/models/[modelId]/page.tsx`
 ```tsx
 "use client";
@@ -10313,10 +11881,15 @@ import {
   RegimeBreakdown,
   targetLabel,
 } from "@/components/surrogate/validation-tables";
-import { getSurrogateModel, getSurrogateReportUrl } from "@/lib/api-client";
+import {
+  getSurrogateModel,
+  getSurrogateModelExportUrl,
+  getSurrogateReportUrl,
+} from "@/lib/api-client";
 import { describeAggregateRule } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import { MODEL_USES } from "@/lib/screening";
+import { DEFAULT_REGRESSOR_TYPE, REGRESSOR_LABELS } from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { ModelUse, SurrogateModelDetail } from "@/types/surrogate";
 
@@ -10369,6 +11942,11 @@ export default function SurrogateModelPage() {
   const focus = target ?? report?.targets[0] ?? null;
   const checks = (report?.acceptance ?? []).filter((item) => use === "all" || item.use === use);
   const rule = describeAggregateRule(detail.training);
+  const regressorKey =
+    detail.regressor_type ??
+    detail.training.regressor_type ??
+    report?.regressor_type ??
+    DEFAULT_REGRESSOR_TYPE;
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -10390,14 +11968,32 @@ export default function SurrogateModelPage() {
               </p>
             </div>
             {detail.status === "completed" && (
-              <a href={getSurrogateReportUrl(detail.id)} className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300">
-                report.md
-              </a>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <a
+                  href={getSurrogateReportUrl(detail.id)}
+                  className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300 hover:bg-cyan-950"
+                >
+                  report.md
+                </a>
+                <a
+                  href={getSurrogateModelExportUrl(detail.id, "csv")}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export CSV
+                </a>
+                <a
+                  href={getSurrogateModelExportUrl(detail.id, "json")}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export JSON
+                </a>
+              </div>
             )}
           </div>
           {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
           {detail.error_message && <p className="mt-3 text-sm text-red-300">{detail.error_message}</p>}
           <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <Item label="Regressor family" value={REGRESSOR_LABELS[regressorKey] ?? regressorKey} />
             <Item label="Feature set" value={detail.training.feature_set ?? report?.feature_set ?? "—"} />
             <Item label="Target mode" value={detail.target_mode} />
             <Item label="Rows" value={report ? report.row_count.toLocaleString() : "—"} />
@@ -10546,18 +12142,22 @@ import { UseBadges } from "@/components/surrogate/use-badges";
 import {
   backfillSurrogateAnchors,
   cancelSurrogateDataset,
+  getSurrogateModelExportUrl,
   getSurrogateReportUrl,
   listSurrogateDatasets,
   listSurrogateModels,
   trainSurrogateModel,
 } from "@/lib/api-client";
+import { isAtlasCapable } from "@/lib/atlas";
 import { METRIC_LABELS } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { isAtlasCapable } from "@/lib/atlas";
 import { USE_DESCRIPTIONS, isUsableModel } from "@/lib/screening";
 import {
   AGGREGATE_DEFAULTS,
+  DEFAULT_REGRESSOR_TYPE,
   REGIME_FEATURE_SET,
+  REGRESSOR_LABELS,
+  REGRESSOR_TYPES,
   aggregateFactorRelaxed,
   featureSetOptionsFor,
   normalizeFeatureSet,
@@ -10568,8 +12168,9 @@ import {
 import { formatYears } from "@/lib/temporal";
 import type { MetricName } from "@/types/optimization";
 import type {
-  FeatureSet,
   ExposureMatchRule,
+  FeatureSet,
+  RegressorType,
   SurrogateDataset,
   SurrogateModel,
   TargetMode,
@@ -10580,6 +12181,10 @@ const ACTIVE_MODEL = new Set(["queued", "training"]);
 const TARGET_MODE_LABELS: Record<TargetMode, string> = {
   absolute: "Absolute",
   anchored_residual: "Anchored residual",
+};
+const SHORT_REGRESSOR_LABELS: Record<RegressorType, string> = {
+  gradient_boosting: "GBDT + Conformal",
+  mlp_ensemble: "MLP Ensemble + Conformal",
 };
 
 function missingAnchors(dataset: SurrogateDataset): number {
@@ -10597,6 +12202,7 @@ export default function SurrogatePage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [featureSet, setFeatureSet] = useState<FeatureSet>(REGIME_FEATURE_SET);
   const [targetMode, setTargetMode] = useState<TargetMode>("anchored_residual");
+  const [regressorType, setRegressorType] = useState<RegressorType>(DEFAULT_REGRESSOR_TYPE);
   const [aggregate, setAggregate] = useState<AggregateOptions>(AGGREGATE_DEFAULTS);
 
   useEffect(() => {
@@ -10656,7 +12262,9 @@ export default function SurrogatePage() {
       return;
     }
     return run(dataset.id, () =>
-      trainSurrogateModel(trainingRequest(dataset, featureSet, targetMode, aggregate)),
+      trainSurrogateModel(
+        trainingRequest(dataset, featureSet, targetMode, aggregate, regressorType),
+      ),
     );
   }
 
@@ -10700,12 +12308,18 @@ export default function SurrogatePage() {
             <p className="mt-3 max-w-4xl text-slate-400">
               Datasets are generated by the physics engine. Anchored-residual
               models learn the difference to the base garment, whose metrics are
-              simulated once per sample day (ADR 0014). Models are accepted only
-              if leave-one-city and leave-one-season errors meet their
-              thresholds; otherwise results come from physics.
+              simulated once per sample day (ADR 0014). Choose between Gradient
+              Boosting with quantile/conformal intervals or a Small Neural
+              Network (MLP) Ensemble with spread/conformal intervals (ADR 0025).
             </p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/surrogate/datasets/new"
+              className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              + New dataset
+            </Link>
             <Link
               href="/surrogate/atlases"
               className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
@@ -10720,7 +12334,7 @@ export default function SurrogatePage() {
             </Link>
             <Link
               href="/surrogate/sweep"
-              className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
+              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
             >
               Quick sweep
             </Link>
@@ -10736,6 +12350,20 @@ export default function SurrogatePage() {
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <h2 className="text-lg font-semibold">Training options</h2>
           <div className="mt-4 grid gap-5 md:grid-cols-3">
+            <SelectField<RegressorType>
+              label="Regressor family"
+              value={regressorType}
+              options={REGRESSOR_TYPES.map((value) => ({
+                value,
+                label: REGRESSOR_LABELS[value],
+              }))}
+              hint={
+                regressorType === "mlp_ensemble"
+                  ? "5x standardized [64, 32] ReLU networks; ensemble spread + conformal calibration."
+                  : "HistGradientBoosting point + quantile regressors with split-conformal margin."
+              }
+              onChange={setRegressorType}
+            />
             <SelectField<TargetMode>
               label="Target"
               value={targetMode}
@@ -10831,7 +12459,15 @@ export default function SurrogatePage() {
         </section>
 
         <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900">
-          <h2 className="p-5 text-xl font-semibold">Datasets</h2>
+          <div className="flex items-center justify-between p-5">
+            <h2 className="text-xl font-semibold">Datasets</h2>
+            <Link
+              href="/surrogate/datasets/new"
+              className="rounded-lg border border-cyan-700 px-3.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+            >
+              + Create Sobol Dataset
+            </Link>
+          </div>
           <table className="w-full min-w-[64rem] text-left text-sm">
             <thead className="bg-slate-950 text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -10856,119 +12492,119 @@ export default function SurrogatePage() {
                 const open = expanded === d.id;
                 return (
                   <Fragment key={d.id}>
-                  <tr className="border-t border-slate-800">
-                    <td className="px-5 py-3">
-                      {d.name}
-                      <p className="font-mono text-xs text-slate-500">
-                        {d.id.slice(0, 8)}
-                      </p>
-                    </td>
-                    <td className="px-5 py-3 font-mono text-xs">{formatYears(d.years)}</td>
-                    <td className="px-5 py-3">
-                      {d.status}
-                      {d.error_message && (
-                        <p className="text-xs text-red-300">
-                          {d.error_message}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-5 py-3">
-                      {d.completed_chunks} / {d.total_chunks}
-                      {d.failed_chunks > 0 && (
-                        <span className="ml-2 text-red-300">
-                          {d.failed_chunks} failed
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className={`px-5 py-3 ${
-                        missing > 0 ? "text-amber-300" : "text-emerald-300"
-                      }`}
-                    >
-                      {d.anchored_chunks} / {d.completed_chunks}
-                    </td>
-                    <td className="px-5 py-3">
-                      {d.row_count.toLocaleString()}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-xs">
-                      {d.model_version}
-                    </td>
-                    <td className="px-5 py-3 text-slate-400">
-                      {formatRelativeTime(d.created_at)}
-                    </td>
-                    <td className="space-x-2 whitespace-nowrap px-5 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setExpanded(open ? null : d.id)}
-                        className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300"
-                      >
-                        {open ? "Hide chunks" : "Chunks"}
-                      </button>
-                      {finished && missing > 0 && (
-                        <button
-                          type="button"
-                          disabled={busy === d.id}
-                          onClick={() => backfill(d)}
-                          className="rounded-lg border border-amber-700 px-3 py-1.5 text-amber-300 disabled:opacity-50"
-                        >
-                          {backfilling.includes(d.id)
-                            ? "Backfilling…"
-                            : "Backfill anchors"}
-                        </button>
-                      )}
-                      {finished && (
-                        <button
-                          type="button"
-                          disabled={busy === d.id}
-                          onClick={() => backfillState(d)}
-                          title="Write metrics and state features (format 2)"
-                          className="rounded-lg border border-violet-700 px-3 py-1.5 text-violet-300 disabled:opacity-50"
-                        >
-                          {stateWatching.includes(d.id)
-                            ? "State backfill…"
-                            : "Backfill state anchors"}
-                        </button>
-                      )}
-                      {finished && (
-                        <button
-                          type="button"
-                          disabled={busy === d.id || anchoredBlocked}
-                          title={
-                            anchoredBlocked
-                              ? "Backfill anchors first"
-                              : undefined
-                          }
-                          onClick={() => train(d)}
-                          className="rounded-lg border border-cyan-700 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
-                        >
-                          Train model
-                        </button>
-                      )}
-                      {d.status === "running" && (
-                        <button
-                          type="button"
-                          disabled={busy === d.id}
-                          onClick={() =>
-                            run(d.id, () => cancelSurrogateDataset(d.id))
-                          }
-                          className="rounded-lg border border-red-800 px-3 py-1.5 text-red-300 disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                  {open && (
                     <tr className="border-t border-slate-800">
-                      <td colSpan={9} className="p-0">
-                        <DatasetChunksPanel
-                          datasetId={d.id}
-                          watching={stateWatching.includes(d.id)}
-                          onStateReady={() => stateReady(d.id)}
-                        />
+                      <td className="px-5 py-3">
+                        {d.name}
+                        <p className="font-mono text-xs text-slate-500">
+                          {d.id.slice(0, 8)}
+                        </p>
+                      </td>
+                      <td className="px-5 py-3 font-mono text-xs">{formatYears(d.years)}</td>
+                      <td className="px-5 py-3">
+                        {d.status}
+                        {d.error_message && (
+                          <p className="text-xs text-red-300">
+                            {d.error_message}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-5 py-3">
+                        {d.completed_chunks} / {d.total_chunks}
+                        {d.failed_chunks > 0 && (
+                          <span className="ml-2 text-red-300">
+                            {d.failed_chunks} failed
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className={`px-5 py-3 ${
+                          missing > 0 ? "text-amber-300" : "text-emerald-300"
+                        }`}
+                      >
+                        {d.anchored_chunks} / {d.completed_chunks}
+                      </td>
+                      <td className="px-5 py-3">
+                        {d.row_count.toLocaleString()}
+                      </td>
+                      <td className="px-5 py-3 font-mono text-xs">
+                        {d.model_version}
+                      </td>
+                      <td className="px-5 py-3 text-slate-400">
+                        {formatRelativeTime(d.created_at)}
+                      </td>
+                      <td className="space-x-2 whitespace-nowrap px-5 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setExpanded(open ? null : d.id)}
+                          className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300"
+                        >
+                          {open ? "Hide chunks" : "Chunks"}
+                        </button>
+                        {finished && missing > 0 && (
+                          <button
+                            type="button"
+                            disabled={busy === d.id}
+                            onClick={() => backfill(d)}
+                            className="rounded-lg border border-amber-700 px-3 py-1.5 text-amber-300 disabled:opacity-50"
+                          >
+                            {backfilling.includes(d.id)
+                              ? "Backfilling..."
+                              : "Backfill anchors"}
+                          </button>
+                        )}
+                        {finished && (
+                          <button
+                            type="button"
+                            disabled={busy === d.id}
+                            onClick={() => backfillState(d)}
+                            title="Write metrics and state features (format 2)"
+                            className="rounded-lg border border-violet-700 px-3 py-1.5 text-violet-300 disabled:opacity-50"
+                          >
+                            {stateWatching.includes(d.id)
+                              ? "State backfill..."
+                              : "Backfill state anchors"}
+                          </button>
+                        )}
+                        {finished && (
+                          <button
+                            type="button"
+                            disabled={busy === d.id || anchoredBlocked}
+                            title={
+                              anchoredBlocked
+                                ? "Backfill anchors first"
+                                : undefined
+                            }
+                            onClick={() => train(d)}
+                            className="rounded-lg border border-cyan-700 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
+                          >
+                            Train model
+                          </button>
+                        )}
+                        {d.status === "running" && (
+                          <button
+                            type="button"
+                            disabled={busy === d.id}
+                            onClick={() =>
+                              run(d.id, () => cancelSurrogateDataset(d.id))
+                            }
+                            className="rounded-lg border border-red-800 px-3 py-1.5 text-red-300 disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  )}
+                    {open && (
+                      <tr className="border-t border-slate-800">
+                        <td colSpan={9} className="p-0">
+                          <DatasetChunksPanel
+                            datasetId={d.id}
+                            watching={stateWatching.includes(d.id)}
+                            onStateReady={() => stateReady(d.id)}
+                          />
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 );
               })}
@@ -10976,10 +12612,10 @@ export default function SurrogatePage() {
           </table>
           {datasets.length === 0 && (
             <p className="p-5 text-sm text-slate-500">
-              No datasets yet. Create one with{" "}
-              <span className="font-mono">
-                scripts/run_stage13_experiments.py
-              </span>
+              No datasets yet.{" "}
+              <Link href="/surrogate/datasets/new" className="text-cyan-300 underline">
+                Create a physics-labelled Sobol dataset in the browser
+              </Link>
               .
             </p>
           )}
@@ -10992,7 +12628,7 @@ export default function SurrogatePage() {
               <tr>
                 <th className="px-5 py-3">Name</th>
                 <th className="px-5 py-3">Status</th>
-                <th className="px-5 py-3">Target</th>
+                <th className="px-5 py-3">Architecture &amp; Target</th>
                 <th className="px-5 py-3">Years</th>
                 <th className="px-5 py-3">Leave-one-city MAE</th>
                 <th className="px-5 py-3">Created</th>
@@ -11000,104 +12636,118 @@ export default function SurrogatePage() {
               </tr>
             </thead>
             <tbody>
-              {models.map((m) => (
-                <tr key={m.id} className="border-t border-slate-800">
-                  <td className="px-5 py-3">
-                    <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 hover:underline">
-                      {m.name}
-                    </Link>
-                    <p className="font-mono text-xs text-slate-500">
-                      {m.id.slice(0, 8)}
-                    </p>
-                  </td>
-                  <td className="px-5 py-3">
-                    {m.status}
-                    {m.status === "completed" && <UseBadges model={m} />}
-                    {m.stale && (
-                      <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">
-                        stale
-                      </span>
-                    )}
-                    {m.outdated && (
-                      <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">
-                        outdated – retrain
-                      </span>
-                    )}
-                    {m.error_message && (
-                      <p className="text-xs text-red-300">{m.error_message}</p>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-xs">
-                    {TARGET_MODE_LABELS[m.target_mode] ?? m.target_mode}
-                  </td>
-                  <td className="px-5 py-3 text-xs">
-                    <span className="font-mono">{formatYears(m.training_years)}</span>
-                    {m.temporal_validated_uses?.length > 0 ? (
-                      <span className="ml-2 rounded-full bg-emerald-950 px-2 py-0.5 text-emerald-300">
-                        LOYO: {m.temporal_validated_uses.join("+")}
-                      </span>
-                    ) : (
-                      <span className="ml-2 rounded-full bg-slate-800 px-2 py-0.5 text-slate-400">
-                        {m.training_years?.length < 2 ? "single year" : "temporal checks failed"}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-xs text-slate-300">
-                    {Object.entries(m.headline_mae).map(([t, v]) => (
-                      <p key={t}>
-                        {METRIC_LABELS[t as MetricName] ?? t}:{" "}
-                        <span className="font-mono">{v?.toFixed(4)}</span>
+              {models.map((m) => {
+                const family = m.regressor_type ?? DEFAULT_REGRESSOR_TYPE;
+                return (
+                  <tr key={m.id} className="border-t border-slate-800">
+                    <td className="px-5 py-3">
+                      <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 hover:underline">
+                        {m.name}
+                      </Link>
+                      <p className="font-mono text-xs text-slate-500">
+                        {m.id.slice(0, 8)}
                       </p>
-                    ))}
-                    {Object.entries(m.temporal_mae ?? {}).map(([t, v]) => (
-                      <p key={`loyo-${t}`} className="text-slate-500">
-                        LOYO {METRIC_LABELS[t as MetricName] ?? t}:{" "}
-                        <span className="font-mono">{v?.toFixed(4)}</span>
-                      </p>
-                    ))}
-                  </td>
-                  <td className="px-5 py-3 text-slate-400">
-                    {formatRelativeTime(m.created_at)}
-                  </td>
-                  <td className="space-x-3 px-5 py-3 text-right">
-                    <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 underline">
-                      Details
-                    </Link>
-                    {m.status === "completed" && (
-                      <>
-                        <a
-                          href={getSurrogateReportUrl(m.id)}
-                          className="text-cyan-300 underline"
-                        >
-                          Report
-                        </a>
+                    </td>
+                    <td className="px-5 py-3">
+                      {m.status}
+                      {m.status === "completed" && <UseBadges model={m} />}
+                      {m.stale && (
+                        <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">
+                          stale
+                        </span>
+                      )}
+                      {m.outdated && (
+                        <span className="ml-2 rounded-full bg-red-950 px-2 py-0.5 text-xs text-red-300">
+                          outdated – retrain
+                        </span>
+                      )}
+                      {m.error_message && (
+                        <p className="text-xs text-red-300">{m.error_message}</p>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-xs">
+                      <span className="block font-medium text-slate-200">
+                        {SHORT_REGRESSOR_LABELS[family] ?? family}
+                      </span>
+                      <span className="text-slate-400">
+                        {TARGET_MODE_LABELS[m.target_mode] ?? m.target_mode}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3 text-xs">
+                      <span className="font-mono">{formatYears(m.training_years)}</span>
+                      {m.temporal_validated_uses?.length > 0 ? (
+                        <span className="ml-2 rounded-full bg-emerald-950 px-2 py-0.5 text-emerald-300">
+                          LOYO: {m.temporal_validated_uses.join("+")}
+                        </span>
+                      ) : (
+                        <span className="ml-2 rounded-full bg-slate-800 px-2 py-0.5 text-slate-400">
+                          {m.training_years?.length < 2 ? "single year" : "temporal checks failed"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-xs text-slate-300">
+                      {Object.entries(m.headline_mae).map(([t, v]) => (
+                        <p key={t}>
+                          {METRIC_LABELS[t as MetricName] ?? t}:{" "}
+                          <span className="font-mono">{v?.toFixed(4)}</span>
+                        </p>
+                      ))}
+                      {Object.entries(m.temporal_mae ?? {}).map(([t, v]) => (
+                        <p key={`loyo-${t}`} className="text-slate-500">
+                          LOYO {METRIC_LABELS[t as MetricName] ?? t}:{" "}
+                          <span className="font-mono">{v?.toFixed(4)}</span>
+                        </p>
+                      ))}
+                    </td>
+                    <td className="px-5 py-3 text-slate-400">
+                      {formatRelativeTime(m.created_at)}
+                    </td>
+                    <td className="space-x-3 whitespace-nowrap px-5 py-3 text-right">
+                      <Link href={`/surrogate/models/${m.id}`} className="text-cyan-300 underline">
+                        Details
+                      </Link>
+                      {m.status === "completed" && (
+                        <>
+                          <a
+                            href={getSurrogateReportUrl(m.id)}
+                            className="text-cyan-300 underline"
+                          >
+                            Report
+                          </a>
+                          <a
+                            href={getSurrogateModelExportUrl(m.id, "csv")}
+                            className="text-cyan-300 underline"
+                          >
+                            CSV
+                          </a>
+                          <Link
+                            href={`/surrogate/sweep?model=${m.id}`}
+                            className="text-cyan-300 underline"
+                          >
+                            Sweep
+                          </Link>
+                        </>
+                      )}
+                      {isUsableModel(m) && (
                         <Link
-                          href={`/surrogate/sweep?model=${m.id}`}
+                          href={`/surrogate/screenings/new?model=${m.id}`}
                           className="text-cyan-300 underline"
                         >
-                          Sweep
+                          Screen
                         </Link>
-                      </>
-                    )}
-                    {isUsableModel(m) && (
-                      <Link
-                        href={`/surrogate/screenings/new?model=${m.id}`}
-                        className="text-cyan-300 underline"
-                      >
-                        Screen
-                      </Link>
-                    )}
-                    {isAtlasCapable(m) && (
-                      <Link
-                        href={`/surrogate/atlases/new?model=${m.id}`}
-                        className="text-cyan-300 underline"
-                      >
-                        Atlas
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                      )}
+                      {isAtlasCapable(m) && (
+                        <Link
+                          href={`/surrogate/atlases/new?model=${m.id}`}
+                          className="text-cyan-300 underline"
+                        >
+                          Atlas
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
           <ul className="space-y-1 p-5 text-xs text-slate-500">
@@ -11113,6 +12763,7 @@ export default function SurrogatePage() {
     </main>
   );
 }
+
 ```
 
 ### File: `frontend/src/app/surrogate/screenings/[screeningId]/page.tsx`

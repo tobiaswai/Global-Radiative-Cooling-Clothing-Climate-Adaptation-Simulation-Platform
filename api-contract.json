@@ -3257,6 +3257,14 @@
         "EnvironmentAssumptions": {
           "additionalProperties": false,
           "properties": {
+            "account_for_elevation_pressure": {
+              "default": false,
+              "description": "Derive barometric pressure P(z) from site elevation and scale convective and evaporative heat transfer for high-altitude cities (Nishi & Gagge 1977)",
+              "reference": "Nishi & Gagge 1977; ADR 0025",
+              "source_type": "literature",
+              "title": "Account For Elevation Pressure",
+              "type": "boolean"
+            },
             "fixed_sky_offset_k": {
               "default": 15.0,
               "description": "fixed_offset: T_air - T_sky",
@@ -3428,6 +3436,20 @@
               "minimum": -50.0,
               "title": "Air Temperature C",
               "type": "number"
+            },
+            "atmospheric_pressure_pa": {
+              "anyOf": [
+                {
+                  "maximum": 110000.0,
+                  "minimum": 30000.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Barometric pressure in Pa (None = 101325 Pa sea-level standard atmosphere)",
+              "title": "Atmospheric Pressure Pa"
             },
             "diffuse_horizontal_irradiance_w_m2": {
               "anyOf": [
@@ -12735,6 +12757,11 @@
               "title": "Parameter Fingerprint",
               "type": "string"
             },
+            "regressor_type": {
+              "default": "gradient_boosting",
+              "title": "Regressor Type",
+              "type": "string"
+            },
             "report": {
               "anyOf": [
                 {
@@ -12974,6 +13001,11 @@
             },
             "parameter_fingerprint": {
               "title": "Parameter Fingerprint",
+              "type": "string"
+            },
+            "regressor_type": {
+              "default": "gradient_boosting",
+              "title": "Regressor Type",
               "type": "string"
             },
             "stale": {
@@ -13660,6 +13692,22 @@
               "title": "Minimum Rank Spearman",
               "type": "number"
             },
+            "mlp_ensemble_size": {
+              "default": 5,
+              "maximum": 15.0,
+              "minimum": 3.0,
+              "title": "Mlp Ensemble Size",
+              "type": "integer"
+            },
+            "mlp_hidden_layers": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 3,
+              "minItems": 1,
+              "title": "Mlp Hidden Layers",
+              "type": "array"
+            },
             "name": {
               "default": "Surrogate model",
               "maxLength": 200,
@@ -13671,6 +13719,15 @@
               "default": 0,
               "title": "Random Seed",
               "type": "integer"
+            },
+            "regressor_type": {
+              "default": "gradient_boosting",
+              "enum": [
+                "gradient_boosting",
+                "mlp_ensemble"
+              ],
+              "title": "Regressor Type",
+              "type": "string"
             },
             "regret_factor": {
               "default": 1.0,
@@ -14146,6 +14203,11 @@
             "prediction_microseconds_per_row": {
               "title": "Prediction Microseconds Per Row",
               "type": "number"
+            },
+            "regressor_type": {
+              "default": "gradient_boosting",
+              "title": "Regressor Type",
+              "type": "string"
             },
             "row_count": {
               "title": "Row Count",
@@ -19309,6 +19371,57 @@
             }
           },
           "summary": "Get Model Context",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
+      "/api/v1/surrogate/models/{model_id}/export": {
+        "get": {
+          "operationId": "export_model_validation_api_v1_surrogate_models__model_id__export_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "model_id",
+              "required": true,
+              "schema": {
+                "title": "Model Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "schema": {
+                "default": "csv",
+                "pattern": "^(csv|json)$",
+                "title": "Format",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Model Validation",
           "tags": [
             "surrogate"
           ]

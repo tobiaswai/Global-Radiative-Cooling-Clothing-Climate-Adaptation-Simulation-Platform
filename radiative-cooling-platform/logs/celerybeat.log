@@ -1,0 +1,5 @@
+[2026-12-14 12:58:09,492: INFO/MainProcess] beat: Starting...
+[2026-12-14 12:59:09,581: INFO/MainProcess] Scheduler: Sending due task reap-expired-optimization-leases (optimization.reap_expired_leases)
+[2026-12-14 12:59:09,609: INFO/MainProcess] Scheduler: Sending due task advance-robustness-studies (robustness.advance_all)
+[2026-12-14 12:59:09,611: INFO/MainProcess] Scheduler: Sending due task reap-expired-job-leases (simulation.reap_expired_leases)
+[2026-12-14 12:59:09,613: INFO/MainProcess] Scheduler: Sending due task reap-expired-city-leases (global_batch.reap_expired_leases)

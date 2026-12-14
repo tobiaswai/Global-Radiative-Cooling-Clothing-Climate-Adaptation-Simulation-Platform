@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 
 import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
@@ -16,6 +16,7 @@ import {
   getSurrogateModelContext,
   listSurrogateModels,
 } from "@/lib/api-client";
+import { applyOptimizationCanonicalCase } from "@/lib/canonical-cases";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import { DEFAULT_SURROGATE_ASSIST } from "@/lib/optimization-assist";
 import {
@@ -195,8 +196,29 @@ function blockedReason(
 }
 
 export default function NewOptimizationPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="min-h-screen bg-slate-950 p-10 text-slate-400">
+          Loading optimization form...
+        </main>
+      }
+    >
+      <NewOptimizationContent />
+    </Suspense>
+  );
+}
+
+function NewOptimizationContent() {
   const router = useRouter();
-  const [request, setRequest] = useState<OptimizationCreate>(initialRequest);
+  const canonicalCase = useSearchParams().get("case");
+  const initialCase = canonicalCase
+    ? applyOptimizationCanonicalCase(initialRequest, canonicalCase)
+    : null;
+  const [request, setRequest] = useState<OptimizationCreate>(
+    () => initialCase?.request ?? initialRequest,
+  );
+  const prefillBanner = initialCase?.banner ?? "";
   const [cities, setCities] = useState<City[]>([]);
   const [estimate, setEstimate] = useState<{
     key: string;
@@ -427,6 +449,12 @@ export default function NewOptimizationPage() {
             the minimum properties that meet the constraints.
           </p>
         </header>
+
+        {prefillBanner && (
+          <div className="rounded-xl border border-cyan-800 bg-cyan-950/40 p-4 text-sm text-cyan-200">
+            {prefillBanner}
+          </div>
+        )}
 
         {error && (
           <div

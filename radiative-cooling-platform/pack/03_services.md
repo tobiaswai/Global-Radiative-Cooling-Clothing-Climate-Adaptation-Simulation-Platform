@@ -66,6 +66,7 @@ backend/app/services/surrogate/features.py
 backend/app/services/surrogate/generation.py
 backend/app/services/surrogate/inference.py
 backend/app/services/surrogate/jobs.py
+backend/app/services/surrogate/model_export.py
 backend/app/services/surrogate/predictor.py
 backend/app/services/surrogate/registry.py
 backend/app/services/surrogate/report.py
@@ -1726,15 +1727,20 @@ def build_city_analytics(
 
 ### File: `backend/app/services/clothing.py`
 ```python
-"""Clothing dry and evaporative resistances and area factor (Stage 3).
+"""Clothing dry and evaporative resistances and area factor (Stage 3, Stage 25).
 
 Dry pathway (see two_node.clothing_surface_temperature_c)
     (T_sk - T_cl) / R_cl = f_cl * [h_c (T_cl - T_a) + eps_cl sigma (T_cl^4 - T_env^4)]
 
 Evaporative pathway
     E_max = (P_sk - P_a) / (Re,cl + Re,a)          [W/m^2]
-    Re,a  = 1 / (LR * f_cl * h_c)                  [m^2 kPa/W]
+    Re,a  = 1 / (LR(P) * f_cl * h_c(P))            [m^2 kPa/W]
     Re,cl = material value, or R_cl / (LR * i_cl)  when not supplied
+
+Stage 25 hypobaric scaling (Nishi & Gagge 1977, ADR 0025):
+    When atmospheric_pressure_pa is supplied, LR(P) = LR_0 * (P_0 / P) and
+    porous fabric vapor diffusion resistance scales as Re,cl(P) = Re,cl,0 * (P / P_0).
+    When atmospheric_pressure_pa is None, sea-level arithmetic is executed untouched.
 
 f_cl = material value, or 1 + clothing_area_factor_slope * clo.
 """
@@ -1754,6 +1760,7 @@ CLOTHING_VAPOR_PERMEATION_EFFICIENCY = get_parameter_value(
     "clothing_vapor_permeation_efficiency"
 )
 CLOTHING_AREA_FACTOR_SLOPE = get_parameter_value("clothing_area_factor_slope")
+SEA_LEVEL_PRESSURE_PA = 101325.0
 
 ParameterSourceLabel = Literal["material_input", "derived_from_clo"]
 
@@ -1766,8 +1773,8 @@ class ClothingResistances:
     infrared_transmittance: float
     area_factor: float
     area_factor_source: ParameterSourceLabel
-    infrared_emissivity_window: float | None = None   # ← 新增
-    
+    infrared_emissivity_window: float | None = None  # Stage 10 (ADR 0007)
+
     @property
     def evaporative_resistance_m2pa_w(self) -> float:
         return self.evaporative_resistance_m2kpa_w * 1000.0
@@ -1818,15 +1825,20 @@ def resolve_clothing(material: MaterialInput) -> ClothingResistances:
         infrared_transmittance=material.infrared_transmittance,
         area_factor=area_factor,
         area_factor_source=area_factor_source,
-        infrared_emissivity_window=material.infrared_emissivity_window,  # ← 新增
+        infrared_emissivity_window=material.infrared_emissivity_window,
     )
 
 
 def air_layer_evaporative_resistance_m2kpa_w(
     convection_coefficient: float,
     area_factor: float,
+    *,
+    pressure_ratio: float | None = None,
 ) -> float:
-    return 1.0 / (LEWIS_RELATION * area_factor * convection_coefficient)
+    if pressure_ratio is None:
+        return 1.0 / (LEWIS_RELATION * area_factor * convection_coefficient)
+    effective_lewis = LEWIS_RELATION / pressure_ratio
+    return 1.0 / (effective_lewis * area_factor * convection_coefficient)
 
 
 def maximum_evaporation_w_m2(
@@ -1834,13 +1846,26 @@ def maximum_evaporation_w_m2(
     convection_coefficient: float,
     skin_vapor_pressure_kpa: float,
     ambient_vapor_pressure_kpa: float,
+    *,
+    atmospheric_pressure_pa: float | None = None,
 ) -> float:
-    total_resistance = (
-        clothing.evaporative_resistance_m2kpa_w
-        + air_layer_evaporative_resistance_m2kpa_w(
-            convection_coefficient, clothing.area_factor
+    if atmospheric_pressure_pa is None:
+        total_resistance = (
+            clothing.evaporative_resistance_m2kpa_w
+            + air_layer_evaporative_resistance_m2kpa_w(
+                convection_coefficient, clothing.area_factor
+            )
         )
-    )
+    else:
+        pressure_ratio = atmospheric_pressure_pa / SEA_LEVEL_PRESSURE_PA
+        total_resistance = (
+            clothing.evaporative_resistance_m2kpa_w * pressure_ratio
+            + air_layer_evaporative_resistance_m2kpa_w(
+                convection_coefficient,
+                clothing.area_factor,
+                pressure_ratio=pressure_ratio,
+            )
+        )
     return max(
         0.0,
         (skin_vapor_pressure_kpa - ambient_vapor_pressure_kpa) / total_resistance,
@@ -1891,11 +1916,12 @@ def assumptions_applied(
         )
 
     return notes
+
 ```
 
 ### File: `backend/app/services/environment_model.py`
 ```python
-"""Derive model boundary conditions from ERA5 variables (Stage 2, 11)."""
+"""Derive model boundary conditions from ERA5 / reanalysis variables (Stage 2, 11, 25)."""
 
 from __future__ import annotations
 
@@ -1912,8 +1938,23 @@ from app.services.weather_quality import WeatherMissingVariableError
 SWINBANK_COEFFICIENT = get_parameter_value("swinbank_coefficient")
 KELVIN_OFFSET = 273.15
 
+SEA_LEVEL_PRESSURE_PA = 101325.0
+ISA_LAPSE_FACTOR_PER_M = 2.25577e-5
+ISA_PRESSURE_EXPONENT = 5.25588
+
 CLOUD_COVER = "cloud_cover"
 SOIL_TEMPERATURE = "soil_temperature_0_to_7cm"
+
+
+def barometric_pressure_pa(elevation_m: float) -> float:
+    """International Standard Atmosphere (ISA) barometric pressure P(z) in Pa.
+
+    Clamped to [-500 m, 9000 m] so synthetic or Dead-Sea-like sites remain inside
+    the troposphere validity range and within EnvironmentInput bounds [30000, 110000] Pa.
+    """
+    z = min(9000.0, max(-500.0, float(elevation_m)))
+    pressure = SEA_LEVEL_PRESSURE_PA * ((1.0 - ISA_LAPSE_FACTOR_PER_M * z) ** ISA_PRESSURE_EXPONENT)
+    return min(110000.0, max(30000.0, pressure))
 
 
 def required_weather_variables(assumptions: EnvironmentAssumptions) -> tuple[str, ...]:
@@ -1984,6 +2025,7 @@ def derive_environment(
     diffuse_horizontal_irradiance_w_m2: float | None = None,
     cloud_cover_percent: float | None = None,
     soil_temperature_c: float | None = None,
+    elevation_m: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
     ghi = max(0.0, float(ghi_w_m2))
@@ -2017,6 +2059,10 @@ def derive_environment(
     if (dni is None) != (dhi is None):
         raise ValueError("DNI and DHI must be supplied together")
 
+    pressure_pa: float | None = None
+    if assumptions.account_for_elevation_pressure and elevation_m is not None:
+        pressure_pa = round(barometric_pressure_pa(elevation_m), 2)
+
     return EnvironmentInput(
         air_temperature_c=air,
         mean_radiant_temperature_c=mean_radiant,
@@ -2028,8 +2074,10 @@ def derive_environment(
         direct_normal_irradiance_w_m2=dni,
         diffuse_horizontal_irradiance_w_m2=dhi,
         ground_albedo=assumptions.ground_albedo,
-        zone_view_separation=zone_view_separation,   # was missing
+        zone_view_separation=zone_view_separation,
+        atmospheric_pressure_pa=pressure_pa,
     )
+
 ```
 
 ### File: `backend/app/services/execution_profile.py`
@@ -13173,6 +13221,7 @@ from __future__ import annotations
 
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    DEFAULT_REGRESSOR_TYPE,
     MODEL_USES,
     SUPPORTED_BUNDLE_FORMATS,
     ScreeningCreate,
@@ -13269,6 +13318,10 @@ def model_target_mode(m: SurrogateModel) -> str:
     return (m.training_spec_json or {}).get("target_mode", "absolute")
 
 
+def model_regressor_type(m: SurrogateModel) -> str:
+    return (m.training_spec_json or {}).get("regressor_type", DEFAULT_REGRESSOR_TYPE)
+
+
 def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
     return SurrogateModelResponse(
         id=m.id, name=m.name, dataset_id=m.dataset_id, status=m.status, accepted=m.accepted,
@@ -13279,6 +13332,7 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         bundle_format=m.bundle_format,
         outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
         target_mode=model_target_mode(m),
+        regressor_type=model_regressor_type(m),
         accepted_uses=model_accepted_uses(m),
         training_years=report_training_years(m.report_json, m.spec_json),
         temporal_validated_uses=[u for u in MODEL_USES if temporal_validation_passed(m.report_json, u)],
@@ -13316,6 +13370,171 @@ def screening_to_detail(s: SurrogateScreening) -> ScreeningDetail:
         request=ScreeningCreate.model_validate(s.request_json),
         result=None if s.result_json is None else ScreeningResult.model_validate(s.result_json),
     )
+```
+
+### File: `backend/app/services/surrogate/model_export.py`
+```python
+"""Raw CSV and JSON export for surrogate model validation reports (Stage 25, ADR 0025)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from typing import Any
+
+from app.schemas.surrogate import SurrogateModelDetail
+
+
+def export_model_validation_csv(detail: SurrogateModelDetail) -> str:
+    if detail.report is None:
+        raise ValueError("Surrogate model has no completed validation report to export")
+
+    report = detail.report
+    header = [
+        "section",
+        "model_id",
+        "model_name",
+        "regressor_type",
+        "feature_set",
+        "target_mode",
+        "split",
+        "use_or_scope",
+        "target",
+        "count_or_units",
+        "mae",
+        "rmse_or_bias",
+        "r2_or_max_abs_error",
+        "interval_coverage",
+        "mean_interval_width",
+        "median_spearman",
+        "mean_top1_regret",
+        "in_domain_share",
+        "threshold",
+        "passed",
+    ]
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(header)
+
+    common_prefix = [
+        detail.id,
+        detail.name,
+        detail.regressor_type,
+        report.feature_set,
+        report.target_mode,
+    ]
+
+    for check in report.acceptance:
+        row: list[Any] = [
+            "acceptance_check",
+            *common_prefix,
+            check.split,
+            f"{check.use} ({check.basis})",
+            check.target,
+            "" if check.unit_count is None else check.unit_count,
+            "" if check.mae is None else check.mae,
+            "",
+            "",
+            "" if check.interval_coverage is None else check.interval_coverage,
+            "",
+            "" if check.median_spearman is None else check.median_spearman,
+            "" if check.mean_top1_regret is None else check.mean_top1_regret,
+            "" if check.in_domain_share is None else check.in_domain_share,
+            (
+                check.mae_threshold
+                if check.mae_threshold is not None
+                else ("" if check.regret_threshold is None else check.regret_threshold)
+            ),
+            check.passed,
+        ]
+        writer.writerow(row)
+
+    for split in report.splits:
+        for metric in split.metrics:
+            writer.writerow([
+                "split_metrics",
+                *common_prefix,
+                split.split,
+                "all_rows",
+                metric.target,
+                metric.count,
+                metric.mae,
+                metric.rmse,
+                "" if metric.r2 is None else metric.r2,
+                metric.interval_coverage,
+                metric.mean_interval_width,
+                "",
+                "",
+                "" if split.in_domain_share is None else split.in_domain_share,
+                "",
+                "",
+            ])
+        for metric in split.in_domain_metrics:
+            writer.writerow([
+                "split_metrics",
+                *common_prefix,
+                split.split,
+                "in_domain_rows",
+                metric.target,
+                metric.count,
+                metric.mae,
+                metric.rmse,
+                "" if metric.r2 is None else metric.r2,
+                metric.interval_coverage,
+                metric.mean_interval_width,
+                "",
+                "",
+                "" if split.in_domain_share is None else split.in_domain_share,
+                "",
+                "",
+            ])
+        for rank in split.ranking:
+            writer.writerow([
+                "split_ranking",
+                *common_prefix,
+                split.split,
+                "within_day_ranking",
+                rank.target,
+                rank.day_count,
+                "",
+                "",
+                "",
+                "",
+                "",
+                rank.median_spearman,
+                rank.mean_top1_regret,
+                "" if split.in_domain_share is None else split.in_domain_share,
+                "",
+                "",
+            ])
+        for agg in split.aggregate:
+            writer.writerow([
+                "split_aggregate",
+                *common_prefix,
+                split.split,
+                f"aggregate_{agg.basis}",
+                agg.target,
+                agg.unit_count,
+                agg.mae,
+                agg.bias,
+                agg.max_abs_error,
+                "",
+                "",
+                "",
+                "",
+                "" if split.in_domain_share is None else split.in_domain_share,
+                "",
+                "",
+            ])
+
+    return output.getvalue()
+
+
+def export_model_validation_json(detail: SurrogateModelDetail) -> str:
+    return json.dumps(detail.model_dump(mode="json"), ensure_ascii=False, indent=2)
+
 ```
 
 ### File: `backend/app/services/surrogate/predictor.py`
@@ -13462,9 +13681,17 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
     years = ", ".join(str(y) for y in report.training_years) or "—"
     temporal = ("leave-one-year evaluated (part of acceptance)" if report.temporal_validation
                 else "not evaluated (single year: every other year is an unvalidated extrapolation, ADR 0019)")
+    regressor_note = f"`{report.regressor_type}`"
+    if training.regressor_type == "mlp_ensemble":
+        layers = "x".join(str(w) for w in training.mlp_hidden_layers)
+        regressor_note = (
+            f"`mlp_ensemble` ({training.mlp_ensemble_size} x MLP [{layers}], "
+            "Gaussian spread + split-conformal calibration)"
+        )
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
+        f"- Regressor family: {regressor_note}",
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
         f"- Weather years: {years}; temporal validation: {temporal}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
@@ -14178,22 +14405,27 @@ def temporal_warning(status: str, year: int, training_years: Sequence[int]) -> s
 """Training and validation of surrogate models.
 
 Stage 13 (ADR 0011), Stage 14 calibration fix, Stage 15 anchored residuals (ADR 0014),
-Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016).
+Stage 16 domain-aware cross-validation and use-specific acceptance (ADR 0016),
+Stage 25 selectable MLP neural network ensemble with spread + conformal uncertainty (ADR 0025).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import warnings
 from collections.abc import Sequence
+from dataclasses import dataclass
 from time import perf_counter
 
 import numpy as np
 import pandas as pd
 import sklearn
-from scipy.stats import spearmanr
+from scipy.stats import norm, spearmanr
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroupOut
+from sklearn.neural_network import MLPRegressor
+from sklearn.preprocessing import StandardScaler
 
 from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
@@ -14208,10 +14440,10 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
+from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.anchors import (
     ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, REGIME_FEATURE_SET, anchor_column,
 )
-from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
 from app.services.surrogate.features import (
@@ -14231,6 +14463,7 @@ TIMING_ROWS = 10_000
 CALIBRATION_FRACTION = 0.25
 MIN_CALIBRATION_GROUPS = 3
 MIN_RANKING_MATERIALS = 8
+LBFGS_MAX_ROWS = 5_000
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
@@ -14313,7 +14546,7 @@ def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None,
     missing_columns = sorted(set(anchor_columns) - set(available))
     if missing_columns:
         raise ValueError(
-            f"dataset anchor chunks lack state features; POST /datasets/{{id}}/backfill-anchors"
+            "dataset anchor chunks lack state features; POST /datasets/{id}/backfill-anchors"
             "?include_state=true first"
         )
     merged = frame.merge(anchors[keys + anchor_columns], on=keys, how="left", validate="many_to_one")
@@ -14344,6 +14577,42 @@ class TargetEstimator:
         return point, lower, upper
 
 
+@dataclass
+class MlpEnsembleEstimator:
+    """Small neural network bootstrap ensemble with Gaussian spread + conformal margin (ADR 0025)."""
+
+    feature_scaler: StandardScaler
+    target_scaler: StandardScaler
+    members: list[MLPRegressor]
+    lower_z: float
+    upper_z: float
+    margin: float = 0.0
+
+    def raw_bounds(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        scaled_x = self.feature_scaler.transform(features)
+        member_predictions = np.vstack([
+            self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+            for member in self.members
+        ])
+        point = np.mean(member_predictions, axis=0)
+        if len(self.members) > 1:
+            spread = np.std(member_predictions, axis=0, ddof=1)
+        else:
+            spread = np.zeros_like(point)
+        raw_lower = point + self.lower_z * spread
+        raw_upper = point + self.upper_z * spread
+        return point, raw_lower, raw_upper
+
+    def predict(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        point, raw_lower, raw_upper = self.raw_bounds(features)
+        lower = np.minimum(raw_lower - self.margin, point)
+        upper = np.maximum(raw_upper + self.margin, point)
+        return point, lower, upper
+
+
+SurrogateTargetEstimator = TargetEstimator | MlpEnsembleEstimator
+
+
 def _regressor(training: SurrogateTrainingCreate, quantile: float | None = None) -> HistGradientBoostingRegressor:
     params: dict = dict(
         max_iter=training.max_iter, learning_rate=training.learning_rate,
@@ -14356,8 +14625,58 @@ def _regressor(training: SurrogateTrainingCreate, quantile: float | None = None)
     return HistGradientBoostingRegressor(**params)
 
 
+def _fit_mlp_ensemble_core(
+    features: np.ndarray,
+    target: np.ndarray,
+    training: SurrogateTrainingCreate,
+) -> MlpEnsembleEstimator:
+    feature_scaler = StandardScaler().fit(features)
+    target_scaler = StandardScaler().fit(target.reshape(-1, 1))
+    scaled_x = feature_scaler.transform(features)
+    scaled_y = target_scaler.transform(target.reshape(-1, 1)).ravel()
+
+    n_rows = len(features)
+    solver = "lbfgs" if n_rows <= LBFGS_MAX_ROWS else "adam"
+    alpha = max(float(training.l2_regularization), 1e-2)
+    hidden = tuple(int(w) for w in training.mlp_hidden_layers)
+    max_iter = min(int(training.max_iter), 400)
+    lr_init = min(float(training.learning_rate), 0.01)
+
+    rng = np.random.default_rng(training.random_seed)
+    subsample_size = max(4, int(round(0.8 * n_rows)))
+    members: list[MLPRegressor] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        for idx in range(training.mlp_ensemble_size):
+            if idx == 0 or n_rows < 6:
+                sample_idx = np.arange(n_rows)
+            else:
+                sample_idx = rng.choice(n_rows, size=subsample_size, replace=True)
+            member_seed = int((training.random_seed * 1009 + idx * 997) % (2**31 - 1))
+            mlp = MLPRegressor(
+                hidden_layer_sizes=hidden,
+                activation="relu",
+                solver=solver,
+                alpha=alpha,
+                learning_rate_init=lr_init,
+                max_iter=max_iter,
+                random_state=member_seed,
+            )
+            mlp.fit(scaled_x[sample_idx], scaled_y[sample_idx])
+            members.append(mlp)
+
+    return MlpEnsembleEstimator(
+        feature_scaler=feature_scaler,
+        target_scaler=target_scaler,
+        members=members,
+        lower_z=float(norm.ppf(training.lower_quantile)),
+        upper_z=float(norm.ppf(training.upper_quantile)),
+        margin=0.0,
+    )
+
+
 def conformal_margin(y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha: float) -> float:
-    """Split-conformal quantile regression (Romano et al., 2019)."""
+    """Split-conformal quantile/ensemble regression (Romano et al., 2019)."""
     scores = np.maximum(lower - y, y - upper)
     n = len(scores)
     level = min(1.0, np.ceil((n + 1) * (1.0 - alpha)) / n)
@@ -14398,8 +14717,49 @@ def calibration_groups(frame: pd.DataFrame) -> np.ndarray:
     return _groups(frame, "grouped_kfold")
 
 
-def fit_target(features: np.ndarray, target: np.ndarray, training: SurrogateTrainingCreate,
-               groups: np.ndarray | None = None) -> TargetEstimator:
+def fit_target(
+    features: np.ndarray,
+    target: np.ndarray,
+    training: SurrogateTrainingCreate,
+    groups: np.ndarray | None = None,
+) -> SurrogateTargetEstimator:
+    if training.regressor_type == "mlp_ensemble":
+        margin = 0.0
+        n_groups = 0 if groups is None else len(np.unique(groups))
+        if groups is not None and n_groups >= MIN_CALIBRATION_GROUPS:
+            if n_groups <= 5:
+                oof_lower = np.empty(len(target), dtype=float)
+                oof_upper = np.empty(len(target), dtype=float)
+                for fit_index, cal_index in GroupKFold(n_splits=n_groups).split(features, groups=groups):
+                    cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                    _, raw_l, raw_u = cal_ensemble.raw_bounds(features[cal_index])
+                    oof_lower[cal_index] = raw_l
+                    oof_upper[cal_index] = raw_u
+                margin = conformal_margin(
+                    target,
+                    oof_lower,
+                    oof_upper,
+                    alpha=1.0 - training.nominal_coverage,
+                )
+            else:
+                splitter = GroupShuffleSplit(
+                    n_splits=1,
+                    test_size=CALIBRATION_FRACTION,
+                    random_state=training.random_seed,
+                )
+                fit_index, calibration_index = next(splitter.split(features, groups=groups))
+                cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                _, raw_lower, raw_upper = cal_ensemble.raw_bounds(features[calibration_index])
+                margin = conformal_margin(
+                    target[calibration_index],
+                    raw_lower,
+                    raw_upper,
+                    alpha=1.0 - training.nominal_coverage,
+                )
+        final_ensemble = _fit_mlp_ensemble_core(features, target, training)
+        final_ensemble.margin = margin
+        return final_ensemble
+
     margin = 0.0
     if groups is not None and len(np.unique(groups)) >= MIN_CALIBRATION_GROUPS:
         splitter = GroupShuffleSplit(n_splits=1, test_size=CALIBRATION_FRACTION,
@@ -14643,7 +15003,7 @@ def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
 @dataclass
 class TrainingOutcome:
     report: ValidationReport
-    estimators: dict[str, TargetEstimator]
+    estimators: dict[str, SurrogateTargetEstimator]
     feature_columns: list[str]
     feature_ranges: dict[str, tuple[float, float]]
     target_mode: str = "absolute"
@@ -14713,6 +15073,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         feature_set=training.feature_set,
         conformal_margins={t: round(e.margin, 6) for t, e in estimators.items()},
         target_mode=training.target_mode,
+        regressor_type=training.regressor_type,
         accepted_uses=uses,
         acceptance_basis=training.acceptance_basis,
         context_domain_columns=[] if context_domain is None else context_domain.columns,
@@ -14725,7 +15086,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                            training.target_mode, context_domain)
 
 
-def evaluate_estimators(estimators: dict[str, TargetEstimator], columns: list[str],
+def evaluate_estimators(estimators: dict[str, SurrogateTargetEstimator], columns: list[str],
                         frame: pd.DataFrame, target_mode: str = "absolute") -> list[TargetMetrics]:
     features = frame[columns].to_numpy(dtype=float)
     results = []
@@ -14747,6 +15108,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "spec": spec.model_dump(mode="json"),
         "training": training.model_dump(mode="json"),
         "feature_set": training.feature_set,
+        "regressor_type": training.regressor_type,
         "anchor_state": training.feature_set == REGIME_FEATURE_SET,
         "target_mode": outcome.target_mode,
         "targets": list(outcome.estimators),
@@ -14761,6 +15123,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "parameter_fingerprint": current_fingerprint(spec),
         "sklearn_version": sklearn.__version__,
     }
+
 ```
 
 ### File: `backend/app/services/thermal_comfort.py`
@@ -15020,6 +15383,7 @@ from app.schemas.simulation import (
 from app.schemas.weather import WeatherTimeSeries
 from app.services.body import BodyHeatCapacities, body_heat_capacities
 from app.services.clothing import (
+    SEA_LEVEL_PRESSURE_PA,
     ClothingResistances,
     assumptions_applied,
     maximum_evaporation_w_m2,
@@ -15087,6 +15451,7 @@ KELVIN_OFFSET = 273.15
 BODY_SETPOINT = (
     SKIN_MASS_FRACTION * SKIN_SETPOINT + (1.0 - SKIN_MASS_FRACTION) * CORE_SETPOINT
 )
+HYPOBARIC_CONVECTION_EXPONENT = 0.55  # Nishi & Gagge (1977), ASHRAE Fundamentals Ch. 9
 
 # Numerical (not physical) settings.
 SOLVER_METHOD = "RK45"
@@ -15150,11 +15515,17 @@ def effective_radiation_area_ratio(position: BodyPosition) -> float:
 
 
 
-def convection_coefficient_w_m2k(wind_speed_m_s: float) -> float:
-    return max(
+def convection_coefficient_w_m2k(
+    wind_speed_m_s: float,
+    atmospheric_pressure_pa: float | None = None,
+) -> float:
+    base = max(
         NATURAL_CONVECTION_MINIMUM,
         FORCED_CONVECTION_COEFFICIENT * sqrt(max(wind_speed_m_s, 0.0)),
     )
+    if atmospheric_pressure_pa is None:
+        return base
+    return base * ((atmospheric_pressure_pa / SEA_LEVEL_PRESSURE_PA) ** HYPOBARIC_CONVECTION_EXPONENT)
 
 
 def environment_radiant_fourth_power_k4(environment: EnvironmentInput) -> float:
@@ -15278,7 +15649,10 @@ def calculate_fluxes(
 
     # --- dry heat: clothing surface balance with the solar source -----------
     air_speed = relative_air_speed_m_s(environment.wind_speed_m_s, person.walking_speed_m_s)
-    convection_coefficient = convection_coefficient_w_m2k(air_speed)
+    convection_coefficient = convection_coefficient_w_m2k(
+        air_speed,
+        environment.atmospheric_pressure_pa,
+    )
 
     zones = prepare_longwave_zones(material, environment, optics)
     if zones is not None:
@@ -15354,6 +15728,7 @@ def calculate_fluxes(
         convection_coefficient,
         skin_vapor_pressure_kpa,
         ambient_vapor_pressure_kpa,
+        atmospheric_pressure_pa=environment.atmospheric_pressure_pa,
     )
 
     regulatory_sweating_g_h_m2 = min(
@@ -15472,6 +15847,17 @@ def _energy_diagnostics(
         solver_function_evaluations=int(solver_function_evaluations),
         diagnostic_interval_seconds=DIAGNOSTIC_INTERVAL_SECONDS,
     )
+
+
+def barometric_notes(environment: EnvironmentInput) -> list[str]:
+    if environment.atmospheric_pressure_pa is None:
+        return []
+    ratio = environment.atmospheric_pressure_pa / SEA_LEVEL_PRESSURE_PA
+    return [
+        f"hypobaric / altitude pressure correction enabled (P = {environment.atmospheric_pressure_pa:.0f} Pa, "
+        f"P/P0 = {ratio:.4f}): h_c scaled by (P/P0)^0.55, Lewis relation scaled by P0/P, "
+        "and Re,cl scaled by P/P0 (Nishi & Gagge 1977, ADR 0025)"
+    ]
 
 
 def _integrate(
@@ -15617,7 +16003,10 @@ def _integrate(
         ),
         assumptions_applied=(
             assumptions_applied(clothing, solar_split_available=solar_split_available)
-            + longwave_notes(optics) + zone_notes(initial_zones) + activity_notes(person)
+            + longwave_notes(optics)
+            + zone_notes(initial_zones)
+            + activity_notes(person)
+            + barometric_notes(initial_environment)
         ),
         body=BodyThermalSummary(
             body_mass_kg=person.body_mass_kg,
@@ -16832,6 +17221,8 @@ class WeatherInterpolator:
     # Stage 11 (instantaneous variables, linear interpolation)
     cloud_values: np.ndarray | None = None
     soil_values: np.ndarray | None = None
+    # Stage 25 (ADR 0025): site elevation in metres (used only when account_for_elevation_pressure=True).
+    elevation_m: float | None = None
 
     def __post_init__(self) -> None:
         arrays = [self.relative_seconds, self.temperatures, self.humidities, self.wind_speeds, self.ghi_values]
@@ -16918,6 +17309,7 @@ class WeatherInterpolator:
             dhi_values=np.asarray([p.diffuse_radiation_w_m2 for p in weather.points], dtype=float),
             cloud_values=cls._optional_array(weather, CLOUD_COVER, CLOUD_COVER in required),
             soil_values=cls._optional_array(weather, SOIL_TEMPERATURE, SOIL_TEMPERATURE in required),
+            elevation_m=float(weather.city.elevation_m),
         )
 
         if check_requested_window:
@@ -16972,6 +17364,7 @@ class WeatherInterpolator:
             cloud_cover_percent=self._interpolate_optional(self.cloud_values, elapsed_seconds),
             soil_temperature_c=self._interpolate_optional(self.soil_values, elapsed_seconds),
             assumptions=self.assumptions,
+            elevation_m=self.elevation_m,
         )
 ```
 

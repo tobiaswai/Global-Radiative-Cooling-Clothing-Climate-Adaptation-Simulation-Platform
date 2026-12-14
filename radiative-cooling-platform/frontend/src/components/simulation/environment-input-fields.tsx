@@ -140,6 +140,19 @@ export function EnvironmentInputFields({
         hint="Used only when the garment has a ground-facing emissivity (ADR 0010)."
         onChange={(value) => update("zone_view_separation", value)}
       />
+
+      <OptionalNumberField
+        label="Atmospheric Pressure"
+        suffix="Pa"
+        value={environment.atmospheric_pressure_pa ?? null}
+        placeholder="101325 (sea level)"
+        min={30000}
+        max={110000}
+        step={100}
+        disabled={disabled}
+        hint="Optional hypobaric setting (e.g. 64482 Pa for Lhasa 3650 m, ADR 0025)."
+        onChange={(value) => update("atmospheric_pressure_pa", value)}
+      />
     </div>
   );
 }

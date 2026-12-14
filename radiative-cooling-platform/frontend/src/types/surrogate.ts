@@ -22,6 +22,7 @@ export type SurrogateModelStatus = "queued" | "training" | "completed" | "failed
 export type PredictionSource = "surrogate" | "physics" | "none";
 export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
+export type RegressorType = "gradient_boosting" | "mlp_ensemble";
 export type ScreeningStatus =
   | "queued"
   | "running"
@@ -40,6 +41,36 @@ export type AggregateRuleFields = {
   aggregate_exposure_match_mode?: ExposureMatchRule;
 };
 export type TemporalStatus = "in_training" | "validated_extrapolation" | "unvalidated_extrapolation";
+
+export type SurrogateDatasetCreate = {
+  name: string;
+  city_ids: string[];
+  year: number;
+  years?: number[] | null;
+  months: number[];
+  sample_days_per_month: number;
+  local_start_hour: number;
+  duration_minutes: number;
+  output_interval_minutes: number;
+  skin_threshold_c: number;
+  core_threshold_c: number;
+  person: PersonInput;
+  control_material: MaterialInput;
+  base_material: MaterialInput;
+  environment_assumptions: EnvironmentAssumptions;
+  variables: DecisionVariable[];
+  material_count: number;
+  seed: number;
+};
+
+export type SurrogateDatasetEstimate = {
+  chunk_count: number;
+  weather_sample_count: number;
+  material_count: number;
+  valid_material_count: number;
+  rejected_material_count: number;
+  thermal_simulation_count: number;
+};
 
 export type SurrogateDataset = {
   id: string;
@@ -75,7 +106,10 @@ export type SurrogateDatasetChunk = {
   error_message?: string | null;
 };
 
-export type SurrogateDatasetDetail = SurrogateDataset & { chunks: SurrogateDatasetChunk[] };
+export type SurrogateDatasetDetail = SurrogateDataset & {
+  spec?: SurrogateDatasetCreate;
+  chunks: SurrogateDatasetChunk[];
+};
 
 export type SurrogateModel = {
   id: string;
@@ -96,6 +130,7 @@ export type SurrogateModel = {
   bundle_format: number | null;
   outdated: boolean;
   target_mode: TargetMode;
+  regressor_type?: RegressorType;
   training_years: number[];
   temporal_validated_uses: ModelUse[];
   temporal_mae: Partial<Record<MetricName, number>>;
@@ -190,6 +225,7 @@ export type ValidationReport = {
   feature_set: string;
   conformal_margins: Record<string, number>;
   target_mode: TargetMode;
+  regressor_type?: RegressorType;
   training_years: number[];
   temporal_validation: boolean;
   acceptance_basis?: "all" | "in_domain";
@@ -202,6 +238,9 @@ export type SurrogateTrainingCreate = {
   dataset_id: string;
   feature_set?: FeatureSet;
   target_mode?: TargetMode;
+  regressor_type?: RegressorType;
+  mlp_hidden_layers?: number[];
+  mlp_ensemble_size?: number;
   max_rows?: number | null;
   acceptance_basis?: "all" | "in_domain";
   minimum_in_domain_share?: number;
@@ -215,6 +254,9 @@ export type SurrogateModelDetail = SurrogateModel & {
     targets: MetricName[];
     feature_set?: FeatureSet;
     target_mode?: TargetMode;
+    regressor_type?: RegressorType;
+    mlp_hidden_layers?: number[];
+    mlp_ensemble_size?: number;
   } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];

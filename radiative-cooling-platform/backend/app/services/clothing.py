@@ -1,12 +1,17 @@
-"""Clothing dry and evaporative resistances and area factor (Stage 3).
+"""Clothing dry and evaporative resistances and area factor (Stage 3, Stage 25).
 
 Dry pathway (see two_node.clothing_surface_temperature_c)
     (T_sk - T_cl) / R_cl = f_cl * [h_c (T_cl - T_a) + eps_cl sigma (T_cl^4 - T_env^4)]
 
 Evaporative pathway
     E_max = (P_sk - P_a) / (Re,cl + Re,a)          [W/m^2]
-    Re,a  = 1 / (LR * f_cl * h_c)                  [m^2 kPa/W]
+    Re,a  = 1 / (LR(P) * f_cl * h_c(P))            [m^2 kPa/W]
     Re,cl = material value, or R_cl / (LR * i_cl)  when not supplied
+
+Stage 25 hypobaric scaling (Nishi & Gagge 1977, ADR 0025):
+    When atmospheric_pressure_pa is supplied, LR(P) = LR_0 * (P_0 / P) and
+    porous fabric vapor diffusion resistance scales as Re,cl(P) = Re,cl,0 * (P / P_0).
+    When atmospheric_pressure_pa is None, sea-level arithmetic is executed untouched.
 
 f_cl = material value, or 1 + clothing_area_factor_slope * clo.
 """
@@ -26,6 +31,7 @@ CLOTHING_VAPOR_PERMEATION_EFFICIENCY = get_parameter_value(
     "clothing_vapor_permeation_efficiency"
 )
 CLOTHING_AREA_FACTOR_SLOPE = get_parameter_value("clothing_area_factor_slope")
+SEA_LEVEL_PRESSURE_PA = 101325.0
 
 ParameterSourceLabel = Literal["material_input", "derived_from_clo"]
 
@@ -38,8 +44,8 @@ class ClothingResistances:
     infrared_transmittance: float
     area_factor: float
     area_factor_source: ParameterSourceLabel
-    infrared_emissivity_window: float | None = None   # ← 新增
-    
+    infrared_emissivity_window: float | None = None  # Stage 10 (ADR 0007)
+
     @property
     def evaporative_resistance_m2pa_w(self) -> float:
         return self.evaporative_resistance_m2kpa_w * 1000.0
@@ -90,15 +96,20 @@ def resolve_clothing(material: MaterialInput) -> ClothingResistances:
         infrared_transmittance=material.infrared_transmittance,
         area_factor=area_factor,
         area_factor_source=area_factor_source,
-        infrared_emissivity_window=material.infrared_emissivity_window,  # ← 新增
+        infrared_emissivity_window=material.infrared_emissivity_window,
     )
 
 
 def air_layer_evaporative_resistance_m2kpa_w(
     convection_coefficient: float,
     area_factor: float,
+    *,
+    pressure_ratio: float | None = None,
 ) -> float:
-    return 1.0 / (LEWIS_RELATION * area_factor * convection_coefficient)
+    if pressure_ratio is None:
+        return 1.0 / (LEWIS_RELATION * area_factor * convection_coefficient)
+    effective_lewis = LEWIS_RELATION / pressure_ratio
+    return 1.0 / (effective_lewis * area_factor * convection_coefficient)
 
 
 def maximum_evaporation_w_m2(
@@ -106,13 +117,26 @@ def maximum_evaporation_w_m2(
     convection_coefficient: float,
     skin_vapor_pressure_kpa: float,
     ambient_vapor_pressure_kpa: float,
+    *,
+    atmospheric_pressure_pa: float | None = None,
 ) -> float:
-    total_resistance = (
-        clothing.evaporative_resistance_m2kpa_w
-        + air_layer_evaporative_resistance_m2kpa_w(
-            convection_coefficient, clothing.area_factor
+    if atmospheric_pressure_pa is None:
+        total_resistance = (
+            clothing.evaporative_resistance_m2kpa_w
+            + air_layer_evaporative_resistance_m2kpa_w(
+                convection_coefficient, clothing.area_factor
+            )
         )
-    )
+    else:
+        pressure_ratio = atmospheric_pressure_pa / SEA_LEVEL_PRESSURE_PA
+        total_resistance = (
+            clothing.evaporative_resistance_m2kpa_w * pressure_ratio
+            + air_layer_evaporative_resistance_m2kpa_w(
+                convection_coefficient,
+                clothing.area_factor,
+                pressure_ratio=pressure_ratio,
+            )
+        )
     return max(
         0.0,
         (skin_vapor_pressure_kpa - ambient_vapor_pressure_kpa) / total_resistance,

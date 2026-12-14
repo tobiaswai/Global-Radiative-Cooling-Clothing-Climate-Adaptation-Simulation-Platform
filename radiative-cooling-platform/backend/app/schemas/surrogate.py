@@ -28,6 +28,11 @@ PredictionSource = Literal["surrogate", "physics", "none"]
 FeatureSet = Literal["base", "physics_informed", "regime_informed"]
 # Stage 15 (ADR 0014)
 TargetMode = Literal["absolute", "anchored_residual"]
+# Stage 25 (ADR 0025): selectable tabular regressor family.
+RegressorType = Literal["gradient_boosting", "mlp_ensemble"]
+REGRESSOR_TYPES: tuple[str, ...] = ("gradient_boosting", "mlp_ensemble")
+DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting"
+
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
 CandidateRole = Literal["top", "audit", "base"]
@@ -233,6 +238,10 @@ class SurrogateTrainingCreate(BaseModel):
     feature_set: FeatureSet = "physics_informed"
     # Stage 15 (ADR 0014). "absolute" keeps the Stage 13/14 behaviour.
     target_mode: TargetMode = "absolute"
+    # Stage 25 (ADR 0025): selectable regressor family ("gradient_boosting" or "mlp_ensemble").
+    regressor_type: RegressorType = DEFAULT_REGRESSOR_TYPE
+    mlp_hidden_layers: list[int] = Field(default_factory=lambda: [64, 32], min_length=1, max_length=3)
+    mlp_ensemble_size: int = Field(default=5, ge=3, le=15)
     # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
     acceptance_basis: AcceptanceBasis = "in_domain"
     minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -254,6 +263,8 @@ class SurrogateTrainingCreate(BaseModel):
         if self.feature_set == "regime_informed" and self.target_mode != "anchored_residual":
             raise ValueError("feature_set regime_informed requires target_mode anchored_residual "
                              "(state features come from the anchor run)")
+        if any(width < 8 or width > 256 for width in self.mlp_hidden_layers):
+            raise ValueError("mlp_hidden_layers widths must be between 8 and 256")
         return self
 
     @property
@@ -349,6 +360,7 @@ class ValidationReport(BaseModel):
     feature_set: str = "base"
     conformal_margins: dict[str, float] = Field(default_factory=dict)
     target_mode: str = "absolute"
+    regressor_type: str = DEFAULT_REGRESSOR_TYPE
     # Stage 16
     accepted_uses: list[ModelUse] = Field(default_factory=list)
     acceptance_basis: str = "all"
@@ -378,6 +390,7 @@ class SurrogateModelResponse(BaseModel):
     bundle_format: int | None = None
     outdated: bool = False
     target_mode: str = "absolute"
+    regressor_type: str = DEFAULT_REGRESSOR_TYPE
     accepted_uses: list[str] = Field(default_factory=list)
     training_years: list[int] = Field(default_factory=list)
     temporal_validated_uses: list[str] = Field(default_factory=list)

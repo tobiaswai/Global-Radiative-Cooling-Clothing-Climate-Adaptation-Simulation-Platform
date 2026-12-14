@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
 from app.schemas.surrogate import (
+    DEFAULT_REGRESSOR_TYPE,
     MODEL_USES,
     SUPPORTED_BUNDLE_FORMATS,
     ScreeningCreate,
@@ -100,6 +101,10 @@ def model_target_mode(m: SurrogateModel) -> str:
     return (m.training_spec_json or {}).get("target_mode", "absolute")
 
 
+def model_regressor_type(m: SurrogateModel) -> str:
+    return (m.training_spec_json or {}).get("regressor_type", DEFAULT_REGRESSOR_TYPE)
+
+
 def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
     return SurrogateModelResponse(
         id=m.id, name=m.name, dataset_id=m.dataset_id, status=m.status, accepted=m.accepted,
@@ -110,6 +115,7 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         bundle_format=m.bundle_format,
         outdated=m.status == "completed" and m.bundle_format not in SUPPORTED_BUNDLE_FORMATS,
         target_mode=model_target_mode(m),
+        regressor_type=model_regressor_type(m),
         accepted_uses=model_accepted_uses(m),
         training_years=report_training_years(m.report_json, m.spec_json),
         temporal_validated_uses=[u for u in MODEL_USES if temporal_validation_passed(m.report_json, u)],

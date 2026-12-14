@@ -8,6 +8,7 @@ import { EnvironmentInputFields } from "@/components/simulation/environment-inpu
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { compareWithGagge } from "@/lib/api-client";
+import { gaggeBenchmarkToCsv, triggerTextDownload } from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import type {
   BenchmarkMetric,
@@ -84,6 +85,24 @@ export default function GaggeBenchmarkPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function handleExportCsv() {
+    if (!result) return;
+    triggerTextDownload(
+      "gagge-benchmark-trajectory.csv",
+      gaggeBenchmarkToCsv(result),
+      "text/csv;charset=utf-8",
+    );
+  }
+
+  function handleExportJson() {
+    if (!result) return;
+    triggerTextDownload(
+      "gagge-benchmark-result.json",
+      JSON.stringify(result, null, 2),
+      "application/json;charset=utf-8",
+    );
   }
 
   return (
@@ -208,6 +227,26 @@ export default function GaggeBenchmarkPage() {
 
         {result && (
           <section className="mt-12 space-y-8">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h2 className="text-2xl font-bold">Benchmark Results</h2>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export Trajectory CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:border-cyan-700"
+                >
+                  Export Full JSON
+                </button>
+              </div>
+            </div>
+
             <VerdictBanner result={result} />
 
             <div className="grid gap-4 lg:grid-cols-2">

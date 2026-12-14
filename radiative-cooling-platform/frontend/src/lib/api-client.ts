@@ -56,7 +56,9 @@ import type {
   ScreeningDetail,
   ScreeningEstimate,
   SurrogateDataset,
+  SurrogateDatasetCreate,
   SurrogateDatasetDetail,
+  SurrogateDatasetEstimate,
   SurrogateModel,
   SurrogateModelContext,
   SurrogateModelDetail,
@@ -120,7 +122,7 @@ async function getErrorMessage(
     }
   }
 
-  return `${fallbackMessage}：HTTP ${response.status}`;
+  return `${fallbackMessage}: HTTP ${response.status}`;
 }
 
 async function ensureOk(
@@ -812,6 +814,20 @@ export const getVersionSpectralDerivation = (
     "Unable to derive optical parameters from spectra",
   );
 
+export const estimateSurrogateDataset = (body: SurrogateDatasetCreate) =>
+  postJson<SurrogateDatasetEstimate>(
+    "/api/v1/surrogate/datasets/estimate",
+    body,
+    "Unable to estimate surrogate dataset",
+  );
+
+export const createSurrogateDataset = (body: SurrogateDatasetCreate) =>
+  postJson<SurrogateDataset>(
+    "/api/v1/surrogate/datasets",
+    body,
+    "Unable to create surrogate dataset",
+  );
+
 export const listSurrogateDatasets = () =>
   getJson<Paged<SurrogateDataset>>(
     "/api/v1/surrogate/datasets?limit=50",
@@ -873,6 +889,13 @@ export const predictSurrogate = (body: SurrogatePredictRequest) =>
 
 export function getSurrogateReportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
+}
+
+export function getSurrogateModelExportUrl(
+  id: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/export?format=${format}`;
 }
 
 export const estimateScreening = (body: ScreeningCreate) =>

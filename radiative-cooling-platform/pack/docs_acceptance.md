@@ -90,6 +90,7 @@ backend/docs/acceptance/stage-24/AB2-batch-matrix.md
 backend/docs/acceptance/stage-24/AB3-closed-loop-and-exports.md
 backend/docs/acceptance/stage-24/AB4-weather-refresh-forecast.md
 backend/docs/acceptance/stage-24/README.md
+backend/docs/acceptance/stage-25/README.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
 backend/docs/acceptance/stage-4-material-library/pytest-all.txt
@@ -5085,6 +5086,24 @@ Physics is unchanged (`MODEL_VERSION 0.11.0`, parameter set `6.0.0`). Every row 
 | `AB2` | Coordinated 4-season batch simulation matrix & comfort overlay comparison | PASS | [AB2-batch-matrix.md](./AB2-batch-matrix.md) |
 | `AB3` | Surrogate screening CSV/JSON raw export & closed-loop handoff | PASS | [AB3-closed-loop-and-exports.md](./AB3-closed-loop-and-exports.md) |
 | `AB4` | On-demand `recent_7d` weather refresh & `open_meteo_forecast` yesterday 2h run | PASS | [AB4-weather-refresh-forecast.md](./AB4-weather-refresh-forecast.md) |
+
+```
+
+### File: `backend/docs/acceptance/stage-25/README.md`
+```markdown
+# Stage 25 Acceptance Report (ADR 0025)
+
+- **Overall Verdict**: `PASS`
+- **Physics Engine**: `MODEL_VERSION = 0.11.0`
+
+## Summary Table
+
+| Check | Scope | Verdict | Key Quantitative Metric |
+|---|---|---|---|
+| `AC0` | Stored Surrogate & Atlas SHA-256 Invariance | `PASS` | `59` rows audited, `0` mismatches |
+| `AC1` | `gradient_boosting` vs `mlp_ensemble` + CSV Export | `PASS` | GBDT MAE `0.0306 C`, MLP Ensemble MAE `0.0314 C` (R2 `0.9885`, coverage `0.961`), `10` CSV rows |
+| `AC2` | Lhasa 3650 m ISA Hypobaric Thermoregulation | `PASS` | `P = 64504.14 Pa`, `E_max` `350.4 -> 500.7 W/m^2`, energy residual `0.00111%` |
+| `AC3` | Dataset Builder Cost API & Closed-Loop Preview | `PASS` | `24` chunks (`18576` sims), Lhasa mean skin cooling `+1.796 C` in `33.43 ms` |
 
 ```
 

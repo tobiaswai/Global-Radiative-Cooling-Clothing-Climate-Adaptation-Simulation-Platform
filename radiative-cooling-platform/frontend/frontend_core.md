@@ -39,6 +39,7 @@ frontend/src/config/navigation.ts
 frontend/src/lib/activity-presets.ts
 frontend/src/lib/api-client.ts
 frontend/src/lib/atlas.ts
+frontend/src/lib/canonical-cases.ts
 frontend/src/lib/checkpoint-cells.ts
 frontend/src/lib/client-export.ts
 frontend/src/lib/comparison-labels.ts
@@ -2725,6 +2726,7 @@ import {
   type EnvironmentPresetName,
   applyPreset,
   matchPreset,
+  withElevationPressure,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -2748,6 +2750,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
   const mrt = value.mean_radiant_temperature_method;
   const sky = value.sky_temperature_method;
   const weatherSource = effectiveWeatherSource(value);
+  const elevationPressure = Boolean(value.account_for_elevation_pressure);
 
   return (
     <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
@@ -2900,6 +2903,29 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           hint="Two-zone garments only: 0 = zones see the same field, 1 = sky zone sees only sky."
           onChange={(v) => update("zone_view_separation", v)} />
       </div>
+
+      <div className="mt-5 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+        <label className="flex items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={elevationPressure}
+            disabled={disabled}
+            onChange={(e) => onChange(withElevationPressure(value, e.target.checked))}
+            className="mt-1 h-4 w-4 accent-cyan-400"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Account for elevation barometric pressure (ISA hypobaric correction, ADR 0025)
+            </span>
+            <span className="mt-1 block text-xs text-slate-400">
+              Derives atmospheric pressure P(z) from site elevation (e.g. Lhasa 3650 m -&gt; 64.5 kPa),
+              scaling convective heat transfer by (P/P0)^0.55 and evaporative mass transfer via
+              LR(P) = LR0 * (P0/P) (Nishi &amp; Gagge 1977). Leave unchecked when matching sea-level-trained
+              surrogate contexts.
+            </span>
+          </span>
+        </label>
+      </div>
     </details>
   );
 }
@@ -3048,6 +3074,19 @@ export function EnvironmentInputFields({
         disabled={disabled}
         hint="Used only when the garment has a ground-facing emissivity (ADR 0010)."
         onChange={(value) => update("zone_view_separation", value)}
+      />
+
+      <OptionalNumberField
+        label="Atmospheric Pressure"
+        suffix="Pa"
+        value={environment.atmospheric_pressure_pa ?? null}
+        placeholder="101325 (sea level)"
+        min={30000}
+        max={110000}
+        step={100}
+        disabled={disabled}
+        hint="Optional hypobaric setting (e.g. 64482 Pa for Lhasa 3650 m, ADR 0025)."
+        onChange={(value) => update("atmospheric_pressure_pa", value)}
       />
     </div>
   );
@@ -4194,8 +4233,8 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         href: "/surrogate",
         label: "Datasets & Models",
-        description: "Physics-trained models, validation splits, and acceptance",
-        extraPrefixes: ["/surrogate/models"],
+        description: "Generate Sobol datasets, train GBDT/MLP models, and validate",
+        extraPrefixes: ["/surrogate/models", "/surrogate/datasets"],
       },
       {
         href: "/surrogate/sweep",
@@ -4355,7 +4394,9 @@ import type {
   ScreeningDetail,
   ScreeningEstimate,
   SurrogateDataset,
+  SurrogateDatasetCreate,
   SurrogateDatasetDetail,
+  SurrogateDatasetEstimate,
   SurrogateModel,
   SurrogateModelContext,
   SurrogateModelDetail,
@@ -4419,7 +4460,7 @@ async function getErrorMessage(
     }
   }
 
-  return `${fallbackMessage}：HTTP ${response.status}`;
+  return `${fallbackMessage}: HTTP ${response.status}`;
 }
 
 async function ensureOk(
@@ -5111,6 +5152,20 @@ export const getVersionSpectralDerivation = (
     "Unable to derive optical parameters from spectra",
   );
 
+export const estimateSurrogateDataset = (body: SurrogateDatasetCreate) =>
+  postJson<SurrogateDatasetEstimate>(
+    "/api/v1/surrogate/datasets/estimate",
+    body,
+    "Unable to estimate surrogate dataset",
+  );
+
+export const createSurrogateDataset = (body: SurrogateDatasetCreate) =>
+  postJson<SurrogateDataset>(
+    "/api/v1/surrogate/datasets",
+    body,
+    "Unable to create surrogate dataset",
+  );
+
 export const listSurrogateDatasets = () =>
   getJson<Paged<SurrogateDataset>>(
     "/api/v1/surrogate/datasets?limit=50",
@@ -5172,6 +5227,13 @@ export const predictSurrogate = (body: SurrogatePredictRequest) =>
 
 export function getSurrogateReportUrl(id: string): string {
   return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
+}
+
+export function getSurrogateModelExportUrl(
+  id: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/export?format=${format}`;
 }
 
 export const estimateScreening = (body: ScreeningCreate) =>
@@ -5696,6 +5758,427 @@ export const VERDICT_LABELS: Record<VerificationVerdict, string> = {
 };
 ```
 
+### File: `frontend/src/lib/canonical-cases.ts`
+```typescript
+/**
+ * Stage 25 (ADR 0025): Canonical case studies and four-climate benchmark scenes
+ * defined directly from sysetm_requirement.md sections 2, 4.1, 4.2, 4.4, and 6.
+ */
+import { DEFAULT_ENVIRONMENT_ASSUMPTIONS, withElevationPressure } from "@/lib/environment-assumptions";
+import type { OptimizationCreate } from "@/types/optimization";
+import type {
+  EnvironmentInput,
+  MaterialInput,
+  PersonInput,
+  WeatherSimulationRequest,
+} from "@/types/simulation";
+
+export const FOUR_TYPICAL_CLIMATE_CITIES = [
+  "guangzhou",
+  "singapore",
+  "dubai",
+  "lhasa",
+] as const;
+
+export type WeatherCaseId =
+  | "dubai_2h_walk"
+  | "four_climates_matrix"
+  | "lhasa_plateau_altitude"
+  | "custom";
+
+export type OptimizationCaseId = "guangzhou_august";
+
+export type RepresentativeClimateScene = {
+  cityId: string;
+  cityName: string;
+  climateLabel: string;
+  elevationM: number;
+  environment: EnvironmentInput;
+};
+
+/**
+ * Representative summer noon outdoor boundary conditions for the four canonical
+ * climate zones in sysetm_requirement.md section 4.1:
+ * - Guangzhou (Hot-Humid, 21 m)
+ * - Singapore (Equatorial High-Humidity, 15 m)
+ * - Dubai (Hot-Arid High-Solar, 16 m)
+ * - Lhasa (High-Altitude Plateau Intense-Solar, 3650 m, P ~= 64482 Pa)
+ */
+export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateScene[] = [
+  {
+    cityId: "guangzhou",
+    cityName: "Guangzhou",
+    climateLabel: "Hot-Humid Subtropical",
+    elevationM: 21,
+    environment: {
+      air_temperature_c: 35.0,
+      mean_radiant_temperature_c: 47.0,
+      sky_temperature_c: 24.5,
+      relative_humidity_percent: 72,
+      wind_speed_m_s: 1.4,
+      solar_radiation_w_m2: 860,
+      direct_normal_irradiance_w_m2: 620,
+      diffuse_horizontal_irradiance_w_m2: 260,
+      ground_albedo: 0.2,
+      sky_view_factor: 0.5,
+      zone_view_separation: 0.5,
+      atmospheric_pressure_pa: null,
+    },
+  },
+  {
+    cityId: "singapore",
+    cityName: "Singapore",
+    climateLabel: "Equatorial Humid",
+    elevationM: 15,
+    environment: {
+      air_temperature_c: 32.5,
+      mean_radiant_temperature_c: 44.5,
+      sky_temperature_c: 23.0,
+      relative_humidity_percent: 78,
+      wind_speed_m_s: 1.6,
+      solar_radiation_w_m2: 830,
+      direct_normal_irradiance_w_m2: 560,
+      diffuse_horizontal_irradiance_w_m2: 290,
+      ground_albedo: 0.2,
+      sky_view_factor: 0.5,
+      zone_view_separation: 0.5,
+      atmospheric_pressure_pa: null,
+    },
+  },
+  {
+    cityId: "dubai",
+    cityName: "Dubai",
+    climateLabel: "Hot-Arid High-Radiation",
+    elevationM: 16,
+    environment: {
+      air_temperature_c: 41.5,
+      mean_radiant_temperature_c: 56.0,
+      sky_temperature_c: 22.0,
+      relative_humidity_percent: 26,
+      wind_speed_m_s: 2.1,
+      solar_radiation_w_m2: 980,
+      direct_normal_irradiance_w_m2: 840,
+      diffuse_horizontal_irradiance_w_m2: 160,
+      ground_albedo: 0.25,
+      sky_view_factor: 0.5,
+      zone_view_separation: 0.5,
+      atmospheric_pressure_pa: null,
+    },
+  },
+  {
+    cityId: "lhasa",
+    cityName: "Lhasa",
+    climateLabel: "High-Altitude Plateau (3650 m)",
+    elevationM: 3650,
+    environment: {
+      air_temperature_c: 24.5,
+      mean_radiant_temperature_c: 41.0,
+      sky_temperature_c: -2.0,
+      relative_humidity_percent: 32,
+      wind_speed_m_s: 2.2,
+      solar_radiation_w_m2: 1080,
+      direct_normal_irradiance_w_m2: 960,
+      diffuse_horizontal_irradiance_w_m2: 140,
+      ground_albedo: 0.22,
+      sky_view_factor: 0.5,
+      zone_view_separation: 0.5,
+      atmospheric_pressure_pa: 64504.14,
+    },
+  },
+];
+
+export const DEFAULT_DEMO_PERSON: PersonInput = {
+  met: 2.6,
+  walking_speed_m_s: 1.1,
+  body_mass_kg: 70,
+  body_surface_area_m2: 1.8,
+  initial_core_temperature_c: 36.8,
+  initial_skin_temperature_c: 33.7,
+  position: "standing",
+};
+
+export const DEFAULT_DEMO_CONTROL_MATERIAL: MaterialInput = {
+  name: "Conventional Summer Shirt",
+  clothing_insulation_clo: 0.5,
+  clothing_area_factor: null,
+  evaporative_resistance_m2pa_w: null,
+  solar_reflectance: 0.35,
+  solar_transmittance: 0.0,
+  infrared_emissivity: 0.9,
+  infrared_transmittance: 0.0,
+  projected_solar_area_factor: 0.25,
+};
+
+export const DEFAULT_DEMO_RC_MATERIAL: MaterialInput = {
+  name: "TiO2-PLA / PTFE Metafabric",
+  clothing_insulation_clo: 0.4,
+  clothing_area_factor: null,
+  evaporative_resistance_m2pa_w: null,
+  solar_reflectance: 0.92,
+  solar_transmittance: 0.0,
+  infrared_emissivity: 0.95,
+  infrared_transmittance: 0.0,
+  projected_solar_area_factor: 0.25,
+};
+
+export type CanonicalCaseCard = {
+  id: string;
+  badge: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  highlights: string[];
+};
+
+export const CANONICAL_CASE_CARDS: readonly CanonicalCaseCard[] = [
+  {
+    id: "dubai_2h_walk",
+    badge: "Forward Transient (§4.2)",
+    title: "Dubai Summer Noon 2-Hour Street Walk",
+    subtitle: "Hot-arid extreme solar load (met = 2.6, v_walk = 1.1 m/s, 120 min)",
+    href: "/simulations/weather?case=dubai_2h_walk",
+    highlights: ["ERA5 hourly DNI/DHI + ground balance", "Core/skin/SET* & heat-flux breakdown"],
+  },
+  {
+    id: "guangzhou_august",
+    badge: "Inverse Optimization (§4.4)",
+    title: "Guangzhou August Minimum Optical Requirement Search",
+    subtitle: "Minimum solar reflectance & IR emissivity keeping skin excess <= 0.5 °C·h",
+    href: "/optimizations/new?case=guangzhou_august",
+    highlights: ["Minimize material demand subject to thermal safety", "2D (rho_sol, eps_LW) requirement map"],
+  },
+  {
+    id: "four_climates_matrix",
+    badge: "4-Climate Batch (§4.1)",
+    title: "Four Typical Climates Comparative Matrix",
+    subtitle: "Guangzhou · Singapore · Dubai · Lhasa synchronized 2-hour batch run",
+    href: "/simulations/weather?case=four_climates_matrix",
+    highlights: ["Hot-humid vs equatorial vs hot-arid vs 3650 m plateau", "1-click multi-run trajectory overlay"],
+  },
+  {
+    id: "lhasa_plateau_altitude",
+    badge: "High-Altitude Physics (§1, §4.1)",
+    title: "Lhasa 3650 m Hypobaric Solar Exposure",
+    subtitle: "ISA barometric pressure (64.5 kPa) convection & Lewis relation correction",
+    href: "/simulations/weather?case=lhasa_plateau_altitude",
+    highlights: ["(P/P0)^0.55 reduced air convection", "Enhanced hypobaric sweat evaporation"],
+  },
+];
+
+export function buildCustomMaterialQuery(
+  caseId: WeatherCaseId,
+  material: Pick<
+    MaterialInput,
+    | "name"
+    | "solar_reflectance"
+    | "infrared_emissivity"
+    | "clothing_insulation_clo"
+    | "evaporative_resistance_m2pa_w"
+  >,
+  cityId?: string,
+): string {
+  const params = new URLSearchParams({
+    case: caseId,
+    name: material.name,
+    rho: String(material.solar_reflectance),
+    eps: String(material.infrared_emissivity),
+    clo: String(material.clothing_insulation_clo),
+  });
+  if (material.evaporative_resistance_m2pa_w != null) {
+    params.set("re", String(material.evaporative_resistance_m2pa_w));
+  }
+  if (cityId) {
+    params.set("city", cityId);
+  }
+  return `/simulations/weather?${params.toString()}`;
+}
+
+function clampFloat(raw: string | null, min: number, max: number): number | null {
+  if (raw === null || raw.trim() === "") return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export function applyMaterialOverridesFromParams(
+  base: MaterialInput,
+  params: {
+    name?: string | null;
+    rho?: string | null;
+    eps?: string | null;
+    clo?: string | null;
+    re?: string | null;
+  },
+): MaterialInput {
+  const rho = clampFloat(params.rho ?? null, 0, 1);
+  const eps = clampFloat(params.eps ?? null, 0, 1);
+  const clo = clampFloat(params.clo ?? null, 0, 5);
+  const re = clampFloat(params.re ?? null, 0, 1000);
+  const maxRho = 1 - (base.solar_transmittance ?? 0);
+  const maxEps = 1 - (base.infrared_transmittance ?? 0);
+
+  return {
+    ...base,
+    name: params.name?.trim() ? params.name.trim().slice(0, 100) : base.name,
+    solar_reflectance: rho !== null ? Math.min(rho, maxRho) : base.solar_reflectance,
+    infrared_emissivity: eps !== null ? Math.min(eps, maxEps) : base.infrared_emissivity,
+    clothing_insulation_clo: clo !== null ? clo : base.clothing_insulation_clo,
+    evaporative_resistance_m2pa_w:
+      re !== null ? re : base.evaporative_resistance_m2pa_w ?? null,
+    infrared_emissivity_window: null,
+    material_version_id: null,
+  };
+}
+
+export function applyWeatherCanonicalCase(
+  base: WeatherSimulationRequest,
+  caseId: string,
+  overrides?: {
+    city?: string | null;
+    name?: string | null;
+    rho?: string | null;
+    eps?: string | null;
+    clo?: string | null;
+    re?: string | null;
+  },
+): {
+  request: WeatherSimulationRequest;
+  mode: "single" | "batch_cities";
+  batchCities?: string[];
+  banner: string;
+} | null {
+  const rcMaterial = applyMaterialOverridesFromParams(DEFAULT_DEMO_RC_MATERIAL, overrides ?? {});
+
+  if (caseId === "dubai_2h_walk") {
+    return {
+      mode: "single",
+      request: {
+        ...base,
+        city_id: "dubai",
+        start_time_local: "2023-07-15T12:00",
+        duration_minutes: 120,
+        output_interval_minutes: 1,
+        person: { ...DEFAULT_DEMO_PERSON },
+        control_material: { ...DEFAULT_DEMO_CONTROL_MATERIAL },
+        rc_material: rcMaterial,
+        environment_assumptions: { ...DEFAULT_ENVIRONMENT_ASSUMPTIONS },
+      },
+      banner:
+        'Loaded canonical case: "Dubai Summer Noon 2-Hour Street Walk" (met = 2.6, walking_speed = 1.1 m/s). Submit to compute 2-hour transient curves.',
+    };
+  }
+
+  if (caseId === "four_climates_matrix") {
+    return {
+      mode: "batch_cities",
+      batchCities: [...FOUR_TYPICAL_CLIMATE_CITIES],
+      request: {
+        ...base,
+        city_id: "dubai",
+        start_time_local: "2023-07-15T12:00",
+        duration_minutes: 120,
+        output_interval_minutes: 2,
+        person: { ...DEFAULT_DEMO_PERSON },
+        control_material: { ...DEFAULT_DEMO_CONTROL_MATERIAL },
+        rc_material: rcMaterial,
+        environment_assumptions: withElevationPressure(DEFAULT_ENVIRONMENT_ASSUMPTIONS, true),
+      },
+      banner:
+        'Loaded canonical case: "Four Typical Climates Matrix" (Guangzhou, Singapore, Dubai, Lhasa with ISA elevation pressure enabled). Dispatch to compare all four climates.',
+    };
+  }
+
+  if (caseId === "lhasa_plateau_altitude") {
+    return {
+      mode: "single",
+      request: {
+        ...base,
+        city_id: "lhasa",
+        start_time_local: "2023-07-15T13:00",
+        duration_minutes: 120,
+        output_interval_minutes: 1,
+        person: { ...DEFAULT_DEMO_PERSON },
+        control_material: { ...DEFAULT_DEMO_CONTROL_MATERIAL },
+        rc_material: rcMaterial,
+        environment_assumptions: withElevationPressure(DEFAULT_ENVIRONMENT_ASSUMPTIONS, true),
+      },
+      banner:
+        'Loaded canonical case: "Lhasa 3650 m High-Altitude Plateau Solar Exposure" with ISA barometric pressure correction (P ~= 64.5 kPa).',
+    };
+  }
+
+  if (caseId === "custom") {
+    const cityId = overrides?.city?.trim().toLowerCase() || base.city_id;
+    return {
+      mode: "single",
+      request: {
+        ...base,
+        city_id: cityId,
+        start_time_local: "2023-07-15T12:00",
+        duration_minutes: 120,
+        person: { ...DEFAULT_DEMO_PERSON },
+        control_material: { ...DEFAULT_DEMO_CONTROL_MATERIAL },
+        rc_material: rcMaterial,
+        environment_assumptions:
+          cityId === "lhasa"
+            ? withElevationPressure(DEFAULT_ENVIRONMENT_ASSUMPTIONS, true)
+            : { ...DEFAULT_ENVIRONMENT_ASSUMPTIONS },
+      },
+      banner: `Closed-loop handoff from Home Workbench ("${rcMaterial.name}", rho=${rcMaterial.solar_reflectance}, eps=${rcMaterial.infrared_emissivity}, clo=${rcMaterial.clothing_insulation_clo}).`,
+    };
+  }
+
+  return null;
+}
+
+export function applyOptimizationCanonicalCase(
+  base: OptimizationCreate,
+  caseId: string,
+): { request: OptimizationCreate; banner: string } | null {
+  if (caseId === "guangzhou_august") {
+    return {
+      request: {
+        ...base,
+        name: "Guangzhou August minimum optical requirement search",
+        city_id: "guangzhou",
+        year: 2023,
+        months: [8],
+        sample_days_per_month: 3,
+        local_start_hour: 12,
+        duration_minutes: 120,
+        output_interval_minutes: 5,
+        skin_threshold_c: 35.0,
+        core_threshold_c: 38.0,
+        objective: { metric: "material_demand", sense: "minimize" },
+        constraints: [
+          {
+            metric: "skin_excess_degree_hours",
+            operator: "<=",
+            threshold: 0.5,
+            scale: null,
+          },
+          {
+            metric: "peak_core_temperature_c",
+            operator: "<=",
+            threshold: 38.0,
+            scale: null,
+          },
+        ],
+        requirement_map: {
+          x_variable: "solar_reflectance",
+          y_variable: "infrared_emissivity",
+          resolution: 11,
+        },
+      },
+      banner:
+        'Loaded canonical inverse-design case (§4.4): "Guangzhou August Minimum Optical Requirement Search" — minimizes material manufacturing demand subject to skin excess <= 0.5 °C·h and peak core <= 38.0 °C.',
+    };
+  }
+  return null;
+}
+
+```
+
 ### File: `frontend/src/lib/checkpoint-cells.ts`
 ```typescript
 import type { GlobalCityStatus } from "@/types/global-batch";
@@ -5752,10 +6235,12 @@ export function monthsFromCheckpoint(
 ### File: `frontend/src/lib/client-export.ts`
 ```typescript
 /**
- * Stage 24 (ADR 0024): pure client-side CSV and JSON serializers plus browser
- * file-download helper for interactive views without server-persisted job IDs
- * (/simulations/new, /surrogate/sweep, /weather/compare).
+ * Stage 24 & Stage 25 (ADR 0024, ADR 0025): pure client-side CSV and JSON
+ * serializers plus browser file-download helper for interactive views without
+ * server-persisted job IDs (/simulations/new, /surrogate/sweep, /weather/compare,
+ * /benchmarks/gagge).
  */
+import type { GaggeBenchmarkResponse } from "@/types/benchmark";
 import type { MetricName } from "@/types/optimization";
 import type { SimulationResponse } from "@/types/simulation";
 import type { MaterialPrediction } from "@/types/surrogate";
@@ -6014,6 +6499,35 @@ export function weatherComparisonToCsv(result: WeatherComparisonResponse): strin
   return encodeCsv(headers, rows);
 }
 
+/** Stage 25 (ADR 0025): Serialize Gagge Two-Node Benchmark trajectory (/benchmarks/gagge) to CSV. */
+export function gaggeBenchmarkToCsv(result: GaggeBenchmarkResponse): string {
+  const headers = [
+    "minute",
+    "prototype_core_temperature_c",
+    "reference_core_temperature_c",
+    "core_difference_c",
+    "prototype_skin_temperature_c",
+    "reference_skin_temperature_c",
+    "skin_difference_c",
+    "prototype_evaporation_w_m2",
+    "reference_evaporation_w_m2",
+    "evaporation_difference_w_m2",
+  ];
+  const rows: unknown[][] = result.time_series.map((pt) => [
+    pt.minute,
+    pt.prototype_core_temperature_c,
+    pt.reference_core_temperature_c,
+    Number((pt.prototype_core_temperature_c - pt.reference_core_temperature_c).toFixed(6)),
+    pt.prototype_skin_temperature_c,
+    pt.reference_skin_temperature_c,
+    Number((pt.prototype_skin_temperature_c - pt.reference_skin_temperature_c).toFixed(6)),
+    pt.prototype_evaporation_w_m2,
+    pt.reference_evaporation_w_m2,
+    Number((pt.prototype_evaporation_w_m2 - pt.reference_evaporation_w_m2).toFixed(6)),
+  ]);
+  return encodeCsv(headers, rows);
+}
+
 ```
 
 ### File: `frontend/src/lib/comparison-labels.ts`
@@ -6076,8 +6590,9 @@ import type { EnvironmentAssumptions } from "@/types/simulation";
 
 /**
  * Mirrors the backend defaults (ADR 0009): open-ground physical environment.
- * Deliberately without `weather_source`: the backend omits the default source from its
- * schema dump and a backend test compares these keys with it.
+ * Deliberately without `weather_source` or `account_for_elevation_pressure`: the
+ * backend omits both default values from its schema dump and `test_frontend_mirrors.py`
+ * compares these keys with it.
  */
 export const DEFAULT_ENVIRONMENT_ASSUMPTIONS: EnvironmentAssumptions = {
   mean_radiant_temperature_method: "ground_energy_balance",
@@ -6118,6 +6633,22 @@ export function presetAssumptions(name: EnvironmentPresetName): EnvironmentAssum
 }
 
 /**
+ * Toggle Stage 25 ISA elevation barometric pressure correction while omitting
+ * the key when disabled so default payloads remain byte-identical.
+ */
+export function withElevationPressure(
+  current: EnvironmentAssumptions,
+  enabled: boolean,
+): EnvironmentAssumptions {
+  if (enabled) {
+    return { ...current, account_for_elevation_pressure: true };
+  }
+  const rest = { ...current };
+  delete rest.account_for_elevation_pressure;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -6131,6 +6662,7 @@ export function applyPreset(
 
 /** Only preset keys are compared, so `weather_source` never makes a preset "custom". */
 export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetName | "custom" {
+  if (value.account_for_elevation_pressure) return "custom";
   for (const name of Object.keys(ENVIRONMENT_PRESETS) as EnvironmentPresetName[]) {
     const preset = presetAssumptions(name);
     const keys = Object.keys(preset) as (keyof EnvironmentAssumptions)[];
@@ -6138,6 +6670,7 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
   }
   return "custom";
 }
+
 ```
 
 ### File: `frontend/src/lib/format.ts`
@@ -7215,6 +7748,7 @@ export function splitHistory(
 import type {
   AggregateRuleFields,
   FeatureSet,
+  RegressorType,
   SurrogateDataset,
   SurrogateDatasetChunk,
   SurrogateTrainingCreate,
@@ -7224,6 +7758,21 @@ import type {
 export const ANCHORED_TARGET_MODE: TargetMode = "anchored_residual";
 export const REGIME_FEATURE_SET: FeatureSet = "regime_informed";
 export const ANCHOR_FORMAT_STATE = 2;
+
+export const REGRESSOR_TYPES: readonly RegressorType[] = [
+  "gradient_boosting",
+  "mlp_ensemble",
+] as const;
+export const DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting";
+
+export const REGRESSOR_LABELS: Record<RegressorType, string> = {
+  gradient_boosting: "Gradient Boosting + Quantile / Conformal",
+  mlp_ensemble: "Small Neural Network (MLP) Ensemble + Spread / Conformal",
+};
+
+export const DATASET_MATERIAL_COUNTS = [
+  16, 32, 64, 128, 256, 512, 1024, 2048, 4096,
+] as const;
 
 export type AggregateOptions = Required<AggregateRuleFields>;
 
@@ -7280,14 +7829,17 @@ export function trainingRequest(
   featureSet: FeatureSet,
   targetMode: TargetMode,
   aggregate: AggregateOptions,
+  regressorType: RegressorType = DEFAULT_REGRESSOR_TYPE,
 ): SurrogateTrainingCreate {
   const resolved = normalizeFeatureSet(featureSet, targetMode);
   const suffix = targetMode === ANCHORED_TARGET_MODE ? "anchored" : "absolute";
+  const familySuffix = regressorType === "mlp_ensemble" ? " mlp-ensemble" : "";
   return {
-    name: `${dataset.name} ${suffix} ${resolved}`,
+    name: `${dataset.name} ${suffix} ${resolved}${familySuffix}`,
     dataset_id: dataset.id,
     feature_set: resolved,
     target_mode: targetMode,
+    regressor_type: regressorType,
     ...aggregate,
   };
 }
@@ -9677,6 +10229,11 @@ export type EnvironmentAssumptions = {
    * "open_meteo_era5"; treat a missing value as the default.
    */
   weather_source?: WeatherSourceId;
+  /**
+   * Stage 25 (ADR 0025). Optional ISA elevation barometric pressure correction.
+   * Omitted when false so default context hashes stay byte-identical.
+   */
+  account_for_elevation_pressure?: boolean;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -9708,6 +10265,8 @@ export type EnvironmentInput = {
   diffuse_horizontal_irradiance_w_m2: number | null;
   ground_albedo: number;
   zone_view_separation?: number;
+  /** Stage 25 (ADR 0025): optional barometric pressure in Pa (null/absent = 101325 Pa). */
+  atmospheric_pressure_pa?: number | null;
 };
 
 export type PersonInput = {
@@ -10044,6 +10603,7 @@ export type SurrogateModelStatus = "queued" | "training" | "completed" | "failed
 export type PredictionSource = "surrogate" | "physics" | "none";
 export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
+export type RegressorType = "gradient_boosting" | "mlp_ensemble";
 export type ScreeningStatus =
   | "queued"
   | "running"
@@ -10062,6 +10622,36 @@ export type AggregateRuleFields = {
   aggregate_exposure_match_mode?: ExposureMatchRule;
 };
 export type TemporalStatus = "in_training" | "validated_extrapolation" | "unvalidated_extrapolation";
+
+export type SurrogateDatasetCreate = {
+  name: string;
+  city_ids: string[];
+  year: number;
+  years?: number[] | null;
+  months: number[];
+  sample_days_per_month: number;
+  local_start_hour: number;
+  duration_minutes: number;
+  output_interval_minutes: number;
+  skin_threshold_c: number;
+  core_threshold_c: number;
+  person: PersonInput;
+  control_material: MaterialInput;
+  base_material: MaterialInput;
+  environment_assumptions: EnvironmentAssumptions;
+  variables: DecisionVariable[];
+  material_count: number;
+  seed: number;
+};
+
+export type SurrogateDatasetEstimate = {
+  chunk_count: number;
+  weather_sample_count: number;
+  material_count: number;
+  valid_material_count: number;
+  rejected_material_count: number;
+  thermal_simulation_count: number;
+};
 
 export type SurrogateDataset = {
   id: string;
@@ -10097,7 +10687,10 @@ export type SurrogateDatasetChunk = {
   error_message?: string | null;
 };
 
-export type SurrogateDatasetDetail = SurrogateDataset & { chunks: SurrogateDatasetChunk[] };
+export type SurrogateDatasetDetail = SurrogateDataset & {
+  spec?: SurrogateDatasetCreate;
+  chunks: SurrogateDatasetChunk[];
+};
 
 export type SurrogateModel = {
   id: string;
@@ -10118,6 +10711,7 @@ export type SurrogateModel = {
   bundle_format: number | null;
   outdated: boolean;
   target_mode: TargetMode;
+  regressor_type?: RegressorType;
   training_years: number[];
   temporal_validated_uses: ModelUse[];
   temporal_mae: Partial<Record<MetricName, number>>;
@@ -10212,6 +10806,7 @@ export type ValidationReport = {
   feature_set: string;
   conformal_margins: Record<string, number>;
   target_mode: TargetMode;
+  regressor_type?: RegressorType;
   training_years: number[];
   temporal_validation: boolean;
   acceptance_basis?: "all" | "in_domain";
@@ -10224,6 +10819,9 @@ export type SurrogateTrainingCreate = {
   dataset_id: string;
   feature_set?: FeatureSet;
   target_mode?: TargetMode;
+  regressor_type?: RegressorType;
+  mlp_hidden_layers?: number[];
+  mlp_ensemble_size?: number;
   max_rows?: number | null;
   acceptance_basis?: "all" | "in_domain";
   minimum_in_domain_share?: number;
@@ -10237,6 +10835,9 @@ export type SurrogateModelDetail = SurrogateModel & {
     targets: MetricName[];
     feature_set?: FeatureSet;
     target_mode?: TargetMode;
+    regressor_type?: RegressorType;
+    mlp_hidden_layers?: number[];
+    mlp_ensemble_size?: number;
   } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];

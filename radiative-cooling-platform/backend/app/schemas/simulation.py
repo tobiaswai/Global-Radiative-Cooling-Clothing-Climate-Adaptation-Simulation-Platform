@@ -50,6 +50,12 @@ class EnvironmentInput(BaseModel):
         default=0.5, ge=0, le=1,
         description="Hemisphere separation of the two garment zones (two-zone garments only)",
     )
+    # Stage 25 (ADR 0025). Optional barometric pressure in Pa for high-altitude sites.
+    # None preserves sea-level standard pressure (101325 Pa) with bit-identical trajectories.
+    atmospheric_pressure_pa: float | None = Field(
+        default=None, ge=30000.0, le=110000.0,
+        description="Barometric pressure in Pa (None = 101325 Pa sea-level standard atmosphere)",
+    )
     
     @model_validator(mode="after")
     def validate_solar_split(self):
