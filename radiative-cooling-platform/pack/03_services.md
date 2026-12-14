@@ -1921,7 +1921,7 @@ def assumptions_applied(
 
 ### File: `backend/app/services/environment_model.py`
 ```python
-"""Derive model boundary conditions from ERA5 / reanalysis variables (Stage 2, 11, 25)."""
+"""Derive model boundary conditions from ERA5 / reanalysis variables (Stage 2, 11, 25, 26)."""
 
 from __future__ import annotations
 
@@ -1936,6 +1936,7 @@ from app.services.weather_quality import WeatherMissingVariableError
 
 
 SWINBANK_COEFFICIENT = get_parameter_value("swinbank_coefficient")
+STEFAN_BOLTZMANN = get_parameter_value("stefan_boltzmann_constant")
 KELVIN_OFFSET = 273.15
 
 SEA_LEVEL_PRESSURE_PA = 101325.0
@@ -1944,6 +1945,7 @@ ISA_PRESSURE_EXPONENT = 5.25588
 
 CLOUD_COVER = "cloud_cover"
 SOIL_TEMPERATURE = "soil_temperature_0_to_7cm"
+LONGWAVE_DOWN = "longwave_down_w_m2"
 
 
 def barometric_pressure_pa(elevation_m: float) -> float:
@@ -1957,9 +1959,24 @@ def barometric_pressure_pa(elevation_m: float) -> float:
     return min(110000.0, max(30000.0, pressure))
 
 
+def reanalysis_longwave_sky_temperature_c(longwave_down_w_m2: float) -> float:
+    """Effective blackbody sky temperature T_sky [C] from downwelling longwave L_down [W/m^2].
+
+    Uses Stefan-Boltzmann L_down = sigma * T_sky^4 (Stage 26, ADR 0026). Clamped above
+    1.0 W/m^2 (~64.8 K) so zero/corrupt flux inputs never produce non-physical NaNs.
+    """
+    flux = max(1.0, float(longwave_down_w_m2))
+    return (flux / STEFAN_BOLTZMANN) ** 0.25 - KELVIN_OFFSET
+
+
 def required_weather_variables(assumptions: EnvironmentAssumptions) -> tuple[str, ...]:
-    """Open-Meteo hourly variables needed beyond the Stage 10 set. Empty for defaults,
-    so default requests, caches and payload hashes are unchanged."""
+    """Open-Meteo hourly variables needed beyond the Stage 10 set.
+
+    Note: ``longwave_down_w_m2`` is an intrinsic diagnostic parameter on providers that
+    support downwelling longwave (e.g. NASA POWER ``ALLSKY_SFC_LW_DWN``), not an
+    Open-Meteo extra query parameter, so it is validated directly in WeatherInterpolator
+    and ``_sky_temperature_c``.
+    """
     needed: list[str] = []
     if assumptions.sky_temperature_method == "brutsaert_cloud":
         needed.append(CLOUD_COVER)
@@ -1991,7 +2008,11 @@ def _require(value: float | None, name: str) -> float:
 
 
 def _sky_temperature_c(
-    air: float, relative_humidity: float, cloud: float | None, a: EnvironmentAssumptions
+    air: float,
+    relative_humidity: float,
+    cloud: float | None,
+    a: EnvironmentAssumptions,
+    longwave_down_w_m2: float | None = None,
 ) -> float:
     if a.sky_temperature_method == "humidity_offset":
         return air - (
@@ -2001,17 +2022,28 @@ def _sky_temperature_c(
         return air - a.fixed_sky_offset_k
     if a.sky_temperature_method == "brutsaert_cloud":
         return brutsaert_cloud_sky_temperature_c(air, relative_humidity, _require(cloud, CLOUD_COVER))
+    if a.sky_temperature_method == "reanalysis_longwave":
+        return reanalysis_longwave_sky_temperature_c(_require(longwave_down_w_m2, LONGWAVE_DOWN))
     return SWINBANK_COEFFICIENT * (air + KELVIN_OFFSET) ** 1.5 - KELVIN_OFFSET
 
 
 def sky_temperature_c(
-    air_temperature_c: float, relative_humidity_percent: float,
-    cloud_cover_percent: float | None, assumptions: EnvironmentAssumptions,
+    air_temperature_c: float,
+    relative_humidity_percent: float,
+    cloud_cover_percent: float | None,
+    assumptions: EnvironmentAssumptions,
+    longwave_down_w_m2: float | None = None,
 ) -> float:
     """Public form of the configured sky temperature rule (used by the Stage 22
     longwave diagnostic; identical to what derive_environment uses)."""
     relative_humidity = min(100.0, max(0.0, float(relative_humidity_percent)))
-    return _sky_temperature_c(float(air_temperature_c), relative_humidity, cloud_cover_percent, assumptions)
+    return _sky_temperature_c(
+        float(air_temperature_c),
+        relative_humidity,
+        cloud_cover_percent,
+        assumptions,
+        longwave_down_w_m2=longwave_down_w_m2,
+    )
 
 
 def derive_environment(
@@ -2025,6 +2057,7 @@ def derive_environment(
     diffuse_horizontal_irradiance_w_m2: float | None = None,
     cloud_cover_percent: float | None = None,
     soil_temperature_c: float | None = None,
+    longwave_down_w_m2: float | None = None,
     elevation_m: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
@@ -2032,7 +2065,13 @@ def derive_environment(
     relative_humidity = min(100.0, max(0.0, float(relative_humidity_percent)))
     wind = max(0.0, float(wind_speed_m_s)) * assumptions.wind_speed_scaling_factor
     zone_view_separation = assumptions.zone_view_separation
-    sky = _sky_temperature_c(air, relative_humidity, cloud_cover_percent, assumptions)
+    sky = _sky_temperature_c(
+        air,
+        relative_humidity,
+        cloud_cover_percent,
+        assumptions,
+        longwave_down_w_m2=longwave_down_w_m2,
+    )
 
     method = assumptions.mean_radiant_temperature_method
     if method == "air_plus_solar_linear":
@@ -9911,6 +9950,23 @@ CSV_HEADERS = [
     "rc_cumulative_core_excess_degree_hours",
 ]
 
+WEATHER_RESULT_CSV_HEADERS = [
+    "timestamp",
+    "elapsed_minutes",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+]
+
 
 def _optional(point: Any, name: str) -> Any:
     value = getattr(point, name, None)
@@ -9966,6 +10022,37 @@ def export_result_csv(result: WeatherSimulationResponse) -> str:
                 _optional(rc, "cumulative_core_excess_degree_hours"),
             ]
         )
+
+    return output.getvalue()
+
+
+def export_weather_result_csv(result: WeatherSimulationResponse) -> str:
+    """Export raw hourly meteorological chart series for <WeatherChart> (Stage 26, ADR 0026)."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(WEATHER_RESULT_CSV_HEADERS)
+
+    weather = result.weather
+    start_ts = weather.requested_start_time.timestamp()
+    source_id = weather.source.source_id or "open_meteo_era5"
+    for pt in weather.points:
+        elapsed_min = round((pt.timestamp.timestamp() - start_ts) / 60.0, 2)
+        writer.writerow([
+            pt.timestamp.isoformat(),
+            elapsed_min,
+            weather.city.id,
+            source_id,
+            pt.air_temperature_c,
+            pt.relative_humidity_percent,
+            pt.wind_speed_m_s,
+            pt.ghi_w_m2,
+            pt.direct_radiation_w_m2,
+            pt.diffuse_radiation_w_m2,
+            pt.dni_w_m2,
+            "" if pt.cloud_cover_percent is None else pt.cloud_cover_percent,
+            "" if pt.soil_temperature_c is None else pt.soil_temperature_c,
+            "" if pt.longwave_down_w_m2 is None else pt.longwave_down_w_m2,
+        ])
 
     return output.getvalue()
 
@@ -12894,7 +12981,10 @@ from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 
-PHYSICS_LIMIT_PER_REQUEST = 25
+# Stage 26 (ADR 0026): sized >= 42 so a complete 1 + 41-point interactive parameter
+# sweep on /surrogate/sweep falls back 100% to authoritative physics whenever the
+# model fails prediction acceptance or the weather window / points exceed domain bounds.
+PHYSICS_LIMIT_PER_REQUEST = 64
 DOMAIN_TOLERANCE = 1e-9
 CONTEXT_CACHE_SIZE = 64
 CONTEXT_DISTANCE = "context_distance"
@@ -17189,6 +17279,7 @@ from app.schemas.simulation import EnvironmentInput
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import (
     CLOUD_COVER,
+    LONGWAVE_DOWN,
     SOIL_TEMPERATURE,
     derive_environment,
     required_weather_variables,
@@ -17201,7 +17292,11 @@ from app.services.weather_quality import (
 
 BOUNDS_TOLERANCE_SECONDS = 1e-6
 
-_POINT_FIELD = {CLOUD_COVER: "cloud_cover_percent", SOIL_TEMPERATURE: "soil_temperature_c"}
+_POINT_FIELD = {
+    CLOUD_COVER: "cloud_cover_percent",
+    SOIL_TEMPERATURE: "soil_temperature_c",
+    LONGWAVE_DOWN: "longwave_down_w_m2",
+}
 
 
 class InterpolationOutOfRangeError(WeatherInsufficientCoverageError):
@@ -17223,10 +17318,22 @@ class WeatherInterpolator:
     soil_values: np.ndarray | None = None
     # Stage 25 (ADR 0025): site elevation in metres (used only when account_for_elevation_pressure=True).
     elevation_m: float | None = None
+    # Stage 26 (ADR 0026): reanalysis downwelling longwave irradiance [W/m^2].
+    longwave_values: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         arrays = [self.relative_seconds, self.temperatures, self.humidities, self.wind_speeds, self.ghi_values]
-        arrays += [a for a in (self.dni_values, self.dhi_values, self.cloud_values, self.soil_values) if a is not None]
+        arrays += [
+            a
+            for a in (
+                self.dni_values,
+                self.dhi_values,
+                self.cloud_values,
+                self.soil_values,
+                self.longwave_values,
+            )
+            if a is not None
+        ]
 
         if len({len(a) for a in arrays}) != 1:
             raise ValueError("All interpolation arrays must have the same length")
@@ -17237,11 +17344,21 @@ class WeatherInterpolator:
 
         required = required_weather_variables(self.assumptions)
         if CLOUD_COVER in required and self.cloud_values is None:
-            raise WeatherMissingVariableError("cloud_cover is required but was not provided",
-                                              context={"variable": CLOUD_COVER})
+            raise WeatherMissingVariableError(
+                "cloud_cover is required but was not provided",
+                context={"variable": CLOUD_COVER},
+            )
         if SOIL_TEMPERATURE in required and self.soil_values is None:
-            raise WeatherMissingVariableError("soil temperature is required but was not provided",
-                                              context={"variable": SOIL_TEMPERATURE})
+            raise WeatherMissingVariableError(
+                "soil temperature is required but was not provided",
+                context={"variable": SOIL_TEMPERATURE},
+            )
+        if self.assumptions.sky_temperature_method == "reanalysis_longwave" and self.longwave_values is None:
+            raise WeatherMissingVariableError(
+                "longwave_down_w_m2 is required by sky_temperature_method='reanalysis_longwave' "
+                "(available on weather_source='nasa_power')",
+                context={"variable": LONGWAVE_DOWN},
+            )
 
     @property
     def t_min(self) -> float:
@@ -17272,8 +17389,13 @@ class WeatherInterpolator:
     @staticmethod
     def _optional_array(weather: WeatherTimeSeries, variable: str, required: bool) -> np.ndarray | None:
         name = _POINT_FIELD[variable]
-        values = [getattr(p, name) for p in weather.points]
+        values = [getattr(p, name, None) for p in weather.points]
         if all(v is None for v in values):
+            if required:
+                raise WeatherMissingVariableError(
+                    f"{variable} is required by the selected environment assumptions but is missing",
+                    context={"variable": variable},
+                )
             return None
         if any(v is None for v in values):
             if required:
@@ -17294,6 +17416,7 @@ class WeatherInterpolator:
     ) -> "WeatherInterpolator":
         assumptions = assumptions or EnvironmentAssumptions()
         required = required_weather_variables(assumptions)
+        needs_longwave = assumptions.sky_temperature_method == "reanalysis_longwave"
         start_time = weather.requested_start_time
 
         interpolator = cls(
@@ -17310,6 +17433,7 @@ class WeatherInterpolator:
             cloud_values=cls._optional_array(weather, CLOUD_COVER, CLOUD_COVER in required),
             soil_values=cls._optional_array(weather, SOIL_TEMPERATURE, SOIL_TEMPERATURE in required),
             elevation_m=float(weather.city.elevation_m),
+            longwave_values=cls._optional_array(weather, LONGWAVE_DOWN, needs_longwave),
         )
 
         if check_requested_window:
@@ -17363,35 +17487,51 @@ class WeatherInterpolator:
             ),
             cloud_cover_percent=self._interpolate_optional(self.cloud_values, elapsed_seconds),
             soil_temperature_c=self._interpolate_optional(self.soil_values, elapsed_seconds),
+            longwave_down_w_m2=(
+                None if self.longwave_values is None
+                else self._interpolate_radiation(self.longwave_values, elapsed_seconds)
+            ),
             assumptions=self.assumptions,
             elevation_m=self.elevation_m,
         )
+
 ```
 
 ### File: `backend/app/services/weather_prefetch.py`
 ```python
-"""On-demand and scheduled weather prefetch & refresh (Stage 22 & 24, ADR 0022/0024).
+"""On-demand and scheduled weather prefetch & refresh (Stage 22, 24 & 26, ADR 0022/0024/0026).
 
 A prefetch warms the cache entries that global batches, optimizations and
 surrogate datasets request: one call per (site, month) with the monthly window
 ``[month start, next month start + start hour + duration]`` and the optional
 variables of the chosen environment preset. Stage 24 adds immediate on-demand
 refresh for both ``latest_complete_month`` and ``recent_7d`` rolling windows.
+Stage 26 adds atomic file-backed runtime schedule overrides so the Web UI can
+toggle and configure scheduled Celery Beat refreshes without editing ``.env``.
 """
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+import os
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
 
 from app.core.cities import get_city
-from app.core.config import settings
+from app.core.config import BACKEND_DIRECTORY, settings
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE, preset_assumptions
+from app.schemas.weather import WeatherTimeSeries
 from app.schemas.weather_pipeline import (
     MAX_ON_DEMAND_REFRESH_ITEMS,
     WeatherPrefetchCreate,
     WeatherPrefetchItem,
     WeatherRefreshConfigResponse,
+    WeatherRefreshConfigUpdate,
     WeatherRefreshCreate,
     WeatherRefreshResponse,
 )
@@ -17408,6 +17548,102 @@ DEFAULT_REFRESH_FALLBACK_CITIES: tuple[str, ...] = (
     "singapore",
 )
 RECENT_REFRESH_WINDOW_DAYS = 7
+REFRESH_CONFIG_PATH: Path = BACKEND_DIRECTORY / "data" / "sites" / "weather_refresh_config.json"
+
+WEATHER_HISTORY_CSV_HEADERS: list[str] = [
+    "timestamp",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+]
+
+
+@dataclass(frozen=True)
+class EffectiveRefreshSchedule:
+    enabled: bool
+    interval_seconds: int
+    city_ids: list[str]
+    sources: list[str]
+    override_active: bool
+
+
+def load_refresh_schedule_override(path: Path | None = None) -> WeatherRefreshConfigUpdate | None:
+    target = path if path is not None else REFRESH_CONFIG_PATH
+    if not target.exists():
+        return None
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        return WeatherRefreshConfigUpdate.model_validate(raw)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save_refresh_schedule_override(
+    update: WeatherRefreshConfigUpdate,
+    *,
+    path: Path | None = None,
+) -> WeatherRefreshConfigUpdate:
+    for city_id in update.configured_city_ids:
+        get_city(city_id)
+    target = path if path is not None else REFRESH_CONFIG_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = update.model_dump(mode="json")
+    temp = target.with_name(f"{target.name}.{uuid4().hex}.tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, target)
+    return update
+
+
+def effective_refresh_schedule(path: Path | None = None) -> EffectiveRefreshSchedule:
+    override = load_refresh_schedule_override(path)
+    if override is not None:
+        return EffectiveRefreshSchedule(
+            enabled=override.scheduled_enabled,
+            interval_seconds=override.interval_seconds,
+            city_ids=list(override.configured_city_ids),
+            sources=list(override.configured_sources),
+            override_active=True,
+        )
+    return EffectiveRefreshSchedule(
+        enabled=settings.WEATHER_REFRESH_ENABLED,
+        interval_seconds=settings.WEATHER_REFRESH_INTERVAL_SECONDS,
+        city_ids=settings.weather_refresh_city_list,
+        sources=settings.weather_refresh_source_list,
+        override_active=False,
+    )
+
+
+def export_weather_history_csv(series: WeatherTimeSeries) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(WEATHER_HISTORY_CSV_HEADERS)
+    source_id = series.source.source_id or DEFAULT_WEATHER_SOURCE
+    for pt in series.points:
+        writer.writerow([
+            pt.timestamp.isoformat(),
+            series.city.id,
+            source_id,
+            pt.air_temperature_c,
+            pt.relative_humidity_percent,
+            pt.wind_speed_m_s,
+            pt.ghi_w_m2,
+            pt.direct_radiation_w_m2,
+            pt.diffuse_radiation_w_m2,
+            pt.dni_w_m2,
+            "" if pt.cloud_cover_percent is None else pt.cloud_cover_percent,
+            "" if pt.soil_temperature_c is None else pt.soil_temperature_c,
+            "" if pt.longwave_down_w_m2 is None else pt.longwave_down_w_m2,
+        ])
+    return output.getvalue()
 
 
 def monthly_prefetch_window(
@@ -17543,23 +17779,28 @@ def latest_complete_month(today: date, latency_days: int) -> tuple[int, int]:
     return previous.year, previous.month
 
 
-def build_refresh_config(today: date | None = None) -> WeatherRefreshConfigResponse:
+def build_refresh_config(
+    today: date | None = None,
+    *,
+    path: Path | None = None,
+) -> WeatherRefreshConfigResponse:
     ref_day = today or datetime.now(timezone.utc).date()
-    configured_cities = settings.weather_refresh_city_list
-    default_cities = configured_cities if configured_cities else list(DEFAULT_REFRESH_FALLBACK_CITIES)
+    schedule = effective_refresh_schedule(path)
+    default_cities = schedule.city_ids if schedule.city_ids else list(DEFAULT_REFRESH_FALLBACK_CITIES)
     latest_by_source: dict[str, str] = {}
     for desc in list_descriptors():
         year, month = latest_complete_month(ref_day, desc.latency_days)
         latest_by_source[desc.id] = f"{year:04d}-{month:02d}"
 
     return WeatherRefreshConfigResponse(
-        scheduled_enabled=settings.WEATHER_REFRESH_ENABLED,
-        interval_seconds=settings.WEATHER_REFRESH_INTERVAL_SECONDS,
-        configured_city_ids=configured_cities,
-        configured_sources=settings.weather_refresh_source_list,
+        scheduled_enabled=schedule.enabled,
+        interval_seconds=schedule.interval_seconds,
+        configured_city_ids=schedule.city_ids,
+        configured_sources=schedule.sources,
         default_on_demand_city_ids=default_cities,
         latest_complete_month_by_source=latest_by_source,
         recent_window_days=RECENT_REFRESH_WINDOW_DAYS,
+        override_active=schedule.override_active,
     )
 
 
@@ -17569,10 +17810,11 @@ async def run_on_demand_refresh(
     today: date | None = None,
 ) -> WeatherRefreshResponse:
     ref_day = today or datetime.now(timezone.utc).date()
+    schedule = effective_refresh_schedule()
     city_ids = (
         request.city_ids
         if request.city_ids is not None
-        else (settings.weather_refresh_city_list or list(DEFAULT_REFRESH_FALLBACK_CITIES))
+        else (schedule.city_ids or list(DEFAULT_REFRESH_FALLBACK_CITIES))
     )
     for city_id in city_ids:
         get_city(city_id)

@@ -147,6 +147,20 @@ async function postJson<T>(
   return response.json() as Promise<T>;
 }
 
+async function putJson<T>(
+  path: string,
+  body: unknown,
+  fallback: string,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response.json() as Promise<T>;
+}
+
 async function getJson<T>(path: string, fallback: string): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     cache: "no-store",
@@ -193,12 +207,22 @@ export async function getWeatherHistory(
   cityId: string,
   startTimeLocal: string,
   durationMinutes: number,
+  options?: {
+    source?: WeatherSourceId;
+    includePhysicalExtras?: boolean;
+  },
 ): Promise<WeatherTimeSeries> {
   const parameters = new URLSearchParams({
     city_id: cityId,
     start_time_local: startTimeLocal,
     duration_minutes: String(durationMinutes),
   });
+  if (options?.source) {
+    parameters.set("source", options.source);
+  }
+  if (options?.includePhysicalExtras) {
+    parameters.set("include_physical_extras", "true");
+  }
 
   const response = await fetch(
     `${API_BASE_URL}/api/v1/weather/history?${parameters.toString()}`,
@@ -214,6 +238,23 @@ export async function getWeatherHistory(
   }
 
   return response.json() as Promise<WeatherTimeSeries>;
+}
+
+export function getWeatherHistoryExportUrl(
+  cityId: string,
+  startTimeLocal: string,
+  durationMinutes: number,
+  source: WeatherSourceId = "open_meteo_era5",
+  format: "csv" | "json" = "csv",
+): string {
+  const parameters = new URLSearchParams({
+    city_id: cityId,
+    start_time_local: startTimeLocal,
+    duration_minutes: String(durationMinutes),
+    source,
+    format,
+  });
+  return `${API_BASE_URL}/api/v1/weather/history/export?${parameters.toString()}`;
 }
 
 export async function runWeatherSimulation(
@@ -531,7 +572,7 @@ export async function getModelParameters(): Promise<ModelParameterManifest> {
 
 export function getSimulationExportUrl(
   jobId: string,
-  format: "csv" | "json",
+  format: "csv" | "weather_csv" | "json",
 ): string {
   return (
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
@@ -1160,8 +1201,10 @@ import type {
 import type { BatchSimulationSubmitted } from "@/types/simulation";
 import type {
   WeatherRefreshConfigResponse,
+  WeatherRefreshConfigUpdate,
   WeatherRefreshCreate,
   WeatherRefreshResponse,
+  WeatherSourceId,
 } from "@/types/weather";
 
 export const getMaterialPresets = () =>
@@ -1195,6 +1238,13 @@ export const getWeatherRefreshConfig = () =>
   getJson<WeatherRefreshConfigResponse>(
     `${WEATHER}/refresh-config`,
     "Unable to load weather refresh configuration",
+  );
+
+export const updateWeatherRefreshConfig = (body: WeatherRefreshConfigUpdate) =>
+  putJson<WeatherRefreshConfigResponse>(
+    `${WEATHER}/refresh-config`,
+    body,
+    "Unable to save scheduled weather refresh configuration",
   );
 
 export const triggerWeatherRefresh = (body: WeatherRefreshCreate) =>

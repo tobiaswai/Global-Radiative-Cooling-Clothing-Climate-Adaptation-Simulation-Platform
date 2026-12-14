@@ -8,6 +8,7 @@ import type { Data } from "plotly.js";
 
 import { SelectField } from "@/components/forms/select-field";
 import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   getCities,
   getSurrogateModel,
@@ -22,7 +23,6 @@ import {
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
-import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -172,13 +172,16 @@ function SweepContent() {
             [variable.name]: x,
           }))
         : [];
+      // Stage 26 (ADR 0026): physics_fallback: true enforces authoritative ODE
+      // physics evaluation whenever a model fails validation thresholds or a
+      // queried weather window / material vector lies outside the training domain.
       predictSurrogate({
         model_id: detail.id,
         city_id: cityId,
         sample_date: sampleDate,
         materials: [parameters, ...sweep],
         mode: "surrogate",
-        physics_fallback: false,
+        physics_fallback: true,
       })
         .then((data) => {
           if (!disposed) {
@@ -237,9 +240,12 @@ function SweepContent() {
 
   const xs = sweep.map((p) => p.parameters[sweepVariable]);
   const value = (i: number) => sweep[i].surrogate?.[target];
-  const outside = sweep
-    .map((p, i) => ({ p, i }))
-    .filter(({ p }) => !p.within_domain);
+  const hasPhysicsFallback = sweep.some((p) => p.source === "physics");
+  const allPhysicsFallback =
+    sweep.length > 0 && sweep.every((p) => p.source === "physics");
+  const verifiedPhysicsCurrent =
+    checked?.physics?.[target] ?? point?.physics?.[target];
+
   const chart: Data[] = [
     {
       x: xs,
@@ -257,45 +263,56 @@ function SweepContent() {
       mode: "lines",
       line: { width: 0 },
       fill: "tonexty",
-      fillcolor: "rgba(34,211,238,0.2)",
-      name: `${quantiles} interval`,
+      fillcolor: "rgba(34,211,238,0.16)",
+      name: `${quantiles} surrogate interval`,
     },
     {
       x: xs,
       y: sweep.map((_, i) => value(i)?.value ?? null),
       type: "scatter",
       mode: "lines",
-      name: "Surrogate",
-      line: { color: "#22d3ee", width: 3 },
+      name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
+      line: {
+        color: "#22d3ee",
+        width: allPhysicsFallback ? 2 : 3,
+        dash: allPhysicsFallback ? "dot" : "solid",
+      },
     },
-    {
-      x: outside.map(({ p }) => p.parameters[sweepVariable]),
-      y: outside.map(({ i }) => value(i)?.value ?? null),
-      type: "scatter",
-      mode: "markers",
-      name: "Outside training domain",
-      marker: { color: "#f59e0b", symbol: "x", size: 9 },
-    },
-    ...(point?.surrogate?.[target]
+    ...(hasPhysicsFallback
+      ? [
+          {
+            x: xs,
+            y: sweep.map((p) => p.physics?.[target] ?? null),
+            type: "scatter" as const,
+            mode: (allPhysicsFallback ? "lines" : "lines+markers") as
+              | "lines"
+              | "lines+markers",
+            name: "Physics (fallback enforced)",
+            line: { color: "#10b981", width: 3 },
+            marker: { color: "#10b981", size: 7 },
+          },
+        ]
+      : []),
+    ...(point?.surrogate?.[target] && point.source === "surrogate"
       ? [
           {
             x: [parameters[sweepVariable]],
             y: [point.surrogate[target]!.value],
             type: "scatter" as const,
             mode: "markers" as const,
-            name: "Current design",
+            name: "Current design (surrogate)",
             marker: { color: "#f8fafc", size: 12 },
           },
         ]
       : []),
-    ...(checked?.physics?.[target] !== undefined
+    ...(verifiedPhysicsCurrent !== undefined
       ? [
           {
             x: [parameters[sweepVariable]],
-            y: [checked.physics![target]!],
+            y: [verifiedPhysicsCurrent],
             type: "scatter" as const,
             mode: "markers" as const,
-            name: "Physics (verified)",
+            name: "Current design (physics)",
             marker: {
               color: "#10b981",
               size: 12,
@@ -317,15 +334,22 @@ function SweepContent() {
         </nav>
         <h1 className="text-3xl font-bold">Quick Material Sweep</h1>
         <p className="max-w-4xl text-slate-400">
-          Surrogate predictions are approximations. Use &quot;Verify with
-          physics&quot; before reporting a design; conclusions are based on
-          physics results (ADR 0011). Anchored-residual models simulate the
-          control and base garments once per day (cached afterwards).
+          Millisecond surrogate predictions are served when the selected model
+          passes per-day prediction thresholds and the queried window lies
+          inside the training domain. Whenever thresholds are exceeded or a
+          point falls out of domain, the solver automatically enforces
+          authoritative physics evaluation (ADR 0011, ADR 0026).
         </p>
 
         {error && (
           <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
             {error}
+          </div>
+        )}
+        {current && current.physics_evaluations > 0 && (
+          <div className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+            Mandatory physics fallback active: {current.physics_evaluations} point(s)
+            evaluated directly by the two-node ODE physics solver (threshold / domain gate).
           </div>
         )}
         {current?.warnings.map((w) => (
@@ -434,7 +458,7 @@ function SweepContent() {
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="text-xl font-semibold">Current design</h2>
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
                 <span
                   className={`rounded-full px-2.5 py-1 ${
                     point.within_domain
@@ -446,7 +470,13 @@ function SweepContent() {
                     ? "inside training domain"
                     : `outside domain: ${point.out_of_domain_features.join(", ")}`}
                 </span>
-                <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                <span
+                  className={`rounded-full px-2.5 py-1 ${
+                    point.source === "physics"
+                      ? "bg-emerald-950 text-emerald-300"
+                      : "bg-slate-800 text-slate-300"
+                  }`}
+                >
                   source: {point.source}
                 </span>
                 <TemporalBadge status={current?.temporal_status} />
@@ -477,11 +507,15 @@ function SweepContent() {
                 </span>
                 <button
                   type="button"
-                  onClick={verify}
-                  disabled={verifying}
+                  onClick={() => void verify()}
+                  disabled={verifying || point.source === "physics"}
                   className="rounded-lg border border-emerald-700 px-3 py-1.5 text-emerald-300 disabled:opacity-50"
                 >
-                  {verifying ? "Running physics…" : "Verify with physics"}
+                  {point.source === "physics"
+                    ? "Physics active"
+                    : verifying
+                      ? "Running physics…"
+                      : "Verify with physics"}
                 </button>
               </div>
             </div>
@@ -497,7 +531,7 @@ function SweepContent() {
               <tbody>
                 {detail.targets.map((t) => {
                   const s = point.surrogate?.[t];
-                  const physics = checked?.physics?.[t];
+                  const physics = checked?.physics?.[t] ?? point.physics?.[t];
                   return (
                     <tr key={t} className="border-b border-slate-800">
                       <td className="px-3 py-2 text-slate-300">

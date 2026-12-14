@@ -1,8 +1,10 @@
 /**
- * Stage 25 (ADR 0025): Canonical case studies and four-climate benchmark scenes
- * defined directly from sysetm_requirement.md sections 2, 4.1, 4.2, 4.4, and 6.
+ * Stage 25 & 26 (ADR 0025, ADR 0026): Canonical case studies, four-climate benchmark
+ * scenes, and full multi-band / two-zone optical URL handoffs defined directly from
+ * sysetm_requirement.md sections 2, 3, 4.1, 4.2, 4.4, and 6.
  */
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS, withElevationPressure } from "@/lib/environment-assumptions";
+import { checkSpectralEmissivity } from "@/lib/planck";
 import type { OptimizationCreate } from "@/types/optimization";
 import type {
   EnvironmentInput,
@@ -17,6 +19,9 @@ export const FOUR_TYPICAL_CLIMATE_CITIES = [
   "dubai",
   "lhasa",
 ] as const;
+
+/** Stage 26 (ADR 0026): elevation threshold (m) prompting ISA hypobaric correction. */
+export const HIGH_ALTITUDE_PRESSURE_THRESHOLD_M = 1000;
 
 export type WeatherCaseId =
   | "dubai_2h_walk"
@@ -34,14 +39,6 @@ export type RepresentativeClimateScene = {
   environment: EnvironmentInput;
 };
 
-/**
- * Representative summer noon outdoor boundary conditions for the four canonical
- * climate zones in sysetm_requirement.md section 4.1:
- * - Guangzhou (Hot-Humid, 21 m)
- * - Singapore (Equatorial High-Humidity, 15 m)
- * - Dubai (Hot-Arid High-Solar, 16 m)
- * - Lhasa (High-Altitude Plateau Intense-Solar, 3650 m, P ~= 64482 Pa)
- */
 export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateScene[] = [
   {
     cityId: "guangzhou",
@@ -203,13 +200,30 @@ export const CANONICAL_CASE_CARDS: readonly CanonicalCaseCard[] = [
   },
 ];
 
+export type MaterialQueryOverrides = {
+  city?: string | null;
+  name?: string | null;
+  rho?: string | null;
+  eps?: string | null;
+  clo?: string | null;
+  re?: string | null;
+  tau_sol?: string | null;
+  tau_ir?: string | null;
+  eps_w?: string | null;
+  eps_g?: string | null;
+};
+
 export function buildCustomMaterialQuery(
   caseId: WeatherCaseId,
   material: Pick<
     MaterialInput,
     | "name"
     | "solar_reflectance"
+    | "solar_transmittance"
     | "infrared_emissivity"
+    | "infrared_transmittance"
+    | "infrared_emissivity_window"
+    | "infrared_emissivity_ground_facing"
     | "clothing_insulation_clo"
     | "evaporative_resistance_m2pa_w"
   >,
@@ -225,14 +239,26 @@ export function buildCustomMaterialQuery(
   if (material.evaporative_resistance_m2pa_w != null) {
     params.set("re", String(material.evaporative_resistance_m2pa_w));
   }
+  if ((material.solar_transmittance ?? 0) > 0) {
+    params.set("tau_sol", String(material.solar_transmittance));
+  }
+  if ((material.infrared_transmittance ?? 0) > 0) {
+    params.set("tau_ir", String(material.infrared_transmittance));
+  }
+  if (material.infrared_emissivity_window != null) {
+    params.set("eps_w", String(material.infrared_emissivity_window));
+  }
+  if (material.infrared_emissivity_ground_facing != null) {
+    params.set("eps_g", String(material.infrared_emissivity_ground_facing));
+  }
   if (cityId) {
     params.set("city", cityId);
   }
   return `/simulations/weather?${params.toString()}`;
 }
 
-function clampFloat(raw: string | null, min: number, max: number): number | null {
-  if (raw === null || raw.trim() === "") return null;
+function clampFloat(raw: string | null | undefined, min: number, max: number): number | null {
+  if (raw == null || raw.trim() === "") return null;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return null;
   return Math.min(max, Math.max(min, parsed));
@@ -240,30 +266,52 @@ function clampFloat(raw: string | null, min: number, max: number): number | null
 
 export function applyMaterialOverridesFromParams(
   base: MaterialInput,
-  params: {
-    name?: string | null;
-    rho?: string | null;
-    eps?: string | null;
-    clo?: string | null;
-    re?: string | null;
-  },
+  params: MaterialQueryOverrides,
 ): MaterialInput {
-  const rho = clampFloat(params.rho ?? null, 0, 1);
-  const eps = clampFloat(params.eps ?? null, 0, 1);
-  const clo = clampFloat(params.clo ?? null, 0, 5);
-  const re = clampFloat(params.re ?? null, 0, 1000);
-  const maxRho = 1 - (base.solar_transmittance ?? 0);
-  const maxEps = 1 - (base.infrared_transmittance ?? 0);
+  const tauSolParam = clampFloat(params.tau_sol, 0, 1);
+  const tauIrParam = clampFloat(params.tau_ir, 0, 1);
+  const tauSol = tauSolParam !== null ? tauSolParam : (base.solar_transmittance ?? 0);
+  const tauIr = tauIrParam !== null ? tauIrParam : (base.infrared_transmittance ?? 0);
+
+  const rho = clampFloat(params.rho, 0, 1);
+  const eps = clampFloat(params.eps, 0, 1);
+  const clo = clampFloat(params.clo, 0, 5);
+  const re = clampFloat(params.re, 0, 1000);
+  const epsWParam = clampFloat(params.eps_w, 0, 1);
+  const epsGParam = clampFloat(params.eps_g, 0, 1);
+
+  const maxRho = Math.max(0, 1 - tauSol);
+  const maxEps = Math.max(0, 1 - tauIr);
+  const resolvedRho = rho !== null ? Math.min(rho, maxRho) : Math.min(base.solar_reflectance, maxRho);
+  const resolvedEps = eps !== null ? Math.min(eps, maxEps) : Math.min(base.infrared_emissivity, maxEps);
+
+  let resolvedEpsW: number | null = null;
+  if (epsWParam !== null) {
+    const candidateW = Math.min(epsWParam, maxEps);
+    if (checkSpectralEmissivity(resolvedEps, candidateW, tauIr).error === null) {
+      resolvedEpsW = candidateW;
+    }
+  }
+
+  const resolvedEpsG =
+    epsGParam !== null
+      ? Math.min(epsGParam, maxEps)
+      : base.infrared_emissivity_ground_facing != null
+        ? Math.min(base.infrared_emissivity_ground_facing, maxEps)
+        : null;
 
   return {
     ...base,
     name: params.name?.trim() ? params.name.trim().slice(0, 100) : base.name,
-    solar_reflectance: rho !== null ? Math.min(rho, maxRho) : base.solar_reflectance,
-    infrared_emissivity: eps !== null ? Math.min(eps, maxEps) : base.infrared_emissivity,
+    solar_reflectance: resolvedRho,
+    solar_transmittance: tauSol,
+    infrared_emissivity: resolvedEps,
+    infrared_transmittance: tauIr,
     clothing_insulation_clo: clo !== null ? clo : base.clothing_insulation_clo,
     evaporative_resistance_m2pa_w:
       re !== null ? re : base.evaporative_resistance_m2pa_w ?? null,
-    infrared_emissivity_window: null,
+    infrared_emissivity_window: resolvedEpsW,
+    infrared_emissivity_ground_facing: resolvedEpsG,
     material_version_id: null,
   };
 }
@@ -271,14 +319,7 @@ export function applyMaterialOverridesFromParams(
 export function applyWeatherCanonicalCase(
   base: WeatherSimulationRequest,
   caseId: string,
-  overrides?: {
-    city?: string | null;
-    name?: string | null;
-    rho?: string | null;
-    eps?: string | null;
-    clo?: string | null;
-    re?: string | null;
-  },
+  overrides?: MaterialQueryOverrides,
 ): {
   request: WeatherSimulationRequest;
   mode: "single" | "batch_cities";

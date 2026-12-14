@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, Suspense, useEffect, useState } from "react";
+import { type FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
@@ -19,9 +19,15 @@ import {
   getSimulationJob,
   getSurrogateModelContext,
 } from "@/lib/api-client";
-import { applyWeatherCanonicalCase } from "@/lib/canonical-cases";
+import {
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  applyWeatherCanonicalCase,
+} from "@/lib/canonical-cases";
 import { getDefaultSimulationDateTime } from "@/lib/date-defaults";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import {
   MAX_COMPARED_SIMULATIONS,
   MIN_COMPARED_SIMULATIONS,
@@ -123,6 +129,10 @@ function WeatherSimulationForm() {
   const paramEps = searchParams.get("eps");
   const paramClo = searchParams.get("clo");
   const paramRe = searchParams.get("re");
+  const paramTauSol = searchParams.get("tau_sol");
+  const paramTauIr = searchParams.get("tau_ir");
+  const paramEpsW = searchParams.get("eps_w");
+  const paramEpsG = searchParams.get("eps_g");
 
   const [mode, setMode] = useState<SubmissionMode>("single");
   const [cities, setCities] = useState<City[]>([]);
@@ -173,6 +183,10 @@ function WeatherSimulationForm() {
             eps: paramEps,
             clo: paramClo,
             re: paramRe,
+            tau_sol: paramTauSol,
+            tau_ir: paramTauIr,
+            eps_w: paramEpsW,
+            eps_g: paramEpsG,
           });
           if (!cancelled && applied) {
             setMode(applied.mode);
@@ -293,6 +307,10 @@ function WeatherSimulationForm() {
     paramEps,
     paramClo,
     paramRe,
+    paramTauSol,
+    paramTauIr,
+    paramEpsW,
+    paramEpsG,
   ]);
 
   useEffect(() => {
@@ -314,6 +332,19 @@ function WeatherSimulationForm() {
       window.clearTimeout(timer);
     };
   }, [batchJobs]);
+
+  const highAltitudeCities = useMemo(() => {
+    const activeIds = mode === "batch_cities" ? batchCities : [request.city_id];
+    return cities.filter(
+      (c) =>
+        activeIds.includes(c.id) &&
+        c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+    );
+  }, [cities, mode, batchCities, request.city_id]);
+
+  const elevationPressureEnabled = Boolean(
+    request.environment_assumptions?.account_for_elevation_pressure,
+  );
 
   function toggleBatchItem(list: string[], item: string, setter: (v: string[]) => void) {
     if (list.includes(item)) {
@@ -401,6 +432,35 @@ function WeatherSimulationForm() {
         {prefillBanner && (
           <div className="mt-6 rounded-xl border border-cyan-800 bg-cyan-950/40 p-4 text-sm text-cyan-200">
             {prefillBanner}
+          </div>
+        )}
+
+        {highAltitudeCities.length > 0 && !elevationPressureEnabled && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-200">
+            <span>
+              High-altitude site selected (
+              {highAltitudeCities
+                .map((c) => `${c.name} ${c.elevation_m} m`)
+                .join(", ")}
+              ): ISA barometric pressure correction is currently unchecked (sea-level
+              101.3 kPa).
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  environment_assumptions: withElevationPressure(
+                    current.environment_assumptions ??
+                      DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                    true,
+                  ),
+                }))
+              }
+              className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300"
+            >
+              Enable ISA Elevation Pressure
+            </button>
           </div>
         )}
 

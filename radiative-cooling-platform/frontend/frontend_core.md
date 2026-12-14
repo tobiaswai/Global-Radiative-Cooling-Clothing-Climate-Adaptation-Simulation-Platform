@@ -2719,7 +2719,7 @@ function Pair({ label, value }: { label: string; value: string }) {
 
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
-import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { EnvironmentAssumptions, SkyTemperatureMethod } from "@/types/simulation";
 import type { WeatherSourceId } from "@/types/weather";
 import {
   ENVIRONMENT_PRESETS,
@@ -2741,7 +2741,7 @@ type Props = {
   onChange: (value: EnvironmentAssumptions) => void;
 };
 
-/** Rules that turn reanalysis variables into model boundary conditions (Stage 2, 5, 11, 22). */
+/** Rules that turn reanalysis variables into model boundary conditions (Stage 2, 5, 11, 22, 25, 26). */
 export function EnvironmentAssumptionsFields({ value, disabled = false, onChange }: Props) {
   function update<K extends keyof EnvironmentAssumptions>(key: K, next: EnvironmentAssumptions[K]) {
     onChange({ ...value, [key]: next });
@@ -2751,6 +2751,15 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
   const sky = value.sky_temperature_method;
   const weatherSource = effectiveWeatherSource(value);
   const elevationPressure = Boolean(value.account_for_elevation_pressure);
+
+  function handleSkyMethodChange(nextSky: SkyTemperatureMethod) {
+    const updated: EnvironmentAssumptions = { ...value, sky_temperature_method: nextSky };
+    if (nextSky === "reanalysis_longwave" && weatherSource !== "nasa_power") {
+      onChange(withWeatherSource(updated, "nasa_power"));
+      return;
+    }
+    onChange(updated);
+  }
 
   return (
     <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
@@ -2766,8 +2775,15 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
       {weatherSource === "nasa_power" && (
         <p className="mt-2 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-300">
           NASA POWER has no 0-7 cm soil layer; the ground balance uses the POWER earth skin
-          temperature (TS) as a proxy. Surrogate models trained on ERA5 do not apply to NASA POWER
-          requests (422 SURROGATE_CONTEXT_MISMATCH).
+          temperature (TS) as a proxy, while CERES provides direct all-sky downwelling longwave
+          (ALLSKY_SFC_LW_DWN). Surrogate models trained on ERA5 do not apply to NASA POWER requests.
+        </p>
+      )}
+
+      {sky === "reanalysis_longwave" && weatherSource !== "nasa_power" && (
+        <p className="mt-2 rounded-lg border border-red-800 bg-red-950/50 p-3 text-sm text-red-200">
+          Reanalysis downwelling longwave (T_sky = (L_down / sigma)^0.25) requires a weather source
+          that supplies all-sky downwelling longwave irradiance (select NASA POWER).
         </p>
       )}
 
@@ -2842,7 +2858,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           </>
         )}
 
-        <SelectField
+        <SelectField<SkyTemperatureMethod>
           label="Sky temperature"
           value={sky}
           disabled={disabled}
@@ -2851,8 +2867,9 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "fixed_offset", label: "Fixed offset" },
             { value: "swinbank", label: "Swinbank clear sky" },
             { value: "brutsaert_cloud", label: "Brutsaert + reanalysis cloud cover" },
+            { value: "reanalysis_longwave", label: "Reanalysis downwelling longwave (CERES)" },
           ]}
-          onChange={(v) => update("sky_temperature_method", v)}
+          onChange={handleSkyMethodChange}
         />
 
         {sky === "humidity_offset" && (
@@ -2929,6 +2946,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
     </details>
   );
 }
+
 ```
 
 ### File: `frontend/src/components/simulation/environment-input-fields.tsx`
@@ -4156,19 +4174,9 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "Garment versions, provenance, and solar/MIR spectra",
       },
       {
-        href: "/materials/new",
-        label: "New Material",
-        description: "Register a textile specification and initial version",
-      },
-      {
         href: "/weather",
         label: "Weather Pipeline",
         description: "ERA5 & NASA POWER catalog, custom sites, and prefetch",
-      },
-      {
-        href: "/weather/compare",
-        label: "Source Comparison",
-        description: "Cross-source meteorology and sky-longwave diagnostics",
       },
     ],
   },
@@ -4177,31 +4185,21 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Simulation & Analysis",
     items: [
       {
+        href: "/simulations/new",
+        label: "Fixed-Scene Simulation",
+        description: "Run constant-environment transient scenarios",
+      },
+      {
         href: "/simulations",
         label: "Transient Jobs",
         description: "Browse runs and compare 2-6 multi-material or multi-city curves",
         extraPrefixes: ["/simulations/compare"],
       },
       {
-        href: "/simulations/weather",
-        label: "Weather Simulation",
-        description: "Run dynamic 2-node heat transfer on historical weather",
-      },
-      {
-        href: "/simulations/new",
-        label: "Fixed-Scene Simulation",
-        description: "Run constant-environment transient scenarios",
-      },
-      {
-        href: "/global-analysis",
-        label: "Global Analysis",
-        description: "Multi-city climate adaptation and heat-stress maps",
-      },
-      {
         href: "/global-analysis/batches",
         label: "Global Batch List",
         description: "Inspect city checkpoints and compare global batches",
-        extraPrefixes: ["/global-analysis/compare"],
+        extraPrefixes: ["/global-analysis", "/global-analysis/compare"],
       },
     ],
   },
@@ -4213,11 +4211,6 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/optimizations",
         label: "Inverse Design",
         description: "Differential evolution and surrogate-assisted search",
-      },
-      {
-        href: "/optimizations/new",
-        label: "New Optimization",
-        description: "Configure constraints, objectives, and requirement maps",
       },
       {
         href: "/robustness",
@@ -4282,7 +4275,7 @@ function prefixScore(pathname: string, prefix: string): number {
 
 /**
  * Return the active group id and item href using longest-prefix matching so
- * child routes (e.g. `/simulations/weather`) do not also highlight `/simulations`.
+ * child routes (e.g. `/simulations/new`) do not also highlight `/simulations`.
  */
 export function resolveActiveNav(
   pathname: string,
@@ -4485,6 +4478,20 @@ async function postJson<T>(
   return response.json() as Promise<T>;
 }
 
+async function putJson<T>(
+  path: string,
+  body: unknown,
+  fallback: string,
+): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
+  return response.json() as Promise<T>;
+}
+
 async function getJson<T>(path: string, fallback: string): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     cache: "no-store",
@@ -4531,12 +4538,22 @@ export async function getWeatherHistory(
   cityId: string,
   startTimeLocal: string,
   durationMinutes: number,
+  options?: {
+    source?: WeatherSourceId;
+    includePhysicalExtras?: boolean;
+  },
 ): Promise<WeatherTimeSeries> {
   const parameters = new URLSearchParams({
     city_id: cityId,
     start_time_local: startTimeLocal,
     duration_minutes: String(durationMinutes),
   });
+  if (options?.source) {
+    parameters.set("source", options.source);
+  }
+  if (options?.includePhysicalExtras) {
+    parameters.set("include_physical_extras", "true");
+  }
 
   const response = await fetch(
     `${API_BASE_URL}/api/v1/weather/history?${parameters.toString()}`,
@@ -4552,6 +4569,23 @@ export async function getWeatherHistory(
   }
 
   return response.json() as Promise<WeatherTimeSeries>;
+}
+
+export function getWeatherHistoryExportUrl(
+  cityId: string,
+  startTimeLocal: string,
+  durationMinutes: number,
+  source: WeatherSourceId = "open_meteo_era5",
+  format: "csv" | "json" = "csv",
+): string {
+  const parameters = new URLSearchParams({
+    city_id: cityId,
+    start_time_local: startTimeLocal,
+    duration_minutes: String(durationMinutes),
+    source,
+    format,
+  });
+  return `${API_BASE_URL}/api/v1/weather/history/export?${parameters.toString()}`;
 }
 
 export async function runWeatherSimulation(
@@ -4869,7 +4903,7 @@ export async function getModelParameters(): Promise<ModelParameterManifest> {
 
 export function getSimulationExportUrl(
   jobId: string,
-  format: "csv" | "json",
+  format: "csv" | "weather_csv" | "json",
 ): string {
   return (
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
@@ -5498,8 +5532,10 @@ import type {
 import type { BatchSimulationSubmitted } from "@/types/simulation";
 import type {
   WeatherRefreshConfigResponse,
+  WeatherRefreshConfigUpdate,
   WeatherRefreshCreate,
   WeatherRefreshResponse,
+  WeatherSourceId,
 } from "@/types/weather";
 
 export const getMaterialPresets = () =>
@@ -5533,6 +5569,13 @@ export const getWeatherRefreshConfig = () =>
   getJson<WeatherRefreshConfigResponse>(
     `${WEATHER}/refresh-config`,
     "Unable to load weather refresh configuration",
+  );
+
+export const updateWeatherRefreshConfig = (body: WeatherRefreshConfigUpdate) =>
+  putJson<WeatherRefreshConfigResponse>(
+    `${WEATHER}/refresh-config`,
+    body,
+    "Unable to save scheduled weather refresh configuration",
   );
 
 export const triggerWeatherRefresh = (body: WeatherRefreshCreate) =>
@@ -5761,10 +5804,12 @@ export const VERDICT_LABELS: Record<VerificationVerdict, string> = {
 ### File: `frontend/src/lib/canonical-cases.ts`
 ```typescript
 /**
- * Stage 25 (ADR 0025): Canonical case studies and four-climate benchmark scenes
- * defined directly from sysetm_requirement.md sections 2, 4.1, 4.2, 4.4, and 6.
+ * Stage 25 & 26 (ADR 0025, ADR 0026): Canonical case studies, four-climate benchmark
+ * scenes, and full multi-band / two-zone optical URL handoffs defined directly from
+ * sysetm_requirement.md sections 2, 3, 4.1, 4.2, 4.4, and 6.
  */
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS, withElevationPressure } from "@/lib/environment-assumptions";
+import { checkSpectralEmissivity } from "@/lib/planck";
 import type { OptimizationCreate } from "@/types/optimization";
 import type {
   EnvironmentInput,
@@ -5779,6 +5824,9 @@ export const FOUR_TYPICAL_CLIMATE_CITIES = [
   "dubai",
   "lhasa",
 ] as const;
+
+/** Stage 26 (ADR 0026): elevation threshold (m) prompting ISA hypobaric correction. */
+export const HIGH_ALTITUDE_PRESSURE_THRESHOLD_M = 1000;
 
 export type WeatherCaseId =
   | "dubai_2h_walk"
@@ -5796,14 +5844,6 @@ export type RepresentativeClimateScene = {
   environment: EnvironmentInput;
 };
 
-/**
- * Representative summer noon outdoor boundary conditions for the four canonical
- * climate zones in sysetm_requirement.md section 4.1:
- * - Guangzhou (Hot-Humid, 21 m)
- * - Singapore (Equatorial High-Humidity, 15 m)
- * - Dubai (Hot-Arid High-Solar, 16 m)
- * - Lhasa (High-Altitude Plateau Intense-Solar, 3650 m, P ~= 64482 Pa)
- */
 export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateScene[] = [
   {
     cityId: "guangzhou",
@@ -5965,13 +6005,30 @@ export const CANONICAL_CASE_CARDS: readonly CanonicalCaseCard[] = [
   },
 ];
 
+export type MaterialQueryOverrides = {
+  city?: string | null;
+  name?: string | null;
+  rho?: string | null;
+  eps?: string | null;
+  clo?: string | null;
+  re?: string | null;
+  tau_sol?: string | null;
+  tau_ir?: string | null;
+  eps_w?: string | null;
+  eps_g?: string | null;
+};
+
 export function buildCustomMaterialQuery(
   caseId: WeatherCaseId,
   material: Pick<
     MaterialInput,
     | "name"
     | "solar_reflectance"
+    | "solar_transmittance"
     | "infrared_emissivity"
+    | "infrared_transmittance"
+    | "infrared_emissivity_window"
+    | "infrared_emissivity_ground_facing"
     | "clothing_insulation_clo"
     | "evaporative_resistance_m2pa_w"
   >,
@@ -5987,14 +6044,26 @@ export function buildCustomMaterialQuery(
   if (material.evaporative_resistance_m2pa_w != null) {
     params.set("re", String(material.evaporative_resistance_m2pa_w));
   }
+  if ((material.solar_transmittance ?? 0) > 0) {
+    params.set("tau_sol", String(material.solar_transmittance));
+  }
+  if ((material.infrared_transmittance ?? 0) > 0) {
+    params.set("tau_ir", String(material.infrared_transmittance));
+  }
+  if (material.infrared_emissivity_window != null) {
+    params.set("eps_w", String(material.infrared_emissivity_window));
+  }
+  if (material.infrared_emissivity_ground_facing != null) {
+    params.set("eps_g", String(material.infrared_emissivity_ground_facing));
+  }
   if (cityId) {
     params.set("city", cityId);
   }
   return `/simulations/weather?${params.toString()}`;
 }
 
-function clampFloat(raw: string | null, min: number, max: number): number | null {
-  if (raw === null || raw.trim() === "") return null;
+function clampFloat(raw: string | null | undefined, min: number, max: number): number | null {
+  if (raw == null || raw.trim() === "") return null;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return null;
   return Math.min(max, Math.max(min, parsed));
@@ -6002,30 +6071,52 @@ function clampFloat(raw: string | null, min: number, max: number): number | null
 
 export function applyMaterialOverridesFromParams(
   base: MaterialInput,
-  params: {
-    name?: string | null;
-    rho?: string | null;
-    eps?: string | null;
-    clo?: string | null;
-    re?: string | null;
-  },
+  params: MaterialQueryOverrides,
 ): MaterialInput {
-  const rho = clampFloat(params.rho ?? null, 0, 1);
-  const eps = clampFloat(params.eps ?? null, 0, 1);
-  const clo = clampFloat(params.clo ?? null, 0, 5);
-  const re = clampFloat(params.re ?? null, 0, 1000);
-  const maxRho = 1 - (base.solar_transmittance ?? 0);
-  const maxEps = 1 - (base.infrared_transmittance ?? 0);
+  const tauSolParam = clampFloat(params.tau_sol, 0, 1);
+  const tauIrParam = clampFloat(params.tau_ir, 0, 1);
+  const tauSol = tauSolParam !== null ? tauSolParam : (base.solar_transmittance ?? 0);
+  const tauIr = tauIrParam !== null ? tauIrParam : (base.infrared_transmittance ?? 0);
+
+  const rho = clampFloat(params.rho, 0, 1);
+  const eps = clampFloat(params.eps, 0, 1);
+  const clo = clampFloat(params.clo, 0, 5);
+  const re = clampFloat(params.re, 0, 1000);
+  const epsWParam = clampFloat(params.eps_w, 0, 1);
+  const epsGParam = clampFloat(params.eps_g, 0, 1);
+
+  const maxRho = Math.max(0, 1 - tauSol);
+  const maxEps = Math.max(0, 1 - tauIr);
+  const resolvedRho = rho !== null ? Math.min(rho, maxRho) : Math.min(base.solar_reflectance, maxRho);
+  const resolvedEps = eps !== null ? Math.min(eps, maxEps) : Math.min(base.infrared_emissivity, maxEps);
+
+  let resolvedEpsW: number | null = null;
+  if (epsWParam !== null) {
+    const candidateW = Math.min(epsWParam, maxEps);
+    if (checkSpectralEmissivity(resolvedEps, candidateW, tauIr).error === null) {
+      resolvedEpsW = candidateW;
+    }
+  }
+
+  const resolvedEpsG =
+    epsGParam !== null
+      ? Math.min(epsGParam, maxEps)
+      : base.infrared_emissivity_ground_facing != null
+        ? Math.min(base.infrared_emissivity_ground_facing, maxEps)
+        : null;
 
   return {
     ...base,
     name: params.name?.trim() ? params.name.trim().slice(0, 100) : base.name,
-    solar_reflectance: rho !== null ? Math.min(rho, maxRho) : base.solar_reflectance,
-    infrared_emissivity: eps !== null ? Math.min(eps, maxEps) : base.infrared_emissivity,
+    solar_reflectance: resolvedRho,
+    solar_transmittance: tauSol,
+    infrared_emissivity: resolvedEps,
+    infrared_transmittance: tauIr,
     clothing_insulation_clo: clo !== null ? clo : base.clothing_insulation_clo,
     evaporative_resistance_m2pa_w:
       re !== null ? re : base.evaporative_resistance_m2pa_w ?? null,
-    infrared_emissivity_window: null,
+    infrared_emissivity_window: resolvedEpsW,
+    infrared_emissivity_ground_facing: resolvedEpsG,
     material_version_id: null,
   };
 }
@@ -6033,14 +6124,7 @@ export function applyMaterialOverridesFromParams(
 export function applyWeatherCanonicalCase(
   base: WeatherSimulationRequest,
   caseId: string,
-  overrides?: {
-    city?: string | null;
-    name?: string | null;
-    rho?: string | null;
-    eps?: string | null;
-    clo?: string | null;
-    re?: string | null;
-  },
+  overrides?: MaterialQueryOverrides,
 ): {
   request: WeatherSimulationRequest;
   mode: "single" | "batch_cities";
@@ -6235,16 +6319,32 @@ export function monthsFromCheckpoint(
 ### File: `frontend/src/lib/client-export.ts`
 ```typescript
 /**
- * Stage 24 & Stage 25 (ADR 0024, ADR 0025): pure client-side CSV and JSON
+ * Stage 24, 25 & 26 (ADR 0024, ADR 0025, ADR 0026): pure client-side CSV and JSON
  * serializers plus browser file-download helper for interactive views without
- * server-persisted job IDs (/simulations/new, /surrogate/sweep, /weather/compare,
- * /benchmarks/gagge).
+ * server-persisted job IDs (/, /simulations/new, /surrogate/sweep, /weather,
+ * /weather/compare, /benchmarks/gagge).
  */
 import type { GaggeBenchmarkResponse } from "@/types/benchmark";
 import type { MetricName } from "@/types/optimization";
-import type { SimulationResponse } from "@/types/simulation";
+import type {
+  MaterialInput,
+  SimulationResponse,
+  WeatherTimeSeries,
+} from "@/types/simulation";
 import type { MaterialPrediction } from "@/types/surrogate";
 import type { WeatherComparisonResponse } from "@/types/weather";
+
+export type FourClimatePreviewExportRow = {
+  cityId: string;
+  cityName: string;
+  climateLabel: string;
+  elevationM: number;
+  meanSkinCoolingC: number;
+  finalSkinCoolingC: number;
+  finalCoreCoolingC: number;
+  setReductionC: number | null;
+  excessAvoidedDegHours: number | null;
+};
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -6354,7 +6454,7 @@ export function simulationResponseToCsv(result: SimulationResponse): string {
   return encodeCsv(headers, rows);
 }
 
-/** Serialize Surrogate Quick Sweep curve + current verified point (/surrogate/sweep) to CSV. */
+/** Serialize Surrogate Quick Sweep curve + current/fallback physics points (/surrogate/sweep) to CSV. */
 export function surrogateSweepToCsv(options: {
   sweepVariable: string;
   targets: MetricName[];
@@ -6369,6 +6469,7 @@ export function surrogateSweepToCsv(options: {
   const headers = [
     "row_type",
     "sweep_variable",
+    "source",
     "within_domain",
     ...paramKeys,
     ...options.targets.flatMap((t) => [
@@ -6386,6 +6487,7 @@ export function surrogateSweepToCsv(options: {
   ): unknown[] => [
     rowType,
     options.sweepVariable,
+    pred.source,
     pred.within_domain,
     ...paramKeys.map((k) => pred.parameters[k] ?? ""),
     ...options.targets.flatMap((t) => {
@@ -6524,6 +6626,90 @@ export function gaggeBenchmarkToCsv(result: GaggeBenchmarkResponse): string {
     pt.prototype_evaporation_w_m2,
     pt.reference_evaporation_w_m2,
     Number((pt.prototype_evaporation_w_m2 - pt.reference_evaporation_w_m2).toFixed(6)),
+  ]);
+  return encodeCsv(headers, rows);
+}
+
+/** Stage 26 (ADR 0026): Serialize Home (/) 4-Climate Physics Preview summary table to CSV. */
+export function fourClimatePreviewToCsv(
+  candidate: MaterialInput,
+  rows: FourClimatePreviewExportRow[],
+): string {
+  const headers = [
+    "city_id",
+    "city_name",
+    "climate_label",
+    "elevation_m",
+    "material_name",
+    "solar_reflectance",
+    "solar_transmittance",
+    "infrared_emissivity",
+    "infrared_emissivity_window",
+    "infrared_emissivity_ground_facing",
+    "infrared_transmittance",
+    "clothing_insulation_clo",
+    "evaporative_resistance_m2pa_w",
+    "mean_skin_cooling_c",
+    "final_skin_cooling_c",
+    "final_core_cooling_c",
+    "set_reduction_c",
+    "skin_excess_degree_hours_avoided",
+  ];
+  const dataRows: unknown[][] = rows.map((r) => [
+    r.cityId,
+    r.cityName,
+    r.climateLabel,
+    r.elevationM,
+    candidate.name,
+    candidate.solar_reflectance,
+    candidate.solar_transmittance ?? 0,
+    candidate.infrared_emissivity,
+    candidate.infrared_emissivity_window ?? "",
+    candidate.infrared_emissivity_ground_facing ?? "",
+    candidate.infrared_transmittance ?? 0,
+    candidate.clothing_insulation_clo,
+    candidate.evaporative_resistance_m2pa_w ?? "",
+    r.meanSkinCoolingC,
+    r.finalSkinCoolingC,
+    r.finalCoreCoolingC,
+    r.setReductionC ?? "",
+    r.excessAvoidedDegHours ?? "",
+  ]);
+  return encodeCsv(headers, dataRows);
+}
+
+/** Stage 26 (ADR 0026): Serialize cleaned hourly WeatherTimeSeries (/weather) to CSV. */
+export function weatherHistoryToCsv(series: WeatherTimeSeries): string {
+  const headers = [
+    "timestamp",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+  ];
+  const sourceId = series.source.source_id ?? "open_meteo_era5";
+  const rows: unknown[][] = series.points.map((pt) => [
+    pt.timestamp,
+    series.city.id,
+    sourceId,
+    pt.air_temperature_c,
+    pt.relative_humidity_percent,
+    pt.wind_speed_m_s,
+    pt.ghi_w_m2,
+    pt.direct_radiation_w_m2,
+    pt.diffuse_radiation_w_m2,
+    pt.dni_w_m2,
+    pt.cloud_cover_percent ?? "",
+    pt.soil_temperature_c ?? "",
+    pt.longwave_down_w_m2 ?? "",
   ]);
   return encodeCsv(headers, rows);
 }
@@ -10203,7 +10389,8 @@ export type SkyTemperatureMethod =
   | "humidity_offset"
   | "fixed_offset"
   | "swinbank"
-  | "brutsaert_cloud";
+  | "brutsaert_cloud"
+  | "reanalysis_longwave";
 
 export type RadiationTimeConvention =
   | "instantaneous_linear"
@@ -11236,6 +11423,14 @@ export type WeatherRefreshConfigResponse = {
   default_on_demand_city_ids: string[];
   latest_complete_month_by_source: Record<string, string>;
   recent_window_days: number;
+  override_active?: boolean;
+};
+
+export type WeatherRefreshConfigUpdate = {
+  scheduled_enabled: boolean;
+  interval_seconds: number;
+  configured_city_ids: string[];
+  configured_sources: WeatherSourceId[];
 };
 
 export type WeatherRefreshCreate = {

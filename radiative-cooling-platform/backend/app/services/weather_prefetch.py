@@ -1,25 +1,36 @@
-"""On-demand and scheduled weather prefetch & refresh (Stage 22 & 24, ADR 0022/0024).
+"""On-demand and scheduled weather prefetch & refresh (Stage 22, 24 & 26, ADR 0022/0024/0026).
 
 A prefetch warms the cache entries that global batches, optimizations and
 surrogate datasets request: one call per (site, month) with the monthly window
 ``[month start, next month start + start hour + duration]`` and the optional
 variables of the chosen environment preset. Stage 24 adds immediate on-demand
 refresh for both ``latest_complete_month`` and ``recent_7d`` rolling windows.
+Stage 26 adds atomic file-backed runtime schedule overrides so the Web UI can
+toggle and configure scheduled Celery Beat refreshes without editing ``.env``.
 """
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+import os
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
 
 from app.core.cities import get_city
-from app.core.config import settings
+from app.core.config import BACKEND_DIRECTORY, settings
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE, preset_assumptions
+from app.schemas.weather import WeatherTimeSeries
 from app.schemas.weather_pipeline import (
     MAX_ON_DEMAND_REFRESH_ITEMS,
     WeatherPrefetchCreate,
     WeatherPrefetchItem,
     WeatherRefreshConfigResponse,
+    WeatherRefreshConfigUpdate,
     WeatherRefreshCreate,
     WeatherRefreshResponse,
 )
@@ -36,6 +47,102 @@ DEFAULT_REFRESH_FALLBACK_CITIES: tuple[str, ...] = (
     "singapore",
 )
 RECENT_REFRESH_WINDOW_DAYS = 7
+REFRESH_CONFIG_PATH: Path = BACKEND_DIRECTORY / "data" / "sites" / "weather_refresh_config.json"
+
+WEATHER_HISTORY_CSV_HEADERS: list[str] = [
+    "timestamp",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+]
+
+
+@dataclass(frozen=True)
+class EffectiveRefreshSchedule:
+    enabled: bool
+    interval_seconds: int
+    city_ids: list[str]
+    sources: list[str]
+    override_active: bool
+
+
+def load_refresh_schedule_override(path: Path | None = None) -> WeatherRefreshConfigUpdate | None:
+    target = path if path is not None else REFRESH_CONFIG_PATH
+    if not target.exists():
+        return None
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        return WeatherRefreshConfigUpdate.model_validate(raw)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def save_refresh_schedule_override(
+    update: WeatherRefreshConfigUpdate,
+    *,
+    path: Path | None = None,
+) -> WeatherRefreshConfigUpdate:
+    for city_id in update.configured_city_ids:
+        get_city(city_id)
+    target = path if path is not None else REFRESH_CONFIG_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = update.model_dump(mode="json")
+    temp = target.with_name(f"{target.name}.{uuid4().hex}.tmp")
+    temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, target)
+    return update
+
+
+def effective_refresh_schedule(path: Path | None = None) -> EffectiveRefreshSchedule:
+    override = load_refresh_schedule_override(path)
+    if override is not None:
+        return EffectiveRefreshSchedule(
+            enabled=override.scheduled_enabled,
+            interval_seconds=override.interval_seconds,
+            city_ids=list(override.configured_city_ids),
+            sources=list(override.configured_sources),
+            override_active=True,
+        )
+    return EffectiveRefreshSchedule(
+        enabled=settings.WEATHER_REFRESH_ENABLED,
+        interval_seconds=settings.WEATHER_REFRESH_INTERVAL_SECONDS,
+        city_ids=settings.weather_refresh_city_list,
+        sources=settings.weather_refresh_source_list,
+        override_active=False,
+    )
+
+
+def export_weather_history_csv(series: WeatherTimeSeries) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(WEATHER_HISTORY_CSV_HEADERS)
+    source_id = series.source.source_id or DEFAULT_WEATHER_SOURCE
+    for pt in series.points:
+        writer.writerow([
+            pt.timestamp.isoformat(),
+            series.city.id,
+            source_id,
+            pt.air_temperature_c,
+            pt.relative_humidity_percent,
+            pt.wind_speed_m_s,
+            pt.ghi_w_m2,
+            pt.direct_radiation_w_m2,
+            pt.diffuse_radiation_w_m2,
+            pt.dni_w_m2,
+            "" if pt.cloud_cover_percent is None else pt.cloud_cover_percent,
+            "" if pt.soil_temperature_c is None else pt.soil_temperature_c,
+            "" if pt.longwave_down_w_m2 is None else pt.longwave_down_w_m2,
+        ])
+    return output.getvalue()
 
 
 def monthly_prefetch_window(
@@ -171,23 +278,28 @@ def latest_complete_month(today: date, latency_days: int) -> tuple[int, int]:
     return previous.year, previous.month
 
 
-def build_refresh_config(today: date | None = None) -> WeatherRefreshConfigResponse:
+def build_refresh_config(
+    today: date | None = None,
+    *,
+    path: Path | None = None,
+) -> WeatherRefreshConfigResponse:
     ref_day = today or datetime.now(timezone.utc).date()
-    configured_cities = settings.weather_refresh_city_list
-    default_cities = configured_cities if configured_cities else list(DEFAULT_REFRESH_FALLBACK_CITIES)
+    schedule = effective_refresh_schedule(path)
+    default_cities = schedule.city_ids if schedule.city_ids else list(DEFAULT_REFRESH_FALLBACK_CITIES)
     latest_by_source: dict[str, str] = {}
     for desc in list_descriptors():
         year, month = latest_complete_month(ref_day, desc.latency_days)
         latest_by_source[desc.id] = f"{year:04d}-{month:02d}"
 
     return WeatherRefreshConfigResponse(
-        scheduled_enabled=settings.WEATHER_REFRESH_ENABLED,
-        interval_seconds=settings.WEATHER_REFRESH_INTERVAL_SECONDS,
-        configured_city_ids=configured_cities,
-        configured_sources=settings.weather_refresh_source_list,
+        scheduled_enabled=schedule.enabled,
+        interval_seconds=schedule.interval_seconds,
+        configured_city_ids=schedule.city_ids,
+        configured_sources=schedule.sources,
         default_on_demand_city_ids=default_cities,
         latest_complete_month_by_source=latest_by_source,
         recent_window_days=RECENT_REFRESH_WINDOW_DAYS,
+        override_active=schedule.override_active,
     )
 
 
@@ -197,10 +309,11 @@ async def run_on_demand_refresh(
     today: date | None = None,
 ) -> WeatherRefreshResponse:
     ref_day = today or datetime.now(timezone.utc).date()
+    schedule = effective_refresh_schedule()
     city_ids = (
         request.city_ids
         if request.city_ids is not None
-        else (settings.weather_refresh_city_list or list(DEFAULT_REFRESH_FALLBACK_CITIES))
+        else (schedule.city_ids or list(DEFAULT_REFRESH_FALLBACK_CITIES))
     )
     for city_id in city_ids:
         get_city(city_id)

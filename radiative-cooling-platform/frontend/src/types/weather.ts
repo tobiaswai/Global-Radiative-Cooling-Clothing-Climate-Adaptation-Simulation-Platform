@@ -198,6 +198,14 @@ export type WeatherRefreshConfigResponse = {
   default_on_demand_city_ids: string[];
   latest_complete_month_by_source: Record<string, string>;
   recent_window_days: number;
+  override_active?: boolean;
+};
+
+export type WeatherRefreshConfigUpdate = {
+  scheduled_enabled: boolean;
+  interval_seconds: number;
+  configured_city_ids: string[];
+  configured_sources: WeatherSourceId[];
 };
 
 export type WeatherRefreshCreate = {

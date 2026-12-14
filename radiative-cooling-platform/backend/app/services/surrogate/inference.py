@@ -42,7 +42,10 @@ from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
 
-PHYSICS_LIMIT_PER_REQUEST = 25
+# Stage 26 (ADR 0026): sized >= 42 so a complete 1 + 41-point interactive parameter
+# sweep on /surrogate/sweep falls back 100% to authoritative physics whenever the
+# model fails prediction acceptance or the weather window / points exceed domain bounds.
+PHYSICS_LIMIT_PER_REQUEST = 64
 DOMAIN_TOLERANCE = 1e-9
 CONTEXT_CACHE_SIZE = 64
 CONTEXT_DISTANCE = "context_distance"

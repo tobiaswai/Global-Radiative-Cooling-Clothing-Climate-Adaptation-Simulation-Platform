@@ -23,10 +23,11 @@ MeanRadiantTemperatureMethod = Literal[
 ]
 
 SkyTemperatureMethod = Literal[
-    "humidity_offset",   # T_sky = T_air - (base + range * (1 - RH))
-    "fixed_offset",      # T_sky = T_air - fixed_offset
-    "swinbank",          # T_sky[K] = 0.0552 * T_air[K]^1.5 (clear sky)
-    "brutsaert_cloud",   # Stage 11: Brutsaert + cloud fraction
+    "humidity_offset",       # T_sky = T_air - (base + range * (1 - RH))
+    "fixed_offset",          # T_sky = T_air - fixed_offset
+    "swinbank",              # T_sky[K] = 0.0552 * T_air[K]^1.5 (clear sky)
+    "brutsaert_cloud",       # Stage 11: Brutsaert + cloud fraction
+    "reanalysis_longwave",   # Stage 26: T_sky[K] = (L_down / sigma)^0.25 from reanalysis LW
 ]
 
 RadiationTimeConvention = Literal[
@@ -227,6 +228,11 @@ class EnvironmentAssumptions(BaseModel):
                 "T_sky = eps_sky^0.25 T_air, eps_sky = c + (1 - c) * 1.24 "
                 f"(e_a/T_air)^(1/7), c = {_SOURCE_LABEL[self.weather_source]} total cloud cover "
                 "(Brutsaert 1975; Crawford & Duchon 1999 form)"
+            )
+        elif self.sky_temperature_method == "reanalysis_longwave":
+            sky = (
+                f"T_sky[K] = (L_down / sigma)^0.25 from {_SOURCE_LABEL[self.weather_source]} "
+                "all-sky downwelling longwave irradiance (ADR 0026)"
             )
         else:
             sky = "T_sky[K] = 0.0552 * T_air[K]^1.5 (Swinbank 1963, clear sky)"

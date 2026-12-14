@@ -1,4 +1,4 @@
-"""Weather prefetch and scheduled refresh tasks (Stage 22, ADR 0022)."""
+"""Weather prefetch and scheduled refresh tasks (Stage 22 & 26, ADR 0022/0026)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,16 @@ import logging
 from datetime import datetime, timezone
 
 from app.core.cities import get_city
-from app.core.config import settings
 from app.schemas.environment import WEATHER_SOURCE_IDS, preset_assumptions
 from app.schemas.weather_pipeline import WeatherPrefetchCreate, WeatherPrefetchItem
 from app.services.environment_model import required_weather_variables
 from app.services.weather_prefetch import (
-    latest_complete_month, prefetch_month, prefetch_plan, preset_extra_variables, summarize,
+    effective_refresh_schedule,
+    latest_complete_month,
+    prefetch_month,
+    prefetch_plan,
+    preset_extra_variables,
+    summarize,
 )
 from app.services.weather_sources import get_provider
 from app.worker.celery_app import celery_app
@@ -43,17 +47,18 @@ def prefetch_weather(self, request_json: dict) -> dict:
 @celery_app.task(name="weather.refresh_recent")
 def refresh_recent_weather() -> dict:
     """Beat task: fetch the latest complete month for the configured sites and sources."""
-    if not settings.WEATHER_REFRESH_ENABLED:
+    schedule = effective_refresh_schedule()
+    if not schedule.enabled:
         return {"enabled": False}
     extra_variables = required_weather_variables(preset_assumptions("open_ground_physical"))
     today = datetime.now(timezone.utc).date()
     results = []
-    for source in settings.weather_refresh_source_list:
+    for source in schedule.sources:
         if source not in WEATHER_SOURCE_IDS:
             logger.warning("WEATHER_REFRESH_SOURCES contains unknown source %r; skipped", source)
             continue
         year, month = latest_complete_month(today, get_provider(source).descriptor.latency_days)
-        for city_id in settings.weather_refresh_city_list:
+        for city_id in schedule.city_ids:
             try:
                 get_city(city_id)
             except ValueError as error:

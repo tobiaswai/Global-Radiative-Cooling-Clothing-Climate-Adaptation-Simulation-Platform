@@ -22,19 +22,9 @@ export const NAV_GROUPS: NavGroup[] = [
         description: "Garment versions, provenance, and solar/MIR spectra",
       },
       {
-        href: "/materials/new",
-        label: "New Material",
-        description: "Register a textile specification and initial version",
-      },
-      {
         href: "/weather",
         label: "Weather Pipeline",
         description: "ERA5 & NASA POWER catalog, custom sites, and prefetch",
-      },
-      {
-        href: "/weather/compare",
-        label: "Source Comparison",
-        description: "Cross-source meteorology and sky-longwave diagnostics",
       },
     ],
   },
@@ -43,31 +33,21 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Simulation & Analysis",
     items: [
       {
+        href: "/simulations/new",
+        label: "Fixed-Scene Simulation",
+        description: "Run constant-environment transient scenarios",
+      },
+      {
         href: "/simulations",
         label: "Transient Jobs",
         description: "Browse runs and compare 2-6 multi-material or multi-city curves",
         extraPrefixes: ["/simulations/compare"],
       },
       {
-        href: "/simulations/weather",
-        label: "Weather Simulation",
-        description: "Run dynamic 2-node heat transfer on historical weather",
-      },
-      {
-        href: "/simulations/new",
-        label: "Fixed-Scene Simulation",
-        description: "Run constant-environment transient scenarios",
-      },
-      {
-        href: "/global-analysis",
-        label: "Global Analysis",
-        description: "Multi-city climate adaptation and heat-stress maps",
-      },
-      {
         href: "/global-analysis/batches",
         label: "Global Batch List",
         description: "Inspect city checkpoints and compare global batches",
-        extraPrefixes: ["/global-analysis/compare"],
+        extraPrefixes: ["/global-analysis", "/global-analysis/compare"],
       },
     ],
   },
@@ -79,11 +59,6 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/optimizations",
         label: "Inverse Design",
         description: "Differential evolution and surrogate-assisted search",
-      },
-      {
-        href: "/optimizations/new",
-        label: "New Optimization",
-        description: "Configure constraints, objectives, and requirement maps",
       },
       {
         href: "/robustness",
@@ -148,7 +123,7 @@ function prefixScore(pathname: string, prefix: string): number {
 
 /**
  * Return the active group id and item href using longest-prefix matching so
- * child routes (e.g. `/simulations/weather`) do not also highlight `/simulations`.
+ * child routes (e.g. `/simulations/new`) do not also highlight `/simulations`.
  */
 export function resolveActiveNav(
   pathname: string,

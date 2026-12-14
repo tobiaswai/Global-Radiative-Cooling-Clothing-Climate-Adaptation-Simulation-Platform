@@ -60,6 +60,7 @@ frontend/src/components/surrogate/use-badges.tsx
 frontend/src/components/surrogate/validation-tables.tsx
 frontend/src/components/weather/custom-sites-panel.tsx
 frontend/src/components/weather/weather-catalog-panel.tsx
+frontend/src/components/weather/weather-history-panel.tsx
 frontend/src/components/weather/weather-prefetch-panel.tsx
 frontend/src/components/weather/weather-refresh-panel.tsx
 frontend/src/components/weather/weather-sources-table.tsx
@@ -6938,7 +6939,13 @@ import {
   buildCustomMaterialQuery,
   type RepresentativeClimateScene,
 } from "@/lib/canonical-cases";
+import {
+  type FourClimatePreviewExportRow,
+  fourClimatePreviewToCsv,
+  triggerTextDownload,
+} from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { bandFraction, checkSpectralEmissivity, outsideWindowEmissivity } from "@/lib/planck";
 import { materialPresetToInput } from "@/lib/simulation-comparison";
 import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
 import type { MaterialPresetItem } from "@/types/material";
@@ -6964,7 +6971,7 @@ const ARCHITECTURE_PILLARS = [
     step: "02",
     title: "Multi-Source Global Climate Pipeline",
     detail:
-      "ERA5 reanalysis, NASA POWER, and 0-day-latency Open-Meteo Forecast NWP with custom site registration and refresh.",
+      "ERA5 reanalysis, NASA POWER, and 0-day-latency Open-Meteo Forecast NWP with hourly explorer, custom sites, and scheduled refresh.",
     href: "/weather",
     cta: "Open Weather Pipeline",
   },
@@ -6972,7 +6979,7 @@ const ARCHITECTURE_PILLARS = [
     step: "03",
     title: "2-Node Transient Physics & Plateau Hypobarics",
     detail:
-      "Coupled core-skin-clothing solver with solar/MIR optics, transient SET*/TSENS/DISC, and ISA elevation pressure.",
+      "Coupled core-skin-clothing solver with solar/MIR optics, reanalysis longwave sky option, SET*/TSENS/DISC, and ISA elevation pressure.",
     href: "/simulations/weather",
     cta: "Run Weather Simulation",
   },
@@ -6988,7 +6995,7 @@ const ARCHITECTURE_PILLARS = [
     step: "05",
     title: "Physics-Trained GBDT & MLP Surrogates",
     detail:
-      "Browser Sobol dataset builder, anchored-residual GBDT or MLP ensemble training, conformal intervals, and Climate Atlases.",
+      "Browser Sobol dataset builder, anchored-residual GBDT or MLP ensemble training, threshold-enforced fallback, and Climate Atlases.",
     href: "/surrogate",
     cta: "Open ML Surrogate Hub",
   },
@@ -6998,13 +7005,22 @@ function buildAtlasParameters(
   material: MaterialInput,
   variableNames: string[],
 ): Record<string, number> {
+  const windowEps =
+    material.infrared_emissivity_window ?? material.infrared_emissivity;
+  const outsideEps =
+    material.infrared_emissivity_window != null
+      ? outsideWindowEmissivity(
+          material.infrared_emissivity,
+          material.infrared_emissivity_window,
+        )
+      : material.infrared_emissivity;
+
   const values: Record<string, number> = {
     solar_reflectance: material.solar_reflectance,
     solar_transmittance: material.solar_transmittance,
     infrared_emissivity: material.infrared_emissivity,
-    infrared_emissivity_window:
-      material.infrared_emissivity_window ?? material.infrared_emissivity,
-    infrared_emissivity_outside_window: material.infrared_emissivity,
+    infrared_emissivity_window: windowEps,
+    infrared_emissivity_outside_window: Math.min(1, Math.max(0, outsideEps)),
     infrared_transmittance: material.infrared_transmittance ?? 0,
     clothing_insulation_clo: material.clothing_insulation_clo,
     evaporative_resistance_m2pa_w:
@@ -7023,6 +7039,20 @@ function buildAtlasParameters(
     if (name in values) out[name] = values[name];
   }
   return out;
+}
+
+function toExportRows(rows: PhysicsPreviewRow[]): FourClimatePreviewExportRow[] {
+  return rows.map((row) => ({
+    cityId: row.scene.cityId,
+    cityName: row.scene.cityName,
+    climateLabel: row.scene.climateLabel,
+    elevationM: row.scene.elevationM,
+    meanSkinCoolingC: row.response.summary.average_skin_temperature_improvement_c,
+    finalSkinCoolingC: row.response.summary.final_skin_temperature_improvement_c,
+    finalCoreCoolingC: row.response.summary.final_core_temperature_improvement_c,
+    setReductionC: row.setReductionC,
+    excessAvoidedDegHours: row.excessAvoidedDegHours,
+  }));
 }
 
 export default function HomePage() {
@@ -7053,10 +7083,19 @@ export default function HomePage() {
     let disposed = false;
     Promise.all([
       getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
-      listAtlases(20, 0).catch(() => ({ items: [] as Atlas[], total: 0, limit: 20, offset: 0 })),
+      listAtlases(20, 0).catch(() => ({
+        items: [] as Atlas[],
+        total: 0,
+        limit: 20,
+        offset: 0,
+      })),
     ]).then(([presetList, atlasPage]) => {
       if (disposed) return;
       setPresets(presetList);
+      const match = presetList.find((p) => p.slug === "tio2-pla-ptfe-metafabric");
+      if (match) {
+        setCandidate(materialPresetToInput(match));
+      }
       const completed = atlasPage.items.filter((a) => a.status === "completed");
       setAtlases(completed);
       if (completed.length > 0) {
@@ -7088,16 +7127,86 @@ export default function HomePage() {
     };
   }, [selectedAtlasId]);
 
+  /** Stage 26 (ADR 0026): Preserve full multi-band & two-zone optical parameters of presets. */
   function handleSelectPreset(slug: string) {
     setSelectedPresetSlug(slug);
     const match = presets.find((p) => p.slug === slug);
     if (!match) return;
-    const next = materialPresetToInput(match);
-    setCandidate({
-      ...next,
+    setCandidate(materialPresetToInput(match));
+  }
+
+  function handleResetAdvancedOptics() {
+    setCandidate((prev) => ({
+      ...prev,
       solar_transmittance: 0,
       infrared_transmittance: 0,
       infrared_emissivity_window: null,
+      infrared_emissivity_ground_facing: null,
+    }));
+  }
+
+  const tauSol = candidate.solar_transmittance ?? 0;
+  const tauIr = candidate.infrared_transmittance ?? 0;
+  const isSelectiveWindow =
+    candidate.infrared_emissivity_window != null &&
+    Math.abs(candidate.infrared_emissivity_window - candidate.infrared_emissivity) >
+      1e-4;
+  const fw = bandFraction();
+  const minEpsSlider = isSelectiveWindow
+    ? Number(
+        Math.max(
+          0.05,
+          Math.ceil(fw * (candidate.infrared_emissivity_window ?? 0) * 100) / 100,
+        ).toFixed(2),
+      )
+    : 0.05;
+  const maxEpsSlider = isSelectiveWindow
+    ? Number(
+        Math.min(
+          0.99,
+          Math.floor(
+            (fw * (candidate.infrared_emissivity_window ?? 0) +
+              (1 - fw) * (1 - tauIr)) *
+              100,
+          ) / 100,
+        ).toFixed(2),
+      )
+    : Number(Math.min(0.99, Math.max(0.05, 1 - tauIr)).toFixed(2));
+  const maxRhoSlider = Number(Math.min(0.99, Math.max(0.05, 1 - tauSol)).toFixed(2));
+
+  const hasAdvancedOptics =
+    tauSol > 0 ||
+    tauIr > 0 ||
+    isSelectiveWindow ||
+    candidate.infrared_emissivity_ground_facing != null;
+
+  function handleBroadbandEmissivityChange(nextEps: number) {
+    setCandidate((prev) => {
+      const currentTauIr = prev.infrared_transmittance ?? 0;
+      const clamped = Math.min(Math.max(0, 1 - currentTauIr), nextEps);
+      if (prev.infrared_emissivity_window == null) {
+        return { ...prev, infrared_emissivity: clamped };
+      }
+      const wasGray =
+        Math.abs(prev.infrared_emissivity_window - prev.infrared_emissivity) <= 1e-4;
+      if (wasGray) {
+        return {
+          ...prev,
+          infrared_emissivity: clamped,
+          infrared_emissivity_window: clamped,
+        };
+      }
+      const spectral = checkSpectralEmissivity(
+        clamped,
+        prev.infrared_emissivity_window,
+        currentTauIr,
+      );
+      return {
+        ...prev,
+        infrared_emissivity: clamped,
+        infrared_emissivity_window:
+          spectral.error === null ? prev.infrared_emissivity_window : null,
+      };
     });
   }
 
@@ -7172,8 +7281,19 @@ export default function HomePage() {
 
   const currentParams: Record<string, number> = {
     solar_reflectance: candidate.solar_reflectance,
+    solar_transmittance: candidate.solar_transmittance,
     infrared_emissivity: candidate.infrared_emissivity,
+    infrared_transmittance: candidate.infrared_transmittance ?? 0,
     clothing_insulation_clo: candidate.clothing_insulation_clo,
+    ...(candidate.infrared_emissivity_window != null
+      ? { infrared_emissivity_window: candidate.infrared_emissivity_window }
+      : {}),
+    ...(candidate.infrared_emissivity_ground_facing != null
+      ? {
+          infrared_emissivity_ground_facing:
+            candidate.infrared_emissivity_ground_facing,
+        }
+      : {}),
     ...(candidate.evaporative_resistance_m2pa_w != null
       ? { evaporative_resistance_m2pa_w: candidate.evaporative_resistance_m2pa_w }
       : {}),
@@ -7194,10 +7314,11 @@ export default function HomePage() {
           </h1>
           <p className="mt-4 max-w-4xl text-sm leading-relaxed text-slate-300 sm:text-base">
             Enter key textile optical and thermal parameters—solar reflectance,
-            mid-infrared emissivity, thermal insulation, and evaporative
-            resistance—to predict human thermoregulation and global climate
-            adaptation across hot-humid, equatorial, hot-arid, and high-altitude
-            plateau environments before physical prototyping.
+            mid-infrared emissivity, selective window / IR-transparent optics,
+            thermal insulation, and evaporative resistance—to predict human
+            thermoregulation and global climate adaptation across hot-humid,
+            equatorial, hot-arid, and high-altitude plateau environments before
+            physical prototyping.
           </p>
           <div className="mt-6 flex flex-wrap gap-3 text-sm">
             <Link
@@ -7296,15 +7417,59 @@ export default function HomePage() {
                 </label>
               </div>
 
+              {hasAdvancedOptics && (
+                <div className="rounded-lg border border-cyan-900/70 bg-cyan-950/30 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-cyan-200">
+                      Active preset optical architecture
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetAdvancedOptics}
+                      className="text-[11px] text-slate-400 underline hover:text-white"
+                    >
+                      Reset to opaque gray
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px] text-cyan-300">
+                    {tauIr > 0 && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        τ_IR = {tauIr.toFixed(2)}
+                      </span>
+                    )}
+                    {tauSol > 0 && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        τ_sol = {tauSol.toFixed(2)}
+                      </span>
+                    )}
+                    {isSelectiveWindow && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        ε_W(8–13 µm) ={" "}
+                        {candidate.infrared_emissivity_window?.toFixed(2)}
+                      </span>
+                    )}
+                    {candidate.infrared_emissivity_ground_facing != null && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        ε_ground ={" "}
+                        {candidate.infrared_emissivity_ground_facing.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <SliderControl
                 label="Solar reflectance (0.3-2.5 um)"
                 symbol="rho_sol"
                 value={candidate.solar_reflectance}
                 min={0.05}
-                max={0.99}
+                max={maxRhoSlider}
                 step={0.01}
                 onChange={(solar_reflectance) =>
-                  setCandidate({ ...candidate, solar_reflectance })
+                  setCandidate({
+                    ...candidate,
+                    solar_reflectance: Math.min(maxRhoSlider, solar_reflectance),
+                  })
                 }
               />
 
@@ -7312,12 +7477,10 @@ export default function HomePage() {
                 label="Broadband mid-IR emissivity"
                 symbol="eps_LW"
                 value={candidate.infrared_emissivity}
-                min={0.1}
-                max={0.99}
+                min={minEpsSlider}
+                max={maxEpsSlider}
                 step={0.01}
-                onChange={(infrared_emissivity) =>
-                  setCandidate({ ...candidate, infrared_emissivity })
-                }
+                onChange={handleBroadbandEmissivityChange}
               />
 
               <SliderControl
@@ -7433,11 +7596,49 @@ export default function HomePage() {
                       Four Typical Climates — 2-Hour Transient Physics Results (vs
                       Conventional Shirt)
                     </h3>
-                    {physicsElapsedMs !== null && (
-                      <span className="font-mono text-xs text-slate-400">
-                        4x RK45 ODE solved in {physicsElapsedMs} ms
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {physicsElapsedMs !== null && (
+                        <span className="font-mono text-xs text-slate-400">
+                          4x RK45 ODE solved in {physicsElapsedMs} ms
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerTextDownload(
+                            `four-climate-preview-${selectedPresetSlug}.csv`,
+                            fourClimatePreviewToCsv(
+                              candidate,
+                              toExportRows(physicsRows),
+                            ),
+                            "text/csv;charset=utf-8",
+                          )
+                        }
+                        className="rounded-lg border border-cyan-800 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-cyan-950"
+                      >
+                        Export CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerTextDownload(
+                            `four-climate-preview-${selectedPresetSlug}.json`,
+                            JSON.stringify(
+                              {
+                                candidate,
+                                rows: toExportRows(physicsRows),
+                              },
+                              null,
+                              2,
+                            ),
+                            "application/json;charset=utf-8",
+                          )
+                        }
+                        className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                      >
+                        Export JSON
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
@@ -8606,15 +8807,21 @@ export default function SimulationJobPage() {
             <div className="flex flex-wrap gap-3">
               <a
                 href={getSimulationExportUrl(jobId, "csv")}
-                className="rounded-lg bg-cyan-400 px-5 py-2 font-semibold text-slate-950"
+                className="rounded-lg bg-cyan-400 px-5 py-2 font-semibold text-slate-950 hover:bg-cyan-300"
               >
-                Export CSV
+                Export Trajectory CSV
+              </a>
+              <a
+                href={getSimulationExportUrl(jobId, "weather_csv")}
+                className="rounded-lg border border-cyan-700 px-5 py-2 text-cyan-300 hover:bg-cyan-950"
+              >
+                Export Weather CSV
               </a>
               <a
                 href={getSimulationExportUrl(jobId, "json")}
-                className="rounded-lg border border-slate-700 px-5 py-2"
+                className="rounded-lg border border-slate-700 px-5 py-2 hover:bg-slate-800"
               >
-                Export JSON
+                Export Full JSON
               </a>
             </div>
           </section>
@@ -9129,25 +9336,46 @@ export default function NewSimulationPage() {
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl px-6 py-10">
-        <header>
-          <p className="text-sm font-medium text-cyan-400">
-            Simulation Engine Prototype
-          </p>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-cyan-400">
+              Simulation Engine Prototype
+            </p>
 
-          <h1 className="mt-2 text-3xl font-bold">
-            Create New Radiative Cooling Clothing Simulation
-          </h1>
+            <h1 className="mt-2 text-3xl font-bold">
+              Create New Radiative Cooling Clothing Simulation
+            </h1>
 
-          <p className="mt-3 max-w-3xl text-slate-400">
-            Compare the thermal performance of ordinary clothing and radiative
-            cooling clothing under specified environmental conditions. The
-            simulation tracks transient core, skin and clothing-surface
-            temperature, SET* thermal comfort, cumulative exceedance, heat flux
-            components and thermoregulatory response.
-          </p>
+            <p className="mt-3 max-w-3xl text-slate-400">
+              Compare the thermal performance of ordinary clothing and radiative
+              cooling clothing under specified environmental conditions. The
+              simulation tracks transient core, skin and clothing-surface
+              temperature, SET* thermal comfort, cumulative exceedance, heat flux
+              components and thermoregulatory response.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            form="create-simulation-form"
+            disabled={loading}
+            className="shrink-0 rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loading ? "Numerical solution in progress..." : "Start simulation"}
+          </button>
         </header>
 
-        <form onSubmit={handleSubmit} className="mt-10 space-y-8">
+        {error && (
+          <div className="mt-6 rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
+
+        <form
+          id="create-simulation-form"
+          onSubmit={handleSubmit}
+          className="mt-10 space-y-8"
+        >
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <h2 className="text-xl font-semibold">Basic Scenario</h2>
 
@@ -9245,20 +9473,6 @@ export default function NewSimulationPage() {
               </div>
             </section>
           </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded-xl bg-cyan-400 px-8 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {loading ? "Numerical solution in progress..." : "Start simulation"}
-          </button>
-
-          {error && (
-            <div className="rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">
-              {error}
-            </div>
-          )}
         </form>
 
         {result && (
@@ -9627,7 +9841,7 @@ function StatusBadge({ status }: { status: string }) {
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, Suspense, useEffect, useState } from "react";
+import { type FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
@@ -9644,9 +9858,15 @@ import {
   getSimulationJob,
   getSurrogateModelContext,
 } from "@/lib/api-client";
-import { applyWeatherCanonicalCase } from "@/lib/canonical-cases";
+import {
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  applyWeatherCanonicalCase,
+} from "@/lib/canonical-cases";
 import { getDefaultSimulationDateTime } from "@/lib/date-defaults";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import {
   MAX_COMPARED_SIMULATIONS,
   MIN_COMPARED_SIMULATIONS,
@@ -9748,6 +9968,10 @@ function WeatherSimulationForm() {
   const paramEps = searchParams.get("eps");
   const paramClo = searchParams.get("clo");
   const paramRe = searchParams.get("re");
+  const paramTauSol = searchParams.get("tau_sol");
+  const paramTauIr = searchParams.get("tau_ir");
+  const paramEpsW = searchParams.get("eps_w");
+  const paramEpsG = searchParams.get("eps_g");
 
   const [mode, setMode] = useState<SubmissionMode>("single");
   const [cities, setCities] = useState<City[]>([]);
@@ -9798,6 +10022,10 @@ function WeatherSimulationForm() {
             eps: paramEps,
             clo: paramClo,
             re: paramRe,
+            tau_sol: paramTauSol,
+            tau_ir: paramTauIr,
+            eps_w: paramEpsW,
+            eps_g: paramEpsG,
           });
           if (!cancelled && applied) {
             setMode(applied.mode);
@@ -9918,6 +10146,10 @@ function WeatherSimulationForm() {
     paramEps,
     paramClo,
     paramRe,
+    paramTauSol,
+    paramTauIr,
+    paramEpsW,
+    paramEpsG,
   ]);
 
   useEffect(() => {
@@ -9939,6 +10171,19 @@ function WeatherSimulationForm() {
       window.clearTimeout(timer);
     };
   }, [batchJobs]);
+
+  const highAltitudeCities = useMemo(() => {
+    const activeIds = mode === "batch_cities" ? batchCities : [request.city_id];
+    return cities.filter(
+      (c) =>
+        activeIds.includes(c.id) &&
+        c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+    );
+  }, [cities, mode, batchCities, request.city_id]);
+
+  const elevationPressureEnabled = Boolean(
+    request.environment_assumptions?.account_for_elevation_pressure,
+  );
 
   function toggleBatchItem(list: string[], item: string, setter: (v: string[]) => void) {
     if (list.includes(item)) {
@@ -10026,6 +10271,35 @@ function WeatherSimulationForm() {
         {prefillBanner && (
           <div className="mt-6 rounded-xl border border-cyan-800 bg-cyan-950/40 p-4 text-sm text-cyan-200">
             {prefillBanner}
+          </div>
+        )}
+
+        {highAltitudeCities.length > 0 && !elevationPressureEnabled && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-200">
+            <span>
+              High-altitude site selected (
+              {highAltitudeCities
+                .map((c) => `${c.name} ${c.elevation_m} m`)
+                .join(", ")}
+              ): ISA barometric pressure correction is currently unchecked (sea-level
+              101.3 kPa).
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  environment_assumptions: withElevationPressure(
+                    current.environment_assumptions ??
+                      DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                    true,
+                  ),
+                }))
+              }
+              className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300"
+            >
+              Enable ISA Elevation Pressure
+            </button>
           </div>
         )}
 
@@ -12320,24 +12594,6 @@ export default function SurrogatePage() {
             >
               + New dataset
             </Link>
-            <Link
-              href="/surrogate/atlases"
-              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
-            >
-              Climate atlases
-            </Link>
-            <Link
-              href="/surrogate/screenings"
-              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
-            >
-              Screenings
-            </Link>
-            <Link
-              href="/surrogate/sweep"
-              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
-            >
-              Quick sweep
-            </Link>
           </div>
         </header>
 
@@ -13644,6 +13900,7 @@ import type { Data } from "plotly.js";
 
 import { SelectField } from "@/components/forms/select-field";
 import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
+import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   getCities,
   getSurrogateModel,
@@ -13658,7 +13915,6 @@ import {
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
-import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
@@ -13808,13 +14064,16 @@ function SweepContent() {
             [variable.name]: x,
           }))
         : [];
+      // Stage 26 (ADR 0026): physics_fallback: true enforces authoritative ODE
+      // physics evaluation whenever a model fails validation thresholds or a
+      // queried weather window / material vector lies outside the training domain.
       predictSurrogate({
         model_id: detail.id,
         city_id: cityId,
         sample_date: sampleDate,
         materials: [parameters, ...sweep],
         mode: "surrogate",
-        physics_fallback: false,
+        physics_fallback: true,
       })
         .then((data) => {
           if (!disposed) {
@@ -13873,9 +14132,12 @@ function SweepContent() {
 
   const xs = sweep.map((p) => p.parameters[sweepVariable]);
   const value = (i: number) => sweep[i].surrogate?.[target];
-  const outside = sweep
-    .map((p, i) => ({ p, i }))
-    .filter(({ p }) => !p.within_domain);
+  const hasPhysicsFallback = sweep.some((p) => p.source === "physics");
+  const allPhysicsFallback =
+    sweep.length > 0 && sweep.every((p) => p.source === "physics");
+  const verifiedPhysicsCurrent =
+    checked?.physics?.[target] ?? point?.physics?.[target];
+
   const chart: Data[] = [
     {
       x: xs,
@@ -13893,45 +14155,56 @@ function SweepContent() {
       mode: "lines",
       line: { width: 0 },
       fill: "tonexty",
-      fillcolor: "rgba(34,211,238,0.2)",
-      name: `${quantiles} interval`,
+      fillcolor: "rgba(34,211,238,0.16)",
+      name: `${quantiles} surrogate interval`,
     },
     {
       x: xs,
       y: sweep.map((_, i) => value(i)?.value ?? null),
       type: "scatter",
       mode: "lines",
-      name: "Surrogate",
-      line: { color: "#22d3ee", width: 3 },
+      name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
+      line: {
+        color: "#22d3ee",
+        width: allPhysicsFallback ? 2 : 3,
+        dash: allPhysicsFallback ? "dot" : "solid",
+      },
     },
-    {
-      x: outside.map(({ p }) => p.parameters[sweepVariable]),
-      y: outside.map(({ i }) => value(i)?.value ?? null),
-      type: "scatter",
-      mode: "markers",
-      name: "Outside training domain",
-      marker: { color: "#f59e0b", symbol: "x", size: 9 },
-    },
-    ...(point?.surrogate?.[target]
+    ...(hasPhysicsFallback
+      ? [
+          {
+            x: xs,
+            y: sweep.map((p) => p.physics?.[target] ?? null),
+            type: "scatter" as const,
+            mode: (allPhysicsFallback ? "lines" : "lines+markers") as
+              | "lines"
+              | "lines+markers",
+            name: "Physics (fallback enforced)",
+            line: { color: "#10b981", width: 3 },
+            marker: { color: "#10b981", size: 7 },
+          },
+        ]
+      : []),
+    ...(point?.surrogate?.[target] && point.source === "surrogate"
       ? [
           {
             x: [parameters[sweepVariable]],
             y: [point.surrogate[target]!.value],
             type: "scatter" as const,
             mode: "markers" as const,
-            name: "Current design",
+            name: "Current design (surrogate)",
             marker: { color: "#f8fafc", size: 12 },
           },
         ]
       : []),
-    ...(checked?.physics?.[target] !== undefined
+    ...(verifiedPhysicsCurrent !== undefined
       ? [
           {
             x: [parameters[sweepVariable]],
-            y: [checked.physics![target]!],
+            y: [verifiedPhysicsCurrent],
             type: "scatter" as const,
             mode: "markers" as const,
-            name: "Physics (verified)",
+            name: "Current design (physics)",
             marker: {
               color: "#10b981",
               size: 12,
@@ -13953,15 +14226,22 @@ function SweepContent() {
         </nav>
         <h1 className="text-3xl font-bold">Quick Material Sweep</h1>
         <p className="max-w-4xl text-slate-400">
-          Surrogate predictions are approximations. Use &quot;Verify with
-          physics&quot; before reporting a design; conclusions are based on
-          physics results (ADR 0011). Anchored-residual models simulate the
-          control and base garments once per day (cached afterwards).
+          Millisecond surrogate predictions are served when the selected model
+          passes per-day prediction thresholds and the queried window lies
+          inside the training domain. Whenever thresholds are exceeded or a
+          point falls out of domain, the solver automatically enforces
+          authoritative physics evaluation (ADR 0011, ADR 0026).
         </p>
 
         {error && (
           <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
             {error}
+          </div>
+        )}
+        {current && current.physics_evaluations > 0 && (
+          <div className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-200">
+            Mandatory physics fallback active: {current.physics_evaluations} point(s)
+            evaluated directly by the two-node ODE physics solver (threshold / domain gate).
           </div>
         )}
         {current?.warnings.map((w) => (
@@ -14070,7 +14350,7 @@ function SweepContent() {
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="text-xl font-semibold">Current design</h2>
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
                 <span
                   className={`rounded-full px-2.5 py-1 ${
                     point.within_domain
@@ -14082,7 +14362,13 @@ function SweepContent() {
                     ? "inside training domain"
                     : `outside domain: ${point.out_of_domain_features.join(", ")}`}
                 </span>
-                <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
+                <span
+                  className={`rounded-full px-2.5 py-1 ${
+                    point.source === "physics"
+                      ? "bg-emerald-950 text-emerald-300"
+                      : "bg-slate-800 text-slate-300"
+                  }`}
+                >
                   source: {point.source}
                 </span>
                 <TemporalBadge status={current?.temporal_status} />
@@ -14113,11 +14399,15 @@ function SweepContent() {
                 </span>
                 <button
                   type="button"
-                  onClick={verify}
-                  disabled={verifying}
+                  onClick={() => void verify()}
+                  disabled={verifying || point.source === "physics"}
                   className="rounded-lg border border-emerald-700 px-3 py-1.5 text-emerald-300 disabled:opacity-50"
                 >
-                  {verifying ? "Running physics…" : "Verify with physics"}
+                  {point.source === "physics"
+                    ? "Physics active"
+                    : verifying
+                      ? "Running physics…"
+                      : "Verify with physics"}
                 </button>
               </div>
             </div>
@@ -14133,7 +14423,7 @@ function SweepContent() {
               <tbody>
                 {detail.targets.map((t) => {
                   const s = point.surrogate?.[t];
-                  const physics = checked?.physics?.[t];
+                  const physics = checked?.physics?.[t] ?? point.physics?.[t];
                   return (
                     <tr key={t} className="border-b border-slate-800">
                       <td className="px-3 py-2 text-slate-300">
@@ -14272,6 +14562,7 @@ function SweepContent() {
     </main>
   );
 }
+
 ```
 
 ### File: `frontend/src/app/weather/compare/page.tsx`
@@ -14693,6 +14984,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { CustomSitesPanel } from "@/components/weather/custom-sites-panel";
 import { WeatherCatalogPanel } from "@/components/weather/weather-catalog-panel";
+import { WeatherHistoryPanel } from "@/components/weather/weather-history-panel";
 import { WeatherPrefetchPanel } from "@/components/weather/weather-prefetch-panel";
 import { WeatherRefreshPanel } from "@/components/weather/weather-refresh-panel";
 import { WeatherSourcesTable } from "@/components/weather/weather-sources-table";
@@ -14700,7 +14992,7 @@ import { getCities, getWeatherSources } from "@/lib/api-client";
 import type { City } from "@/types/simulation";
 import type { WeatherSourceInfo } from "@/types/weather";
 
-/** Stage 22 & 24 (ADR 0022/0024): weather sources, on-demand refresh, custom sites, prefetch and catalog. */
+/** Stage 22, 24 & 26 (ADR 0022/0024/0026): weather sources, hourly explorer, schedule & refresh, custom sites, prefetch and catalog. */
 export default function WeatherDataPage() {
   const [sources, setSources] = useState<WeatherSourceInfo[] | null>(null);
   const [cities, setCities] = useState<City[]>([]);
@@ -14746,11 +15038,15 @@ export default function WeatherDataPage() {
       <div className="mx-auto max-w-6xl space-y-8 px-6 py-10">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm text-cyan-400">Stage 22 &amp; 24 · ADR 0022 / ADR 0024</p>
+            <p className="text-sm text-cyan-400">
+              Stage 22, 24 &amp; 26 · ADR 0022 / ADR 0024 / ADR 0026
+            </p>
             <h1 className="mt-2 text-3xl font-bold">Weather Data</h1>
             <p className="mt-3 max-w-3xl text-slate-400">
-              Historical reanalysis and near-real-time NWP sources, on-demand recent weather
-              updates, user-registered sites, bulk cache prefetch and the index of cached payloads.
+              Historical reanalysis and near-real-time NWP sources, interactive
+              hourly series inspection and CSV/JSON export, live scheduled and
+              on-demand updates, user-registered sites, bulk prefetch, and cache
+              catalog.
             </p>
           </div>
           <Link
@@ -14781,12 +15077,24 @@ export default function WeatherDataPage() {
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="text-xl font-semibold">
+            Hourly Meteorological Time-Series Explorer &amp; Export
+          </h2>
+          <p className="mb-5 mt-1 text-sm text-slate-400">
+            Inspect cleaned hourly temperature, humidity, wind, shortwave
+            (GHI/DNI/DHI), cloud cover, soil temperature, and CERES downwelling
+            longwave for any city and export raw CSV or JSON tables.
+          </p>
+          <WeatherHistoryPanel cities={cities} onFetched={refreshCatalog} />
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">
             Scheduled &amp; On-Demand Recent Weather Refresh
           </h2>
           <p className="mb-5 mt-1 text-sm text-slate-400">
-            Update trailing 7-day near-real-time weather (Open-Meteo Forecast, 0-day latency) or
-            the latest complete reanalysis month on demand without waiting for scheduled background
-            jobs.
+            Configure background Celery Beat schedules or update trailing 7-day
+            near-real-time weather (Open-Meteo Forecast, 0-day latency) and the
+            latest complete reanalysis month on demand.
           </p>
           <WeatherRefreshPanel cities={cities} onFinished={refreshCatalog} />
         </section>
@@ -14799,8 +15107,9 @@ export default function WeatherDataPage() {
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="text-xl font-semibold">Bulk Historical Prefetch</h2>
           <p className="mb-5 mt-1 text-sm text-slate-400">
-            Downloads whole months per city into the local cache so later batches, optimizations
-            and screenings start without network access. Already cached months are skipped.
+            Downloads whole months per city into the local cache so later batches,
+            optimizations and screenings start without network access. Already
+            cached months are skipped.
           </p>
           <WeatherPrefetchPanel cities={cities} onFinished={refreshCatalog} />
         </section>
@@ -17699,6 +18008,237 @@ export function WeatherCatalogPanel({ cities, version }: Props) {
 
 ```
 
+### File: `frontend/src/components/weather/weather-history-panel.tsx`
+```tsx
+"use client";
+
+import { useState } from "react";
+
+import { NumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import {
+  getWeatherHistory,
+  getWeatherHistoryExportUrl,
+} from "@/lib/api-client";
+import { triggerTextDownload, weatherHistoryToCsv } from "@/lib/client-export";
+import { formatNumber } from "@/lib/format";
+import {
+  WEATHER_SOURCE_IDS,
+  weatherSourceLabel,
+} from "@/lib/weather-sources";
+import type { City, WeatherTimeSeries } from "@/types/simulation";
+import type { WeatherSourceId } from "@/types/weather";
+
+type Props = {
+  cities: City[];
+  onFetched?: () => void;
+};
+
+/**
+ * Stage 26 (ADR 0026): interactive inspection and raw CSV/JSON download of
+ * cleaned hourly meteorological boundary series (§4.1, §4.3).
+ */
+export function WeatherHistoryPanel({ cities, onFetched }: Props) {
+  const [cityId, setCityId] = useState("dubai");
+  const [source, setSource] = useState<WeatherSourceId>("open_meteo_era5");
+  const [startTimeLocal, setStartTimeLocal] = useState("2023-07-15T00:00");
+  const [durationMinutes, setDurationMinutes] = useState(1440);
+  const [series, setSeries] = useState<WeatherTimeSeries | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleInspect() {
+    if (loading || !cityId || !startTimeLocal) return;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await getWeatherHistory(
+        cityId,
+        startTimeLocal,
+        durationMinutes,
+        {
+          source,
+          includePhysicalExtras: true,
+        },
+      );
+      setSeries(data);
+      onFetched?.();
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to load hourly weather series",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <SelectField
+          label="City"
+          value={cityId}
+          options={cities.map((c) => ({
+            value: c.id,
+            label: `${c.name} (${c.elevation_m} m)`,
+          }))}
+          onChange={setCityId}
+        />
+        <SelectField<WeatherSourceId>
+          label="Weather source"
+          value={source}
+          options={WEATHER_SOURCE_IDS.map((id) => ({
+            value: id,
+            label: weatherSourceLabel(id),
+          }))}
+          onChange={setSource}
+        />
+        <label className="block">
+          <span className="mb-2 block text-sm text-slate-300">
+            Local start time
+          </span>
+          <input
+            type="datetime-local"
+            value={startTimeLocal}
+            onChange={(e) => setStartTimeLocal(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+          />
+        </label>
+        <NumberField
+          label="Window duration"
+          suffix="min"
+          value={durationMinutes}
+          min={60}
+          max={1440}
+          step={60}
+          onChange={setDurationMinutes}
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => void handleInspect()}
+          disabled={loading || cities.length === 0}
+          className="rounded-xl bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-300 disabled:opacity-50"
+        >
+          {loading ? "Loading hourly series..." : "Load Hourly Weather Series"}
+        </button>
+        {series && (
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                triggerTextDownload(
+                  `weather-${series.city.id}-${source}.csv`,
+                  weatherHistoryToCsv(series),
+                  "text/csv;charset=utf-8",
+                )
+              }
+              className="rounded-xl border border-cyan-700 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-950"
+            >
+              Export Loaded CSV
+            </button>
+            <a
+              href={getWeatherHistoryExportUrl(
+                cityId,
+                startTimeLocal,
+                durationMinutes,
+                source,
+                "json",
+              )}
+              className="rounded-xl border border-slate-700 px-4 py-2 text-xs text-slate-200 hover:bg-slate-800"
+            >
+              Download Raw JSON
+            </a>
+            <span className="font-mono text-xs text-slate-400">
+              {series.points.length} hourly point(s) ·{" "}
+              {series.source.from_cache ? "from cache" : "downloaded"} · SHA-256{" "}
+              {series.source.payload_sha256?.slice(0, 12) ?? "—"}…
+            </span>
+          </>
+        )}
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-900 bg-red-950 p-3 text-sm text-red-300"
+        >
+          {error}
+        </div>
+      )}
+
+      {series && series.points.length > 0 && (
+        <div className="max-h-80 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-3">
+          <table className="w-full text-left text-xs">
+            <thead className="sticky top-0 border-b border-slate-800 bg-slate-950 text-slate-400">
+              <tr>
+                <th className="px-2 py-1.5">Local Timestamp</th>
+                <th className="px-2 py-1.5">T_air (°C)</th>
+                <th className="px-2 py-1.5">RH (%)</th>
+                <th className="px-2 py-1.5">Wind (m/s)</th>
+                <th className="px-2 py-1.5">GHI (W/m²)</th>
+                <th className="px-2 py-1.5">DNI (W/m²)</th>
+                <th className="px-2 py-1.5">DHI (W/m²)</th>
+                <th className="px-2 py-1.5">Cloud (%)</th>
+                <th className="px-2 py-1.5">T_soil (°C)</th>
+                <th className="px-2 py-1.5">LW↓ (W/m²)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {series.points.map((pt) => (
+                <tr key={pt.timestamp} className="border-b border-slate-900 font-mono">
+                  <td className="px-2 py-1.5 text-slate-200">
+                    {pt.timestamp.slice(0, 19).replace("T", " ")}
+                  </td>
+                  <td className="px-2 py-1.5 text-cyan-300">
+                    {formatNumber(pt.air_temperature_c, 1)}
+                  </td>
+                  <td className="px-2 py-1.5 text-slate-300">
+                    {formatNumber(pt.relative_humidity_percent, 0)}
+                  </td>
+                  <td className="px-2 py-1.5 text-slate-300">
+                    {formatNumber(pt.wind_speed_m_s, 2)}
+                  </td>
+                  <td className="px-2 py-1.5 text-amber-300">
+                    {formatNumber(pt.ghi_w_m2, 0)}
+                  </td>
+                  <td className="px-2 py-1.5 text-slate-300">
+                    {formatNumber(pt.dni_w_m2, 0)}
+                  </td>
+                  <td className="px-2 py-1.5 text-slate-300">
+                    {formatNumber(pt.diffuse_radiation_w_m2, 0)}
+                  </td>
+                  <td className="px-2 py-1.5 text-slate-400">
+                    {pt.cloud_cover_percent != null
+                      ? formatNumber(pt.cloud_cover_percent, 0)
+                      : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-slate-400">
+                    {pt.soil_temperature_c != null
+                      ? formatNumber(pt.soil_temperature_c, 1)
+                      : "—"}
+                  </td>
+                  <td className="px-2 py-1.5 text-emerald-300">
+                    {pt.longwave_down_w_m2 != null
+                      ? formatNumber(pt.longwave_down_w_m2, 1)
+                      : "—"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/components/weather/weather-prefetch-panel.tsx`
 ```tsx
 "use client";
@@ -18022,10 +18562,12 @@ export function WeatherPrefetchPanel({ cities, onFinished }: Props) {
 
 import { useEffect, useState } from "react";
 
+import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import {
   getWeatherRefreshConfig,
   triggerWeatherRefresh,
+  updateWeatherRefreshConfig,
 } from "@/lib/api-client";
 import {
   WEATHER_SOURCE_IDS,
@@ -18045,8 +18587,8 @@ type WeatherRefreshPanelProps = {
 };
 
 /**
- * Stage 24 (ADR 0024): scheduled weather update inspection and immediate
- * on-demand refresh across historical reanalysis or near-real-time NWP sources.
+ * Stage 24 & 26 (ADR 0024/0026): live scheduled Celery Beat configuration editor
+ * plus immediate on-demand refresh across historical reanalysis or near-real-time NWP sources.
  */
 export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelProps) {
   const [config, setConfig] = useState<WeatherRefreshConfigResponse | null>(null);
@@ -18057,6 +18599,29 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
   const [result, setResult] = useState<WeatherRefreshResponse | null>(null);
   const [error, setError] = useState("");
 
+  // Stage 26 runtime schedule editor state
+  const [editingSchedule, setEditingSchedule] = useState(false);
+  const [schedEnabled, setSchedEnabled] = useState(false);
+  const [schedHours, setSchedHours] = useState(24);
+  const [schedCities, setSchedCities] = useState<string[]>([]);
+  const [schedSources, setSchedSources] = useState<WeatherSourceId[]>(["open_meteo_era5"]);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleSavedMsg, setScheduleSavedMsg] = useState("");
+
+  function hydrateScheduleDraft(cfg: WeatherRefreshConfigResponse) {
+    setSchedEnabled(cfg.scheduled_enabled);
+    setSchedHours(Math.max(1, Math.round(cfg.interval_seconds / 3600)));
+    setSchedCities(
+      cfg.configured_city_ids.length > 0
+        ? cfg.configured_city_ids
+        : cfg.default_on_demand_city_ids.slice(0, 4),
+    );
+    const validSources = cfg.configured_sources.filter((s): s is WeatherSourceId =>
+      (WEATHER_SOURCE_IDS as readonly string[]).includes(s),
+    );
+    setSchedSources(validSources.length > 0 ? validSources : ["open_meteo_era5"]);
+  }
+
   useEffect(() => {
     let disposed = false;
     getWeatherRefreshConfig()
@@ -18064,6 +18629,7 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
         if (disposed) return;
         setConfig(cfg);
         setSelectedCities(cfg.default_on_demand_city_ids.slice(0, 4));
+        hydrateScheduleDraft(cfg);
       })
       .catch((caught: unknown) => {
         if (!disposed) {
@@ -18087,6 +18653,56 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
       if (current.length >= 8) return current;
       return [...current, cityId];
     });
+  }
+
+  function toggleSchedCity(cityId: string) {
+    setSchedCities((current) => {
+      if (current.includes(cityId)) {
+        return current.filter((id) => id !== cityId);
+      }
+      if (current.length >= 20) return current;
+      return [...current, cityId];
+    });
+  }
+
+  function toggleSchedSource(srcId: WeatherSourceId) {
+    setSchedSources((current) => {
+      if (current.includes(srcId)) {
+        return current.length > 1 ? current.filter((s) => s !== srcId) : current;
+      }
+      return [...current, srcId];
+    });
+  }
+
+  async function handleSaveSchedule() {
+    if (savingSchedule) return;
+    setSavingSchedule(true);
+    setError("");
+    setScheduleSavedMsg("");
+    try {
+      const updated = await updateWeatherRefreshConfig({
+        scheduled_enabled: schedEnabled,
+        interval_seconds: Math.max(900, Math.round(schedHours * 3600)),
+        configured_city_ids: schedCities,
+        configured_sources: schedSources,
+      });
+      setConfig(updated);
+      hydrateScheduleDraft(updated);
+      setScheduleSavedMsg(
+        updated.scheduled_enabled
+          ? `Scheduled Beat refresh enabled (${updated.configured_city_ids.length} cities).`
+          : "Scheduled Beat refresh disabled (saved).",
+      );
+      setEditingSchedule(false);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to save scheduled refresh settings",
+      );
+    } finally {
+      setSavingSchedule(false);
+    }
   }
 
   async function handleRefresh() {
@@ -18125,6 +18741,16 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
                 ? `Enabled (every ${Math.round(config.interval_seconds / 3600)} h)`
                 : "Disabled (on-demand active)"}
             </p>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingSchedule((open) => !open);
+                setScheduleSavedMsg("");
+              }}
+              className="mt-1.5 text-xs text-cyan-300 underline hover:text-cyan-200"
+            >
+              {editingSchedule ? "Close schedule editor" : "Configure schedule"}
+            </button>
           </div>
           {WEATHER_SOURCE_IDS.map((srcId) => (
             <div key={srcId}>
@@ -18135,6 +18761,101 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
               </p>
             </div>
           ))}
+        </div>
+      )}
+
+      {scheduleSavedMsg && (
+        <div className="rounded-lg border border-emerald-800 bg-emerald-950/40 p-3 text-xs text-emerald-200">
+          {scheduleSavedMsg}
+        </div>
+      )}
+
+      {editingSchedule && (
+        <div className="space-y-4 rounded-xl border border-cyan-900/70 bg-slate-950/80 p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-200">
+              <input
+                type="checkbox"
+                checked={schedEnabled}
+                onChange={(e) => setSchedEnabled(e.target.checked)}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              Enable background Celery Beat refresh
+            </label>
+            <div className="w-44">
+              <NumberField
+                label="Interval"
+                suffix="hours"
+                value={schedHours}
+                min={1}
+                max={168}
+                step={1}
+                onChange={setSchedHours}
+              />
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-slate-300">Scheduled weather sources</p>
+            <div className="flex flex-wrap gap-2">
+              {WEATHER_SOURCE_IDS.map((srcId) => {
+                const active = schedSources.includes(srcId);
+                return (
+                  <button
+                    key={srcId}
+                    type="button"
+                    onClick={() => toggleSchedSource(srcId)}
+                    className={`rounded-full border px-3 py-1 transition ${
+                      active
+                        ? "border-cyan-500 bg-cyan-950/70 text-cyan-200"
+                        : "border-slate-700 bg-slate-900 text-slate-400"
+                    }`}
+                  >
+                    {weatherSourceLabel(srcId)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-slate-300">
+              Scheduled cities ({schedCities.length} selected)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {cities.map((c) => {
+                const active = schedCities.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => toggleSchedCity(c.id)}
+                    className={`rounded-full border px-2.5 py-1 transition ${
+                      active
+                        ? "border-cyan-500 bg-cyan-950/70 text-cyan-200"
+                        : "border-slate-700 bg-slate-900 text-slate-400"
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={savingSchedule || (schedEnabled && schedCities.length === 0)}
+              onClick={() => void handleSaveSchedule()}
+              className="rounded-lg bg-cyan-400 px-4 py-2 font-semibold text-slate-950 hover:bg-cyan-300 disabled:opacity-50"
+            >
+              {savingSchedule ? "Saving..." : "Save Schedule Configuration"}
+            </button>
+            <span className="text-slate-400">
+              Applies immediately on the next Celery Beat tick without restarting workers.
+            </span>
+          </div>
         </div>
       )}
 

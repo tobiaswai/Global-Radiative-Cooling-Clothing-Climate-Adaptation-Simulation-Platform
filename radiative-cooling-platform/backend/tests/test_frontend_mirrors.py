@@ -248,3 +248,29 @@ def test_stage25_regressor_types_and_canonical_cities_are_mirrored():
 
     lhasa_p = round(barometric_pressure_pa(CITIES["lhasa"].elevation_m), 2)
     assert str(lhasa_p) in cases_text
+
+
+@pytest.mark.unit
+def test_stage26_sky_methods_and_altitude_threshold_are_mirrored():
+    """Stage 26 (ADR 0026): reanalysis_longwave sky method and high-altitude assist threshold."""
+    from typing import get_args
+
+    from app.schemas.environment import SkyTemperatureMethod
+    from app.services.surrogate.inference import PHYSICS_LIMIT_PER_REQUEST
+
+    assert PHYSICS_LIMIT_PER_REQUEST >= 64
+
+    types_path = FRONTEND.parent / "types" / "simulation.ts"
+    fields_path = FRONTEND.parent / "components" / "simulation" / "environment-assumptions-fields.tsx"
+    if not types_path.exists() or not fields_path.exists():
+        pytest.skip("frontend sources not available")
+
+    types_text = types_path.read_text(encoding="utf-8")
+    fields_text = fields_path.read_text(encoding="utf-8")
+    for method in get_args(SkyTemperatureMethod):
+        assert f'"{method}"' in types_text, f"{method} missing in types/simulation.ts"
+        assert f'"{method}"' in fields_text, f"{method} missing in environment-assumptions-fields.tsx"
+
+    cases_text = _read("canonical-cases.ts")
+    match = re.search(r"export const HIGH_ALTITUDE_PRESSURE_THRESHOLD_M = ([0-9.]+)", cases_text)
+    assert match and float(match.group(1)) == pytest.approx(1000.0)

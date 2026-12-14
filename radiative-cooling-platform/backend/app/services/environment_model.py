@@ -1,4 +1,4 @@
-"""Derive model boundary conditions from ERA5 / reanalysis variables (Stage 2, 11, 25)."""
+"""Derive model boundary conditions from ERA5 / reanalysis variables (Stage 2, 11, 25, 26)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from app.services.weather_quality import WeatherMissingVariableError
 
 
 SWINBANK_COEFFICIENT = get_parameter_value("swinbank_coefficient")
+STEFAN_BOLTZMANN = get_parameter_value("stefan_boltzmann_constant")
 KELVIN_OFFSET = 273.15
 
 SEA_LEVEL_PRESSURE_PA = 101325.0
@@ -21,6 +22,7 @@ ISA_PRESSURE_EXPONENT = 5.25588
 
 CLOUD_COVER = "cloud_cover"
 SOIL_TEMPERATURE = "soil_temperature_0_to_7cm"
+LONGWAVE_DOWN = "longwave_down_w_m2"
 
 
 def barometric_pressure_pa(elevation_m: float) -> float:
@@ -34,9 +36,24 @@ def barometric_pressure_pa(elevation_m: float) -> float:
     return min(110000.0, max(30000.0, pressure))
 
 
+def reanalysis_longwave_sky_temperature_c(longwave_down_w_m2: float) -> float:
+    """Effective blackbody sky temperature T_sky [C] from downwelling longwave L_down [W/m^2].
+
+    Uses Stefan-Boltzmann L_down = sigma * T_sky^4 (Stage 26, ADR 0026). Clamped above
+    1.0 W/m^2 (~64.8 K) so zero/corrupt flux inputs never produce non-physical NaNs.
+    """
+    flux = max(1.0, float(longwave_down_w_m2))
+    return (flux / STEFAN_BOLTZMANN) ** 0.25 - KELVIN_OFFSET
+
+
 def required_weather_variables(assumptions: EnvironmentAssumptions) -> tuple[str, ...]:
-    """Open-Meteo hourly variables needed beyond the Stage 10 set. Empty for defaults,
-    so default requests, caches and payload hashes are unchanged."""
+    """Open-Meteo hourly variables needed beyond the Stage 10 set.
+
+    Note: ``longwave_down_w_m2`` is an intrinsic diagnostic parameter on providers that
+    support downwelling longwave (e.g. NASA POWER ``ALLSKY_SFC_LW_DWN``), not an
+    Open-Meteo extra query parameter, so it is validated directly in WeatherInterpolator
+    and ``_sky_temperature_c``.
+    """
     needed: list[str] = []
     if assumptions.sky_temperature_method == "brutsaert_cloud":
         needed.append(CLOUD_COVER)
@@ -68,7 +85,11 @@ def _require(value: float | None, name: str) -> float:
 
 
 def _sky_temperature_c(
-    air: float, relative_humidity: float, cloud: float | None, a: EnvironmentAssumptions
+    air: float,
+    relative_humidity: float,
+    cloud: float | None,
+    a: EnvironmentAssumptions,
+    longwave_down_w_m2: float | None = None,
 ) -> float:
     if a.sky_temperature_method == "humidity_offset":
         return air - (
@@ -78,17 +99,28 @@ def _sky_temperature_c(
         return air - a.fixed_sky_offset_k
     if a.sky_temperature_method == "brutsaert_cloud":
         return brutsaert_cloud_sky_temperature_c(air, relative_humidity, _require(cloud, CLOUD_COVER))
+    if a.sky_temperature_method == "reanalysis_longwave":
+        return reanalysis_longwave_sky_temperature_c(_require(longwave_down_w_m2, LONGWAVE_DOWN))
     return SWINBANK_COEFFICIENT * (air + KELVIN_OFFSET) ** 1.5 - KELVIN_OFFSET
 
 
 def sky_temperature_c(
-    air_temperature_c: float, relative_humidity_percent: float,
-    cloud_cover_percent: float | None, assumptions: EnvironmentAssumptions,
+    air_temperature_c: float,
+    relative_humidity_percent: float,
+    cloud_cover_percent: float | None,
+    assumptions: EnvironmentAssumptions,
+    longwave_down_w_m2: float | None = None,
 ) -> float:
     """Public form of the configured sky temperature rule (used by the Stage 22
     longwave diagnostic; identical to what derive_environment uses)."""
     relative_humidity = min(100.0, max(0.0, float(relative_humidity_percent)))
-    return _sky_temperature_c(float(air_temperature_c), relative_humidity, cloud_cover_percent, assumptions)
+    return _sky_temperature_c(
+        float(air_temperature_c),
+        relative_humidity,
+        cloud_cover_percent,
+        assumptions,
+        longwave_down_w_m2=longwave_down_w_m2,
+    )
 
 
 def derive_environment(
@@ -102,6 +134,7 @@ def derive_environment(
     diffuse_horizontal_irradiance_w_m2: float | None = None,
     cloud_cover_percent: float | None = None,
     soil_temperature_c: float | None = None,
+    longwave_down_w_m2: float | None = None,
     elevation_m: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
@@ -109,7 +142,13 @@ def derive_environment(
     relative_humidity = min(100.0, max(0.0, float(relative_humidity_percent)))
     wind = max(0.0, float(wind_speed_m_s)) * assumptions.wind_speed_scaling_factor
     zone_view_separation = assumptions.zone_view_separation
-    sky = _sky_temperature_c(air, relative_humidity, cloud_cover_percent, assumptions)
+    sky = _sky_temperature_c(
+        air,
+        relative_humidity,
+        cloud_cover_percent,
+        assumptions,
+        longwave_down_w_m2=longwave_down_w_m2,
+    )
 
     method = assumptions.mean_radiant_temperature_method
     if method == "air_plus_solar_linear":

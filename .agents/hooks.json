@@ -1,18 +1,6 @@
 {
   "discord-notify": {
     "enabled": true,
-    "PreToolUse": [
-      {
-        "matcher": "write_file|edit_file|run_command|ask_question|call_mcp_tool|mcp_.*|browser_.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python ./hooks/notify_discord.py",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "type": "command",

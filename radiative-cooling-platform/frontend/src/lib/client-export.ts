@@ -1,14 +1,30 @@
 /**
- * Stage 24 & Stage 25 (ADR 0024, ADR 0025): pure client-side CSV and JSON
+ * Stage 24, 25 & 26 (ADR 0024, ADR 0025, ADR 0026): pure client-side CSV and JSON
  * serializers plus browser file-download helper for interactive views without
- * server-persisted job IDs (/simulations/new, /surrogate/sweep, /weather/compare,
- * /benchmarks/gagge).
+ * server-persisted job IDs (/, /simulations/new, /surrogate/sweep, /weather,
+ * /weather/compare, /benchmarks/gagge).
  */
 import type { GaggeBenchmarkResponse } from "@/types/benchmark";
 import type { MetricName } from "@/types/optimization";
-import type { SimulationResponse } from "@/types/simulation";
+import type {
+  MaterialInput,
+  SimulationResponse,
+  WeatherTimeSeries,
+} from "@/types/simulation";
 import type { MaterialPrediction } from "@/types/surrogate";
 import type { WeatherComparisonResponse } from "@/types/weather";
+
+export type FourClimatePreviewExportRow = {
+  cityId: string;
+  cityName: string;
+  climateLabel: string;
+  elevationM: number;
+  meanSkinCoolingC: number;
+  finalSkinCoolingC: number;
+  finalCoreCoolingC: number;
+  setReductionC: number | null;
+  excessAvoidedDegHours: number | null;
+};
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -118,7 +134,7 @@ export function simulationResponseToCsv(result: SimulationResponse): string {
   return encodeCsv(headers, rows);
 }
 
-/** Serialize Surrogate Quick Sweep curve + current verified point (/surrogate/sweep) to CSV. */
+/** Serialize Surrogate Quick Sweep curve + current/fallback physics points (/surrogate/sweep) to CSV. */
 export function surrogateSweepToCsv(options: {
   sweepVariable: string;
   targets: MetricName[];
@@ -133,6 +149,7 @@ export function surrogateSweepToCsv(options: {
   const headers = [
     "row_type",
     "sweep_variable",
+    "source",
     "within_domain",
     ...paramKeys,
     ...options.targets.flatMap((t) => [
@@ -150,6 +167,7 @@ export function surrogateSweepToCsv(options: {
   ): unknown[] => [
     rowType,
     options.sweepVariable,
+    pred.source,
     pred.within_domain,
     ...paramKeys.map((k) => pred.parameters[k] ?? ""),
     ...options.targets.flatMap((t) => {
@@ -288,6 +306,90 @@ export function gaggeBenchmarkToCsv(result: GaggeBenchmarkResponse): string {
     pt.prototype_evaporation_w_m2,
     pt.reference_evaporation_w_m2,
     Number((pt.prototype_evaporation_w_m2 - pt.reference_evaporation_w_m2).toFixed(6)),
+  ]);
+  return encodeCsv(headers, rows);
+}
+
+/** Stage 26 (ADR 0026): Serialize Home (/) 4-Climate Physics Preview summary table to CSV. */
+export function fourClimatePreviewToCsv(
+  candidate: MaterialInput,
+  rows: FourClimatePreviewExportRow[],
+): string {
+  const headers = [
+    "city_id",
+    "city_name",
+    "climate_label",
+    "elevation_m",
+    "material_name",
+    "solar_reflectance",
+    "solar_transmittance",
+    "infrared_emissivity",
+    "infrared_emissivity_window",
+    "infrared_emissivity_ground_facing",
+    "infrared_transmittance",
+    "clothing_insulation_clo",
+    "evaporative_resistance_m2pa_w",
+    "mean_skin_cooling_c",
+    "final_skin_cooling_c",
+    "final_core_cooling_c",
+    "set_reduction_c",
+    "skin_excess_degree_hours_avoided",
+  ];
+  const dataRows: unknown[][] = rows.map((r) => [
+    r.cityId,
+    r.cityName,
+    r.climateLabel,
+    r.elevationM,
+    candidate.name,
+    candidate.solar_reflectance,
+    candidate.solar_transmittance ?? 0,
+    candidate.infrared_emissivity,
+    candidate.infrared_emissivity_window ?? "",
+    candidate.infrared_emissivity_ground_facing ?? "",
+    candidate.infrared_transmittance ?? 0,
+    candidate.clothing_insulation_clo,
+    candidate.evaporative_resistance_m2pa_w ?? "",
+    r.meanSkinCoolingC,
+    r.finalSkinCoolingC,
+    r.finalCoreCoolingC,
+    r.setReductionC ?? "",
+    r.excessAvoidedDegHours ?? "",
+  ]);
+  return encodeCsv(headers, dataRows);
+}
+
+/** Stage 26 (ADR 0026): Serialize cleaned hourly WeatherTimeSeries (/weather) to CSV. */
+export function weatherHistoryToCsv(series: WeatherTimeSeries): string {
+  const headers = [
+    "timestamp",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+  ];
+  const sourceId = series.source.source_id ?? "open_meteo_era5";
+  const rows: unknown[][] = series.points.map((pt) => [
+    pt.timestamp,
+    series.city.id,
+    sourceId,
+    pt.air_temperature_c,
+    pt.relative_humidity_percent,
+    pt.wind_speed_m_s,
+    pt.ghi_w_m2,
+    pt.direct_radiation_w_m2,
+    pt.diffuse_radiation_w_m2,
+    pt.dni_w_m2,
+    pt.cloud_cover_percent ?? "",
+    pt.soil_temperature_c ?? "",
+    pt.longwave_down_w_m2 ?? "",
   ]);
   return encodeCsv(headers, rows);
 }

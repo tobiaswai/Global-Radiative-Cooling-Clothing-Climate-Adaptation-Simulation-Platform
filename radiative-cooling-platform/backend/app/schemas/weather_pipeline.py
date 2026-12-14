@@ -1,4 +1,4 @@
-"""Weather data pipeline schemas: sources, catalog, prefetch (Stage 22, ADR 0022)."""
+"""Weather data pipeline schemas: sources, catalog, prefetch, schedule (Stage 22, 24, 26)."""
 
 from __future__ import annotations
 
@@ -133,11 +133,12 @@ class WeatherPrefetchStatus(BaseModel):
 
 
 MAX_ON_DEMAND_REFRESH_ITEMS = 12
+MAX_SCHEDULED_REFRESH_CITIES = 30
 WeatherRefreshMode = Literal["latest_complete_month", "recent_7d"]
 
 
 class WeatherRefreshConfigResponse(BaseModel):
-    """Scheduled & on-demand weather update configuration (Stage 24, ADR 0024)."""
+    """Scheduled & on-demand weather update configuration (Stage 24 & 26, ADR 0024/0026)."""
 
     scheduled_enabled: bool
     interval_seconds: int
@@ -146,6 +147,32 @@ class WeatherRefreshConfigResponse(BaseModel):
     default_on_demand_city_ids: list[str]
     latest_complete_month_by_source: dict[str, str]
     recent_window_days: int = 7
+    override_active: bool = False
+
+
+class WeatherRefreshConfigUpdate(BaseModel):
+    """Runtime scheduled weather refresh configuration persisted from the Web UI (Stage 26, ADR 0026)."""
+
+    scheduled_enabled: bool
+    interval_seconds: int = Field(default=86400, ge=900, le=604800)
+    configured_city_ids: list[str] = Field(default_factory=list, max_length=MAX_SCHEDULED_REFRESH_CITIES)
+    configured_sources: list[WeatherSourceId] = Field(
+        default_factory=lambda: [DEFAULT_WEATHER_SOURCE],
+        min_length=1,
+        max_length=3,
+    )
+
+    @model_validator(mode="after")
+    def _validate_schedule(self) -> "WeatherRefreshConfigUpdate":
+        cleaned = [c.strip().lower() for c in self.configured_city_ids if c.strip()]
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("configured_city_ids cannot contain duplicates")
+        if self.scheduled_enabled and not cleaned:
+            raise ValueError("configured_city_ids cannot be empty when scheduled_enabled is true")
+        self.configured_city_ids = cleaned
+        if len(set(self.configured_sources)) != len(self.configured_sources):
+            raise ValueError("configured_sources cannot contain duplicates")
+        return self
 
 
 class WeatherRefreshCreate(BaseModel):

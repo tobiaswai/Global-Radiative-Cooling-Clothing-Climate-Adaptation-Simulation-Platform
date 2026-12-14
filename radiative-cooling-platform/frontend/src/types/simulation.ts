@@ -26,7 +26,8 @@ export type SkyTemperatureMethod =
   | "humidity_offset"
   | "fixed_offset"
   | "swinbank"
-  | "brutsaert_cloud";
+  | "brutsaert_cloud"
+  | "reanalysis_longwave";
 
 export type RadiationTimeConvention =
   | "instantaneous_linear"

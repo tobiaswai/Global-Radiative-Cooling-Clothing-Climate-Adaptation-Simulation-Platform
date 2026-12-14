@@ -1,7 +1,9 @@
 from datetime import datetime
+import json
 
 from celery.result import AsyncResult
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import Response
 
 from app.core.cities import get_city, list_cities as registry_list_cities
 from app.core.sites import (
@@ -11,7 +13,7 @@ from app.core.sites import (
     load_custom_sites,
 )
 from app.core.config import settings
-from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WeatherSourceId
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WeatherSourceId, preset_assumptions
 from app.schemas.site import CustomSiteCreate, CustomSiteList, CustomSiteResponse, CustomSite
 from app.schemas.weather import (
     CityResponse,
@@ -26,11 +28,13 @@ from app.schemas.weather_pipeline import (
     WeatherPrefetchStatus,
     WeatherPrefetchSubmitted,
     WeatherRefreshConfigResponse,
+    WeatherRefreshConfigUpdate,
     WeatherRefreshCreate,
     WeatherRefreshResponse,
     WeatherSourceInfo,
 )
 from app.services import weather as weather_service
+from app.services.environment_model import required_weather_variables
 from app.services.weather import (
     city_to_response,
     get_historical_weather,
@@ -39,8 +43,10 @@ from app.services.weather_catalog import list_catalog
 from app.services.weather_comparison import compare_weather_sources
 from app.services.weather_prefetch import (
     build_refresh_config,
+    export_weather_history_csv,
     prefetch_plan,
     run_on_demand_refresh,
+    save_refresh_schedule_override,
 )
 from app.services.weather_quality import WeatherDataError
 from app.services.weather_sources import list_descriptors
@@ -76,16 +82,22 @@ async def weather_history(
         le=1440,
     ),
     source: WeatherSourceId = Query(default=DEFAULT_WEATHER_SOURCE),
+    include_physical_extras: bool = Query(
+        default=False,
+        description="Include cloud_cover and soil_temperature_0_to_7cm when True",
+    ),
 ) -> WeatherTimeSeries:
     try:
         city = get_city(city_id)
-        source_kwargs = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+        kwargs: dict = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+        if include_physical_extras:
+            kwargs["extra_variables"] = required_weather_variables(preset_assumptions("open_ground_physical"))
 
         return await get_historical_weather(
             city=city,
             start_time_local=start_time_local,
             duration_minutes=duration_minutes,
-            **source_kwargs,
+            **kwargs,
         )
     except WeatherDataError as error:
         raise HTTPException(
@@ -102,6 +114,54 @@ async def weather_history(
             status_code=502,
             detail=str(error),
         ) from error
+
+
+@router.get("/history/export")
+async def export_weather_history(
+    city_id: str = Query(...),
+    start_time_local: datetime = Query(...),
+    duration_minutes: int = Query(default=1440, ge=1, le=1440),
+    source: WeatherSourceId = Query(default=DEFAULT_WEATHER_SOURCE),
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+) -> Response:
+    """Export cleaned hourly meteorological time series as UTF-8 BOM CSV or JSON (Stage 26, ADR 0026)."""
+    try:
+        city = get_city(city_id)
+        kwargs: dict = {
+            "extra_variables": required_weather_variables(preset_assumptions("open_ground_physical")),
+        }
+        if source != DEFAULT_WEATHER_SOURCE:
+            kwargs["source"] = source
+        series = await get_historical_weather(
+            city=city,
+            start_time_local=start_time_local,
+            duration_minutes=duration_minutes,
+            **kwargs,
+        )
+    except WeatherDataError as error:
+        raise HTTPException(status_code=422, detail=error.to_detail()) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    stamp = start_time_local.strftime("%Y%m%d-%H%M")
+    if format == "json":
+        content = json.dumps(series.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        media_type = "application/json"
+        filename = f"weather-{city.id}-{source}-{stamp}.json"
+        encoded = content.encode("utf-8")
+    else:
+        content = export_weather_history_csv(series)
+        media_type = "text/csv"
+        filename = f"weather-{city.id}-{source}-{stamp}.csv"
+        encoded = content.encode("utf-8-sig")
+
+    return Response(
+        content=encoded,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # --- Stage 22: sources --------------------------------------------------------
@@ -218,11 +278,21 @@ async def compare_sources(request: WeatherComparisonCreate) -> WeatherComparison
         raise HTTPException(status_code=502, detail=str(error)) from error
 
 
-# --- Stage 24: scheduled & on-demand weather refresh --------------------------
+# --- Stage 24 & 26: scheduled & on-demand weather refresh ---------------------
 
 @router.get("/refresh-config", response_model=WeatherRefreshConfigResponse)
 def get_weather_refresh_config() -> WeatherRefreshConfigResponse:
     return build_refresh_config()
+
+
+@router.put("/refresh-config", response_model=WeatherRefreshConfigResponse)
+def update_weather_refresh_config(request: WeatherRefreshConfigUpdate) -> WeatherRefreshConfigResponse:
+    """Persist runtime scheduled weather refresh settings from the Web UI (Stage 26, ADR 0026)."""
+    try:
+        save_refresh_schedule_override(request)
+        return build_refresh_config()
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.post("/refresh", response_model=WeatherRefreshResponse)

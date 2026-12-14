@@ -280,15 +280,21 @@ export default function SimulationJobPage() {
             <div className="flex flex-wrap gap-3">
               <a
                 href={getSimulationExportUrl(jobId, "csv")}
-                className="rounded-lg bg-cyan-400 px-5 py-2 font-semibold text-slate-950"
+                className="rounded-lg bg-cyan-400 px-5 py-2 font-semibold text-slate-950 hover:bg-cyan-300"
               >
-                Export CSV
+                Export Trajectory CSV
+              </a>
+              <a
+                href={getSimulationExportUrl(jobId, "weather_csv")}
+                className="rounded-lg border border-cyan-700 px-5 py-2 text-cyan-300 hover:bg-cyan-950"
+              >
+                Export Weather CSV
               </a>
               <a
                 href={getSimulationExportUrl(jobId, "json")}
-                className="rounded-lg border border-slate-700 px-5 py-2"
+                className="rounded-lg border border-slate-700 px-5 py-2 hover:bg-slate-800"
               >
-                Export JSON
+                Export Full JSON
               </a>
             </div>
           </section>

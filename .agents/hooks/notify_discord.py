@@ -349,16 +349,13 @@ def handle_stop(payload: dict[str, Any], cfg: dict[str, Any], webhook_url: str) 
     ai_reply = truncate_tail_aware(extract_latest_ai_reply(payload), 800)
 
     if reason == "NO_TOOL_CALL":
-        if fully_idle:
-            title = "✅ Antigravity 執行完成"
-            desc = "本輪任務已執行完畢（或已回覆並等待你的下一步指示）。"
-            color = 0x2ECC71
-            status_label = "執行完成"
-        else:
-            title = "⏳ Antigravity 背景任務執行中"
-            desc = "目前回合暫停，正在等待背景任務完成通知。"
-            color = 0x3498DB
-            status_label = "等待背景任務"
+        if not fully_idle:
+            # 背景任務仍在執行中，等真正全部跑完再次觸發 Stop 時才通知
+            return {"decision": "stop"}
+        title = "✅ Antigravity 執行完成"
+        desc = "本輪任務已執行完畢。"
+        color = 0x2ECC71
+        status_label = "執行完成"
     elif reason == "ERROR":
         title = "❌ Antigravity 執行發生錯誤"
         desc = "執行過程中發生錯誤並已停止，請檢查電腦畫面。"
@@ -409,9 +406,8 @@ def print_status() -> int:
     print("=== Antigravity Discord 單向通知狀態 ===")
     print(f"• Discord Bot 通道 : {bot_state}")
     print(f"• Webhook 備援通道 : {'✅ 已設定' if webhook else '❌ 未設定'}")
-    print("• 通知模式         : 純單向即時推播（不阻塞電腦輸入框）")
-    print("• 觸發時機         : 1. 執行完成/錯誤 (Stop)  2. 需要確認修改/權限/問題 (PreToolUse)")
-    print(f"• 連續確認防洗版   : {cfg['confirm_cooldown_seconds']} 秒內不重複推播")
+    print("• 通知模式         : 純單向即時推播（Turbo 模式適用）")
+    print("• 觸發時機         : 僅在「執行完成 / 發生錯誤」時通知 (Stop)")
     return 0
 
 

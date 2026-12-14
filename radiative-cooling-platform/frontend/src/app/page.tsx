@@ -22,7 +22,13 @@ import {
   buildCustomMaterialQuery,
   type RepresentativeClimateScene,
 } from "@/lib/canonical-cases";
+import {
+  type FourClimatePreviewExportRow,
+  fourClimatePreviewToCsv,
+  triggerTextDownload,
+} from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { bandFraction, checkSpectralEmissivity, outsideWindowEmissivity } from "@/lib/planck";
 import { materialPresetToInput } from "@/lib/simulation-comparison";
 import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
 import type { MaterialPresetItem } from "@/types/material";
@@ -48,7 +54,7 @@ const ARCHITECTURE_PILLARS = [
     step: "02",
     title: "Multi-Source Global Climate Pipeline",
     detail:
-      "ERA5 reanalysis, NASA POWER, and 0-day-latency Open-Meteo Forecast NWP with custom site registration and refresh.",
+      "ERA5 reanalysis, NASA POWER, and 0-day-latency Open-Meteo Forecast NWP with hourly explorer, custom sites, and scheduled refresh.",
     href: "/weather",
     cta: "Open Weather Pipeline",
   },
@@ -56,7 +62,7 @@ const ARCHITECTURE_PILLARS = [
     step: "03",
     title: "2-Node Transient Physics & Plateau Hypobarics",
     detail:
-      "Coupled core-skin-clothing solver with solar/MIR optics, transient SET*/TSENS/DISC, and ISA elevation pressure.",
+      "Coupled core-skin-clothing solver with solar/MIR optics, reanalysis longwave sky option, SET*/TSENS/DISC, and ISA elevation pressure.",
     href: "/simulations/weather",
     cta: "Run Weather Simulation",
   },
@@ -72,7 +78,7 @@ const ARCHITECTURE_PILLARS = [
     step: "05",
     title: "Physics-Trained GBDT & MLP Surrogates",
     detail:
-      "Browser Sobol dataset builder, anchored-residual GBDT or MLP ensemble training, conformal intervals, and Climate Atlases.",
+      "Browser Sobol dataset builder, anchored-residual GBDT or MLP ensemble training, threshold-enforced fallback, and Climate Atlases.",
     href: "/surrogate",
     cta: "Open ML Surrogate Hub",
   },
@@ -82,13 +88,22 @@ function buildAtlasParameters(
   material: MaterialInput,
   variableNames: string[],
 ): Record<string, number> {
+  const windowEps =
+    material.infrared_emissivity_window ?? material.infrared_emissivity;
+  const outsideEps =
+    material.infrared_emissivity_window != null
+      ? outsideWindowEmissivity(
+          material.infrared_emissivity,
+          material.infrared_emissivity_window,
+        )
+      : material.infrared_emissivity;
+
   const values: Record<string, number> = {
     solar_reflectance: material.solar_reflectance,
     solar_transmittance: material.solar_transmittance,
     infrared_emissivity: material.infrared_emissivity,
-    infrared_emissivity_window:
-      material.infrared_emissivity_window ?? material.infrared_emissivity,
-    infrared_emissivity_outside_window: material.infrared_emissivity,
+    infrared_emissivity_window: windowEps,
+    infrared_emissivity_outside_window: Math.min(1, Math.max(0, outsideEps)),
     infrared_transmittance: material.infrared_transmittance ?? 0,
     clothing_insulation_clo: material.clothing_insulation_clo,
     evaporative_resistance_m2pa_w:
@@ -107,6 +122,20 @@ function buildAtlasParameters(
     if (name in values) out[name] = values[name];
   }
   return out;
+}
+
+function toExportRows(rows: PhysicsPreviewRow[]): FourClimatePreviewExportRow[] {
+  return rows.map((row) => ({
+    cityId: row.scene.cityId,
+    cityName: row.scene.cityName,
+    climateLabel: row.scene.climateLabel,
+    elevationM: row.scene.elevationM,
+    meanSkinCoolingC: row.response.summary.average_skin_temperature_improvement_c,
+    finalSkinCoolingC: row.response.summary.final_skin_temperature_improvement_c,
+    finalCoreCoolingC: row.response.summary.final_core_temperature_improvement_c,
+    setReductionC: row.setReductionC,
+    excessAvoidedDegHours: row.excessAvoidedDegHours,
+  }));
 }
 
 export default function HomePage() {
@@ -137,10 +166,19 @@ export default function HomePage() {
     let disposed = false;
     Promise.all([
       getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
-      listAtlases(20, 0).catch(() => ({ items: [] as Atlas[], total: 0, limit: 20, offset: 0 })),
+      listAtlases(20, 0).catch(() => ({
+        items: [] as Atlas[],
+        total: 0,
+        limit: 20,
+        offset: 0,
+      })),
     ]).then(([presetList, atlasPage]) => {
       if (disposed) return;
       setPresets(presetList);
+      const match = presetList.find((p) => p.slug === "tio2-pla-ptfe-metafabric");
+      if (match) {
+        setCandidate(materialPresetToInput(match));
+      }
       const completed = atlasPage.items.filter((a) => a.status === "completed");
       setAtlases(completed);
       if (completed.length > 0) {
@@ -172,16 +210,86 @@ export default function HomePage() {
     };
   }, [selectedAtlasId]);
 
+  /** Stage 26 (ADR 0026): Preserve full multi-band & two-zone optical parameters of presets. */
   function handleSelectPreset(slug: string) {
     setSelectedPresetSlug(slug);
     const match = presets.find((p) => p.slug === slug);
     if (!match) return;
-    const next = materialPresetToInput(match);
-    setCandidate({
-      ...next,
+    setCandidate(materialPresetToInput(match));
+  }
+
+  function handleResetAdvancedOptics() {
+    setCandidate((prev) => ({
+      ...prev,
       solar_transmittance: 0,
       infrared_transmittance: 0,
       infrared_emissivity_window: null,
+      infrared_emissivity_ground_facing: null,
+    }));
+  }
+
+  const tauSol = candidate.solar_transmittance ?? 0;
+  const tauIr = candidate.infrared_transmittance ?? 0;
+  const isSelectiveWindow =
+    candidate.infrared_emissivity_window != null &&
+    Math.abs(candidate.infrared_emissivity_window - candidate.infrared_emissivity) >
+      1e-4;
+  const fw = bandFraction();
+  const minEpsSlider = isSelectiveWindow
+    ? Number(
+        Math.max(
+          0.05,
+          Math.ceil(fw * (candidate.infrared_emissivity_window ?? 0) * 100) / 100,
+        ).toFixed(2),
+      )
+    : 0.05;
+  const maxEpsSlider = isSelectiveWindow
+    ? Number(
+        Math.min(
+          0.99,
+          Math.floor(
+            (fw * (candidate.infrared_emissivity_window ?? 0) +
+              (1 - fw) * (1 - tauIr)) *
+              100,
+          ) / 100,
+        ).toFixed(2),
+      )
+    : Number(Math.min(0.99, Math.max(0.05, 1 - tauIr)).toFixed(2));
+  const maxRhoSlider = Number(Math.min(0.99, Math.max(0.05, 1 - tauSol)).toFixed(2));
+
+  const hasAdvancedOptics =
+    tauSol > 0 ||
+    tauIr > 0 ||
+    isSelectiveWindow ||
+    candidate.infrared_emissivity_ground_facing != null;
+
+  function handleBroadbandEmissivityChange(nextEps: number) {
+    setCandidate((prev) => {
+      const currentTauIr = prev.infrared_transmittance ?? 0;
+      const clamped = Math.min(Math.max(0, 1 - currentTauIr), nextEps);
+      if (prev.infrared_emissivity_window == null) {
+        return { ...prev, infrared_emissivity: clamped };
+      }
+      const wasGray =
+        Math.abs(prev.infrared_emissivity_window - prev.infrared_emissivity) <= 1e-4;
+      if (wasGray) {
+        return {
+          ...prev,
+          infrared_emissivity: clamped,
+          infrared_emissivity_window: clamped,
+        };
+      }
+      const spectral = checkSpectralEmissivity(
+        clamped,
+        prev.infrared_emissivity_window,
+        currentTauIr,
+      );
+      return {
+        ...prev,
+        infrared_emissivity: clamped,
+        infrared_emissivity_window:
+          spectral.error === null ? prev.infrared_emissivity_window : null,
+      };
     });
   }
 
@@ -256,8 +364,19 @@ export default function HomePage() {
 
   const currentParams: Record<string, number> = {
     solar_reflectance: candidate.solar_reflectance,
+    solar_transmittance: candidate.solar_transmittance,
     infrared_emissivity: candidate.infrared_emissivity,
+    infrared_transmittance: candidate.infrared_transmittance ?? 0,
     clothing_insulation_clo: candidate.clothing_insulation_clo,
+    ...(candidate.infrared_emissivity_window != null
+      ? { infrared_emissivity_window: candidate.infrared_emissivity_window }
+      : {}),
+    ...(candidate.infrared_emissivity_ground_facing != null
+      ? {
+          infrared_emissivity_ground_facing:
+            candidate.infrared_emissivity_ground_facing,
+        }
+      : {}),
     ...(candidate.evaporative_resistance_m2pa_w != null
       ? { evaporative_resistance_m2pa_w: candidate.evaporative_resistance_m2pa_w }
       : {}),
@@ -278,10 +397,11 @@ export default function HomePage() {
           </h1>
           <p className="mt-4 max-w-4xl text-sm leading-relaxed text-slate-300 sm:text-base">
             Enter key textile optical and thermal parameters—solar reflectance,
-            mid-infrared emissivity, thermal insulation, and evaporative
-            resistance—to predict human thermoregulation and global climate
-            adaptation across hot-humid, equatorial, hot-arid, and high-altitude
-            plateau environments before physical prototyping.
+            mid-infrared emissivity, selective window / IR-transparent optics,
+            thermal insulation, and evaporative resistance—to predict human
+            thermoregulation and global climate adaptation across hot-humid,
+            equatorial, hot-arid, and high-altitude plateau environments before
+            physical prototyping.
           </p>
           <div className="mt-6 flex flex-wrap gap-3 text-sm">
             <Link
@@ -380,15 +500,59 @@ export default function HomePage() {
                 </label>
               </div>
 
+              {hasAdvancedOptics && (
+                <div className="rounded-lg border border-cyan-900/70 bg-cyan-950/30 p-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-medium text-cyan-200">
+                      Active preset optical architecture
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetAdvancedOptics}
+                      className="text-[11px] text-slate-400 underline hover:text-white"
+                    >
+                      Reset to opaque gray
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[11px] text-cyan-300">
+                    {tauIr > 0 && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        τ_IR = {tauIr.toFixed(2)}
+                      </span>
+                    )}
+                    {tauSol > 0 && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        τ_sol = {tauSol.toFixed(2)}
+                      </span>
+                    )}
+                    {isSelectiveWindow && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        ε_W(8–13 µm) ={" "}
+                        {candidate.infrared_emissivity_window?.toFixed(2)}
+                      </span>
+                    )}
+                    {candidate.infrared_emissivity_ground_facing != null && (
+                      <span className="rounded bg-slate-900 px-2 py-0.5">
+                        ε_ground ={" "}
+                        {candidate.infrared_emissivity_ground_facing.toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <SliderControl
                 label="Solar reflectance (0.3-2.5 um)"
                 symbol="rho_sol"
                 value={candidate.solar_reflectance}
                 min={0.05}
-                max={0.99}
+                max={maxRhoSlider}
                 step={0.01}
                 onChange={(solar_reflectance) =>
-                  setCandidate({ ...candidate, solar_reflectance })
+                  setCandidate({
+                    ...candidate,
+                    solar_reflectance: Math.min(maxRhoSlider, solar_reflectance),
+                  })
                 }
               />
 
@@ -396,12 +560,10 @@ export default function HomePage() {
                 label="Broadband mid-IR emissivity"
                 symbol="eps_LW"
                 value={candidate.infrared_emissivity}
-                min={0.1}
-                max={0.99}
+                min={minEpsSlider}
+                max={maxEpsSlider}
                 step={0.01}
-                onChange={(infrared_emissivity) =>
-                  setCandidate({ ...candidate, infrared_emissivity })
-                }
+                onChange={handleBroadbandEmissivityChange}
               />
 
               <SliderControl
@@ -517,11 +679,49 @@ export default function HomePage() {
                       Four Typical Climates — 2-Hour Transient Physics Results (vs
                       Conventional Shirt)
                     </h3>
-                    {physicsElapsedMs !== null && (
-                      <span className="font-mono text-xs text-slate-400">
-                        4x RK45 ODE solved in {physicsElapsedMs} ms
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {physicsElapsedMs !== null && (
+                        <span className="font-mono text-xs text-slate-400">
+                          4x RK45 ODE solved in {physicsElapsedMs} ms
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerTextDownload(
+                            `four-climate-preview-${selectedPresetSlug}.csv`,
+                            fourClimatePreviewToCsv(
+                              candidate,
+                              toExportRows(physicsRows),
+                            ),
+                            "text/csv;charset=utf-8",
+                          )
+                        }
+                        className="rounded-lg border border-cyan-800 px-2.5 py-1 text-[11px] text-cyan-300 hover:bg-cyan-950"
+                      >
+                        Export CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerTextDownload(
+                            `four-climate-preview-${selectedPresetSlug}.json`,
+                            JSON.stringify(
+                              {
+                                candidate,
+                                rows: toExportRows(physicsRows),
+                              },
+                              null,
+                              2,
+                            ),
+                            "application/json;charset=utf-8",
+                          )
+                        }
+                        className="rounded-lg border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                      >
+                        Export JSON
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">

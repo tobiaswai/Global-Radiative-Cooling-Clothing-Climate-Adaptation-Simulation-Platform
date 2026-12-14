@@ -1,0 +1,41 @@
+{
+  "all_passed": true,
+  "AD0": {
+    "passed": true,
+    "audited_rows": 59,
+    "datasets": 23,
+    "models": 24,
+    "atlases": 12,
+    "mismatches": []
+  },
+  "AD1": {
+    "passed": true,
+    "nanope_tau_ir": 0.8,
+    "nanope_lhasa_true_final_skin_c": 33.7625,
+    "nanope_lhasa_truncated_final_skin_c": 34.7798,
+    "nanope_ir_transparency_cooling_benefit_c": 1.0173,
+    "selective_dubai_window_vs_gray_abs_diff_c": 0.0632
+  },
+  "AD2": {
+    "passed": true,
+    "physics_limit_per_request": 64,
+    "sweep_points_requested": 42,
+    "physics_evaluations_executed": 42,
+    "elapsed_ms": 829.57
+  },
+  "AD3": {
+    "passed": true,
+    "brutsaert_sky_temperature_c": 34.577,
+    "ceres_longwave_sky_temperature_c": 20.216,
+    "brutsaert_mean_skin_cooling_c": 0.1904,
+    "ceres_mean_skin_cooling_c": 0.2671,
+    "energy_residual_percent": 0.01149
+  },
+  "AD4": {
+    "passed": true,
+    "weather_history_csv_rows": 5,
+    "simulation_weather_csv_rows": 5,
+    "schedule_override_active": true,
+    "schedule_interval_seconds": 43200
+  }
+}

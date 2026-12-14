@@ -9,6 +9,7 @@ from app.schemas.simulation import EnvironmentInput
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import (
     CLOUD_COVER,
+    LONGWAVE_DOWN,
     SOIL_TEMPERATURE,
     derive_environment,
     required_weather_variables,
@@ -21,7 +22,11 @@ from app.services.weather_quality import (
 
 BOUNDS_TOLERANCE_SECONDS = 1e-6
 
-_POINT_FIELD = {CLOUD_COVER: "cloud_cover_percent", SOIL_TEMPERATURE: "soil_temperature_c"}
+_POINT_FIELD = {
+    CLOUD_COVER: "cloud_cover_percent",
+    SOIL_TEMPERATURE: "soil_temperature_c",
+    LONGWAVE_DOWN: "longwave_down_w_m2",
+}
 
 
 class InterpolationOutOfRangeError(WeatherInsufficientCoverageError):
@@ -43,10 +48,22 @@ class WeatherInterpolator:
     soil_values: np.ndarray | None = None
     # Stage 25 (ADR 0025): site elevation in metres (used only when account_for_elevation_pressure=True).
     elevation_m: float | None = None
+    # Stage 26 (ADR 0026): reanalysis downwelling longwave irradiance [W/m^2].
+    longwave_values: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         arrays = [self.relative_seconds, self.temperatures, self.humidities, self.wind_speeds, self.ghi_values]
-        arrays += [a for a in (self.dni_values, self.dhi_values, self.cloud_values, self.soil_values) if a is not None]
+        arrays += [
+            a
+            for a in (
+                self.dni_values,
+                self.dhi_values,
+                self.cloud_values,
+                self.soil_values,
+                self.longwave_values,
+            )
+            if a is not None
+        ]
 
         if len({len(a) for a in arrays}) != 1:
             raise ValueError("All interpolation arrays must have the same length")
@@ -57,11 +74,21 @@ class WeatherInterpolator:
 
         required = required_weather_variables(self.assumptions)
         if CLOUD_COVER in required and self.cloud_values is None:
-            raise WeatherMissingVariableError("cloud_cover is required but was not provided",
-                                              context={"variable": CLOUD_COVER})
+            raise WeatherMissingVariableError(
+                "cloud_cover is required but was not provided",
+                context={"variable": CLOUD_COVER},
+            )
         if SOIL_TEMPERATURE in required and self.soil_values is None:
-            raise WeatherMissingVariableError("soil temperature is required but was not provided",
-                                              context={"variable": SOIL_TEMPERATURE})
+            raise WeatherMissingVariableError(
+                "soil temperature is required but was not provided",
+                context={"variable": SOIL_TEMPERATURE},
+            )
+        if self.assumptions.sky_temperature_method == "reanalysis_longwave" and self.longwave_values is None:
+            raise WeatherMissingVariableError(
+                "longwave_down_w_m2 is required by sky_temperature_method='reanalysis_longwave' "
+                "(available on weather_source='nasa_power')",
+                context={"variable": LONGWAVE_DOWN},
+            )
 
     @property
     def t_min(self) -> float:
@@ -92,8 +119,13 @@ class WeatherInterpolator:
     @staticmethod
     def _optional_array(weather: WeatherTimeSeries, variable: str, required: bool) -> np.ndarray | None:
         name = _POINT_FIELD[variable]
-        values = [getattr(p, name) for p in weather.points]
+        values = [getattr(p, name, None) for p in weather.points]
         if all(v is None for v in values):
+            if required:
+                raise WeatherMissingVariableError(
+                    f"{variable} is required by the selected environment assumptions but is missing",
+                    context={"variable": variable},
+                )
             return None
         if any(v is None for v in values):
             if required:
@@ -114,6 +146,7 @@ class WeatherInterpolator:
     ) -> "WeatherInterpolator":
         assumptions = assumptions or EnvironmentAssumptions()
         required = required_weather_variables(assumptions)
+        needs_longwave = assumptions.sky_temperature_method == "reanalysis_longwave"
         start_time = weather.requested_start_time
 
         interpolator = cls(
@@ -130,6 +163,7 @@ class WeatherInterpolator:
             cloud_values=cls._optional_array(weather, CLOUD_COVER, CLOUD_COVER in required),
             soil_values=cls._optional_array(weather, SOIL_TEMPERATURE, SOIL_TEMPERATURE in required),
             elevation_m=float(weather.city.elevation_m),
+            longwave_values=cls._optional_array(weather, LONGWAVE_DOWN, needs_longwave),
         )
 
         if check_requested_window:
@@ -183,6 +217,10 @@ class WeatherInterpolator:
             ),
             cloud_cover_percent=self._interpolate_optional(self.cloud_values, elapsed_seconds),
             soil_temperature_c=self._interpolate_optional(self.soil_values, elapsed_seconds),
+            longwave_down_w_m2=(
+                None if self.longwave_values is None
+                else self._interpolate_radiation(self.longwave_values, elapsed_seconds)
+            ),
             assumptions=self.assumptions,
             elevation_m=self.elevation_m,
         )

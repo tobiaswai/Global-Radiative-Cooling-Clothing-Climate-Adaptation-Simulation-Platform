@@ -188,24 +188,6 @@ export default function SurrogatePage() {
             >
               + New dataset
             </Link>
-            <Link
-              href="/surrogate/atlases"
-              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
-            >
-              Climate atlases
-            </Link>
-            <Link
-              href="/surrogate/screenings"
-              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
-            >
-              Screenings
-            </Link>
-            <Link
-              href="/surrogate/sweep"
-              className="rounded-lg border border-cyan-700 px-5 py-2.5 text-cyan-300"
-            >
-              Quick sweep
-            </Link>
           </div>
         </header>
 

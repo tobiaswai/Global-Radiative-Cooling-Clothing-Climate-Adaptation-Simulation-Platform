@@ -3354,7 +3354,8 @@
                 "humidity_offset",
                 "fixed_offset",
                 "swinbank",
-                "brutsaert_cloud"
+                "brutsaert_cloud",
+                "reanalysis_longwave"
               ],
               "reference": "ADR 0008, ADR 0009",
               "source_type": "assumed",
@@ -15214,7 +15215,7 @@
           "type": "object"
         },
         "WeatherRefreshConfigResponse": {
-          "description": "Scheduled & on-demand weather update configuration (Stage 24, ADR 0024).",
+          "description": "Scheduled & on-demand weather update configuration (Stage 24 & 26, ADR 0024/0026).",
           "properties": {
             "configured_city_ids": {
               "items": {
@@ -15248,6 +15249,11 @@
               "title": "Latest Complete Month By Source",
               "type": "object"
             },
+            "override_active": {
+              "default": false,
+              "title": "Override Active",
+              "type": "boolean"
+            },
             "recent_window_days": {
               "default": 7,
               "title": "Recent Window Days",
@@ -15267,6 +15273,49 @@
             "latest_complete_month_by_source"
           ],
           "title": "WeatherRefreshConfigResponse",
+          "type": "object"
+        },
+        "WeatherRefreshConfigUpdate": {
+          "description": "Runtime scheduled weather refresh configuration persisted from the Web UI (Stage 26, ADR 0026).",
+          "properties": {
+            "configured_city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 30,
+              "title": "Configured City Ids",
+              "type": "array"
+            },
+            "configured_sources": {
+              "items": {
+                "enum": [
+                  "open_meteo_era5",
+                  "nasa_power",
+                  "open_meteo_forecast"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
+              "title": "Configured Sources",
+              "type": "array"
+            },
+            "interval_seconds": {
+              "default": 86400,
+              "maximum": 604800.0,
+              "minimum": 900.0,
+              "title": "Interval Seconds",
+              "type": "integer"
+            },
+            "scheduled_enabled": {
+              "title": "Scheduled Enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "scheduled_enabled"
+          ],
+          "title": "WeatherRefreshConfigUpdate",
           "type": "object"
         },
         "WeatherRefreshCreate": {
@@ -18342,7 +18391,7 @@
               "required": false,
               "schema": {
                 "default": "csv",
-                "pattern": "^(csv|json)$",
+                "pattern": "^(csv|weather_csv|json)$",
                 "title": "Format",
                 "type": "string"
               }
@@ -19989,6 +20038,18 @@
                 "title": "Source",
                 "type": "string"
               }
+            },
+            {
+              "description": "Include cloud_cover and soil_temperature_0_to_7cm when True",
+              "in": "query",
+              "name": "include_physical_extras",
+              "required": false,
+              "schema": {
+                "default": false,
+                "description": "Include cloud_cover and soil_temperature_0_to_7cm when True",
+                "title": "Include Physical Extras",
+                "type": "boolean"
+              }
             }
           ],
           "responses": {
@@ -20014,6 +20075,95 @@
             }
           },
           "summary": "Weather History",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/history/export": {
+        "get": {
+          "description": "Export cleaned hourly meteorological time series as UTF-8 BOM CSV or JSON (Stage 26, ADR 0026).",
+          "operationId": "export_weather_history_api_v1_weather_history_export_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "city_id",
+              "required": true,
+              "schema": {
+                "title": "City Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "start_time_local",
+              "required": true,
+              "schema": {
+                "format": "date-time",
+                "title": "Start Time Local",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "duration_minutes",
+              "required": false,
+              "schema": {
+                "default": 1440,
+                "maximum": 1440,
+                "minimum": 1,
+                "title": "Duration Minutes",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "source",
+              "required": false,
+              "schema": {
+                "default": "open_meteo_era5",
+                "enum": [
+                  "open_meteo_era5",
+                  "nasa_power",
+                  "open_meteo_forecast"
+                ],
+                "title": "Source",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "schema": {
+                "default": "csv",
+                "pattern": "^(csv|json)$",
+                "title": "Format",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Weather History",
           "tags": [
             "weather"
           ]
@@ -20159,6 +20309,46 @@
             }
           },
           "summary": "Get Weather Refresh Config",
+          "tags": [
+            "weather"
+          ]
+        },
+        "put": {
+          "description": "Persist runtime scheduled weather refresh settings from the Web UI (Stage 26, ADR 0026).",
+          "operationId": "update_weather_refresh_config_api_v1_weather_refresh_config_put",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherRefreshConfigUpdate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherRefreshConfigResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Update Weather Refresh Config",
           "tags": [
             "weather"
           ]

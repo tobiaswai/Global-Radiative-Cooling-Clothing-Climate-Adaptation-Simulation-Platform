@@ -2,7 +2,7 @@
 
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
-import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { EnvironmentAssumptions, SkyTemperatureMethod } from "@/types/simulation";
 import type { WeatherSourceId } from "@/types/weather";
 import {
   ENVIRONMENT_PRESETS,
@@ -24,7 +24,7 @@ type Props = {
   onChange: (value: EnvironmentAssumptions) => void;
 };
 
-/** Rules that turn reanalysis variables into model boundary conditions (Stage 2, 5, 11, 22). */
+/** Rules that turn reanalysis variables into model boundary conditions (Stage 2, 5, 11, 22, 25, 26). */
 export function EnvironmentAssumptionsFields({ value, disabled = false, onChange }: Props) {
   function update<K extends keyof EnvironmentAssumptions>(key: K, next: EnvironmentAssumptions[K]) {
     onChange({ ...value, [key]: next });
@@ -34,6 +34,15 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
   const sky = value.sky_temperature_method;
   const weatherSource = effectiveWeatherSource(value);
   const elevationPressure = Boolean(value.account_for_elevation_pressure);
+
+  function handleSkyMethodChange(nextSky: SkyTemperatureMethod) {
+    const updated: EnvironmentAssumptions = { ...value, sky_temperature_method: nextSky };
+    if (nextSky === "reanalysis_longwave" && weatherSource !== "nasa_power") {
+      onChange(withWeatherSource(updated, "nasa_power"));
+      return;
+    }
+    onChange(updated);
+  }
 
   return (
     <details className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
@@ -49,8 +58,15 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
       {weatherSource === "nasa_power" && (
         <p className="mt-2 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-300">
           NASA POWER has no 0-7 cm soil layer; the ground balance uses the POWER earth skin
-          temperature (TS) as a proxy. Surrogate models trained on ERA5 do not apply to NASA POWER
-          requests (422 SURROGATE_CONTEXT_MISMATCH).
+          temperature (TS) as a proxy, while CERES provides direct all-sky downwelling longwave
+          (ALLSKY_SFC_LW_DWN). Surrogate models trained on ERA5 do not apply to NASA POWER requests.
+        </p>
+      )}
+
+      {sky === "reanalysis_longwave" && weatherSource !== "nasa_power" && (
+        <p className="mt-2 rounded-lg border border-red-800 bg-red-950/50 p-3 text-sm text-red-200">
+          Reanalysis downwelling longwave (T_sky = (L_down / sigma)^0.25) requires a weather source
+          that supplies all-sky downwelling longwave irradiance (select NASA POWER).
         </p>
       )}
 
@@ -125,7 +141,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           </>
         )}
 
-        <SelectField
+        <SelectField<SkyTemperatureMethod>
           label="Sky temperature"
           value={sky}
           disabled={disabled}
@@ -134,8 +150,9 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
             { value: "fixed_offset", label: "Fixed offset" },
             { value: "swinbank", label: "Swinbank clear sky" },
             { value: "brutsaert_cloud", label: "Brutsaert + reanalysis cloud cover" },
+            { value: "reanalysis_longwave", label: "Reanalysis downwelling longwave (CERES)" },
           ]}
-          onChange={(v) => update("sky_temperature_method", v)}
+          onChange={handleSkyMethodChange}
         />
 
         {sky === "humidity_offset" && (

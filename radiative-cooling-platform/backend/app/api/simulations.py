@@ -43,7 +43,11 @@ from app.services.material_resolution import (
     resolve_request_materials,
 )
 from app.services.model_parameters import build_model_metadata
-from app.services.result_export import export_result_csv, export_result_json
+from app.services.result_export import (
+    export_result_csv,
+    export_result_json,
+    export_weather_result_csv,
+)
 from app.services.result_storage import load_simulation_result
 from app.services.two_node import MODEL_VERSION, simulate_material
 from app.services.weather import get_historical_weather
@@ -527,7 +531,7 @@ def export_simulation_result(
     job_id: str,
     format: str = Query(
         default="csv",
-        pattern="^(csv|json)$",
+        pattern="^(csv|weather_csv|json)$",
     ),
     session: Session = Depends(get_db),
 ) -> Response:
@@ -568,6 +572,10 @@ def export_simulation_result(
         content = export_result_json(result)
         media_type = "application/json"
         filename = f"simulation-{job_id}.json"
+    elif format == "weather_csv":
+        content = export_weather_result_csv(result)
+        media_type = "text/csv"
+        filename = f"simulation-{job_id}-weather.csv"
     else:
         content = export_result_csv(result)
         media_type = "text/csv"

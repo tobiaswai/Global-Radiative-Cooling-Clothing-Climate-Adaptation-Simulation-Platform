@@ -49,6 +49,23 @@ CSV_HEADERS = [
     "rc_cumulative_core_excess_degree_hours",
 ]
 
+WEATHER_RESULT_CSV_HEADERS = [
+    "timestamp",
+    "elapsed_minutes",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+]
+
 
 def _optional(point: Any, name: str) -> Any:
     value = getattr(point, name, None)
@@ -104,6 +121,37 @@ def export_result_csv(result: WeatherSimulationResponse) -> str:
                 _optional(rc, "cumulative_core_excess_degree_hours"),
             ]
         )
+
+    return output.getvalue()
+
+
+def export_weather_result_csv(result: WeatherSimulationResponse) -> str:
+    """Export raw hourly meteorological chart series for <WeatherChart> (Stage 26, ADR 0026)."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(WEATHER_RESULT_CSV_HEADERS)
+
+    weather = result.weather
+    start_ts = weather.requested_start_time.timestamp()
+    source_id = weather.source.source_id or "open_meteo_era5"
+    for pt in weather.points:
+        elapsed_min = round((pt.timestamp.timestamp() - start_ts) / 60.0, 2)
+        writer.writerow([
+            pt.timestamp.isoformat(),
+            elapsed_min,
+            weather.city.id,
+            source_id,
+            pt.air_temperature_c,
+            pt.relative_humidity_percent,
+            pt.wind_speed_m_s,
+            pt.ghi_w_m2,
+            pt.direct_radiation_w_m2,
+            pt.diffuse_radiation_w_m2,
+            pt.dni_w_m2,
+            "" if pt.cloud_cover_percent is None else pt.cloud_cover_percent,
+            "" if pt.soil_temperature_c is None else pt.soil_temperature_c,
+            "" if pt.longwave_down_w_m2 is None else pt.longwave_down_w_m2,
+        ])
 
     return output.getvalue()
 

@@ -91,6 +91,7 @@ backend/docs/acceptance/stage-24/AB3-closed-loop-and-exports.md
 backend/docs/acceptance/stage-24/AB4-weather-refresh-forecast.md
 backend/docs/acceptance/stage-24/README.md
 backend/docs/acceptance/stage-25/README.md
+backend/docs/acceptance/stage-26/README.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
 backend/docs/acceptance/stage-4-material-library/pytest-all.txt
@@ -5104,6 +5105,25 @@ Physics is unchanged (`MODEL_VERSION 0.11.0`, parameter set `6.0.0`). Every row 
 | `AC1` | `gradient_boosting` vs `mlp_ensemble` + CSV Export | `PASS` | GBDT MAE `0.0306 C`, MLP Ensemble MAE `0.0314 C` (R2 `0.9885`, coverage `0.961`), `10` CSV rows |
 | `AC2` | Lhasa 3650 m ISA Hypobaric Thermoregulation | `PASS` | `P = 64504.14 Pa`, `E_max` `350.4 -> 500.7 W/m^2`, energy residual `0.00111%` |
 | `AC3` | Dataset Builder Cost API & Closed-Loop Preview | `PASS` | `24` chunks (`18576` sims), Lhasa mean skin cooling `+1.796 C` in `33.43 ms` |
+
+```
+
+### File: `backend/docs/acceptance/stage-26/README.md`
+```markdown
+# Stage 26 Acceptance Report (ADR 0026)
+
+- **Overall Verdict**: `PASS`
+- **Physics Engine**: `MODEL_VERSION = 0.11.0`
+
+## Summary Table
+
+| Check | Scope | Verdict | Key Quantitative Metric |
+|---|---|---|---|
+| `AD0` | Stored Surrogate & Atlas SHA-256 Invariance | `PASS` | `59` rows audited, `0` mismatches |
+| `AD1` | Multi-Band Preset Optical Fidelity (NanoPE & Selective MIR) | `PASS` | NanoPE `tau_IR = 0.80` cooling gain `+1.017 C` vs truncated opaque; Selective delta `0.063 C` |
+| `AD2` | Enforced 42-Point Surrogate Sweep Physics Fallback | `PASS` | `42/42` points physics-evaluated (`limit = 64`) in `829.57 ms` |
+| `AD3` | Reanalysis Downwelling Longwave Sky Model (`reanalysis_longwave`) | `PASS` | `T_sky` Brutsaert `34.58 C` vs CERES `20.22 C`, residual `0.01149%` |
+| `AD4` | Hourly Weather CSV Export, Simulation `weather_csv` & Schedule Config | `PASS` | `5` hourly CSV rows, `5` job weather rows, Beat interval `43200 s` |
 
 ```
 
