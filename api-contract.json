@@ -1799,6 +1799,49 @@
           "title": "BatchComparisonResponse",
           "type": "object"
         },
+        "BatchSimulationCreate": {
+          "description": "Coordinated multi-city, multi-season, or multi-material transient run submission (Stage 24).",
+          "properties": {
+            "requests": {
+              "items": {
+                "$ref": "#/components/schemas/WeatherSimulationRequest"
+              },
+              "maxItems": 6,
+              "minItems": 2,
+              "title": "Requests",
+              "type": "array"
+            }
+          },
+          "required": [
+            "requests"
+          ],
+          "title": "BatchSimulationCreate",
+          "type": "object"
+        },
+        "BatchSimulationSubmitted": {
+          "properties": {
+            "compare_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Compare Ids",
+              "type": "array"
+            },
+            "jobs": {
+              "items": {
+                "$ref": "#/components/schemas/SimulationJobResponse"
+              },
+              "title": "Jobs",
+              "type": "array"
+            }
+          },
+          "required": [
+            "jobs",
+            "compare_ids"
+          ],
+          "title": "BatchSimulationSubmitted",
+          "type": "object"
+        },
         "BenchmarkMetric": {
           "properties": {
             "final_difference_c": {
@@ -3345,7 +3388,8 @@
               "description": "Public weather data source of the hourly boundary conditions",
               "enum": [
                 "open_meteo_era5",
-                "nasa_power"
+                "nasa_power",
+                "open_meteo_forecast"
               ],
               "reference": "ADR 0022",
               "source_type": "assumed",
@@ -5603,6 +5647,17 @@
         },
         "MaterialListItem": {
           "properties": {
+            "clothing_insulation_clo": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Clothing Insulation Clo"
+            },
             "created_at": {
               "format": "date-time",
               "title": "Created At",
@@ -5611,6 +5666,39 @@
             "id": {
               "title": "Id",
               "type": "string"
+            },
+            "infrared_emissivity": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Infrared Emissivity"
+            },
+            "infrared_emissivity_window": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Infrared Emissivity Window"
+            },
+            "infrared_transmittance": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Infrared Transmittance"
             },
             "institution": {
               "anyOf": [
@@ -5626,6 +5714,17 @@
             "is_archived": {
               "title": "Is Archived",
               "type": "boolean"
+            },
+            "latest_mode": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Latest Mode"
             },
             "latest_version_number": {
               "anyOf": [
@@ -5645,6 +5744,17 @@
             "slug": {
               "title": "Slug",
               "type": "string"
+            },
+            "solar_reflectance": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Solar Reflectance"
             }
           },
           "required": [
@@ -5770,6 +5880,96 @@
             "source"
           ],
           "title": "MaterialPrediction",
+          "type": "object"
+        },
+        "MaterialPresetItem": {
+          "description": "Curated literature textile preset (Stage 24, ADR 0024).",
+          "properties": {
+            "category": {
+              "enum": [
+                "baseline",
+                "radiative_cooling"
+              ],
+              "title": "Category",
+              "type": "string"
+            },
+            "citation": {
+              "title": "Citation",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "initial_version": {
+              "$ref": "#/components/schemas/MaterialVersionCreate"
+            },
+            "institution": {
+              "title": "Institution",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "slug": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "name",
+            "category",
+            "institution",
+            "citation",
+            "description",
+            "initial_version"
+          ],
+          "title": "MaterialPresetItem",
+          "type": "object"
+        },
+        "MaterialPresetSeedResponse": {
+          "description": "Outcome of POST /api/v1/materials/seed-presets.",
+          "properties": {
+            "created_count": {
+              "title": "Created Count",
+              "type": "integer"
+            },
+            "created_slugs": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Created Slugs",
+              "type": "array"
+            },
+            "existing_count": {
+              "title": "Existing Count",
+              "type": "integer"
+            },
+            "existing_slugs": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Existing Slugs",
+              "type": "array"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/MaterialListItem"
+              },
+              "title": "Items",
+              "type": "array"
+            }
+          },
+          "required": [
+            "created_count",
+            "existing_count",
+            "created_slugs",
+            "existing_slugs",
+            "items"
+          ],
+          "title": "MaterialPresetSeedResponse",
           "type": "object"
         },
         "MaterialResponse": {
@@ -10999,6 +11199,20 @@
               "title": "Rc Core Temperature C",
               "type": "array"
             },
+            "rc_cumulative_skin_excess_degree_hours": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Cumulative Skin Excess Degree Hours",
+              "type": "array"
+            },
             "rc_evaporation_w_m2": {
               "items": {
                 "anyOf": [
@@ -11027,6 +11241,20 @@
               "title": "Rc Longwave Radiation W M2",
               "type": "array"
             },
+            "rc_set_temperature_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Set Temperature C",
+              "type": "array"
+            },
             "rc_skin_temperature_c": {
               "items": {
                 "anyOf": [
@@ -11039,6 +11267,20 @@
                 ]
               },
               "title": "Rc Skin Temperature C",
+              "type": "array"
+            },
+            "rc_thermal_sensation": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Thermal Sensation",
               "type": "array"
             },
             "skin_cooling_c": {
@@ -13595,6 +13837,28 @@
               "title": "Core To Skin W M2",
               "type": "number"
             },
+            "cumulative_core_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cumulative Core Excess Degree Hours"
+            },
+            "cumulative_skin_excess_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cumulative Skin Excess Degree Hours"
+            },
             "evaporation_w_m2": {
               "title": "Evaporation W M2",
               "type": "number"
@@ -13628,6 +13892,17 @@
             "minute": {
               "title": "Minute",
               "type": "number"
+            },
+            "set_temperature_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Temperature C"
             },
             "skin_blood_flow_kg_h_m2": {
               "anyOf": [
@@ -13709,6 +13984,28 @@
                 }
               ],
               "title": "Surround Temperature C"
+            },
+            "thermal_discomfort": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Thermal Discomfort"
+            },
+            "thermal_sensation": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Thermal Sensation"
             }
           },
           "required": [
@@ -14336,7 +14633,8 @@
               "items": {
                 "enum": [
                   "open_meteo_era5",
-                  "nasa_power"
+                  "nasa_power",
+                  "open_meteo_forecast"
                 ],
                 "type": "string"
               },
@@ -14625,7 +14923,8 @@
               "default": "open_meteo_era5",
               "enum": [
                 "open_meteo_era5",
-                "nasa_power"
+                "nasa_power",
+                "open_meteo_forecast"
               ],
               "title": "Source",
               "type": "string"
@@ -14850,6 +15149,153 @@
             "point_count"
           ],
           "title": "WeatherQualityReport",
+          "type": "object"
+        },
+        "WeatherRefreshConfigResponse": {
+          "description": "Scheduled & on-demand weather update configuration (Stage 24, ADR 0024).",
+          "properties": {
+            "configured_city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Configured City Ids",
+              "type": "array"
+            },
+            "configured_sources": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Configured Sources",
+              "type": "array"
+            },
+            "default_on_demand_city_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Default On Demand City Ids",
+              "type": "array"
+            },
+            "interval_seconds": {
+              "title": "Interval Seconds",
+              "type": "integer"
+            },
+            "latest_complete_month_by_source": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Latest Complete Month By Source",
+              "type": "object"
+            },
+            "recent_window_days": {
+              "default": 7,
+              "title": "Recent Window Days",
+              "type": "integer"
+            },
+            "scheduled_enabled": {
+              "title": "Scheduled Enabled",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "scheduled_enabled",
+            "interval_seconds",
+            "configured_city_ids",
+            "configured_sources",
+            "default_on_demand_city_ids",
+            "latest_complete_month_by_source"
+          ],
+          "title": "WeatherRefreshConfigResponse",
+          "type": "object"
+        },
+        "WeatherRefreshCreate": {
+          "description": "On-demand weather update request (Stage 24, ADR 0024).",
+          "properties": {
+            "city_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 12,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Ids"
+            },
+            "environment_preset": {
+              "default": "open_ground_physical",
+              "enum": [
+                "open_ground_physical",
+                "legacy_stage1"
+              ],
+              "title": "Environment Preset",
+              "type": "string"
+            },
+            "mode": {
+              "default": "latest_complete_month",
+              "enum": [
+                "latest_complete_month",
+                "recent_7d"
+              ],
+              "title": "Mode",
+              "type": "string"
+            },
+            "sources": {
+              "items": {
+                "enum": [
+                  "open_meteo_era5",
+                  "nasa_power",
+                  "open_meteo_forecast"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "minItems": 1,
+              "title": "Sources",
+              "type": "array"
+            }
+          },
+          "title": "WeatherRefreshCreate",
+          "type": "object"
+        },
+        "WeatherRefreshResponse": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/WeatherPrefetchItem"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "mode": {
+              "enum": [
+                "latest_complete_month",
+                "recent_7d"
+              ],
+              "title": "Mode",
+              "type": "string"
+            },
+            "refreshed_at": {
+              "format": "date-time",
+              "title": "Refreshed At",
+              "type": "string"
+            },
+            "summary": {
+              "additionalProperties": true,
+              "title": "Summary",
+              "type": "object"
+            }
+          },
+          "required": [
+            "mode",
+            "refreshed_at",
+            "items",
+            "summary"
+          ],
+          "title": "WeatherRefreshResponse",
           "type": "object"
         },
         "WeatherSimulationRequest": {
@@ -16169,6 +16615,54 @@
             }
           },
           "summary": "Create Material",
+          "tags": [
+            "materials"
+          ]
+        }
+      },
+      "/api/v1/materials/presets": {
+        "get": {
+          "description": "Curated literature radiative-cooling and baseline textile presets (Stage 24, ADR 0024).",
+          "operationId": "get_material_presets_api_v1_materials_presets_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "items": {
+                      "$ref": "#/components/schemas/MaterialPresetItem"
+                    },
+                    "title": "Response Get Material Presets Api V1 Materials Presets Get",
+                    "type": "array"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Get Material Presets",
+          "tags": [
+            "materials"
+          ]
+        }
+      },
+      "/api/v1/materials/seed-presets": {
+        "post": {
+          "description": "Idempotently seed missing literature textile presets into the database (Stage 24).",
+          "operationId": "seed_presets_api_v1_materials_seed_presets_post",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/MaterialPresetSeedResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Seed Presets",
           "tags": [
             "materials"
           ]
@@ -17596,6 +18090,48 @@
             }
           },
           "summary": "Create Simulation Job",
+          "tags": [
+            "simulations"
+          ]
+        }
+      },
+      "/api/v1/simulations/jobs/batch": {
+        "post": {
+          "description": "Create and enqueue 2..6 transient weather-driven simulation jobs for direct comparison (Stage 24).",
+          "operationId": "create_simulation_job_batch_api_v1_simulations_jobs_batch_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchSimulationCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/BatchSimulationSubmitted"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Simulation Job Batch",
           "tags": [
             "simulations"
           ]
@@ -19081,6 +19617,57 @@
           ]
         }
       },
+      "/api/v1/surrogate/screenings/{screening_id}/export": {
+        "get": {
+          "operationId": "export_screening_api_v1_surrogate_screenings__screening_id__export_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "screening_id",
+              "required": true,
+              "schema": {
+                "title": "Screening Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "schema": {
+                "default": "csv",
+                "pattern": "^(csv|json)$",
+                "title": "Format",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Screening",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
       "/api/v1/weather/catalog": {
         "get": {
           "operationId": "weather_catalog_api_v1_weather_catalog_get",
@@ -19110,7 +19697,8 @@
                   {
                     "enum": [
                       "open_meteo_era5",
-                      "nasa_power"
+                      "nasa_power",
+                      "open_meteo_forecast"
                     ],
                     "type": "string"
                   },
@@ -19282,7 +19870,8 @@
                 "default": "open_meteo_era5",
                 "enum": [
                   "open_meteo_era5",
-                  "nasa_power"
+                  "nasa_power",
+                  "open_meteo_forecast"
                 ],
                 "title": "Source",
                 "type": "string"
@@ -19395,6 +19984,68 @@
             }
           },
           "summary": "Prefetch Status",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/refresh": {
+        "post": {
+          "operationId": "refresh_weather_now_api_v1_weather_refresh_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeatherRefreshCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherRefreshResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Refresh Weather Now",
+          "tags": [
+            "weather"
+          ]
+        }
+      },
+      "/api/v1/weather/refresh-config": {
+        "get": {
+          "operationId": "get_weather_refresh_config_api_v1_weather_refresh_config_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WeatherRefreshConfigResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            }
+          },
+          "summary": "Get Weather Refresh Config",
           "tags": [
             "weather"
           ]

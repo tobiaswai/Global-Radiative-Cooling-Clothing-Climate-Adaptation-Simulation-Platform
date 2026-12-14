@@ -272,6 +272,13 @@ class MaterialListItem(BaseModel):
     is_archived: bool
     latest_version_number: int | None
     created_at: datetime
+    # Stage 24 (ADR 0024): optical summary of the latest version for tabular browsing.
+    latest_mode: str | None = None
+    clothing_insulation_clo: float | None = None
+    solar_reflectance: float | None = None
+    infrared_emissivity: float | None = None
+    infrared_emissivity_window: float | None = None
+    infrared_transmittance: float | None = None
 
 
 class MaterialListResponse(BaseModel):
@@ -375,3 +382,28 @@ class SpectralOpticalDerivation(BaseModel):
     derived_provenance: dict[str, ParameterSource] = Field(default_factory=dict)
     usable: bool = False
     warnings: list[str] = Field(default_factory=list)
+
+
+MaterialPresetCategory = Literal["baseline", "radiative_cooling"]
+
+
+class MaterialPresetItem(BaseModel):
+    """Curated literature textile preset (Stage 24, ADR 0024)."""
+
+    slug: str
+    name: str
+    category: MaterialPresetCategory
+    institution: str
+    citation: str
+    description: str
+    initial_version: MaterialVersionCreate
+
+
+class MaterialPresetSeedResponse(BaseModel):
+    """Outcome of POST /api/v1/materials/seed-presets."""
+
+    created_count: int
+    existing_count: int
+    created_slugs: list[str]
+    existing_slugs: list[str]
+    items: list[MaterialListItem]

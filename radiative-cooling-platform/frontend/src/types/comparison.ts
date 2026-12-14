@@ -59,7 +59,10 @@ export type SimulationSeriesChannel =
   | "rc_clothing_surface_temperature_c"
   | "rc_longwave_radiation_w_m2"
   | "rc_evaporation_w_m2"
-  | "rc_absorbed_solar_w_m2";
+  | "rc_absorbed_solar_w_m2"
+  | "rc_set_temperature_c"
+  | "rc_thermal_sensation"
+  | "rc_cumulative_skin_excess_degree_hours";
 
 export type SimulationSeriesPointComparison = {
   minute: number;

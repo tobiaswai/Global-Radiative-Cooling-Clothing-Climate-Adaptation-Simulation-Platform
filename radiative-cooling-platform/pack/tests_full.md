@@ -77,6 +77,8 @@ backend/tests/test_stage22_nasa_power.py
 backend/tests/test_stage22_weather_source.py
 backend/tests/test_stage23_simulation_comparison.py
 backend/tests/test_stage23_solar_spectrum.py
+backend/tests/test_stage24_batch_exports_and_weather.py
+backend/tests/test_stage24_thermal_comfort_and_presets.py
 backend/tests/test_stage_20_surrogate.py
 backend/tests/test_stage_4_2_export.py
 backend/tests/test_stage_4_2_exposure.py
@@ -2755,6 +2757,28 @@ def test_simulation_comparison_and_solar_spectrum_constants_are_mirrored():
         match = re.search(rf"export const {name} = ([0-9.]+)", text)
         assert match, f"{name} missing in simulation-comparison.ts"
         assert float(match.group(1)) == pytest.approx(expected), name
+
+
+@pytest.mark.unit
+def test_stage24_optional_timeseries_keys_and_channels_are_mirrored():
+    """Stage 24 (ADR 0024): comfort & exceedance fields mirrored in time-series.ts and simulation-comparison.ts."""
+    ts_text = _read("time-series.ts")
+    for key in (
+        "set_temperature_c",
+        "thermal_sensation",
+        "thermal_discomfort",
+        "cumulative_skin_excess_degree_hours",
+        "cumulative_core_excess_degree_hours",
+    ):
+        assert f'"{key}"' in ts_text, f"{key} missing in time-series.ts"
+
+    comp_text = _read("simulation-comparison.ts")
+    for channel in (
+        "rc_set_temperature_c",
+        "rc_thermal_sensation",
+        "rc_cumulative_skin_excess_degree_hours",
+    ):
+        assert f'"{channel}"' in comp_text, f"{channel} missing in simulation-comparison.ts"
 ```
 
 ### File: `backend/tests/test_gagge_benchmark.py`
@@ -4995,7 +5019,7 @@ def make_point(
 @pytest.mark.unit
 def test_missing_stage_3_diagnostics_export_as_blank_cells():
     rows = list(csv.reader(io.StringIO(export_result_csv(make_export_result()))))
-    assert rows[1][13:] == [""] * 12
+    assert rows[1][13:] == [""] * 22
 
 @pytest.mark.unit
 def test_stage_3_diagnostics_are_exported_when_present():
@@ -5059,7 +5083,9 @@ def test_result_csv_contains_expected_headers():
 
     assert rows[0] == EXPECTED_HEADERS
     assert "control_clothing_surface_temperature_c" in rows[0]
-    assert len(rows[0]) == 1 + 2 * 12
+    assert "rc_set_temperature_c" in rows[0]
+    assert "rc_cumulative_skin_excess_degree_hours" in rows[0]
+    assert len(rows[0]) == 1 + 2 * 17
 
 
 
@@ -7619,7 +7645,11 @@ def test_catalog_sources_and_prefetch_api(client, monkeypatch, tmp_path):
     assert len(catalog["entries"]) == 1 and catalog["total_bytes"] == 2
 
     sources = client.get("/api/v1/weather/sources").json()
-    assert [(s["id"], s["default"]) for s in sources] == [("open_meteo_era5", True), ("nasa_power", False)]
+    assert [(s["id"], s["default"]) for s in sources] == [
+        ("open_meteo_era5", True),
+        ("nasa_power", False),
+        ("open_meteo_forecast", False),
+    ]
 
     body = {"city_ids": ["atlantis"], "start_month": "2023-07", "end_month": "2023-07"}
     assert client.post("/api/v1/weather/prefetch", json=body).status_code == 422
@@ -7976,7 +8006,7 @@ def power_payload(start_utc: datetime, hours: int, *, fill_at: int | None = None
 @pytest.mark.unit
 def test_registry_lists_both_sources():
     ids = [d.id for d in list_descriptors()]
-    assert ids == ["open_meteo_era5", "nasa_power"]
+    assert ids == ["open_meteo_era5", "nasa_power", "open_meteo_forecast"]
     assert get_provider(None).descriptor.id == "open_meteo_era5"
     with pytest.raises(ValueError, match="Unknown weather source"):
         get_provider("era6")
@@ -8775,6 +8805,403 @@ def test_solar_summary_and_combined_derivation_endpoints(client):
     assert "infrared_emissivity" in deriv["derived_fields"]
     assert "infrared_emissivity_window" in deriv["derived_fields"]
     assert deriv["derived_fields"]["infrared_emissivity_window"] == pytest.approx(0.96, abs=0.02)
+
+```
+
+### File: `backend/tests/test_stage24_batch_exports_and_weather.py`
+```python
+"""Stage 24 (ADR 0024): batch simulation matrix, screening export, near-real-time forecast, and refresh API."""
+
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.cities import get_city
+from app.models.surrogate import SurrogateScreening
+from app.services import weather_prefetch as prefetch_module
+from app.services.weather_sources import get_provider
+from app.services.weather_sources.open_meteo_forecast import (
+    FORECAST_SOIL_SUBSTITUTION,
+    OpenMeteoForecastProvider,
+)
+from app.worker import tasks as simulation_tasks
+
+
+@pytest.mark.unit
+def test_open_meteo_forecast_provider_window_params_and_soil_mapping():
+    provider = get_provider("open_meteo_forecast")
+    assert isinstance(provider, OpenMeteoForecastProvider)
+    assert provider.descriptor.latency_days == 0
+
+    dubai = get_city("dubai")
+    now = datetime.now(timezone.utc)
+    recent_start = now - timedelta(days=3)
+    recent_end = now - timedelta(days=2)
+    provider.validate_window(recent_start, recent_end)
+
+    with pytest.raises(ValueError, match="90-day"):
+        provider.validate_window(now - timedelta(days=120), now - timedelta(days=119))
+
+    params = provider.build_params(
+        dubai,
+        recent_start,
+        recent_end,
+        ("cloud_cover", "soil_temperature_0_to_7cm"),
+    )
+    assert params["provider"] == "open_meteo_forecast"
+    assert "soil_temperature_0cm" in str(params["hourly"])
+    assert "soil_temperature_0_to_7cm" not in str(params["hourly"])
+
+    raw_payload = {
+        "latitude": 25.2,
+        "longitude": 55.3,
+        "elevation": 16.0,
+        "timezone": "Asia/Dubai",
+        "utc_offset_seconds": 14400,
+        "hourly": {
+            "time": ["2026-12-10T12:00", "2026-12-10T13:00"],
+            "temperature_2m": [31.5, 32.0],
+            "relative_humidity_2m": [42.0, 40.0],
+            "wind_speed_10m": [2.4, 2.6],
+            "shortwave_radiation": [780.0, 810.0],
+            "direct_radiation": [620.0, 650.0],
+            "diffuse_radiation": [160.0, 160.0],
+            "direct_normal_irradiance": [840.0, 860.0],
+            "cloud_cover": [12.0, 15.0],
+            "soil_temperature_0cm": [38.5, 39.2],
+        },
+    }
+    points = provider.parse(raw_payload, dubai)
+    assert len(points) == 2
+    assert points[0].soil_temperature_c == pytest.approx(38.5)
+    assert points[1].cloud_cover_percent == pytest.approx(15.0)
+
+    from app.schemas.weather import WeatherQualityReport
+
+    meta = provider.source_metadata(
+        raw_payload,
+        dubai,
+        from_cache=False,
+        payload_sha256="sha-forecast",
+        quality=WeatherQualityReport(expected_step_seconds=3600, point_count=2),
+        extra_variables=("soil_temperature_0_to_7cm",),
+    )
+    assert meta.source_id == "open_meteo_forecast"
+    assert meta.substitutions == [FORECAST_SOIL_SUBSTITUTION]
+
+
+@pytest.mark.integration
+def test_batch_simulation_submission_creates_jobs_and_validates_bounds(client, monkeypatch):
+    dispatched: list[str] = []
+    monkeypatch.setattr(
+        simulation_tasks.run_weather_simulation_task,
+        "delay",
+        lambda job_id: dispatched.append(job_id) or SimpleNamespace(id=f"celery-{job_id}"),
+    )
+
+    def _req(city_id: str) -> dict:
+        return {
+            "city_id": city_id,
+            "start_time_local": "2023-07-15T12:00:00",
+            "duration_minutes": 120,
+            "output_interval_minutes": 5,
+            "person": {"met": 2.6, "body_mass_kg": 70.0, "body_surface_area_m2": 1.8},
+            "control_material": {
+                "name": "Cotton",
+                "clothing_insulation_clo": 0.5,
+                "solar_reflectance": 0.4,
+                "solar_transmittance": 0.0,
+                "infrared_emissivity": 0.9,
+            },
+            "rc_material": {
+                "name": "RC Metafabric",
+                "clothing_insulation_clo": 0.4,
+                "solar_reflectance": 0.92,
+                "solar_transmittance": 0.0,
+                "infrared_emissivity": 0.95,
+            },
+        }
+
+    assert client.post("/api/v1/simulations/jobs/batch", json={"requests": [_req("dubai")]}).status_code == 422
+
+    resp = client.post(
+        "/api/v1/simulations/jobs/batch",
+        json={"requests": [_req("dubai"), _req("guangzhou"), _req("singapore")]},
+    )
+    assert resp.status_code == 202, resp.text
+    payload = resp.json()
+    assert len(payload["jobs"]) == 3
+    assert payload["compare_ids"] == [j["id"] for j in payload["jobs"]]
+    assert dispatched == payload["compare_ids"]
+
+
+@pytest.mark.integration
+def test_screening_csv_and_json_export_endpoint(client, db_session):
+    request_json = {
+        "name": "Stage 24 Export Test",
+        "model_id": "model-1",
+        "city_ids": ["dubai"],
+        "year": 2023,
+        "months": [7],
+        "sample_days_per_month": 2,
+        "variables": None,
+        "material_count": 64,
+        "seed": 0,
+        "objective": {"metric": "mean_skin_cooling_c", "sense": "maximize"},
+        "constraints": [],
+        "ranking": "pessimistic",
+        "top_k": 2,
+        "audit_count": 0,
+        "physics_verify": True,
+    }
+    candidate = {
+        "material_index": 7,
+        "role": "top",
+        "parameters": {"solar_reflectance": 0.935, "infrared_emissivity": 0.955},
+        "surrogate_rank": 1,
+        "surrogate": {
+            "mean_skin_cooling_c": {"value": 1.12, "lower": 0.98, "upper": 1.25},
+        },
+        "surrogate_feasible": True,
+        "surrogate_objective": 0.98,
+        "physics": {"mean_skin_cooling_c": 1.15},
+        "physics_feasible": True,
+        "physics_rank": 1,
+        "inside_interval": {"mean_skin_cooling_c": True},
+    }
+    result_json = {
+        "model_id": "model-1",
+        "model_version": "0.11.0",
+        "parameter_fingerprint": "fp-stage24",
+        "target_mode": "anchored_residual",
+        "ranking": "pessimistic",
+        "objective": {"metric": "mean_skin_cooling_c", "sense": "maximize"},
+        "constraints": [],
+        "sample_count": 2,
+        "in_domain_sample_count": 2,
+        "skipped_samples": [],
+        "material_count": 64,
+        "valid_material_count": 64,
+        "rejected_material_count": 0,
+        "surrogate_feasible_count": 64,
+        "prediction_seconds": 0.05,
+        "physics_seconds": 0.4,
+        "context_simulations": 4,
+        "verification_simulations": 2,
+        "full_physics_equivalent_simulations": 128,
+        "candidates": [candidate],
+        "top_k_spearman": 1.0,
+        "top1_confirmed": True,
+        "recommended": candidate,
+        "top_errors": [],
+        "audit_errors": [],
+        "weather_payload_sha256": {"dubai": "sha-dubai"},
+        "warnings": [],
+        "elapsed_seconds": 0.5,
+    }
+    row = SurrogateScreening(
+        id="scr-stage24-export",
+        name="Stage 24 Export Test",
+        model_id=None,
+        status="completed",
+        stage="completed",
+        progress=100,
+        request_json=request_json,
+        result_json=result_json,
+    )
+    db_session.add(row)
+    db_session.commit()
+
+    csv_resp = client.get("/api/v1/surrogate/screenings/scr-stage24-export/export?format=csv")
+    assert csv_resp.status_code == 200
+    assert "text/csv" in csv_resp.headers["content-type"]
+    assert "mean_skin_cooling_c_physics" in csv_resp.text
+    assert "0.935" in csv_resp.text
+
+    json_resp = client.get("/api/v1/surrogate/screenings/scr-stage24-export/export?format=json")
+    assert json_resp.status_code == 200
+    assert json_resp.json()["id"] == "scr-stage24-export"
+
+
+@pytest.mark.integration
+def test_weather_refresh_config_and_on_demand_refresh_endpoints(
+    client, monkeypatch, hourly_weather
+):
+    cfg = client.get("/api/v1/weather/refresh-config")
+    assert cfg.status_code == 200
+    cfg_body = cfg.json()
+    assert "open_meteo_era5" in cfg_body["latest_complete_month_by_source"]
+    assert "open_meteo_forecast" in cfg_body["latest_complete_month_by_source"]
+    assert cfg_body["recent_window_days"] == 7
+
+    calls: list[dict] = []
+
+    async def fake_range(**kwargs):
+        calls.append(kwargs)
+        return hourly_weather
+
+    monkeypatch.setattr(prefetch_module, "get_historical_weather_range", fake_range)
+
+    refresh_resp = client.post(
+        "/api/v1/weather/refresh",
+        json={
+            "city_ids": ["dubai", "singapore"],
+            "sources": ["open_meteo_forecast"],
+            "mode": "recent_7d",
+        },
+    )
+    assert refresh_resp.status_code == 200, refresh_resp.text
+    body = refresh_resp.json()
+    assert body["mode"] == "recent_7d"
+    assert body["summary"]["total"] == 2
+    assert len(calls) == 2
+    assert all(c.get("source") == "open_meteo_forecast" for c in calls)
+
+```
+
+### File: `backend/tests/test_stage24_thermal_comfort_and_presets.py`
+```python
+"""Stage 24 (ADR 0024): dynamic thermal comfort, cumulative exceedance, and literature presets."""
+
+import pytest
+
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.simulation import EnvironmentInput, MaterialInput, PersonInput
+from app.services.heat_stress import excess_degree_hours
+from app.services.material_presets import LITERATURE_MATERIAL_PRESETS
+from app.services.reproducibility import parameter_fingerprint
+from app.services.thermal_comfort import compute_instantaneous_set_c, compute_tsens_and_disc
+from app.services.two_node import MODEL_VERSION, simulate_material
+
+
+@pytest.mark.unit
+def test_model_version_and_parameter_fingerprint_remain_stage21_invariant():
+    assert MODEL_VERSION == "0.11.0"
+    default_assumptions = EnvironmentAssumptions()
+    explicit_era5 = EnvironmentAssumptions(weather_source="open_meteo_era5")
+    assert parameter_fingerprint(default_assumptions) == parameter_fingerprint(explicit_era5)
+
+
+@pytest.mark.unit
+def test_instantaneous_set_and_sensation_monotonic_with_cooling():
+    set_warm = compute_instantaneous_set_c(
+        skin_temperature_c=35.2,
+        skin_wettedness=0.45,
+        total_skin_heat_loss_w_m2=65.0,
+        met=2.2,
+    )
+    set_cool = compute_instantaneous_set_c(
+        skin_temperature_c=35.2,
+        skin_wettedness=0.45,
+        total_skin_heat_loss_w_m2=135.0,
+        met=2.2,
+    )
+    assert set_cool < set_warm
+
+    tsens_hot, disc_hot = compute_tsens_and_disc(
+        core_temperature_c=37.9,
+        skin_temperature_c=35.8,
+        skin_wettedness=0.75,
+        skin_blood_flow_kg_h_m2=45.0,
+        met=2.4,
+    )
+    tsens_mild, disc_mild = compute_tsens_and_disc(
+        core_temperature_c=37.1,
+        skin_temperature_c=33.8,
+        skin_wettedness=0.15,
+        skin_blood_flow_kg_h_m2=10.0,
+        met=2.4,
+    )
+    assert tsens_hot > tsens_mild
+    assert disc_hot > disc_mild
+    assert -5.0 <= tsens_hot <= 5.0
+    assert -5.0 <= disc_hot <= 5.0
+
+
+@pytest.mark.unit
+def test_simulate_material_attaches_comfort_and_matches_heat_stress_integral():
+    env = EnvironmentInput(
+        air_temperature_c=39.0,
+        mean_radiant_temperature_c=48.0,
+        sky_temperature_c=22.0,
+        relative_humidity_percent=35.0,
+        wind_speed_m_s=1.2,
+        solar_radiation_w_m2=850.0,
+        sky_view_factor=0.5,
+    )
+    person = PersonInput(met=2.6, body_mass_kg=70.0, body_surface_area_m2=1.8)
+    control = MaterialInput(
+        name="Dark cotton",
+        clothing_insulation_clo=0.55,
+        solar_reflectance=0.20,
+        solar_transmittance=0.0,
+        infrared_emissivity=0.90,
+    )
+    rc = MaterialInput(
+        name="Metafabric RC",
+        clothing_insulation_clo=0.42,
+        solar_reflectance=0.93,
+        solar_transmittance=0.0,
+        infrared_emissivity=0.95,
+    )
+
+    ctrl_res = simulate_material(120, 5, env, person, control)
+    rc_res = simulate_material(120, 5, env, person, rc)
+
+    assert all(p.set_temperature_c is not None for p in rc_res.time_series)
+    assert all(p.thermal_sensation is not None for p in rc_res.time_series)
+    assert all(p.thermal_discomfort is not None for p in rc_res.time_series)
+
+    assert rc_res.time_series[-1].set_temperature_c < ctrl_res.time_series[-1].set_temperature_c
+
+    expected_skin_dh = excess_degree_hours(ctrl_res, "skin_temperature_c", 35.0)
+    expected_core_dh = excess_degree_hours(ctrl_res, "core_temperature_c", 38.0)
+    assert ctrl_res.time_series[-1].cumulative_skin_excess_degree_hours == pytest.approx(
+        expected_skin_dh, abs=1e-6
+    )
+    assert ctrl_res.time_series[-1].cumulative_core_excess_degree_hours == pytest.approx(
+        expected_core_dh, abs=1e-6
+    )
+
+
+@pytest.mark.integration
+def test_literature_material_presets_list_and_idempotent_seed(client, db_session):
+    from sqlalchemy import delete
+    from app.models.material import Material
+
+    presets_resp = client.get("/api/v1/materials/presets")
+    assert presets_resp.status_code == 200
+    presets = presets_resp.json()
+    assert len(presets) == len(LITERATURE_MATERIAL_PRESETS) == 8
+    slugs = {p["slug"] for p in presets}
+    assert "tio2-pla-ptfe-metafabric" in slugs
+    assert "nanope-ir-transparent" in slugs
+    assert "selective-mir-window-emitter" in slugs
+    assert "asymmetric-two-zone-metafabric" in slugs
+
+    # Ensure deterministic initial state inside the rolled-back test savepoint.
+    db_session.execute(delete(Material).where(Material.slug.in_(slugs)))
+    db_session.commit()
+
+    first_seed = client.post("/api/v1/materials/seed-presets")
+    assert first_seed.status_code == 200
+    body_1 = first_seed.json()
+    assert body_1["created_count"] == 8
+    assert body_1["existing_count"] == 0
+    assert len(body_1["items"]) == 8
+
+    second_seed = client.post("/api/v1/materials/seed-presets")
+    assert second_seed.status_code == 200
+    body_2 = second_seed.json()
+    assert body_2["created_count"] == 0
+    assert body_2["existing_count"] == 8
+
+    listed = client.get("/api/v1/materials?limit=50").json()
+    metafabric = next(m for m in listed["items"] if m["slug"] == "tio2-pla-ptfe-metafabric")
+    assert metafabric["solar_reflectance"] == pytest.approx(0.924)
+    assert metafabric["infrared_emissivity"] == pytest.approx(0.945)
+    assert metafabric["latest_mode"] == "opaque_emitter"
 
 ```
 

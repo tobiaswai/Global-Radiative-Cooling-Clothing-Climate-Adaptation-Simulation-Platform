@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -129,3 +130,52 @@ class WeatherPrefetchStatus(BaseModel):
     items: list[WeatherPrefetchItem] = Field(default_factory=list)
     summary: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
+
+
+MAX_ON_DEMAND_REFRESH_ITEMS = 12
+WeatherRefreshMode = Literal["latest_complete_month", "recent_7d"]
+
+
+class WeatherRefreshConfigResponse(BaseModel):
+    """Scheduled & on-demand weather update configuration (Stage 24, ADR 0024)."""
+
+    scheduled_enabled: bool
+    interval_seconds: int
+    configured_city_ids: list[str]
+    configured_sources: list[str]
+    default_on_demand_city_ids: list[str]
+    latest_complete_month_by_source: dict[str, str]
+    recent_window_days: int = 7
+
+
+class WeatherRefreshCreate(BaseModel):
+    """On-demand weather update request (Stage 24, ADR 0024)."""
+
+    city_ids: list[str] | None = Field(default=None, max_length=MAX_ON_DEMAND_REFRESH_ITEMS)
+    sources: list[WeatherSourceId] = Field(
+        default_factory=lambda: [DEFAULT_WEATHER_SOURCE],
+        min_length=1,
+        max_length=3,
+    )
+    mode: WeatherRefreshMode = "latest_complete_month"
+    environment_preset: EnvironmentPresetName = "open_ground_physical"
+
+    @model_validator(mode="after")
+    def _validate_refresh(self) -> "WeatherRefreshCreate":
+        if self.city_ids is not None:
+            cleaned = [c.strip().lower() for c in self.city_ids if c.strip()]
+            if not cleaned:
+                raise ValueError("city_ids cannot be empty when supplied")
+            if len(set(cleaned)) != len(cleaned):
+                raise ValueError("city_ids cannot contain duplicates")
+            self.city_ids = cleaned
+        if len(set(self.sources)) != len(self.sources):
+            raise ValueError("sources cannot contain duplicates")
+        return self
+
+
+class WeatherRefreshResponse(BaseModel):
+    mode: WeatherRefreshMode
+    refreshed_at: datetime
+    items: list[WeatherPrefetchItem]
+    summary: dict[str, Any]

@@ -6,14 +6,25 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { Data } from "plotly.js";
 
-import { cancelScreening, getScreening } from "@/lib/api-client";
+import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
+import {
+  cancelScreening,
+  getScreening,
+  getScreeningExportUrl,
+  getSurrogateModelContext,
+} from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { ROLE_LABELS, TERMINAL_SCREENING, simulationBudget } from "@/lib/screening";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type {
-  CandidateRole, ScreeningCandidate, ScreeningDetail, ScreeningResult, ScreeningTargetError,
+  CandidateRole,
+  ScreeningCandidate,
+  ScreeningDetail,
+  ScreeningResult,
+  ScreeningTargetError,
+  SurrogateModelContext,
 } from "@/types/surrogate";
 
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
@@ -22,6 +33,7 @@ const ROLE_COLORS: Record<CandidateRole, string> = { top: "#22d3ee", audit: "#f5
 export default function ScreeningDetailPage() {
   const { screeningId } = useParams<{ screeningId: string }>();
   const [detail, setDetail] = useState<ScreeningDetail | null>(null);
+  const [modelContext, setModelContext] = useState<SurrogateModelContext | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [cancelling, setCancelling] = useState(false);
@@ -48,6 +60,22 @@ export default function ScreeningDetailPage() {
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [screeningId, revision]);
+
+  useEffect(() => {
+    const modelId = detail?.model_id;
+    if (!modelId) return;
+    let disposed = false;
+    getSurrogateModelContext(modelId)
+      .then((ctx) => {
+        if (!disposed) setModelContext(ctx);
+      })
+      .catch(() => {
+        // Optional context for material library persistence
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [detail?.model_id]);
 
   async function handleCancel() {
     setCancelling(true);
@@ -89,12 +117,30 @@ export default function ScreeningDetailPage() {
                 {detail.request.objective.sense} {OBJECTIVE_LABELS[detail.request.objective.metric]}
               </p>
             </div>
-            {!terminal && (
-              <button type="button" onClick={handleCancel} disabled={cancelling || Boolean(detail.cancel_requested_at)}
-                className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50">
-                {detail.cancel_requested_at ? "Cancel requested…" : "Cancel"}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {result && (
+                <>
+                  <a
+                    href={getScreeningExportUrl(detail.id, "csv")}
+                    className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950"
+                  >
+                    Export CSV
+                  </a>
+                  <a
+                    href={getScreeningExportUrl(detail.id, "json")}
+                    className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-200 hover:bg-slate-800"
+                  >
+                    Export JSON
+                  </a>
+                </>
+              )}
+              {!terminal && (
+                <button type="button" onClick={handleCancel} disabled={cancelling || Boolean(detail.cancel_requested_at)}
+                  className="rounded-lg border border-red-800 px-4 py-2 text-red-300 disabled:opacity-50">
+                  {detail.cancel_requested_at ? "Cancel requested…" : "Cancel"}
+                </button>
+              )}
+            </div>
           </div>
           <div className="mt-5 h-3 overflow-hidden rounded-full bg-slate-800">
             <div className="h-full bg-cyan-400 transition-all" style={{ width: `${detail.progress}%` }} />
@@ -113,7 +159,15 @@ export default function ScreeningDetailPage() {
             </ul>
           </section>
         )}
-        {result?.recommended && <Recommended result={result} candidate={result.recommended} />}
+        {result?.recommended && (
+          <Recommended
+            screeningId={detail.id}
+            screeningName={detail.name}
+            modelContext={modelContext}
+            result={result}
+            candidate={result.recommended}
+          />
+        )}
         {result && <AgreementPlot result={result} />}
         {result && <CandidateTable result={result} />}
         {result && (result.top_errors.length > 0 || result.audit_errors.length > 0) && (
@@ -172,13 +226,45 @@ function usedMetrics(result: ScreeningResult): MetricName[] {
   return [...metrics];
 }
 
-function Recommended({ result, candidate }: { result: ScreeningResult; candidate: ScreeningCandidate }) {
+function Recommended({
+  screeningId,
+  screeningName,
+  modelContext,
+  result,
+  candidate,
+}: {
+  screeningId: string;
+  screeningName: string;
+  modelContext: SurrogateModelContext | null;
+  result: ScreeningResult;
+  candidate: ScreeningCandidate;
+}) {
   return (
     <section className={`rounded-2xl border p-6 ${candidate.physics_feasible ? "border-emerald-800 bg-emerald-950/30" : "border-red-800 bg-red-950/30"}`}>
-      <p className="text-sm uppercase tracking-wide opacity-70">Recommended (physics rank 1)</p>
-      <p className="mt-1 text-lg">
-        {Object.entries(candidate.parameters).map(([k, v]) => `${VARIABLE_LABELS[k as DecisionVariableName] ?? k} = ${v.toFixed(3)}`).join(" · ")}
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm uppercase tracking-wide opacity-70">Recommended (physics rank 1)</p>
+          <p className="mt-1 text-lg">
+            {Object.entries(candidate.parameters).map(([k, v]) => `${VARIABLE_LABELS[k as DecisionVariableName] ?? k} = ${v.toFixed(3)}`).join(" · ")}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href={`/simulations/weather?screening=${encodeURIComponent(screeningId)}`}
+            className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+          >
+            Simulate 2h trajectory →
+          </Link>
+          {modelContext && (
+            <SaveCandidateButton
+              baseMaterial={modelContext.base_material}
+              parameters={candidate.parameters}
+              defaultName={`${screeningName} (rank-1)`}
+              sourceReference={`surrogate screening ${screeningId}`}
+            />
+          )}
+        </div>
+      </div>
       <p className="mt-2 text-sm text-slate-300">
         {candidate.physics_feasible ? "Satisfies all constraints in physics." : "No verified candidate satisfies the constraints; this one has the smallest violation."}
         {" "}Surrogate rank {candidate.surrogate_rank ?? "—"}.

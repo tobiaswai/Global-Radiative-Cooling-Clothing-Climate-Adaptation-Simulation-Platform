@@ -52,7 +52,7 @@ def power_payload(start_utc: datetime, hours: int, *, fill_at: int | None = None
 @pytest.mark.unit
 def test_registry_lists_both_sources():
     ids = [d.id for d in list_descriptors()]
-    assert ids == ["open_meteo_era5", "nasa_power"]
+    assert ids == ["open_meteo_era5", "nasa_power", "open_meteo_forecast"]
     assert get_provider(None).descriptor.id == "open_meteo_era5"
     with pytest.raises(ValueError, match="Unknown weather source"):
         get_provider("era6")

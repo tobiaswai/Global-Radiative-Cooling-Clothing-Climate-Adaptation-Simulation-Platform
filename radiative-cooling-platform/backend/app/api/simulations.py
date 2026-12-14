@@ -20,6 +20,8 @@ from app.core.cities import get_city
 from app.db.session import SessionLocal, get_db
 from app.models.simulation_job import SimulationJob
 from app.schemas.job import (
+    BatchSimulationCreate,
+    BatchSimulationSubmitted,
     SimulationJobDetail,
     SimulationJobListResponse,
     SimulationJobResponse,
@@ -200,6 +202,69 @@ def create_simulation_job(
         ) from error
 
     return job_to_response(job)
+
+
+@router.post(
+    "/jobs/batch",
+    response_model=BatchSimulationSubmitted,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_simulation_job_batch(
+    batch: BatchSimulationCreate,
+    session: Session = Depends(get_db),
+) -> BatchSimulationSubmitted:
+    """Create and enqueue 2..6 transient weather-driven simulation jobs for direct comparison (Stage 24)."""
+    resolved_requests: list[WeatherSimulationRequest] = []
+    for item in batch.requests:
+        try:
+            get_city(item.city_id)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        resolved_requests.append(resolve_request_materials(session, item))
+
+    jobs: list[SimulationJob] = []
+    for resolved in resolved_requests:
+        control_version_id, rc_version_id = linked_material_version_ids(resolved)
+        job = SimulationJob(
+            city_id=resolved.city_id,
+            status="queued",
+            stage="queued",
+            progress=0,
+            request_json=resolved.model_dump(mode="json"),
+            control_material_version_id=control_version_id,
+            rc_material_version_id=rc_version_id,
+        )
+        session.add(job)
+        jobs.append(job)
+
+    session.commit()
+    for job in jobs:
+        session.refresh(job)
+
+    try:
+        for job in jobs:
+            celery_result = run_weather_simulation_task.delay(job.id)
+            job.celery_task_id = celery_result.id
+        session.commit()
+    except Exception as error:
+        for job in jobs:
+            if not job.celery_task_id:
+                job.status = "failed"
+                job.stage = "queue_submission_failed"
+                job.error_message = str(error)
+        session.commit()
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unable to submit batch tasks to Celery: {error}",
+        ) from error
+
+    now = db_now(session)
+    responses = [job_to_response(job, now=now) for job in jobs]
+    return BatchSimulationSubmitted(
+        jobs=responses,
+        compare_ids=[job.id for job in jobs],
+    )
+
 
 @router.get("/jobs", response_model=SimulationJobListResponse)
 def list_simulation_jobs(

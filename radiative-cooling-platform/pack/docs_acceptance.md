@@ -84,6 +84,12 @@ backend/docs/acceptance/stage-23/AA1-spectra.md
 backend/docs/acceptance/stage-23/AA3-multi-material.md
 backend/docs/acceptance/stage-23/AA4-multi-city.md
 backend/docs/acceptance/stage-23/README.md
+backend/docs/acceptance/stage-24/AB0-hashes.md
+backend/docs/acceptance/stage-24/AB1-comfort-and-presets.md
+backend/docs/acceptance/stage-24/AB2-batch-matrix.md
+backend/docs/acceptance/stage-24/AB3-closed-loop-and-exports.md
+backend/docs/acceptance/stage-24/AB4-weather-refresh-forecast.md
+backend/docs/acceptance/stage-24/README.md
 backend/docs/acceptance/stage-3-reference-comparison/golden-refresh.md
 backend/docs/acceptance/stage-3-reference-comparison/pytest-all.txt
 backend/docs/acceptance/stage-4-material-library/pytest-all.txt
@@ -4936,6 +4942,149 @@ Physics is unchanged (`MODEL_VERSION 0.11.0`, parameter set `6.0.0`). Every row 
 | AA3 | `python scripts/run_stage23_experiments.py multi-material` (Dubai `2023-07-15T12:00`, 2 h walk, 4 garments) | 4 jobs complete; comparison metrics, aligned time-series CSV and JSON export succeed | PASSED: White Cotton (`0.8990 C` mean skin cooling, `1.7943 C*h` skin excess avoided), Broadband RC (`1.5161 C`, `3.0256 C*h`), Selective Window RC (`1.7655 C`, `3.5223 C*h`), Two-Zone Asymmetric RC (`1.7732 C`, `3.5375 C*h`); exported `AA3-multi-material-timeseries.csv` and `AA3-multi-material.json` (`AA3-multi-material.md`) |
 | AA4 | `python scripts/run_stage23_experiments.py multi-city` (Guangzhou, Dubai, Lhasa, Singapore; `2023-07-15T12:00`, 2 h walk) | 4 benchmark climate cities complete; summary CSV and JSON export succeed | PASSED: Guangzhou (`1.6156 C` mean skin cooling, `3.2191 C*h` avoided), Dubai (`1.4743 C`, `2.9425 C*h`), Lhasa (`1.3191 C`, peak RC skin `34.5814 C < 35 C`, `0.4774 C*h` avoided), Singapore (`1.2532 C`, `2.4635 C*h`); exported `AA4-multi-city-summary.csv` and `AA4-multi-city.json` (`AA4-multi-city.md`) |
 | AA5 | Closed-loop handoff & UI helpers (`?from=<jobId>`, `?optimization=<optId>`, `/simulations/compare`) | selective virtual variable conversion, excess degree-hours integral, selection bounds and routes compile cleanly | PASSED: unit-tested in `frontend/src/lib/simulation-comparison.test.ts` (selective `infrared_emissivity_outside_window` -> broadband `infrared_emissivity`, piecewise excess degree-hours, 2-6 selection bounds, derivation query links) and compiled across `/simulations`, `/simulations/[jobId]`, `/simulations/weather`, `/simulations/compare`, `/optimizations/[optimizationId]`, and `/materials/[materialId]` |
+
+```
+
+### File: `backend/docs/acceptance/stage-24/AB0-hashes.md`
+```markdown
+# AB0 — Stored Reproducibility & Hash Audit (Stage 24)
+
+* `MODEL_VERSION`: `0.11.0`
+* Default ERA5 `parameter_fingerprint`: `38ef6d3a2f68eb94b7596c80af61020156ae0b15ec9d6485bde6cefdfd8d4796`
+
+| Kind | ID | Stored `model_version` | Stored Hash / Fingerprint | Recomputed | Match |
+| --- | --- | --- | --- | --- | --- |
+| SurrogateDataset | `e4eac891` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `f7100b29` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `ad3ab401` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `be33e5c0` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `cc6685ce` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `46d1d6d0` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `3003eff7` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `2c2de35b` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `b5b7aeee` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `8e020e69` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `3b81862d` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `8c1eb022` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `b67ab4d9` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `69cc01ae` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `b9046f14` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `e01149e0` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `fec6d9a9` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `95c249b7` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `2fd6b858` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `11ded729` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `4bdc24f0` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `f89cd738` | `0.11.0` | `549e9f78dbf7f0a7` | `549e9f78dbf7f0a7` | PASS |
+| SurrogateDataset | `0e2dd735` | `0.11.0` | `71ebc09bd4895792` | `71ebc09bd4895792` | PASS |
+| SurrogateModel | `c6fe190d` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `de4219e4` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `c93fc763` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `19f4d5c0` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `f0609168` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `e9a245a1` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `1813e32b` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `eaf6dfcf` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `074c8bff` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `fa261ec6` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `b8507ebe` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `96363618` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `b523cd56` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `a98e5b18` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `f4a625e3` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `0e61a0c7` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `2040712e` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `7201fb88` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `d4015a7d` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `14c18b0a` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `509705e2` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `d90e8e4e` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `3d5b2a88` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateModel | `b44592c4` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `1ea8cb6b` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `60d89080` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `5705bedc` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `3c3d701f` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `f88054f8` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `840f6aaa` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `4b140b92` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `6d1f49b9` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `dda6069a` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `ad70b926` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `b850a3fd` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+| SurrogateAtlas | `936acc42` | `0.11.0` | `38ef6d3a2f68eb94` | `38ef6d3a2f68eb94` | PASS |
+
+**Summary**: `59` stored artifacts audited, `0` mismatches.
+
+```
+
+### File: `backend/docs/acceptance/stage-24/AB1-comfort-and-presets.md`
+```markdown
+# AB1 — Literature Material Presets & Dynamic Thermal Comfort Curves
+
+* Presets seeded/verified: `8` (`created=8`, `existing=0`)
+
+## Transient Comfort & Exceedance Trajectory (Dubai Hot-Arid Exposure, 2.4 met)
+
+| Minute | Control Skin (°C) | RC Skin (°C) | Control SET* (°C) | RC SET* (°C) | RC TSENS | Control Skin Excess (°C·h) | RC Skin Excess (°C·h) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 33.700 | 33.700 | 46.15 | 38.44 | -0.20 | 0.0000 | 0.0000 |
+| 15 | 36.872 | 36.120 | 38.65 | 32.94 | 2.32 | 0.1381 | 0.0648 |
+| 30 | 37.369 | 36.374 | 38.53 | 31.44 | 3.51 | 0.6683 | 0.3765 |
+| 45 | 37.772 | 36.411 | 38.42 | 30.96 | 3.94 | 1.3109 | 0.7247 |
+| 60 | 38.132 | 36.407 | 38.32 | 30.78 | 4.11 | 2.0489 | 1.0769 |
+| 75 | 38.455 | 36.405 | 38.23 | 30.71 | 4.18 | 2.8723 | 1.4285 |
+| 90 | 38.742 | 36.407 | 38.15 | 30.70 | 4.21 | 3.7719 | 1.7800 |
+| 105 | 38.999 | 36.411 | 38.08 | 30.70 | 4.23 | 4.7395 | 2.1322 |
+| 120 | 39.227 | 36.414 | 38.01 | 30.69 | 4.25 | 5.7678 | 2.4854 |
+
+```
+
+### File: `backend/docs/acceptance/stage-24/AB2-batch-matrix.md`
+```markdown
+# AB2 — Four-Season Batch Transient Matrix & Comfort Comparison (Dubai 2023)
+
+| Run | Season Start | Mean Skin Cooling (°C) | Final SET* Reduction (°C) | Skin Excess Avoided (°C·h) |
+| --- | --- | --- | --- | --- |
+| `ecae41ea` | `2023-01-15T12:00` | 0.6289 | 2.5229 | 0.6641 |
+| `b4019eff` | `2023-04-15T12:00` | 0.6539 | 3.1544 | 1.2034 |
+| `8d9685df` | `2023-07-15T12:00` | 0.8607 | 3.4159 | 1.7174 |
+| `8dace16b` | `2023-10-15T12:00` | 0.8528 | 3.9447 | 1.6927 |
+
+```
+
+### File: `backend/docs/acceptance/stage-24/AB3-closed-loop-and-exports.md`
+```markdown
+# AB3 — Surrogate Screening Raw Export & Closed-Loop Verification
+
+* Exported completed screening `70c3f779-1175-4a97-915e-0bbbaca626b3` (`S15-S4 = S1 on 2022 weather`)
+* CSV rows exported: `21` verified candidates (`31` columns)
+
+```
+
+### File: `backend/docs/acceptance/stage-24/AB4-weather-refresh-forecast.md`
+```markdown
+# AB4 — On-Demand Weather Refresh & Near-Real-Time Forecast Simulation
+
+* Refresh mode: `recent_7d` · summary: `{'total': 2, 'downloaded': 2, 'cached': 0, 'failed': 0}`
+* Near-real-time 2h simulation window (`open_meteo_forecast`, 0-day latency): `2026-12-13T12:00:00` in Dubai
+* Weather source dataset: `Forecast & Recent-Past API` (`from_cache=False`)
+* Substitutions recorded: `['soil_temperature_c <- Open-Meteo Forecast soil_temperature_0cm (0 cm surface NWP layer); ERA5 provides the 0-7 cm soil layer']`
+* Mean skin cooling vs white cotton: `1.0286 °C`
+
+```
+
+### File: `backend/docs/acceptance/stage-24/README.md`
+```markdown
+# Stage 24 Live Acceptance Report (ADR 0024)
+
+| Check | Scope | Outcome | Report |
+| --- | --- | --- | --- |
+| `AB0` | Stored surrogate/atlas reproducibility hash invariance | `59` audited, `0` mismatches | [AB0-hashes.md](./AB0-hashes.md) |
+| `AB1` | Literature presets seeding (8 textiles) & dynamic SET*/TSENS/exceedance curves | PASS | [AB1-comfort-and-presets.md](./AB1-comfort-and-presets.md) |
+| `AB2` | Coordinated 4-season batch simulation matrix & comfort overlay comparison | PASS | [AB2-batch-matrix.md](./AB2-batch-matrix.md) |
+| `AB3` | Surrogate screening CSV/JSON raw export & closed-loop handoff | PASS | [AB3-closed-loop-and-exports.md](./AB3-closed-loop-and-exports.md) |
+| `AB4` | On-demand `recent_7d` weather refresh & `open_meteo_forecast` yesterday 2h run | PASS | [AB4-weather-refresh-forecast.md](./AB4-weather-refresh-forecast.md) |
 
 ```
 

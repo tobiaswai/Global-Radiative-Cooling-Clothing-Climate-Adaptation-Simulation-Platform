@@ -4,7 +4,9 @@ import { type FormEvent, useState } from "react";
 
 import { HeatFluxChart } from "@/components/charts/heat-flux-chart";
 import { PhysiologyChart } from "@/components/charts/physiology-chart";
+import { RadiantEnvironmentChart } from "@/components/charts/radiant-environment-chart";
 import { TemperatureChart } from "@/components/charts/temperature-chart";
+import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentInputFields } from "@/components/simulation/environment-input-fields";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
@@ -12,8 +14,11 @@ import { ModelProvenancePanel } from "@/components/simulation/model-provenance-p
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { runSimulation } from "@/lib/api-client";
+import {
+  simulationResponseToCsv,
+  triggerTextDownload,
+} from "@/lib/client-export";
 import type { SimulationRequest, SimulationResponse } from "@/types/simulation";
-import { RadiantEnvironmentChart } from "@/components/charts/radiant-environment-chart";
 
 const initialRequest: SimulationRequest = {
   city: "Dubai",
@@ -28,9 +33,9 @@ const initialRequest: SimulationRequest = {
     wind_speed_m_s: 1.5,
     solar_radiation_w_m2: 800,
     sky_view_factor: 0.5,
-    direct_normal_irradiance_w_m2: null, 
-    diffuse_horizontal_irradiance_w_m2: null, 
-    ground_albedo: 0.2
+    direct_normal_irradiance_w_m2: null,
+    diffuse_horizontal_irradiance_w_m2: null,
+    ground_albedo: 0.2,
   },
 
   person: {
@@ -103,7 +108,8 @@ export default function NewSimulationPage() {
             Compare the thermal performance of ordinary clothing and radiative
             cooling clothing under specified environmental conditions. The
             simulation tracks transient core, skin and clothing-surface
-            temperature, heat flux components and thermoregulatory response.
+            temperature, SET* thermal comfort, cumulative exceedance, heat flux
+            components and thermoregulatory response.
           </p>
         </header>
 
@@ -230,11 +236,41 @@ export default function NewSimulationPage() {
             </div>
 
             <TemperatureChart result={result} />
+            <ThermalComfortChart result={result} />
             <PhysiologyChart result={result} />
             <HeatFluxChart result={result} />
             <RadiantEnvironmentChart result={result} />
             <ModelQualityPanel result={result} />
             <ModelProvenancePanel result={result} />
+
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerTextDownload(
+                    `constant-simulation-${result.city.toLowerCase()}.csv`,
+                    simulationResponseToCsv(result),
+                    "text/csv;charset=utf-8",
+                  )
+                }
+                className="rounded-lg bg-cyan-400 px-5 py-2 font-semibold text-slate-950"
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerTextDownload(
+                    `constant-simulation-${result.city.toLowerCase()}.json`,
+                    JSON.stringify(result, null, 2),
+                    "application/json;charset=utf-8",
+                  )
+                }
+                className="rounded-lg border border-slate-700 px-5 py-2 text-slate-200 hover:bg-slate-800"
+              >
+                Export JSON
+              </button>
+            </div>
           </section>
         )}
       </div>
@@ -243,6 +279,17 @@ export default function NewSimulationPage() {
 }
 
 function SummaryCards({ result }: { result: SimulationResponse }) {
+  const rcLast =
+    result.radiative_cooling.time_series[
+      result.radiative_cooling.time_series.length - 1
+    ];
+  const ctrlLast =
+    result.control.time_series[result.control.time_series.length - 1];
+  const setImprovement =
+    rcLast?.set_temperature_c != null && ctrlLast?.set_temperature_c != null
+      ? ctrlLast.set_temperature_c - rcLast.set_temperature_c
+      : null;
+
   const cards = [
     {
       label: "Final Skin Temperature Improvement",
@@ -257,8 +304,12 @@ function SummaryCards({ result }: { result: SimulationResponse }) {
       value: result.summary.final_core_temperature_improvement_c,
     },
     {
-      label: "RC Final Skin Temperature",
-      value: result.radiative_cooling.final_skin_temperature_c,
+      label:
+        setImprovement != null
+          ? "Final SET* Comfort Improvement"
+          : "RC Final Skin Temperature",
+      value:
+        setImprovement ?? result.radiative_cooling.final_skin_temperature_c,
     },
   ];
 

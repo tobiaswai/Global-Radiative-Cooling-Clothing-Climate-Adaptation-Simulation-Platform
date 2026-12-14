@@ -155,6 +155,12 @@ export type TimeSeriesPoint = {
   longwave_window_w_m2?: number | null;
   sky_temperature_c?: number | null;
   surround_temperature_c?: number | null;
+  /** Stage 24 (ADR 0024): transient thermal comfort & cumulative exceedance. */
+  set_temperature_c?: number | null;
+  thermal_sensation?: number | null;
+  thermal_discomfort?: number | null;
+  cumulative_skin_excess_degree_hours?: number | null;
+  cumulative_core_excess_degree_hours?: number | null;
 };
 
 export type EnergyDiagnostics = {
@@ -349,6 +355,11 @@ export type SimulationJobList = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type BatchSimulationSubmitted = {
+  jobs: SimulationJob[];
+  compare_ids: string[];
 };
 
 export type MaterialFieldDescriptor = {

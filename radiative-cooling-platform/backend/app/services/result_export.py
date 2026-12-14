@@ -36,6 +36,17 @@ CSV_HEADERS = [
     # Stage 11 (boundary conditions; identical for both garments)
     "sky_temperature_c",
     "surround_temperature_c",
+    # Stage 24 (ADR 0024): transient thermal comfort and cumulative exceedance
+    "control_set_temperature_c",
+    "rc_set_temperature_c",
+    "control_thermal_sensation",
+    "rc_thermal_sensation",
+    "control_thermal_discomfort",
+    "rc_thermal_discomfort",
+    "control_cumulative_skin_excess_degree_hours",
+    "rc_cumulative_skin_excess_degree_hours",
+    "control_cumulative_core_excess_degree_hours",
+    "rc_cumulative_core_excess_degree_hours",
 ]
 
 
@@ -81,6 +92,16 @@ def export_result_csv(result: WeatherSimulationResponse) -> str:
                 _optional(rc, "longwave_window_w_m2"),
                 _optional(rc, "sky_temperature_c"),
                 _optional(rc, "surround_temperature_c"),
+                _optional(control, "set_temperature_c"),
+                _optional(rc, "set_temperature_c"),
+                _optional(control, "thermal_sensation"),
+                _optional(rc, "thermal_sensation"),
+                _optional(control, "thermal_discomfort"),
+                _optional(rc, "thermal_discomfort"),
+                _optional(control, "cumulative_skin_excess_degree_hours"),
+                _optional(rc, "cumulative_skin_excess_degree_hours"),
+                _optional(control, "cumulative_core_excess_degree_hours"),
+                _optional(rc, "cumulative_core_excess_degree_hours"),
             ]
         )
 

@@ -610,6 +610,9 @@ def _integrate(
     diagnostics = _energy_diagnostics(
         times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
     )
+    from app.services.thermal_comfort import attach_thermal_comfort_series
+
+    attach_thermal_comfort_series(time_series, person)
 
     return ScenarioResult(
         material_name=material.name,

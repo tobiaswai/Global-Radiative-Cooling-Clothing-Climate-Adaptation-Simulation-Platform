@@ -24,6 +24,7 @@ backend/app/services/job_state.py
 backend/app/services/leases.py
 backend/app/services/longwave.py
 backend/app/services/material_fields.py
+backend/app/services/material_presets.py
 backend/app/services/material_resolution.py
 backend/app/services/model_parameters.py
 backend/app/services/optimization/__init__.py
@@ -70,8 +71,10 @@ backend/app/services/surrogate/registry.py
 backend/app/services/surrogate/report.py
 backend/app/services/surrogate/sampling.py
 backend/app/services/surrogate/screening.py
+backend/app/services/surrogate/screening_export.py
 backend/app/services/surrogate/temporal.py
 backend/app/services/surrogate/training.py
+backend/app/services/thermal_comfort.py
 backend/app/services/two_node.py
 backend/app/services/weather.py
 backend/app/services/weather_catalog.py
@@ -84,6 +87,7 @@ backend/app/services/weather_sources/__init__.py
 backend/app/services/weather_sources/base.py
 backend/app/services/weather_sources/nasa_power.py
 backend/app/services/weather_sources/open_meteo.py
+backend/app/services/weather_sources/open_meteo_forecast.py
 ```
 
 ---
@@ -5552,6 +5556,374 @@ def build_material_field_manifest() -> MaterialFieldManifest:
     )
 ```
 
+### File: `backend/app/services/material_presets.py`
+```python
+"""Curated peer-reviewed radiative-cooling and baseline textile presets (Stage 24, ADR 0024)."""
+
+from __future__ import annotations
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.material import Material, MaterialVersion
+from app.schemas.material import (
+    MaterialListItem,
+    MaterialPresetItem,
+    MaterialPresetSeedResponse,
+    MaterialVersionCreate,
+)
+from app.schemas.provenance import ParameterSource
+from app.services.planck import EMISSIVITY_REFERENCE_K, broadband_emissivity
+
+
+def _lit(reference: str, note: str | None = None) -> ParameterSource:
+    return ParameterSource(source_type="literature", reference=reference, note=note)
+
+
+def _std(reference: str, note: str | None = None) -> ParameterSource:
+    return ParameterSource(source_type="standard", reference=reference, note=note)
+
+
+_SELECTIVE_WINDOW_EPS = 0.94
+_SELECTIVE_OUTSIDE_EPS = 0.25
+_SELECTIVE_BROADBAND_EPS = round(
+    broadband_emissivity(
+        _SELECTIVE_WINDOW_EPS,
+        _SELECTIVE_OUTSIDE_EPS,
+        reference_k=EMISSIVITY_REFERENCE_K,
+    ),
+    4,
+)
+
+LITERATURE_MATERIAL_PRESETS: tuple[MaterialPresetItem, ...] = (
+    MaterialPresetItem(
+        slug="conventional-dark-cotton",
+        name="Conventional Dark Woven Cotton",
+        category="baseline",
+        institution="ISO 9920 / ASHRAE 55 Reference",
+        citation="ISO 9920:2007; ASHRAE Standard 55-2023",
+        description=(
+            "Baseline dark dyed cotton shirt fabric with strong visible/NIR solar absorption "
+            "and high broadband thermal emissivity."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="ordinary",
+            clothing_insulation_clo=0.55,
+            solar_reflectance=0.18,
+            solar_transmittance=0.02,
+            infrared_emissivity=0.90,
+            infrared_transmittance=0.0,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=160.0,
+            source_type="standard",
+            source_reference="ISO 9920:2007; ASHRAE Standard 55-2023",
+            notes="Control dark woven cotton work/casual shirt.",
+            parameter_sources={
+                "clothing_insulation_clo": _std("ISO 9920:2007 Table A.1"),
+                "solar_reflectance": _lit("Typical dark dyed cotton (0.15-0.22)"),
+                "infrared_emissivity": _std("ASHRAE 55-2023 textile broadband emissivity ~0.90"),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="conventional-white-cotton",
+        name="Conventional Bleached White Cotton",
+        category="baseline",
+        institution="ASHRAE 55 / Zeng et al. Control",
+        citation="Zeng et al., Science 373, 692-696 (2021) control textile",
+        description=(
+            "Standard white cotton shirt fabric; reflects visible light moderately well but "
+            "absorbs UV and near-infrared solar bands."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="ordinary",
+            clothing_insulation_clo=0.50,
+            solar_reflectance=0.65,
+            solar_transmittance=0.05,
+            infrared_emissivity=0.90,
+            infrared_transmittance=0.0,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=145.0,
+            source_type="literature",
+            source_reference="Zeng et al., Science 373, 692-696 (2021)",
+            notes="White cotton control fabric reported alongside wearable metafabrics.",
+            parameter_sources={
+                "clothing_insulation_clo": _std("ASHRAE 55-2023 summer shirt ensemble"),
+                "solar_reflectance": _lit("Zeng et al., Science 2021, DOI:10.1126/science.abi5484"),
+                "infrared_emissivity": _lit("Zeng et al., Science 2021, DOI:10.1126/science.abi5484"),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="polyester-sportswear-knit",
+        name="Athletic Polyester Knit Jersey",
+        category="baseline",
+        institution="ISO 9920 Athletic Reference",
+        citation="ISO 9920:2007; Havenith et al., Ergonomics (1999)",
+        description=(
+            "Lightweight, moisture-permeable synthetic athletic jersey with low dry insulation "
+            "and measured evaporative resistance."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="ordinary",
+            clothing_insulation_clo=0.36,
+            evaporative_resistance_m2pa_w=14.0,
+            solar_reflectance=0.52,
+            solar_transmittance=0.06,
+            infrared_emissivity=0.88,
+            infrared_transmittance=0.02,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=125.0,
+            source_type="literature",
+            source_reference="ISO 9920:2007; Havenith et al., Ergonomics 42, 1999",
+            notes="Breathable synthetic knit baseline for active outdoor exercise.",
+            parameter_sources={
+                "clothing_insulation_clo": _std("ISO 9920:2007 light athletic shirt"),
+                "evaporative_resistance_m2pa_w": _lit("Havenith et al., Ergonomics 1999"),
+                "solar_reflectance": _lit("Medium-light dyed polyester knit"),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="nanope-ir-transparent",
+        name="Nanoporous Polyethylene (NanoPE) IR-Transparent Textile",
+        category="radiative_cooling",
+        institution="Stanford University (Cui Group)",
+        citation="Hsu et al., Science 353, 1019-1023 (2016), DOI:10.1126/science.aaf5471",
+        description=(
+            "50-1000 nm interconnected pores scatter visible light strongly while remaining "
+            "highly transparent (~80 %) to 7-14 um human skin thermal radiation."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="infrared_transparent",
+            clothing_insulation_clo=0.35,
+            solar_reflectance=0.85,
+            solar_transmittance=0.05,
+            infrared_emissivity=0.12,
+            infrared_transmittance=0.80,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=95.0,
+            source_type="literature",
+            source_reference="Hsu et al., Science 353, 1019-1023 (2016)",
+            notes="IR-transparent personal cooling textile; works best in moderate ambient temperatures.",
+            parameter_sources={
+                "solar_reflectance": _lit("Hsu et al., Science 2016, DOI:10.1126/science.aaf5471"),
+                "infrared_transmittance": _lit("Hsu et al., Science 2016, DOI:10.1126/science.aaf5471"),
+                "infrared_emissivity": _lit("Hsu et al., Science 2016, DOI:10.1126/science.aaf5471"),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="porous-pvdf-hfp-coating",
+        name="Hierarchically Porous P(VdF-HFP) Radiative Cooling Textile",
+        category="radiative_cooling",
+        institution="Columbia University (Yang Group)",
+        citation="Mandal et al., Science 362, 315-319 (2018), DOI:10.1126/science.aat9513",
+        description=(
+            "Micro-/nano-porous fluoropolymer coating yielding near-unity AM1.5G solar reflectance "
+            "(0.96) and broadband sky-window thermal emission (0.97)."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="opaque_emitter",
+            clothing_insulation_clo=0.45,
+            solar_reflectance=0.96,
+            solar_transmittance=0.0,
+            infrared_emissivity=0.97,
+            infrared_emissivity_window=0.97,
+            infrared_transmittance=0.0,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=185.0,
+            source_type="literature",
+            source_reference="Mandal et al., Science 362, 315-319 (2018)",
+            notes="High-reflectance daytime radiative cooling polymer architecture.",
+            parameter_sources={
+                "solar_reflectance": _lit("Mandal et al., Science 2018, DOI:10.1126/science.aat9513"),
+                "infrared_emissivity": _lit("Mandal et al., Science 2018, DOI:10.1126/science.aat9513"),
+                "infrared_emissivity_window": _lit("Mandal et al., Science 2018, DOI:10.1126/science.aat9513"),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="tio2-pla-ptfe-metafabric",
+        name="Hierarchical TiO2-PLA / PTFE Wearable Metafabric",
+        category="radiative_cooling",
+        institution="Huazhong Univ. of Science & Technology / Zhejiang Univ.",
+        citation="Zeng et al., Science 373, 692-696 (2021), DOI:10.1126/science.abi5484",
+        description=(
+            "Woven TiO2-PLA composite fiber laminated with porous PTFE for full-band UV-Vis-NIR "
+            "scattering (0.924), high MIR emission (0.945), and wearable breathability."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="opaque_emitter",
+            clothing_insulation_clo=0.42,
+            evaporative_resistance_m2pa_w=16.5,
+            solar_reflectance=0.924,
+            solar_transmittance=0.01,
+            infrared_emissivity=0.945,
+            infrared_emissivity_window=0.945,
+            infrared_transmittance=0.0,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=170.0,
+            source_type="literature",
+            source_reference="Zeng et al., Science 373, 692-696 (2021)",
+            notes="Large-scale woven radiative cooling metafabric validated in outdoor wear trials.",
+            parameter_sources={
+                "solar_reflectance": _lit("Zeng et al., Science 2021, DOI:10.1126/science.abi5484"),
+                "infrared_emissivity": _lit("Zeng et al., Science 2021, DOI:10.1126/science.abi5484"),
+                "infrared_emissivity_window": _lit("Zeng et al., Science 2021, DOI:10.1126/science.abi5484"),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="selective-mir-window-emitter",
+        name="Selective 8-13 um Atmospheric-Window Emitter Textile",
+        category="radiative_cooling",
+        institution="ADR 0007 Selective Emitter Benchmark",
+        citation="Raman et al., Nature 515, 540-544 (2014); Zhu et al., Science 373 (2021); ADR 0007",
+        description=(
+            "High emissivity inside the 8-13 um sky window (0.94) paired with low out-of-window "
+            "emissivity (0.25) to reject parasitic longwave heat gain from hot air and ground."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="hybrid",
+            clothing_insulation_clo=0.40,
+            solar_reflectance=0.93,
+            solar_transmittance=0.0,
+            infrared_emissivity=_SELECTIVE_BROADBAND_EPS,
+            infrared_emissivity_window=_SELECTIVE_WINDOW_EPS,
+            infrared_transmittance=0.0,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=155.0,
+            source_type="literature",
+            source_reference="Zhu et al., Science 373, 337 (2021); ADR 0007",
+            notes=(
+                f"Selective emitter with window emissivity {_SELECTIVE_WINDOW_EPS} and "
+                f"Planck-weighted 307 K broadband emissivity {_SELECTIVE_BROADBAND_EPS}."
+            ),
+            parameter_sources={
+                "solar_reflectance": _lit("Selective photonic/polymer textile typical value"),
+                "infrared_emissivity_window": _lit("8-13 um selective emitter (0.94), ADR 0007"),
+                "infrared_emissivity": ParameterSource(
+                    source_type="derived",
+                    reference="Planck-weighted at 307 K from eps_W=0.94, eps_N=0.25 (ADR 0007)",
+                ),
+            },
+        ),
+    ),
+    MaterialPresetItem(
+        slug="asymmetric-two-zone-metafabric",
+        name="Asymmetric Sky-Emitting / Ground-Shielding Two-Zone Garment",
+        category="radiative_cooling",
+        institution="ADR 0010 Directional Garment Benchmark",
+        citation="ADR 0010; Asymmetric outdoor radiative-cooling garment architecture",
+        description=(
+            "Upper sky-facing garment zone emits strongly (0.95) while lower ground-facing zone "
+            "uses low IR emissivity (0.18) to block thermal radiation from sun-heated pavement."
+        ),
+        initial_version=MaterialVersionCreate(
+            mode="hybrid",
+            clothing_insulation_clo=0.42,
+            solar_reflectance=0.92,
+            solar_transmittance=0.0,
+            infrared_emissivity=0.95,
+            infrared_emissivity_window=0.95,
+            infrared_emissivity_ground_facing=0.18,
+            infrared_transmittance=0.0,
+            projected_solar_area_factor=0.25,
+            areal_density_g_m2=165.0,
+            source_type="literature",
+            source_reference="ADR 0010 two-zone directional garment benchmark",
+            notes="Suppresses upward longwave load from hot urban asphalt/desert ground.",
+            parameter_sources={
+                "solar_reflectance": _lit("High-albedo outer metafabric"),
+                "infrared_emissivity": _lit("Sky-facing high-emissivity zone (ADR 0010)"),
+                "infrared_emissivity_ground_facing": _lit("Ground-facing low-e shielding zone (ADR 0010)"),
+            },
+        ),
+    ),
+)
+
+
+def list_material_presets() -> list[MaterialPresetItem]:
+    return list(LITERATURE_MATERIAL_PRESETS)
+
+
+def material_to_list_item(material: Material) -> MaterialListItem:
+    latest = max(material.versions, key=lambda v: v.version_number, default=None)
+    return MaterialListItem(
+        id=material.id,
+        name=material.name,
+        slug=material.slug,
+        institution=material.institution,
+        is_archived=material.is_archived,
+        latest_version_number=None if latest is None else latest.version_number,
+        created_at=material.created_at,
+        latest_mode=None if latest is None else latest.mode,
+        clothing_insulation_clo=None if latest is None else latest.clothing_insulation_clo,
+        solar_reflectance=None if latest is None else latest.solar_reflectance,
+        infrared_emissivity=None if latest is None else latest.infrared_emissivity,
+        infrared_emissivity_window=None if latest is None else latest.infrared_emissivity_window,
+        infrared_transmittance=None if latest is None else latest.infrared_transmittance,
+    )
+
+
+def seed_material_presets(session: Session) -> MaterialPresetSeedResponse:
+    """Idempotently seed all built-in literature presets missing by slug."""
+    preset_slugs = [p.slug for p in LITERATURE_MATERIAL_PRESETS]
+    existing_rows = session.scalars(
+        select(Material)
+        .options(selectinload(Material.versions))
+        .where(Material.slug.in_(preset_slugs))
+    ).all()
+    by_slug = {m.slug: m for m in existing_rows}
+
+    created_slugs: list[str] = []
+    existing_slugs: list[str] = []
+
+    for preset in LITERATURE_MATERIAL_PRESETS:
+        if preset.slug in by_slug:
+            existing_slugs.append(preset.slug)
+            continue
+
+        values = preset.initial_version.model_dump(mode="json")
+        values["parameter_sources_json"] = values.pop("parameter_sources")
+
+        material = Material(
+            name=preset.name,
+            slug=preset.slug,
+            description=preset.description,
+            institution=preset.institution,
+        )
+        material.versions.append(MaterialVersion(version_number=1, **values))
+        session.add(material)
+        created_slugs.append(preset.slug)
+
+    if created_slugs:
+        session.commit()
+
+    reloaded = session.scalars(
+        select(Material)
+        .options(selectinload(Material.versions))
+        .where(Material.slug.in_(preset_slugs))
+        .execution_options(populate_existing=True)
+    ).all()
+    reload_by_slug = {m.slug: m for m in reloaded}
+    ordered_items = [
+        material_to_list_item(reload_by_slug[p.slug])
+        for p in LITERATURE_MATERIAL_PRESETS
+        if p.slug in reload_by_slug
+    ]
+
+    return MaterialPresetSeedResponse(
+        created_count=len(created_slugs),
+        existing_count=len(existing_slugs),
+        created_slugs=created_slugs,
+        existing_slugs=existing_slugs,
+        items=ordered_items,
+    )
+
+```
+
 ### File: `backend/app/services/material_resolution.py`
 ```python
 """Resolve ``MaterialInput.material_version_id`` against the material library
@@ -9478,6 +9850,17 @@ CSV_HEADERS = [
     # Stage 11 (boundary conditions; identical for both garments)
     "sky_temperature_c",
     "surround_temperature_c",
+    # Stage 24 (ADR 0024): transient thermal comfort and cumulative exceedance
+    "control_set_temperature_c",
+    "rc_set_temperature_c",
+    "control_thermal_sensation",
+    "rc_thermal_sensation",
+    "control_thermal_discomfort",
+    "rc_thermal_discomfort",
+    "control_cumulative_skin_excess_degree_hours",
+    "rc_cumulative_skin_excess_degree_hours",
+    "control_cumulative_core_excess_degree_hours",
+    "rc_cumulative_core_excess_degree_hours",
 ]
 
 
@@ -9523,6 +9906,16 @@ def export_result_csv(result: WeatherSimulationResponse) -> str:
                 _optional(rc, "longwave_window_w_m2"),
                 _optional(rc, "sky_temperature_c"),
                 _optional(rc, "surround_temperature_c"),
+                _optional(control, "set_temperature_c"),
+                _optional(rc, "set_temperature_c"),
+                _optional(control, "thermal_sensation"),
+                _optional(rc, "thermal_sensation"),
+                _optional(control, "thermal_discomfort"),
+                _optional(rc, "thermal_discomfort"),
+                _optional(control, "cumulative_skin_excess_degree_hours"),
+                _optional(rc, "cumulative_skin_excess_degree_hours"),
+                _optional(control, "cumulative_core_excess_degree_hours"),
+                _optional(rc, "cumulative_core_excess_degree_hours"),
             ]
         )
 
@@ -9531,6 +9924,7 @@ def export_result_csv(result: WeatherSimulationResponse) -> str:
 
 def export_result_json(result: WeatherSimulationResponse) -> str:
     return json.dumps(result.model_dump(mode="json"), ensure_ascii=False, indent=2)
+
 ```
 
 ### File: `backend/app/services/result_storage.py`
@@ -9712,7 +10106,7 @@ def build_simulation_summary(
 
 ### File: `backend/app/services/simulation_comparison.py`
 ```python
-"""Side-by-side comparison of transient weather-driven simulation jobs (Stage 23, ADR 0023)."""
+"""Side-by-side comparison of transient weather-driven simulation jobs (Stage 23–24, ADR 0023/0024)."""
 
 from __future__ import annotations
 
@@ -9740,6 +10134,7 @@ from app.schemas.simulation_comparison import (
     SimulationSeriesPointComparison,
 )
 from app.services.heat_stress import excess_degree_hours
+from app.services.optimization.metrics import excess_integral
 from app.services.reproducibility import flatten_snapshot
 from app.services.stored_requests import load_stored_request
 
@@ -9796,7 +10191,7 @@ def _compute_run_metrics(
     *,
     skin_threshold_c: float,
     core_threshold_c: float,
-) -> dict[str, float]:
+) -> dict[str, float | None]:
     control = run.result.control
     rc = run.result.radiative_cooling
     summary = run.result.summary
@@ -9805,6 +10200,14 @@ def _compute_run_metrics(
     rc_skin_dh = excess_degree_hours(rc, "skin_temperature_c", skin_threshold_c)
     control_core_dh = excess_degree_hours(control, "core_temperature_c", core_threshold_c)
     rc_core_dh = excess_degree_hours(rc, "core_temperature_c", core_threshold_c)
+
+    rc_final_set = rc.time_series[-1].set_temperature_c if rc.time_series else None
+    ctrl_final_set = control.time_series[-1].set_temperature_c if control.time_series else None
+    set_improvement = (
+        None
+        if rc_final_set is None or ctrl_final_set is None
+        else ctrl_final_set - rc_final_set
+    )
 
     return {
         "average_skin_temperature_improvement_c": float(summary.average_skin_temperature_improvement_c),
@@ -9816,6 +10219,8 @@ def _compute_run_metrics(
         "skin_excess_degree_hours_avoided": control_skin_dh - rc_skin_dh,
         "rc_core_excess_degree_hours": rc_core_dh,
         "core_excess_degree_hours_avoided": control_core_dh - rc_core_dh,
+        "rc_final_set_temperature_c": rc_final_set,
+        "final_set_temperature_improvement_c": set_improvement,
     }
 
 
@@ -9852,8 +10257,24 @@ def _interp_series(
     return out
 
 
+def _running_excess_series(
+    minutes: np.ndarray,
+    values: list[float],
+    threshold_c: float,
+) -> list[float]:
+    running = 0.0
+    out = [0.0]
+    for idx in range(1, len(minutes)):
+        seg_t = [float(minutes[idx - 1]), float(minutes[idx])]
+        running += excess_integral(seg_t, [values[idx - 1], values[idx]], threshold_c) / 60.0
+        out.append(running)
+    return out
+
+
 def _align_time_series(
     runs: Sequence[LoadedSimulationRun],
+    *,
+    skin_threshold_c: float,
 ) -> tuple[list[float], list[SimulationSeriesPointComparison]]:
     minute_sets = [
         np.asarray([round(float(p.minute), 6) for p in run.result.radiative_cooling.time_series], dtype=float)
@@ -9872,6 +10293,9 @@ def _align_time_series(
         "rc_longwave_radiation_w_m2",
         "rc_evaporation_w_m2",
         "rc_absorbed_solar_w_m2",
+        "rc_set_temperature_c",
+        "rc_thermal_sensation",
+        "rc_cumulative_skin_excess_degree_hours",
     )
     per_channel: dict[str, list[list[float | None]]] = {name: [] for name in channels}
 
@@ -9914,6 +10338,20 @@ def _align_time_series(
         per_channel["rc_absorbed_solar_w_m2"].append(
             _interp_series(minutes, [p.absorbed_solar_w_m2 for p in rc_pts], union_grid)
         )
+        per_channel["rc_set_temperature_c"].append(
+            _interp_series(minutes, [p.set_temperature_c for p in rc_pts], union_grid)
+        )
+        per_channel["rc_thermal_sensation"].append(
+            _interp_series(minutes, [p.thermal_sensation for p in rc_pts], union_grid)
+        )
+        running_skin_excess = (
+            _running_excess_series(minutes, [p.skin_temperature_c for p in rc_pts], skin_threshold_c)
+            if len(rc_pts) > 0
+            else []
+        )
+        per_channel["rc_cumulative_skin_excess_degree_hours"].append(
+            _interp_series(minutes, running_skin_excess, union_grid)
+        )
 
     points: list[SimulationSeriesPointComparison] = []
     for idx, minute in enumerate(aligned_minutes):
@@ -9933,6 +10371,11 @@ def _align_time_series(
                 ],
                 rc_evaporation_w_m2=[series[idx] for series in per_channel["rc_evaporation_w_m2"]],
                 rc_absorbed_solar_w_m2=[series[idx] for series in per_channel["rc_absorbed_solar_w_m2"]],
+                rc_set_temperature_c=[series[idx] for series in per_channel["rc_set_temperature_c"]],
+                rc_thermal_sensation=[series[idx] for series in per_channel["rc_thermal_sensation"]],
+                rc_cumulative_skin_excess_degree_hours=[
+                    series[idx] for series in per_channel["rc_cumulative_skin_excess_degree_hours"]
+                ],
             )
         )
     return aligned_minutes, points
@@ -9987,7 +10430,7 @@ def compare_simulations(
             )
         )
 
-    aligned_minutes, time_series = _align_time_series(runs)
+    aligned_minutes, time_series = _align_time_series(runs, skin_threshold_c=skin_threshold_c)
     members = [_member(run) for run in runs]
     differences = _request_differences(runs)
 
@@ -10067,6 +10510,9 @@ def simulation_comparison_timeseries_csv(comparison: SimulationComparisonRespons
         "rc_longwave_radiation_w_m2",
         "rc_evaporation_w_m2",
         "rc_absorbed_solar_w_m2",
+        "rc_set_temperature_c",
+        "rc_thermal_sensation",
+        "rc_cumulative_skin_excess_degree_hours",
     )
     header = ["minute"]
     for tag in tags:
@@ -13576,6 +14022,98 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     )
 ```
 
+### File: `backend/app/services/surrogate/screening_export.py`
+```python
+"""Raw CSV and JSON export for surrogate candidate screenings (Stage 24, ADR 0024)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from typing import Any
+
+from app.schemas.surrogate import ScreeningDetail
+
+
+def export_screening_csv(detail: ScreeningDetail) -> str:
+    if detail.result is None:
+        raise ValueError("Screening has no completed result to export")
+
+    result = detail.result
+    candidates = result.candidates
+    param_names = sorted(candidates[0].parameters.keys()) if candidates else []
+    metric_names = sorted(
+        {
+            *(c.metric for c in result.constraints),
+            *(
+                []
+                if result.objective.metric == "material_demand"
+                else [result.objective.metric]
+            ),
+            *(m for cand in candidates for m in cand.surrogate.keys()),
+        }
+    )
+
+    header: list[str] = [
+        "material_index",
+        "role",
+        "surrogate_rank",
+        "physics_rank",
+        "surrogate_feasible",
+        "physics_feasible",
+        "surrogate_objective",
+        *param_names,
+    ]
+    for metric in metric_names:
+        header.extend(
+            [
+                f"{metric}_surrogate",
+                f"{metric}_lower",
+                f"{metric}_upper",
+                f"{metric}_physics",
+                f"{metric}_inside_interval",
+            ]
+        )
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(header)
+
+    for cand in candidates:
+        row: list[Any] = [
+            cand.material_index,
+            cand.role,
+            "" if cand.surrogate_rank is None else cand.surrogate_rank,
+            "" if cand.physics_rank is None else cand.physics_rank,
+            cand.surrogate_feasible,
+            "" if cand.physics_feasible is None else cand.physics_feasible,
+            cand.surrogate_objective,
+            *(cand.parameters.get(p, "") for p in param_names),
+        ]
+        for metric in metric_names:
+            pred = cand.surrogate.get(metric)
+            phys = None if cand.physics is None else cand.physics.get(metric)
+            inside = None if cand.inside_interval is None else cand.inside_interval.get(metric)
+            row.extend(
+                [
+                    "" if pred is None else pred.value,
+                    "" if pred is None else pred.lower,
+                    "" if pred is None else pred.upper,
+                    "" if phys is None else phys,
+                    "" if inside is None else inside,
+                ]
+            )
+        writer.writerow(row)
+
+    return output.getvalue()
+
+
+def export_screening_json(detail: ScreeningDetail) -> str:
+    return json.dumps(detail.model_dump(mode="json"), ensure_ascii=False, indent=2)
+
+```
+
 ### File: `backend/app/services/surrogate/temporal.py`
 ```python
 """Temporal validity of surrogate models (Stage 19, ADR 0019)."""
@@ -14225,6 +14763,221 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
     }
 ```
 
+### File: `backend/app/services/thermal_comfort.py`
+```python
+"""Post-processed transient thermal comfort and cumulative exceedance metrics (Stage 24, ADR 0024).
+
+Computes ASHRAE Standard 55 / Gagge et al. (1986) Standard Effective Temperature
+(SET*), physiological Thermal Sensation (TSENS), Thermal Discomfort (DISC), and
+piecewise-exact running cumulative excess degree-hours at every output point
+without modifying the ODE trajectory or MODEL_PARAMETERS.
+"""
+
+from __future__ import annotations
+
+import math
+from scipy.optimize import brentq
+
+from app.schemas.simulation import PersonInput, TimeSeriesPoint
+from app.schemas.simulation_comparison import (
+    DEFAULT_CORE_THRESHOLD_C,
+    DEFAULT_SKIN_THRESHOLD_C,
+)
+from app.services.optimization.metrics import excess_integral
+
+MET_TO_W_M2 = 58.15
+STEFAN_BOLTZMANN = 5.6697e-8
+STANDARD_EMISSIVITY = 0.95
+STANDARD_RADIATION_AREA_RATIO = 0.72
+LEWIS_RATIO_K_PER_KPA = 16.5
+STANDARD_PERMEABILITY_INDEX = 0.45
+CLO_TO_M2K_W = 0.155
+NEUTRAL_SKIN_C = 33.7
+NEUTRAL_CORE_C = 36.8
+BASAL_WETTEDNESS = 0.06
+
+
+def _saturated_vapor_pressure_kpa(temperature_c: float) -> float:
+    """Antoine saturation vapor pressure in kPa (Gagge 1986 / ASHRAE 55)."""
+    clamped = max(-50.0, min(110.0, temperature_c))
+    return math.exp(18.6686 - 4030.183 / (clamped + 235.0)) / 7.50062
+
+
+def _standard_clothing_clo(met: float) -> float:
+    """Activity-adapted standard clothing insulation I_cl,s in clo (ASHRAE 55 SET*)."""
+    if met <= 1.0:
+        return 0.60
+    adapted = 1.2529 / (met + 0.7383) - 0.0953
+    return max(0.04, min(0.90, adapted))
+
+
+def _standard_convective_coefficient(met: float) -> float:
+    """Standard calm-air convective coefficient h_c,s in W/(m^2 K) (Gagge 1986)."""
+    if met <= 0.85:
+        return 3.0
+    active = 5.66 * ((met - 0.85) ** 0.39)
+    return max(3.0, active)
+
+
+def compute_instantaneous_set_c(
+    *,
+    skin_temperature_c: float,
+    skin_wettedness: float,
+    total_skin_heat_loss_w_m2: float,
+    met: float,
+) -> float:
+    """Solve ASHRAE-55 two-node SET* (°C) matching instantaneous total skin heat loss."""
+    w = max(0.0, min(1.0, skin_wettedness))
+    clo_s = _standard_clothing_clo(met)
+    r_cl_s = CLO_TO_M2K_W * clo_s
+    f_cl_s = 1.0 + 0.25 * clo_s
+    h_c_s = _standard_convective_coefficient(met)
+    p_sk_kpa = _saturated_vapor_pressure_kpa(skin_temperature_c)
+
+    # Iterative clothing surface temperature + radiative conductance inside standard enclosure.
+    def residual(env_temp_c: float) -> float:
+        t_cl = skin_temperature_c - 0.5 * (skin_temperature_c - env_temp_c)
+        for _ in range(4):
+            mean_k = 0.5 * (t_cl + env_temp_c) + 273.15
+            h_r_s = (
+                4.0
+                * STANDARD_EMISSIVITY
+                * STEFAN_BOLTZMANN
+                * STANDARD_RADIATION_AREA_RATIO
+                * (mean_k**3)
+            )
+            h_s = h_c_s + h_r_s
+            r_a_s = 1.0 / (f_cl_s * h_s)
+            t_cl = (r_a_s * skin_temperature_c + r_cl_s * env_temp_c) / (r_cl_s + r_a_s)
+
+        mean_k = 0.5 * (t_cl + env_temp_c) + 273.15
+        h_r_s = (
+            4.0
+            * STANDARD_EMISSIVITY
+            * STEFAN_BOLTZMANN
+            * STANDARD_RADIATION_AREA_RATIO
+            * (mean_k**3)
+        )
+        h_s = h_c_s + h_r_s
+        h_dry_s = 1.0 / (r_cl_s + 1.0 / (f_cl_s * h_s))
+        h_evap_s = (LEWIS_RATIO_K_PER_KPA * STANDARD_PERMEABILITY_INDEX) / (
+            r_cl_s + 1.0 / (f_cl_s * h_c_s)
+        )
+        q_dry = h_dry_s * (skin_temperature_c - env_temp_c)
+        q_evap = w * h_evap_s * (p_sk_kpa - 0.50 * _saturated_vapor_pressure_kpa(env_temp_c))
+        return (q_dry + q_evap) - total_skin_heat_loss_w_m2
+
+    low_c = -40.0
+    high_c = 90.0
+    f_low = residual(low_c)
+    f_high = residual(high_c)
+    if f_low <= 0.0:
+        return low_c
+    if f_high >= 0.0:
+        return high_c
+    return float(brentq(residual, low_c, high_c, xtol=1e-5, maxiter=60))
+
+
+def compute_tsens_and_disc(
+    *,
+    core_temperature_c: float,
+    skin_temperature_c: float,
+    skin_wettedness: float,
+    skin_blood_flow_kg_h_m2: float,
+    met: float,
+) -> tuple[float, float]:
+    """Gagge (1986) / Fobelets & Gagge (1988) TSENS and DISC on [-5.0, +5.0]."""
+    m_w_m2 = met * MET_TO_W_M2
+    m_bl = max(0.0, skin_blood_flow_kg_h_m2)
+    alpha = 0.0417737 + 0.7451832 / (m_bl + 0.585417)
+    alpha = max(0.04, min(0.90, alpha))
+
+    t_body = alpha * skin_temperature_c + (1.0 - alpha) * core_temperature_c
+    t_body_low = (0.194 / 58.15) * m_w_m2 + 36.301
+    t_body_high = (0.347 / 58.15) * m_w_m2 + 36.669
+
+    if t_body < t_body_low:
+        tsens = 0.4685 * (t_body - t_body_low)
+    else:
+        evap_eff = 0.85
+        span = max(0.05, t_body_high - t_body_low)
+        tsens = 4.7 * evap_eff * (t_body - t_body_low) / span
+
+    tsens = max(-5.0, min(5.0, tsens))
+
+    if t_body <= t_body_low:
+        disc = tsens
+    else:
+        w = max(0.0, min(1.0, skin_wettedness))
+        reg_fraction = max(0.0, w - BASAL_WETTEDNESS) / (1.0 - BASAL_WETTEDNESS)
+        disc = 4.7 * reg_fraction
+        # Blend body-storage discomfort when wettedness saturates under extreme heat.
+        if tsens > disc:
+            disc = max(disc, 0.5 * (disc + tsens))
+
+    disc = max(-5.0, min(5.0, disc))
+    return tsens, disc
+
+
+def attach_thermal_comfort_series(
+    points: list[TimeSeriesPoint],
+    person: PersonInput,
+    *,
+    skin_threshold_c: float = DEFAULT_SKIN_THRESHOLD_C,
+    core_threshold_c: float = DEFAULT_CORE_THRESHOLD_C,
+) -> list[TimeSeriesPoint]:
+    """Populate Stage 24 thermal-comfort and running exceedance fields in place."""
+    if not points:
+        return points
+
+    minutes = [float(p.minute) for p in points]
+    skins = [float(p.skin_temperature_c) for p in points]
+    cores = [float(p.core_temperature_c) for p in points]
+
+    running_skin_dh = 0.0
+    running_core_dh = 0.0
+
+    for idx, point in enumerate(points):
+        if idx > 0:
+            seg_t = [minutes[idx - 1], minutes[idx]]
+            running_skin_dh += (
+                excess_integral(seg_t, [skins[idx - 1], skins[idx]], skin_threshold_c) / 60.0
+            )
+            running_core_dh += (
+                excess_integral(seg_t, [cores[idx - 1], cores[idx]], core_threshold_c) / 60.0
+            )
+
+        wettedness = point.skin_wettedness if point.skin_wettedness is not None else BASAL_WETTEDNESS
+        blood_flow = point.skin_blood_flow_kg_h_m2 if point.skin_blood_flow_kg_h_m2 is not None else 6.3
+        net_sensible_loss = (
+            point.convection_w_m2 + point.longwave_radiation_w_m2 - point.absorbed_solar_w_m2
+        )
+        total_skin_loss = net_sensible_loss + point.evaporation_w_m2
+
+        set_c = compute_instantaneous_set_c(
+            skin_temperature_c=point.skin_temperature_c,
+            skin_wettedness=wettedness,
+            total_skin_heat_loss_w_m2=total_skin_loss,
+            met=person.met,
+        )
+        tsens, disc = compute_tsens_and_disc(
+            core_temperature_c=point.core_temperature_c,
+            skin_temperature_c=point.skin_temperature_c,
+            skin_wettedness=wettedness,
+            skin_blood_flow_kg_h_m2=blood_flow,
+            met=person.met,
+        )
+
+        point.set_temperature_c = round(set_c, 4)
+        point.thermal_sensation = round(tsens, 4)
+        point.thermal_discomfort = round(disc, 4)
+        point.cumulative_skin_excess_degree_hours = round(running_skin_dh, 6)
+        point.cumulative_core_excess_degree_hours = round(running_core_dh, 6)
+
+    return points
+
+```
+
 ### File: `backend/app/services/two_node.py`
 ```python
 """Two-node transient human thermal model.
@@ -14839,6 +15592,9 @@ def _integrate(
     diagnostics = _energy_diagnostics(
         times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
     )
+    from app.services.thermal_comfort import attach_thermal_comfort_series
+
+    attach_thermal_comfort_series(time_series, person)
 
     return ScenarioResult(
         material_name=material.name,
@@ -16221,34 +16977,57 @@ class WeatherInterpolator:
 
 ### File: `backend/app/services/weather_prefetch.py`
 ```python
-"""On-demand and scheduled weather prefetch (Stage 22, ADR 0022).
+"""On-demand and scheduled weather prefetch & refresh (Stage 22 & 24, ADR 0022/0024).
 
-A prefetch warms exactly the cache entries that global batches, optimizations
-and surrogate datasets request: one call per (site, month) with the monthly
-window ``[month start, next month start + start hour + duration]`` and the
-optional variables of the chosen environment preset.
+A prefetch warms the cache entries that global batches, optimizations and
+surrogate datasets request: one call per (site, month) with the monthly window
+``[month start, next month start + start hour + duration]`` and the optional
+variables of the chosen environment preset. Stage 24 adds immediate on-demand
+refresh for both ``latest_complete_month`` and ``recent_7d`` rolling windows.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app.core.cities import get_city
+from app.core.config import settings
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE, preset_assumptions
-from app.schemas.weather_pipeline import WeatherPrefetchCreate, WeatherPrefetchItem
+from app.schemas.weather_pipeline import (
+    MAX_ON_DEMAND_REFRESH_ITEMS,
+    WeatherPrefetchCreate,
+    WeatherPrefetchItem,
+    WeatherRefreshConfigResponse,
+    WeatherRefreshCreate,
+    WeatherRefreshResponse,
+)
 from app.services.climate_adaptation import get_next_month_start
 from app.services.environment_model import required_weather_variables
 from app.services.weather import get_historical_weather_range
 from app.services.weather_quality import WeatherDataError
+from app.services.weather_sources import get_provider, list_descriptors
+
+DEFAULT_REFRESH_FALLBACK_CITIES: tuple[str, ...] = (
+    "dubai",
+    "guangzhou",
+    "phoenix",
+    "singapore",
+)
+RECENT_REFRESH_WINDOW_DAYS = 7
 
 
-def monthly_prefetch_window(year: int, month: int, local_start_hour: int,
-                            duration_minutes: int) -> tuple[datetime, datetime]:
+def monthly_prefetch_window(
+    year: int,
+    month: int,
+    local_start_hour: int,
+    duration_minutes: int,
+) -> tuple[datetime, datetime]:
     """Same window as optimization.evaluator and climate_adaptation (cache-key parity)."""
     start = datetime(year, month, 1)
     end = get_next_month_start(year=year, month=month) + timedelta(
-        hours=local_start_hour, minutes=duration_minutes,
+        hours=local_start_hour,
+        minutes=duration_minutes,
     )
     return start, end
 
@@ -16259,22 +17038,90 @@ def prefetch_plan(request: WeatherPrefetchCreate) -> list[tuple[str, int, int]]:
     return [(city_id, year, month) for city_id in request.city_ids for year, month in request.months]
 
 
-async def prefetch_month(*, city_id: str, source: str, year: int, month: int,
-                         extra_variables: tuple[str, ...], local_start_hour: int = 12,
-                         duration_minutes: int = 120) -> WeatherPrefetchItem:
+async def prefetch_month(
+    *,
+    city_id: str,
+    source: str,
+    year: int,
+    month: int,
+    extra_variables: tuple[str, ...],
+    local_start_hour: int = 12,
+    duration_minutes: int = 120,
+) -> WeatherPrefetchItem:
     start, end = monthly_prefetch_window(year, month, local_start_hour, duration_minutes)
     source_kwargs = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
     try:
         series = await get_historical_weather_range(
-            city=get_city(city_id), start_time_local=start, end_time_local=end, padding_hours=1,
-            require_window_coverage=False, extra_variables=extra_variables, **source_kwargs,
+            city=get_city(city_id),
+            start_time_local=start,
+            end_time_local=end,
+            padding_hours=1,
+            require_window_coverage=False,
+            extra_variables=extra_variables,
+            **source_kwargs,
         )
     except (WeatherDataError, ValueError, RuntimeError) as error:
-        return WeatherPrefetchItem(city_id=city_id, source=source, year=year, month=month,
-                                   status="failed", error=str(error)[:500])
+        return WeatherPrefetchItem(
+            city_id=city_id,
+            source=source,
+            year=year,
+            month=month,
+            status="failed",
+            error=str(error)[:500],
+        )
     quality = series.source.quality
     return WeatherPrefetchItem(
-        city_id=city_id, source=source, year=year, month=month,
+        city_id=city_id,
+        source=source,
+        year=year,
+        month=month,
+        status="cached" if series.source.from_cache else "downloaded",
+        point_count=len(series.points),
+        gap_count=0 if quality is None else len(quality.gaps),
+        payload_sha256=series.source.payload_sha256,
+    )
+
+
+async def refresh_recent_window(
+    *,
+    city_id: str,
+    source: str,
+    today: date,
+    extra_variables: tuple[str, ...],
+    window_days: int = RECENT_REFRESH_WINDOW_DAYS,
+) -> WeatherPrefetchItem:
+    """Warm a trailing N-day rolling window ending at ``today - latency_days``."""
+    descriptor = get_provider(source).descriptor
+    end_day = today - timedelta(days=descriptor.latency_days)
+    start_day = end_day - timedelta(days=max(1, window_days - 1))
+    start = datetime(start_day.year, start_day.month, start_day.day, 0, 0)
+    end = datetime(end_day.year, end_day.month, end_day.day, 14, 0)
+    source_kwargs = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+    try:
+        series = await get_historical_weather_range(
+            city=get_city(city_id),
+            start_time_local=start,
+            end_time_local=end,
+            padding_hours=1,
+            require_window_coverage=False,
+            extra_variables=extra_variables,
+            **source_kwargs,
+        )
+    except (WeatherDataError, ValueError, RuntimeError) as error:
+        return WeatherPrefetchItem(
+            city_id=city_id,
+            source=source,
+            year=end_day.year,
+            month=end_day.month,
+            status="failed",
+            error=str(error)[:500],
+        )
+    quality = series.source.quality
+    return WeatherPrefetchItem(
+        city_id=city_id,
+        source=source,
+        year=end_day.year,
+        month=end_day.month,
         status="cached" if series.source.from_cache else "downloaded",
         point_count=len(series.points),
         gap_count=0 if quality is None else len(quality.gaps),
@@ -16288,7 +17135,10 @@ def preset_extra_variables(request: WeatherPrefetchCreate) -> tuple[str, ...]:
 
 def summarize(items: list[WeatherPrefetchItem]) -> dict:
     counts = Counter(item.status for item in items)
-    return {"total": len(items), **{k: counts.get(k, 0) for k in ("downloaded", "cached", "failed")}}
+    return {
+        "total": len(items),
+        **{k: counts.get(k, 0) for k in ("downloaded", "cached", "failed")},
+    }
 
 
 def latest_complete_month(today: date, latency_days: int) -> tuple[int, int]:
@@ -16298,6 +17148,79 @@ def latest_complete_month(today: date, latency_days: int) -> tuple[int, int]:
     first_of_cutoff_month = cutoff.replace(day=1)
     previous = first_of_cutoff_month - timedelta(days=1)
     return previous.year, previous.month
+
+
+def build_refresh_config(today: date | None = None) -> WeatherRefreshConfigResponse:
+    ref_day = today or datetime.now(timezone.utc).date()
+    configured_cities = settings.weather_refresh_city_list
+    default_cities = configured_cities if configured_cities else list(DEFAULT_REFRESH_FALLBACK_CITIES)
+    latest_by_source: dict[str, str] = {}
+    for desc in list_descriptors():
+        year, month = latest_complete_month(ref_day, desc.latency_days)
+        latest_by_source[desc.id] = f"{year:04d}-{month:02d}"
+
+    return WeatherRefreshConfigResponse(
+        scheduled_enabled=settings.WEATHER_REFRESH_ENABLED,
+        interval_seconds=settings.WEATHER_REFRESH_INTERVAL_SECONDS,
+        configured_city_ids=configured_cities,
+        configured_sources=settings.weather_refresh_source_list,
+        default_on_demand_city_ids=default_cities,
+        latest_complete_month_by_source=latest_by_source,
+        recent_window_days=RECENT_REFRESH_WINDOW_DAYS,
+    )
+
+
+async def run_on_demand_refresh(
+    request: WeatherRefreshCreate,
+    *,
+    today: date | None = None,
+) -> WeatherRefreshResponse:
+    ref_day = today or datetime.now(timezone.utc).date()
+    city_ids = (
+        request.city_ids
+        if request.city_ids is not None
+        else (settings.weather_refresh_city_list or list(DEFAULT_REFRESH_FALLBACK_CITIES))
+    )
+    for city_id in city_ids:
+        get_city(city_id)
+
+    total_pairs = len(city_ids) * len(request.sources)
+    if total_pairs > MAX_ON_DEMAND_REFRESH_ITEMS:
+        raise ValueError(
+            f"on-demand refresh covers {total_pairs} site-source pairs; "
+            f"the limit is {MAX_ON_DEMAND_REFRESH_ITEMS}"
+        )
+
+    extra = required_weather_variables(preset_assumptions(request.environment_preset))
+    items: list[WeatherPrefetchItem] = []
+
+    for source in request.sources:
+        descriptor = get_provider(source).descriptor
+        year, month = latest_complete_month(ref_day, descriptor.latency_days)
+        for city_id in city_ids:
+            if request.mode == "recent_7d":
+                item = await refresh_recent_window(
+                    city_id=city_id,
+                    source=source,
+                    today=ref_day,
+                    extra_variables=extra,
+                )
+            else:
+                item = await prefetch_month(
+                    city_id=city_id,
+                    source=source,
+                    year=year,
+                    month=month,
+                    extra_variables=extra,
+                )
+            items.append(item)
+
+    return WeatherRefreshResponse(
+        mode=request.mode,
+        refreshed_at=datetime.now(timezone.utc),
+        items=items,
+        summary=summarize(items),
+    )
 
 ```
 
@@ -16723,7 +17646,7 @@ async def execute_weather_simulation(
 
 ### File: `backend/app/services/weather_sources/__init__.py`
 ```python
-"""Registry of public weather sources (Stage 22, ADR 0022)."""
+"""Registry of public weather sources (Stage 22 & 24, ADR 0022/0024)."""
 
 from __future__ import annotations
 
@@ -16731,10 +17654,12 @@ from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WEATHER_SOURCE_IDS
 from app.services.weather_sources.base import WeatherProvider, WeatherSourceDescriptor
 from app.services.weather_sources.nasa_power import NasaPowerProvider
 from app.services.weather_sources.open_meteo import OpenMeteoEra5Provider
+from app.services.weather_sources.open_meteo_forecast import OpenMeteoForecastProvider
 
 _PROVIDERS: dict[str, WeatherProvider] = {
     "open_meteo_era5": OpenMeteoEra5Provider(),
     "nasa_power": NasaPowerProvider(),
+    "open_meteo_forecast": OpenMeteoForecastProvider(),
 }
 assert tuple(_PROVIDERS) == WEATHER_SOURCE_IDS, "registry and WeatherSourceId must agree"
 
@@ -17231,6 +18156,169 @@ class OpenMeteoEra5Provider:
             quality=quality,
             source_id=d.id,
             time_convention=d.time_convention,
+        )
+
+```
+
+### File: `backend/app/services/weather_sources/open_meteo_forecast.py`
+```python
+"""Near-real-time / recent-past weather source via Open-Meteo Forecast API (Stage 24, ADR 0024).
+
+Serves 0-day-latency hourly recent-past observations/analyses (up to 90 days back)
+and short-range NWP forecasts (up to 15 days ahead) while isolating disk cache
+keys from ERA5 historical archive payloads via ``provider = "open_meteo_forecast"``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import httpx
+
+from app.core.cities import CityConfig
+from app.schemas.weather import WeatherPoint, WeatherQualityReport, WeatherSourceMetadata
+from app.services.weather_sources.base import WeatherSourceDescriptor
+from app.services.weather_sources.open_meteo import OPEN_METEO_TIME_CONVENTION
+
+OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+FORECAST_MAX_PAST_DAYS = 90
+FORECAST_MAX_FUTURE_DAYS = 15
+
+FORECAST_OPTIONAL_MAP: dict[str, str] = {
+    "cloud_cover": "cloud_cover",
+    "soil_temperature_0_to_7cm": "soil_temperature_0cm",
+}
+
+FORECAST_SOIL_SUBSTITUTION = (
+    "soil_temperature_c <- Open-Meteo Forecast soil_temperature_0cm (0 cm surface NWP layer); "
+    "ERA5 provides the 0-7 cm soil layer"
+)
+
+
+class OpenMeteoForecastProvider:
+    descriptor = WeatherSourceDescriptor(
+        id="open_meteo_forecast",
+        label="Near-real-time & recent NWP via Open-Meteo Forecast",
+        short_label="Open-Meteo NWP",
+        provider="Open-Meteo",
+        dataset="Forecast & Recent-Past API",
+        model="Best-Match NWP (ECMWF IFS / NOAA GFS)",
+        attribution="Near-real-time weather data by Open-Meteo.com (IFS / GFS NWP).",
+        first_date=None,
+        latency_days=0,
+        native_resolution="0.10-0.25 deg global NWP, elevation-adjusted by Open-Meteo",
+        time_convention=OPEN_METEO_TIME_CONVENTION,
+        provides_longwave=False,
+        notes=(
+            "Zero-day latency rolling window (~90 days past to 15 days ahead).",
+            "Soil temperature uses the 0 cm NWP layer (soil_temperature_0cm).",
+        ),
+    )
+
+    def validate_window(self, start_local: datetime, end_local: datetime) -> None:
+        today = datetime.now(timezone.utc).date()
+        earliest = today - timedelta(days=FORECAST_MAX_PAST_DAYS)
+        latest = today + timedelta(days=FORECAST_MAX_FUTURE_DAYS)
+        if start_local.date() < earliest:
+            raise ValueError(
+                f"Open-Meteo Forecast serves recent dates from {earliest.isoformat()} onward "
+                "(~90-day rolling window). Use open_meteo_era5 or nasa_power for older archives."
+            )
+        if end_local.date() > latest:
+            raise ValueError(
+                f"Open-Meteo Forecast extends at most {FORECAST_MAX_FUTURE_DAYS} days ahead "
+                f"(through {latest.isoformat()})."
+            )
+
+    def build_params(
+        self,
+        city: CityConfig,
+        query_start: datetime,
+        query_end: datetime,
+        extra_variables: tuple[str, ...],
+    ) -> dict[str, str | float]:
+        from app.services import weather
+
+        unknown = set(extra_variables) - set(FORECAST_OPTIONAL_MAP)
+        if unknown:
+            raise ValueError(f"Unsupported weather variables: {sorted(unknown)}")
+
+        mapped_extras = sorted({FORECAST_OPTIONAL_MAP[name] for name in extra_variables})
+        hourly = list(weather.HOURLY_VARIABLES) + mapped_extras
+        return {
+            "provider": self.descriptor.id,
+            "latitude": city.latitude,
+            "longitude": city.longitude,
+            "elevation": city.elevation_m,
+            "start_date": query_start.date().isoformat(),
+            "end_date": query_end.date().isoformat(),
+            "hourly": ",".join(hourly),
+            "timezone": city.timezone,
+            "wind_speed_unit": "ms",
+            "temperature_unit": "celsius",
+            "cell_selection": "land",
+        }
+
+    async def download(self, params: dict[str, str | float]) -> dict:
+        upstream_params = {k: v for k, v in params.items() if k != "provider"}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
+            response = await client.get(OPEN_METEO_FORECAST_URL, params=upstream_params)
+
+        if response.status_code != 200:
+            try:
+                body = response.json()
+                reason = body.get("reason", response.text)
+            except ValueError:
+                reason = response.text
+            raise RuntimeError(
+                f"Open-Meteo Forecast request failed: HTTP {response.status_code}: {reason}"
+            )
+        return response.json()
+
+    def parse(self, payload: dict, city: CityConfig) -> list[WeatherPoint]:
+        from app.services import weather
+
+        hourly = payload.get("hourly")
+        if isinstance(hourly, dict) and "soil_temperature_0cm" in hourly:
+            patched_hourly = dict(hourly)
+            if "soil_temperature_0_to_7cm" not in patched_hourly:
+                patched_hourly["soil_temperature_0_to_7cm"] = patched_hourly["soil_temperature_0cm"]
+            payload = {**payload, "hourly": patched_hourly}
+
+        return weather.parse_weather_points(payload, city)
+
+    def source_metadata(
+        self,
+        payload: dict,
+        city: CityConfig,
+        *,
+        from_cache: bool,
+        payload_sha256: str,
+        quality: WeatherQualityReport,
+        extra_variables: tuple[str, ...],
+    ) -> WeatherSourceMetadata:
+        d = self.descriptor
+        substitutions = (
+            [FORECAST_SOIL_SUBSTITUTION]
+            if "soil_temperature_0_to_7cm" in extra_variables
+            else []
+        )
+        return WeatherSourceMetadata(
+            provider=d.provider,
+            dataset=d.dataset,
+            model=d.model,
+            latitude=float(payload.get("latitude", city.latitude)),
+            longitude=float(payload.get("longitude", city.longitude)),
+            elevation_m=float(payload.get("elevation", city.elevation_m)),
+            timezone=payload.get("timezone", city.timezone),
+            downloaded_at=datetime.now(timezone.utc),
+            from_cache=from_cache,
+            attribution=d.attribution,
+            payload_sha256=payload_sha256,
+            quality=quality,
+            source_id=d.id,
+            time_convention=d.time_convention,
+            substitutions=substitutions,
         )
 
 ```

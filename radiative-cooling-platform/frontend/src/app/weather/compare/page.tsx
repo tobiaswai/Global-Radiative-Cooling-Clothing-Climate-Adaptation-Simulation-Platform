@@ -6,6 +6,10 @@ import { useEffect, useMemo, useState } from "react";
 import { SelectField } from "@/components/forms/select-field";
 import { TextField } from "@/components/forms/text-field";
 import { compareWeatherSources, getCities } from "@/lib/api-client";
+import {
+  triggerTextDownload,
+  weatherComparisonToCsv,
+} from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import {
   AGREEMENT_TONE_CLASS,
@@ -162,9 +166,39 @@ function ComparisonResult({ result }: { result: WeatherComparisonResponse }) {
   return (
     <>
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-        <h2 className="text-xl font-semibold">
-          {result.city.name} · {result.start_date} → {result.end_date}
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h2 className="text-xl font-semibold">
+            {result.city.name} · {result.start_date} → {result.end_date}
+          </h2>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                triggerTextDownload(
+                  `weather-compare-${result.city.id}-${result.start_date}.csv`,
+                  weatherComparisonToCsv(result),
+                  "text/csv;charset=utf-8",
+                )
+              }
+              className="rounded-lg bg-cyan-400 px-4 py-1.5 text-xs font-semibold text-slate-950"
+            >
+              Export CSV
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                triggerTextDownload(
+                  `weather-compare-${result.city.id}-${result.start_date}.json`,
+                  JSON.stringify(result, null, 2),
+                  "application/json;charset=utf-8",
+                )
+              }
+              className="rounded-lg border border-slate-700 px-4 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
+            >
+              Export JSON
+            </button>
+          </div>
+        </div>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Pair label="Aligned hours" value={String(result.aligned_hours)} />
           <Pair label="Source A" value={weatherSourceLabel(a)} />

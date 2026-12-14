@@ -34,11 +34,15 @@ RadiationTimeConvention = Literal[
     "preceding_hour_mean_step",
 ]
 
-# Stage 22 (ADR 0022): public weather data source of the hourly boundary conditions.
-WeatherSourceId = Literal["open_meteo_era5", "nasa_power"]
+# Stage 22 & 24 (ADR 0022, ADR 0024): public weather data source of the hourly boundary conditions.
+WeatherSourceId = Literal["open_meteo_era5", "nasa_power", "open_meteo_forecast"]
 DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5"
-WEATHER_SOURCE_IDS: tuple[str, ...] = ("open_meteo_era5", "nasa_power")
-_SOURCE_LABEL = {"open_meteo_era5": "ERA5", "nasa_power": "NASA POWER"}
+WEATHER_SOURCE_IDS: tuple[str, ...] = ("open_meteo_era5", "nasa_power", "open_meteo_forecast")
+_SOURCE_LABEL = {
+    "open_meteo_era5": "ERA5",
+    "nasa_power": "NASA POWER",
+    "open_meteo_forecast": "Open-Meteo Forecast NWP",
+}
 _SOURCE_SENTENCE = {
     "open_meteo_era5": (
         "Air temperature, relative humidity, 10 m wind speed and GHI are "
@@ -47,6 +51,10 @@ _SOURCE_SENTENCE = {
     "nasa_power": (
         "Air temperature, relative humidity, 10 m wind speed and GHI are "
         "taken from the NASA POWER hourly API (MERRA-2 meteorology, CERES radiation)."
+    ),
+    "open_meteo_forecast": (
+        "Air temperature, relative humidity, 10 m wind speed and GHI are "
+        "taken from the near-real-time Open-Meteo Forecast & Recent-Past NWP API."
     ),
 }
 
@@ -240,6 +248,12 @@ class EnvironmentAssumptions(BaseModel):
             notes.append(
                 "NASA POWER has no 0-7 cm soil layer: T_soil is the POWER earth skin "
                 "temperature (TS), a proxy recorded in the weather source substitutions (ADR 0022)."
+            )
+        if (self.weather_source == "open_meteo_forecast"
+                and self.mean_radiant_temperature_method == "ground_energy_balance"):
+            notes.append(
+                "Open-Meteo Forecast provides 0 cm surface soil temperature (soil_temperature_0cm) "
+                "in place of ERA5 0-7 cm soil temperature, recorded in source substitutions (ADR 0024)."
             )
         return notes
 

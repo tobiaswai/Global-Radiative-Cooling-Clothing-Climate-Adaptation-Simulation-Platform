@@ -200,3 +200,25 @@ def test_simulation_comparison_and_solar_spectrum_constants_are_mirrored():
         match = re.search(rf"export const {name} = ([0-9.]+)", text)
         assert match, f"{name} missing in simulation-comparison.ts"
         assert float(match.group(1)) == pytest.approx(expected), name
+
+
+@pytest.mark.unit
+def test_stage24_optional_timeseries_keys_and_channels_are_mirrored():
+    """Stage 24 (ADR 0024): comfort & exceedance fields mirrored in time-series.ts and simulation-comparison.ts."""
+    ts_text = _read("time-series.ts")
+    for key in (
+        "set_temperature_c",
+        "thermal_sensation",
+        "thermal_discomfort",
+        "cumulative_skin_excess_degree_hours",
+        "cumulative_core_excess_degree_hours",
+    ):
+        assert f'"{key}"' in ts_text, f"{key} missing in time-series.ts"
+
+    comp_text = _read("simulation-comparison.ts")
+    for channel in (
+        "rc_set_temperature_c",
+        "rc_thermal_sensation",
+        "rc_cumulative_skin_excess_degree_hours",
+    ):
+        assert f'"{channel}"' in comp_text, f"{channel} missing in simulation-comparison.ts"

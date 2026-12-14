@@ -26,6 +26,8 @@ from app.schemas.material import (
     MaterialCreate,
     MaterialListItem,
     MaterialListResponse,
+    MaterialPresetItem,
+    MaterialPresetSeedResponse,
     MaterialResponse,
     MaterialUpdate,
     MaterialVersionCreate,
@@ -34,6 +36,11 @@ from app.schemas.material import (
     SpectrumSummary,
     MaterialVersionListItem,
     MaterialVersionListResponse,
+)
+from app.services.material_presets import (
+    list_material_presets,
+    material_to_list_item,
+    seed_material_presets,
 )
 from app.services.material_resolution import (
     MaterialVersionNotFoundError,
@@ -81,6 +88,26 @@ def version_column_values(request: MaterialVersionCreate) -> dict:
     values = request.model_dump(mode="json")
     values["parameter_sources_json"] = values.pop("parameter_sources")
     return values
+
+
+@router.get(
+    "/presets",
+    response_model=list[MaterialPresetItem],
+)
+def get_material_presets() -> list[MaterialPresetItem]:
+    """Curated literature radiative-cooling and baseline textile presets (Stage 24, ADR 0024)."""
+    return list_material_presets()
+
+
+@router.post(
+    "/seed-presets",
+    response_model=MaterialPresetSeedResponse,
+)
+def seed_presets(
+    session: Session = Depends(get_db),
+) -> MaterialPresetSeedResponse:
+    """Idempotently seed missing literature textile presets into the database (Stage 24)."""
+    return seed_material_presets(session)
 
 
 @router.get(
@@ -251,28 +278,7 @@ def list_materials(
         .limit(limit)
     ).all()
 
-    items = []
-
-    for material in materials:
-        latest_version = max(
-            (
-                version.version_number
-                for version in material.versions
-            ),
-            default=None,
-        )
-
-        items.append(
-            MaterialListItem(
-                id=material.id,
-                name=material.name,
-                slug=material.slug,
-                institution=material.institution,
-                is_archived=material.is_archived,
-                latest_version_number=latest_version,
-                created_at=material.created_at,
-            )
-        )
+    items = [material_to_list_item(material) for material in materials]
 
     return MaterialListResponse(
         items=items,

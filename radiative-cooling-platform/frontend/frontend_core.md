@@ -15,6 +15,7 @@ frontend/src/components/charts/heat-flux-chart.tsx
 frontend/src/components/charts/physiology-chart.tsx
 frontend/src/components/charts/radiant-environment-chart.tsx
 frontend/src/components/charts/temperature-chart.tsx
+frontend/src/components/charts/thermal-comfort-chart.tsx
 frontend/src/components/charts/weather-chart.tsx
 frontend/src/components/forms/number-field.tsx
 frontend/src/components/forms/select-field.tsx
@@ -23,6 +24,7 @@ frontend/src/components/layout/NavBar.tsx
 frontend/src/components/materials/material-header.tsx
 frontend/src/components/materials/material-version-fields.tsx
 frontend/src/components/materials/provenance-editor.tsx
+frontend/src/components/materials/save-candidate-button.tsx
 frontend/src/components/materials/solar-spectrum-panel.tsx
 frontend/src/components/materials/spectrum-band-panel.tsx
 frontend/src/components/simulation/environment-assumptions-fields.tsx
@@ -38,6 +40,7 @@ frontend/src/lib/activity-presets.ts
 frontend/src/lib/api-client.ts
 frontend/src/lib/atlas.ts
 frontend/src/lib/checkpoint-cells.ts
+frontend/src/lib/client-export.ts
 frontend/src/lib/comparison-labels.ts
 frontend/src/lib/date-defaults.ts
 frontend/src/lib/environment-assumptions.ts
@@ -851,6 +854,256 @@ export function TemperatureChart({ result }: TemperatureChartProps) {
     </div>
   );
 }
+```
+
+### File: `frontend/src/components/charts/thermal-comfort-chart.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import type { Data } from "plotly.js";
+import { useState } from "react";
+
+import { hasOptionalSeries, pluckOptionalSeries } from "@/lib/time-series";
+import type { SimulationResponse } from "@/types/simulation";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+type ThermalComfortChartProps = {
+  result: SimulationResponse;
+};
+
+type ViewMode = "set_and_sensation" | "cumulative_exceedance";
+
+/**
+ * Stage 24 (ADR 0024): transient thermal comfort (ASHRAE-55 SET*, Gagge TSENS/DISC)
+ * and cumulative skin/core excess degree-hour trajectories.
+ * Renders nothing for results persisted before Stage 24.
+ */
+export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
+  const [view, setView] = useState<ViewMode>("set_and_sensation");
+  const control = result.control.time_series;
+  const rc = result.radiative_cooling.time_series;
+
+  const hasSet =
+    hasOptionalSeries(control, "set_temperature_c") ||
+    hasOptionalSeries(rc, "set_temperature_c");
+  const hasCumulative =
+    hasOptionalSeries(control, "cumulative_skin_excess_degree_hours") ||
+    hasOptionalSeries(rc, "cumulative_skin_excess_degree_hours");
+
+  if (!hasSet && !hasCumulative) {
+    return null;
+  }
+
+  const controlMinutes = control.map((p) => p.minute);
+  const rcMinutes = rc.map((p) => p.minute);
+
+  const comfortTraces: Data[] = [
+    {
+      x: controlMinutes,
+      y: pluckOptionalSeries(control, "set_temperature_c"),
+      type: "scatter",
+      mode: "lines",
+      name: "Standard Clothing: SET* (°C)",
+      line: { color: "#f97316", width: 3 },
+      yaxis: "y",
+    },
+    {
+      x: rcMinutes,
+      y: pluckOptionalSeries(rc, "set_temperature_c"),
+      type: "scatter",
+      mode: "lines",
+      name: "Radiative Cooling: SET* (°C)",
+      line: { color: "#22d3ee", width: 3 },
+      yaxis: "y",
+    },
+    {
+      x: controlMinutes,
+      y: pluckOptionalSeries(control, "thermal_sensation"),
+      type: "scatter",
+      mode: "lines",
+      name: "Standard Clothing: TSENS",
+      line: { color: "#fdba74", width: 2, dash: "dot" },
+      yaxis: "y2",
+    },
+    {
+      x: rcMinutes,
+      y: pluckOptionalSeries(rc, "thermal_sensation"),
+      type: "scatter",
+      mode: "lines",
+      name: "Radiative Cooling: TSENS",
+      line: { color: "#67e8f9", width: 2, dash: "dot" },
+      yaxis: "y2",
+    },
+    {
+      x: controlMinutes,
+      y: pluckOptionalSeries(control, "thermal_discomfort"),
+      type: "scatter",
+      mode: "lines",
+      name: "Standard Clothing: DISC",
+      line: { color: "#fb7185", width: 2, dash: "dash" },
+      yaxis: "y2",
+      visible: "legendonly",
+    },
+    {
+      x: rcMinutes,
+      y: pluckOptionalSeries(rc, "thermal_discomfort"),
+      type: "scatter",
+      mode: "lines",
+      name: "Radiative Cooling: DISC",
+      line: { color: "#34d399", width: 2, dash: "dash" },
+      yaxis: "y2",
+      visible: "legendonly",
+    },
+  ];
+
+  const exceedanceTraces: Data[] = [
+    {
+      x: controlMinutes,
+      y: pluckOptionalSeries(control, "cumulative_skin_excess_degree_hours"),
+      type: "scatter",
+      mode: "lines",
+      name: "Standard Clothing: Skin Excess (> 35 °C)",
+      line: { color: "#f97316", width: 3 },
+      yaxis: "y",
+    },
+    {
+      x: rcMinutes,
+      y: pluckOptionalSeries(rc, "cumulative_skin_excess_degree_hours"),
+      type: "scatter",
+      mode: "lines",
+      name: "Radiative Cooling: Skin Excess (> 35 °C)",
+      line: { color: "#22d3ee", width: 3 },
+      yaxis: "y",
+    },
+    {
+      x: controlMinutes,
+      y: pluckOptionalSeries(control, "cumulative_core_excess_degree_hours"),
+      type: "scatter",
+      mode: "lines",
+      name: "Standard Clothing: Core Excess (> 38 °C)",
+      line: { color: "#ef4444", width: 2, dash: "dot" },
+      yaxis: "y2",
+    },
+    {
+      x: rcMinutes,
+      y: pluckOptionalSeries(rc, "cumulative_core_excess_degree_hours"),
+      type: "scatter",
+      mode: "lines",
+      name: "Radiative Cooling: Core Excess (> 38 °C)",
+      line: { color: "#10b981", width: 2, dash: "dot" },
+      yaxis: "y2",
+    },
+  ];
+
+  const activeMode: ViewMode =
+    view === "set_and_sensation" && !hasSet ? "cumulative_exceedance" : view;
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">
+          Dynamic Thermal Comfort &amp; Cumulative Exceedance
+        </h2>
+        <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-1 text-xs">
+          {hasSet && (
+            <button
+              type="button"
+              onClick={() => setView("set_and_sensation")}
+              className={`rounded-md px-3 py-1.5 font-medium transition ${
+                activeMode === "set_and_sensation"
+                  ? "bg-cyan-400 text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              SET* &amp; Sensation (TSENS / DISC)
+            </button>
+          )}
+          {hasCumulative && (
+            <button
+              type="button"
+              onClick={() => setView("cumulative_exceedance")}
+              className={`rounded-md px-3 py-1.5 font-medium transition ${
+                activeMode === "cumulative_exceedance"
+                  ? "bg-cyan-400 text-slate-950"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              Cumulative Exceedance (°C·h)
+            </button>
+          )}
+        </div>
+      </div>
+
+      {activeMode === "set_and_sensation" ? (
+        <Plot
+          data={comfortTraces}
+          layout={{
+            autosize: true,
+            height: 420,
+            paper_bgcolor: "#0f172a",
+            plot_bgcolor: "#0f172a",
+            font: { color: "#cbd5e1" },
+            margin: { l: 65, r: 70, t: 20, b: 60 },
+            xaxis: { title: { text: "Time (min)" }, gridcolor: "#334155" },
+            yaxis: {
+              title: { text: "Standard Effective Temperature SET* (°C)" },
+              gridcolor: "#334155",
+            },
+            yaxis2: {
+              title: { text: "Gagge TSENS / DISC (-5 to +5)" },
+              overlaying: "y",
+              side: "right",
+              range: [-5, 5],
+              showgrid: false,
+            },
+            legend: { orientation: "h", y: -0.25 },
+            hovermode: "x unified",
+          }}
+          config={{ responsive: true, displaylogo: false }}
+          useResizeHandler
+          style={{ width: "100%", height: "100%" }}
+        />
+      ) : (
+        <Plot
+          data={exceedanceTraces}
+          layout={{
+            autosize: true,
+            height: 420,
+            paper_bgcolor: "#0f172a",
+            plot_bgcolor: "#0f172a",
+            font: { color: "#cbd5e1" },
+            margin: { l: 65, r: 70, t: 20, b: 60 },
+            xaxis: { title: { text: "Time (min)" }, gridcolor: "#334155" },
+            yaxis: {
+              title: { text: "Cumulative Skin Excess > 35 °C (°C·h)" },
+              gridcolor: "#334155",
+            },
+            yaxis2: {
+              title: { text: "Cumulative Core Excess > 38 °C (°C·h)" },
+              overlaying: "y",
+              side: "right",
+              showgrid: false,
+            },
+            legend: { orientation: "h", y: -0.25 },
+            hovermode: "x unified",
+          }}
+          config={{ responsive: true, displaylogo: false }}
+          useResizeHandler
+          style={{ width: "100%", height: "100%" }}
+        />
+      )}
+
+      <p className="mt-3 text-sm text-slate-400">
+        {activeMode === "set_and_sensation"
+          ? "Instantaneous ASHRAE-55 two-node SET* (left axis) and Gagge thermal sensation TSENS / discomfort DISC (right axis, -5 cold to +5 intolerable heat)."
+          : "Piecewise-linear running integral of skin temperature above 35.0 °C (left axis) and core temperature above 38.0 °C (right axis) in degree-hours."}
+      </p>
+    </div>
+  );
+}
+
 ```
 
 ### File: `frontend/src/components/charts/weather-chart.tsx`
@@ -2078,6 +2331,134 @@ export function ProvenanceEditor({
 }
 ```
 
+### File: `frontend/src/components/materials/save-candidate-button.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { createMaterial } from "@/lib/api-client";
+import {
+  candidateToMaterialCreate,
+  slugifyMaterialName,
+} from "@/lib/simulation-comparison";
+import type { Material } from "@/types/material";
+import type { MaterialInput } from "@/types/simulation";
+
+type SaveCandidateButtonProps = {
+  baseMaterial: MaterialInput;
+  parameters: Record<string, number>;
+  defaultName: string;
+  sourceReference: string;
+  buttonLabel?: string;
+};
+
+/**
+ * Stage 24 (ADR 0024): closed-loop persistence of any sweep, screening,
+ * optimization, or robustness candidate directly into the Material Library.
+ */
+export function SaveCandidateButton({
+  baseMaterial,
+  parameters,
+  defaultName,
+  sourceReference,
+  buttonLabel = "Save to Material Library",
+}: SaveCandidateButtonProps) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(defaultName);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<Material | null>(null);
+  const [error, setError] = useState("");
+
+  async function handleSave() {
+    if (saving || !name.trim()) return;
+    setSaving(true);
+    setError("");
+    const shortSuffix = Math.random().toString(36).slice(2, 6);
+    const slug = slugifyMaterialName(name, shortSuffix);
+    try {
+      const payload = candidateToMaterialCreate({
+        baseMaterial,
+        parameters,
+        name: name.trim(),
+        slug,
+        sourceReference,
+      });
+      const created = await createMaterial(payload);
+      setSaved(created);
+      setOpen(false);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Failed to save candidate material",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (saved) {
+    return (
+      <Link
+        href={`/materials/${saved.id}`}
+        className="rounded-lg border border-emerald-700 bg-emerald-950/50 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-900/60"
+      >
+        Saved: {saved.name} →
+      </Link>
+    );
+  }
+
+  return (
+    <div className="inline-flex flex-col items-start gap-2">
+      {!open ? (
+        <button
+          type="button"
+          onClick={() => {
+            setName(defaultName);
+            setOpen(true);
+          }}
+          className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+        >
+          {buttonLabel}
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 p-2">
+          <input
+            type="text"
+            value={name}
+            maxLength={180}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Material name"
+            className="w-56 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-500"
+          />
+          <button
+            type="button"
+            disabled={saving || !name.trim()}
+            onClick={() => void handleSave()}
+            className="rounded-md bg-cyan-400 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+          >
+            {saving ? "Saving..." : "Confirm"}
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setOpen(false);
+              setError("");
+            }}
+            className="rounded-md border border-slate-700 px-2.5 py-1.5 text-xs text-slate-400 hover:text-white"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {error && <span className="text-xs text-red-300">{error}</span>}
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/components/materials/solar-spectrum-panel.tsx`
 ```tsx
 "use client";
@@ -2677,9 +3058,14 @@ export function EnvironmentInputFields({
 ```tsx
 "use client";
 
+import { useEffect, useState } from "react";
+
 import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { MaterialVersionPicker } from "@/components/simulation/material-version-picker";
+import { getMaterialPresets } from "@/lib/api-client";
 import { EMISSIVITY_REFERENCE_K, checkSpectralEmissivity } from "@/lib/planck";
+import { materialPresetToInput } from "@/lib/simulation-comparison";
+import type { MaterialPresetItem } from "@/types/material";
 import type { MaterialInput, ParameterSource } from "@/types/simulation";
 
 type PhysicalKey = Exclude<
@@ -2708,6 +3094,22 @@ export function MaterialInputFields({
   onChange,
 }: MaterialInputFieldsProps) {
   const linked = Boolean(material.material_version_id);
+  const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+
+  useEffect(() => {
+    if (!enableLibrary) return;
+    let disposed = false;
+    getMaterialPresets()
+      .then((items) => {
+        if (!disposed) setPresets(items);
+      })
+      .catch(() => {
+        // Optional convenience list; form stays usable offline.
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [enableLibrary]);
 
   function updatePhysical<K extends PhysicalKey>(key: K, value: MaterialInput[K]) {
     const next: MaterialInput = { ...material, [key]: value };
@@ -2720,16 +3122,53 @@ export function MaterialInputFields({
     onChange(next);
   }
 
+  function applyPreset(slug: string) {
+    const chosen = presets.find((p) => p.slug === slug);
+    if (!chosen) return;
+    onChange(materialPresetToInput(chosen));
+  }
+
   const windowValue = material.infrared_emissivity_window ?? null;
   const spectral =
     windowValue === null
       ? null
-      : checkSpectralEmissivity(material.infrared_emissivity, windowValue, material.infrared_transmittance ?? 0);
+      : checkSpectralEmissivity(
+          material.infrared_emissivity,
+          windowValue,
+          material.infrared_transmittance ?? 0,
+        );
 
   return (
     <div className="space-y-5">
       {enableLibrary && (
-        <MaterialVersionPicker material={material} disabled={disabled} onChange={onChange} />
+        <div className="space-y-3">
+          <MaterialVersionPicker material={material} disabled={disabled} onChange={onChange} />
+          {presets.length > 0 && (
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-medium text-slate-400">
+                Or quick-load a peer-reviewed literature textile preset
+              </span>
+              <select
+                defaultValue=""
+                disabled={disabled}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    applyPreset(e.target.value);
+                    e.target.value = "";
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200 outline-none focus:border-cyan-500 disabled:opacity-50"
+              >
+                <option value="">Select literature preset (cotton, NanoPE, P(VdF-HFP), TiO2-PLA/PTFE...)</option>
+                {presets.map((p) => (
+                  <option key={p.slug} value={p.slug}>
+                    [{p.category === "baseline" ? "Baseline" : "RC"}] {p.name} — ρ={p.initial_version.solar_reflectance}, ε={p.initial_version.infrared_emissivity}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
       )}
 
       {linked && (
@@ -2755,44 +3194,74 @@ export function MaterialInputFields({
         )}
 
         <NumberField
-          label="Clothing Insulation" suffix="clo"
-          value={material.clothing_insulation_clo} min={0} max={5} step={0.05} disabled={disabled}
+          label="Clothing Insulation"
+          suffix="clo"
+          value={material.clothing_insulation_clo}
+          min={0}
+          max={5}
+          step={0.05}
+          disabled={disabled}
           onChange={(value) => updatePhysical("clothing_insulation_clo", value)}
         />
         <OptionalNumberField
-          label="Evaporative Resistance (Re,cl)" suffix="m²·Pa/W"
-          value={material.evaporative_resistance_m2pa_w ?? null} placeholder="Derived from clo"
-          min={0} max={1000} step={0.5} disabled={disabled}
+          label="Evaporative Resistance (Re,cl)"
+          suffix="m²·Pa/W"
+          value={material.evaporative_resistance_m2pa_w ?? null}
+          placeholder="Derived from clo"
+          min={0}
+          max={1000}
+          step={0.5}
+          disabled={disabled}
           hint="Leave empty to derive R_cl / (LR · i_cl)."
           onChange={(value) => updatePhysical("evaporative_resistance_m2pa_w", value)}
         />
         <OptionalNumberField
           label="Clothing Area Factor (f_cl)"
-          value={material.clothing_area_factor} placeholder="Derived from clo"
-          min={1} max={2} step={0.01} disabled={disabled}
+          value={material.clothing_area_factor}
+          placeholder="Derived from clo"
+          min={1}
+          max={2}
+          step={0.01}
+          disabled={disabled}
           hint="Leave empty to derive 1 + 0.15 · clo."
           onChange={(value) => updatePhysical("clothing_area_factor", value)}
         />
         <NumberField
-          label="Solar Reflectance" value={material.solar_reflectance}
-          min={0} max={1} step={0.01} disabled={disabled}
+          label="Solar Reflectance"
+          value={material.solar_reflectance}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           onChange={(value) => updatePhysical("solar_reflectance", value)}
         />
         <NumberField
-          label="Solar Transmittance" value={material.solar_transmittance}
-          min={0} max={1} step={0.01} disabled={disabled}
+          label="Solar Transmittance"
+          value={material.solar_transmittance}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           onChange={(value) => updatePhysical("solar_transmittance", value)}
         />
         <NumberField
-          label="Infrared Emissivity (broadband ε)" value={material.infrared_emissivity}
-          min={0} max={1} step={0.01} disabled={disabled}
+          label="Infrared Emissivity (broadband ε)"
+          value={material.infrared_emissivity}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           hint={`Planck-weighted at ${EMISSIVITY_REFERENCE_K} K.`}
           onChange={(value) => updatePhysical("infrared_emissivity", value)}
         />
         <OptionalNumberField
           label="IR Emissivity, 8–13 µm window (ε_W)"
-          value={windowValue} placeholder="Gray emitter (= ε)"
-          min={0} max={1} step={0.01} disabled={disabled}
+          value={windowValue}
+          placeholder="Gray emitter (= ε)"
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           hint="Leave empty for a gray textile. Set it for a selective emitter (ADR 0007)."
           onChange={(value) => updatePhysical("infrared_emissivity_window", value)}
         />
@@ -2800,26 +3269,39 @@ export function MaterialInputFields({
           label="Ground-facing IR emissivity (ε_g)"
           value={material.infrared_emissivity_ground_facing ?? null}
           placeholder="Uniform garment"
-          min={0} max={1} step={0.01} disabled={disabled}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           hint="Gray emissivity of the zone facing the ground. Empty = same optics everywhere (ADR 0010)."
           onChange={(value) => updatePhysical("infrared_emissivity_ground_facing", value)}
         />
         <NumberField
-          label="Infrared Transmittance" value={material.infrared_transmittance ?? 0}
-          min={0} max={1} step={0.01} disabled={disabled}
+          label="Infrared Transmittance"
+          value={material.infrared_transmittance ?? 0}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           hint="Emissivity + transmittance must not exceed 1."
           onChange={(value) => updatePhysical("infrared_transmittance", value)}
         />
         <NumberField
-          label="Projected Solar Area Factor" value={material.projected_solar_area_factor}
-          min={0} max={1} step={0.01} disabled={disabled}
+          label="Projected Solar Area Factor"
+          value={material.projected_solar_area_factor}
+          min={0}
+          max={1}
+          step={0.01}
+          disabled={disabled}
           onChange={(value) => updatePhysical("projected_solar_area_factor", value)}
         />
       </div>
 
       {spectral && (
-        <p role={spectral.error ? "alert" : undefined}
-           className={`text-sm ${spectral.error ? "text-amber-300" : "text-slate-400"}`}>
+        <p
+          role={spectral.error ? "alert" : undefined}
+          className={`text-sm ${spectral.error ? "text-amber-300" : "text-slate-400"}`}
+        >
           {spectral.error ?? `Derived out-of-window emissivity ε_N = ${spectral.outside.toFixed(3)}.`}
         </p>
       )}
@@ -2829,26 +3311,38 @@ export function MaterialInputFields({
   );
 }
 
-function ProvenanceBadges({ sources }: { sources: Record<string, ParameterSource> | null | undefined }) {
+function ProvenanceBadges({
+  sources,
+}: {
+  sources: Record<string, ParameterSource> | null | undefined;
+}) {
   const entries = Object.entries(sources ?? {});
   if (entries.length === 0) return null;
 
   return (
     <div>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Parameter provenance</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+        Parameter provenance
+      </p>
       <ul className="mt-2 flex flex-wrap gap-2">
         {entries.map(([field, source]) => (
-          <li key={field} title={source.reference ?? undefined}
-              className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300">
+          <li
+            key={field}
+            title={source.reference ?? undefined}
+            className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-300"
+          >
             <span className="font-mono">{field}</span>
             <span className="ml-1 text-cyan-300">{source.source_type}</span>
-            {source.reference && <span className="ml-1 text-slate-500">— {source.reference}</span>}
+            {source.reference && (
+              <span className="ml-1 text-slate-500">— {source.reference}</span>
+            )}
           </li>
         ))}
       </ul>
     </div>
   );
 }
+
 ```
 
 ### File: `frontend/src/components/simulation/material-version-picker.tsx`
@@ -4932,6 +5426,59 @@ export const getWeatherPrefetch = (taskId: string) =>
 
 export const compareWeatherSources = (body: WeatherComparisonCreate) =>
   postJson<WeatherComparisonResponse>(`${WEATHER}/compare`, body, "Weather source comparison failed");
+
+// Stage 24 (ADR 0024): literature material presets, batch simulation matrix,
+// screening raw exports, and on-demand weather refresh.
+import type {
+  MaterialPresetItem,
+  MaterialPresetSeedResponse,
+} from "@/types/material";
+import type { BatchSimulationSubmitted } from "@/types/simulation";
+import type {
+  WeatherRefreshConfigResponse,
+  WeatherRefreshCreate,
+  WeatherRefreshResponse,
+} from "@/types/weather";
+
+export const getMaterialPresets = () =>
+  getJson<MaterialPresetItem[]>(
+    "/api/v1/materials/presets",
+    "Unable to load literature material presets",
+  );
+
+export const seedMaterialPresets = () =>
+  postJson<MaterialPresetSeedResponse>(
+    "/api/v1/materials/seed-presets",
+    {},
+    "Unable to seed literature material presets",
+  );
+
+export const createSimulationJobBatch = (requests: WeatherSimulationRequest[]) =>
+  postJson<BatchSimulationSubmitted>(
+    "/api/v1/simulations/jobs/batch",
+    { requests },
+    "Unable to create batch simulation jobs",
+  );
+
+export function getScreeningExportUrl(
+  screeningId: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/surrogate/screenings/${encodeURIComponent(screeningId)}/export?format=${format}`;
+}
+
+export const getWeatherRefreshConfig = () =>
+  getJson<WeatherRefreshConfigResponse>(
+    `${WEATHER}/refresh-config`,
+    "Unable to load weather refresh configuration",
+  );
+
+export const triggerWeatherRefresh = (body: WeatherRefreshCreate) =>
+  postJson<WeatherRefreshResponse>(
+    `${WEATHER}/refresh`,
+    body,
+    "On-demand weather refresh failed",
+  );
 ```
 
 ### File: `frontend/src/lib/atlas.ts`
@@ -5200,6 +5747,273 @@ export function monthsFromCheckpoint(
   const restored = Math.min(checkpointMonths.length, completedMonthCount);
   return { restored, computed: Math.max(0, completedMonthCount - restored) };
 }
+```
+
+### File: `frontend/src/lib/client-export.ts`
+```typescript
+/**
+ * Stage 24 (ADR 0024): pure client-side CSV and JSON serializers plus browser
+ * file-download helper for interactive views without server-persisted job IDs
+ * (/simulations/new, /surrogate/sweep, /weather/compare).
+ */
+import type { MetricName } from "@/types/optimization";
+import type { SimulationResponse } from "@/types/simulation";
+import type { MaterialPrediction } from "@/types/surrogate";
+import type { WeatherComparisonResponse } from "@/types/weather";
+
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const text = String(value);
+  if (/[",\n\r]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+export function encodeCsv(headers: string[], rows: unknown[][]): string {
+  const lines = [headers.map(csvCell).join(",")];
+  for (const row of rows) {
+    lines.push(row.map(csvCell).join(","));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function triggerTextDownload(
+  filename: string,
+  content: string,
+  mimeType: "text/csv;charset=utf-8" | "application/json;charset=utf-8",
+): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const bomPrefixed = mimeType.startsWith("text/csv") ? `\uFEFF${content}` : content;
+  const blob = new Blob([bomPrefixed], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+/** Serialize constant-environment SimulationResponse (/simulations/new) to CSV. */
+export function simulationResponseToCsv(result: SimulationResponse): string {
+  const headers = [
+    "minute",
+    "control_core_temperature_c",
+    "control_skin_temperature_c",
+    "rc_core_temperature_c",
+    "rc_skin_temperature_c",
+    "control_convection_w_m2",
+    "rc_convection_w_m2",
+    "control_longwave_w_m2",
+    "rc_longwave_w_m2",
+    "control_evaporation_w_m2",
+    "rc_evaporation_w_m2",
+    "control_absorbed_solar_w_m2",
+    "rc_absorbed_solar_w_m2",
+    "control_skin_wettedness",
+    "rc_skin_wettedness",
+    "control_clothing_surface_temperature_c",
+    "rc_clothing_surface_temperature_c",
+    "control_set_temperature_c",
+    "rc_set_temperature_c",
+    "control_thermal_sensation",
+    "rc_thermal_sensation",
+    "control_thermal_discomfort",
+    "rc_thermal_discomfort",
+    "control_cumulative_skin_excess_degree_hours",
+    "rc_cumulative_skin_excess_degree_hours",
+    "control_cumulative_core_excess_degree_hours",
+    "rc_cumulative_core_excess_degree_hours",
+  ];
+
+  const rows: unknown[][] = [];
+  const count = Math.min(
+    result.control.time_series.length,
+    result.radiative_cooling.time_series.length,
+  );
+  for (let i = 0; i < count; i += 1) {
+    const c = result.control.time_series[i];
+    const r = result.radiative_cooling.time_series[i];
+    rows.push([
+      c.minute,
+      c.core_temperature_c,
+      c.skin_temperature_c,
+      r.core_temperature_c,
+      r.skin_temperature_c,
+      c.convection_w_m2,
+      r.convection_w_m2,
+      c.longwave_radiation_w_m2,
+      r.longwave_radiation_w_m2,
+      c.evaporation_w_m2,
+      r.evaporation_w_m2,
+      c.absorbed_solar_w_m2,
+      r.absorbed_solar_w_m2,
+      c.skin_wettedness ?? "",
+      r.skin_wettedness ?? "",
+      c.clothing_surface_temperature_c ?? "",
+      r.clothing_surface_temperature_c ?? "",
+      c.set_temperature_c ?? "",
+      r.set_temperature_c ?? "",
+      c.thermal_sensation ?? "",
+      r.thermal_sensation ?? "",
+      c.thermal_discomfort ?? "",
+      r.thermal_discomfort ?? "",
+      c.cumulative_skin_excess_degree_hours ?? "",
+      r.cumulative_skin_excess_degree_hours ?? "",
+      c.cumulative_core_excess_degree_hours ?? "",
+      r.cumulative_core_excess_degree_hours ?? "",
+    ]);
+  }
+  return encodeCsv(headers, rows);
+}
+
+/** Serialize Surrogate Quick Sweep curve + current verified point (/surrogate/sweep) to CSV. */
+export function surrogateSweepToCsv(options: {
+  sweepVariable: string;
+  targets: MetricName[];
+  currentPoint: MaterialPrediction | null;
+  verifiedPoint: MaterialPrediction | null;
+  sweepPoints: MaterialPrediction[];
+}): string {
+  const paramKeys = Object.keys(
+    options.currentPoint?.parameters ?? options.sweepPoints[0]?.parameters ?? {},
+  ).sort();
+
+  const headers = [
+    "row_type",
+    "sweep_variable",
+    "within_domain",
+    ...paramKeys,
+    ...options.targets.flatMap((t) => [
+      `${t}_surrogate`,
+      `${t}_lower`,
+      `${t}_upper`,
+      `${t}_physics`,
+    ]),
+  ];
+
+  const buildRow = (
+    rowType: "current_design" | "sweep_grid",
+    pred: MaterialPrediction,
+    physicsOverride?: MaterialPrediction | null,
+  ): unknown[] => [
+    rowType,
+    options.sweepVariable,
+    pred.within_domain,
+    ...paramKeys.map((k) => pred.parameters[k] ?? ""),
+    ...options.targets.flatMap((t) => {
+      const s = pred.surrogate?.[t];
+      const p = physicsOverride?.physics?.[t] ?? pred.physics?.[t];
+      return [
+        s ? s.value : "",
+        s ? s.lower : "",
+        s ? s.upper : "",
+        p !== undefined ? p : "",
+      ];
+    }),
+  ];
+
+  const rows: unknown[][] = [];
+  if (options.currentPoint) {
+    rows.push(buildRow("current_design", options.currentPoint, options.verifiedPoint));
+  }
+  for (const pt of options.sweepPoints) {
+    rows.push(buildRow("sweep_grid", pt));
+  }
+  return encodeCsv(headers, rows);
+}
+
+/** Serialize Weather Source Comparison tables (/weather/compare) to CSV. */
+export function weatherComparisonToCsv(result: WeatherComparisonResponse): string {
+  const headers = [
+    "section",
+    "city_id",
+    "start_date",
+    "end_date",
+    "source_a",
+    "source_b",
+    "name",
+    "unit_or_method",
+    "n",
+    "mean_a_or_model",
+    "mean_b_or_reference",
+    "bias",
+    "mae",
+    "rmse",
+    "pearson_r",
+    "note",
+  ];
+  const [sourceA = "", sourceB = ""] = result.sources;
+  const rows: unknown[][] = [];
+
+  for (const v of result.variables) {
+    rows.push([
+      "variable_agreement",
+      result.city.id,
+      result.start_date,
+      result.end_date,
+      sourceA,
+      sourceB,
+      v.variable,
+      v.unit,
+      v.n,
+      v.mean_a,
+      v.mean_b,
+      v.bias_b_minus_a,
+      v.mae,
+      v.rmse,
+      v.pearson_r,
+      v.note ?? "",
+    ]);
+  }
+
+  for (const lag of result.ghi_lag) {
+    rows.push([
+      "ghi_lag",
+      result.city.id,
+      result.start_date,
+      result.end_date,
+      sourceA,
+      sourceB,
+      `lag_${lag.lag_hours}h`,
+      "hours",
+      lag.n,
+      "",
+      "",
+      "",
+      "",
+      "",
+      lag.pearson_r,
+      result.ghi_best_lag_hours === lag.lag_hours ? "best_lag" : "",
+    ]);
+  }
+
+  for (const sky of result.sky_longwave) {
+    rows.push([
+      "sky_longwave",
+      result.city.id,
+      result.start_date,
+      result.end_date,
+      sky.source,
+      result.reference_longwave_source ?? "",
+      "downwelling_longwave",
+      sky.sky_method,
+      sky.n,
+      sky.mean_model_w_m2,
+      sky.mean_reference_w_m2,
+      sky.bias_w_m2,
+      "",
+      sky.rmse_w_m2,
+      sky.pearson_r,
+      "W/m^2",
+    ]);
+  }
+
+  return encodeCsv(headers, rows);
+}
+
 ```
 
 ### File: `frontend/src/lib/comparison-labels.ts`
@@ -5761,14 +6575,22 @@ export function defaultSense(metric: string): "minimize" | "maximize" {
 ### File: `frontend/src/lib/simulation-comparison.ts`
 ```typescript
 /**
- * Stage 23 (ADR 0023): pure helpers and mirrored constants for transient simulation
- * comparison, ASTM G173-03 solar spectral derivation links, and optimization handoff.
+ * Stage 23–24 (ADR 0023 / ADR 0024): pure helpers and mirrored constants for
+ * transient simulation comparison, ASTM G173-03 solar spectral derivation links,
+ * literature preset conversion, and closed-loop discovery-to-simulation handoffs.
  */
 import { broadbandEmissivity, outsideWindowEmissivity } from "@/lib/planck";
 import type { SimulationSeriesChannel } from "@/types/comparison";
-import type { SpectralOpticalDerivation } from "@/types/material";
+import type {
+  MaterialCreate,
+  MaterialMode,
+  MaterialPresetItem,
+  SpectralOpticalDerivation,
+} from "@/types/material";
 import type { OptimizationJobDetail } from "@/types/optimization";
+import type { RobustnessStudyDetail } from "@/types/robustness";
 import type { MaterialInput, TimeSeriesPoint, WeatherSimulationRequest } from "@/types/simulation";
+import type { ScreeningDetail, SurrogateModelContext } from "@/types/surrogate";
 
 export const DEFAULT_SKIN_THRESHOLD_C = 35;
 export const DEFAULT_CORE_THRESHOLD_C = 38;
@@ -5789,6 +6611,8 @@ export const SIMULATION_COMPARISON_METRICS = [
   "skin_excess_degree_hours_avoided",
   "rc_core_excess_degree_hours",
   "core_excess_degree_hours_avoided",
+  "rc_final_set_temperature_c",
+  "final_set_temperature_improvement_c",
 ] as const;
 
 export type SimulationComparisonMetric = (typeof SIMULATION_COMPARISON_METRICS)[number];
@@ -5803,6 +6627,8 @@ export const SIMULATION_METRIC_LABELS: Record<SimulationComparisonMetric, string
   skin_excess_degree_hours_avoided: "Skin excess degree-hours avoided (°C·h)",
   rc_core_excess_degree_hours: "RC core excess degree-hours (°C·h)",
   core_excess_degree_hours_avoided: "Core excess degree-hours avoided (°C·h)",
+  rc_final_set_temperature_c: "RC final SET* (°C)",
+  final_set_temperature_improvement_c: "Final SET* reduction (°C)",
 };
 
 export const SIMULATION_SERIES_OPTIONS: {
@@ -5814,6 +6640,21 @@ export const SIMULATION_SERIES_OPTIONS: {
   { value: "rc_core_temperature_c", label: "RC core temperature", yAxisTitle: "Core temperature (°C)" },
   { value: "skin_cooling_c", label: "Skin cooling (Control - RC)", yAxisTitle: "Skin cooling (°C)" },
   { value: "core_cooling_c", label: "Core cooling (Control - RC)", yAxisTitle: "Core cooling (°C)" },
+  {
+    value: "rc_set_temperature_c",
+    label: "RC Standard Effective Temperature (SET*)",
+    yAxisTitle: "SET* (°C)",
+  },
+  {
+    value: "rc_thermal_sensation",
+    label: "RC thermal sensation (TSENS)",
+    yAxisTitle: "TSENS (-5 to +5)",
+  },
+  {
+    value: "rc_cumulative_skin_excess_degree_hours",
+    label: "RC cumulative skin excess degree-hours",
+    yAxisTitle: "Cumulative skin excess (°C·h)",
+  },
   {
     value: "rc_clothing_surface_temperature_c",
     label: "RC clothing surface temperature",
@@ -5888,6 +6729,28 @@ export function toDateTimeLocalInput(iso: string): string {
   return match ? match[1] : iso.slice(0, 16);
 }
 
+/** Convert a built-in MaterialPresetItem into a simulation form MaterialInput. */
+export function materialPresetToInput(preset: MaterialPresetItem): MaterialInput {
+  const v = preset.initial_version;
+  return {
+    name: preset.name.slice(0, 100),
+    clothing_insulation_clo: v.clothing_insulation_clo,
+    evaporative_resistance_m2pa_w: v.evaporative_resistance_m2pa_w,
+    clothing_area_factor: v.clothing_area_factor,
+    solar_reflectance: v.solar_reflectance,
+    solar_transmittance: v.solar_transmittance,
+    infrared_emissivity: v.infrared_emissivity,
+    infrared_emissivity_window: v.infrared_emissivity_window ?? null,
+    infrared_emissivity_ground_facing: v.infrared_emissivity_ground_facing ?? null,
+    infrared_transmittance: v.infrared_transmittance,
+    projected_solar_area_factor: v.projected_solar_area_factor,
+    material_version_id: null,
+    source_type: v.source_type,
+    source_reference: v.source_reference,
+    parameter_sources: v.parameter_sources ?? null,
+  };
+}
+
 /**
  * Mirror of backend app/services/optimization/variables.py::candidate_material.
  * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
@@ -5957,6 +6820,182 @@ export function optimizationToWeatherSimulationRequest(
     control_material: req.control_material,
     rc_material: rcMaterial,
     environment_assumptions: req.environment_assumptions,
+  };
+}
+
+/** Build a WeatherSimulationRequest from a Surrogate Sweep selection + SurrogateModelContext (Stage 24). */
+export function surrogateSweepToWeatherSimulationRequest(
+  context: SurrogateModelContext,
+  options: {
+    cityId?: string | null;
+    sampleDate?: string | null;
+    parameters: Record<string, number>;
+    label?: string;
+  },
+): WeatherSimulationRequest {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const cityId = options.cityId || context.city_ids[0] || "dubai";
+  const month = context.months[0] ?? 7;
+  const datePart =
+    options.sampleDate && /^\d{4}-\d{2}-\d{2}$/.test(options.sampleDate)
+      ? options.sampleDate
+      : `${context.year}-${pad(month)}-15`;
+  const startLocal = `${datePart}T${pad(context.local_start_hour)}:00`;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    context.base_material,
+    options.parameters,
+    (options.label ?? `${context.name} (sweep candidate)`).slice(0, 100),
+  );
+  return {
+    city_id: cityId,
+    start_time_local: startLocal,
+    duration_minutes: context.duration_minutes,
+    output_interval_minutes: context.output_interval_minutes,
+    person: context.person,
+    control_material: context.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: context.environment_assumptions,
+  };
+}
+
+/** Build a WeatherSimulationRequest from a completed ScreeningDetail + SurrogateModelContext (Stage 24). */
+export function screeningToWeatherSimulationRequest(
+  screening: ScreeningDetail,
+  context: SurrogateModelContext,
+): WeatherSimulationRequest | null {
+  const recommended = screening.result?.recommended;
+  if (!recommended) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const cityId = screening.request.city_ids[0] ?? context.city_ids[0] ?? "dubai";
+  const month = screening.request.months[0] ?? context.months[0] ?? 7;
+  const sampleDate = `${screening.request.year}-${pad(month)}-15`;
+  return surrogateSweepToWeatherSimulationRequest(context, {
+    cityId,
+    sampleDate,
+    parameters: recommended.parameters,
+    label: `${screening.name} (rank-1 candidate)`,
+  });
+}
+
+/** Build a WeatherSimulationRequest from a completed RobustnessStudyDetail (Stage 24). */
+export function robustnessToWeatherSimulationRequest(
+  study: RobustnessStudyDetail,
+): WeatherSimulationRequest | null {
+  if (!study.result) return null;
+  const cross = study.result.cross_evaluation;
+  let chosenParams: Record<string, number> | null = null;
+  let tag = "robust candidate";
+
+  if (cross?.robust_design && cross.design_parameters[cross.robust_design]) {
+    chosenParams = cross.design_parameters[cross.robust_design];
+    tag = `robust: ${cross.robust_design}`;
+  } else {
+    const firstCompleted = study.result.outcomes.find(
+      (o) => Object.keys(o.best_parameters).length > 0,
+    );
+    if (firstCompleted) {
+      chosenParams = firstCompleted.best_parameters;
+      tag = `${firstCompleted.key} optimum`;
+    }
+  }
+  if (!chosenParams) return null;
+
+  const base = study.request.base;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const month = base.months[0] ?? 7;
+  const startLocal = `${base.year}-${pad(month)}-15T${pad(base.local_start_hour)}:00`;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    base.base_material,
+    chosenParams,
+    `${study.name} (${tag})`.slice(0, 100),
+  );
+  return {
+    city_id: base.city_id,
+    start_time_local: startLocal,
+    duration_minutes: base.duration_minutes,
+    output_interval_minutes: base.output_interval_minutes,
+    person: base.person,
+    control_material: base.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: base.environment_assumptions,
+  };
+}
+
+/** Slugify a candidate material name into a valid MaterialCreate slug. */
+export function slugifyMaterialName(name: string, suffix?: string): string {
+  const base = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 160)
+    .replace(/-+$/g, "");
+  const root = base || "derived-rc-candidate";
+  return suffix ? `${root}-${suffix}` : root;
+}
+
+/** Build a persistent MaterialCreate payload from a base MaterialInput and candidate parameters (Stage 24). */
+export function candidateToMaterialCreate(options: {
+  baseMaterial: MaterialInput;
+  parameters: Record<string, number>;
+  name: string;
+  slug: string;
+  sourceReference: string;
+  description?: string | null;
+}): MaterialCreate {
+  const resolved = applyOptimizationCandidateToMaterial(
+    options.baseMaterial,
+    options.parameters,
+    options.name.slice(0, 100),
+  );
+  const irTrans = resolved.infrared_transmittance ?? 0;
+  let mode: MaterialMode = "opaque_emitter";
+  if (irTrans > 0.2) {
+    mode = "infrared_transparent";
+  } else if (
+    resolved.infrared_emissivity_window != null ||
+    resolved.infrared_emissivity_ground_facing != null
+  ) {
+    mode = "hybrid";
+  }
+
+  return {
+    name: options.name.trim(),
+    slug: options.slug.trim(),
+    description: options.description ?? `Derived from ${options.sourceReference}`,
+    institution: "Platform Closed-Loop Design",
+    initial_version: {
+      mode,
+      clothing_insulation_clo: resolved.clothing_insulation_clo,
+      clothing_area_factor: resolved.clothing_area_factor ?? null,
+      evaporative_resistance_m2pa_w: resolved.evaporative_resistance_m2pa_w ?? null,
+      solar_reflectance: resolved.solar_reflectance,
+      solar_transmittance: resolved.solar_transmittance,
+      infrared_emissivity: resolved.infrared_emissivity,
+      infrared_emissivity_window: resolved.infrared_emissivity_window ?? null,
+      infrared_emissivity_ground_facing: resolved.infrared_emissivity_ground_facing ?? null,
+      infrared_transmittance: irTrans,
+      projected_solar_area_factor: resolved.projected_solar_area_factor,
+      areal_density_g_m2: null,
+      specific_heat_j_kgk: null,
+      source_type: "derived",
+      source_reference: options.sourceReference,
+      notes: `Closed-loop candidate parameters: ${Object.entries(options.parameters)
+        .map(([k, v]) => `${k}=${v.toFixed(4)}`)
+        .join(", ")}`,
+      parameter_sources: Object.fromEntries(
+        Object.keys(options.parameters)
+          .filter((k) => k !== "infrared_emissivity_outside_window")
+          .map((k) => [
+            k,
+            {
+              source_type: "derived" as const,
+              reference: options.sourceReference,
+            },
+          ]),
+      ),
+    },
   };
 }
 
@@ -6337,7 +7376,7 @@ export function formatYears(years: readonly number[] | null | undefined): string
 ```typescript
 import type { TimeSeriesPoint } from "@/types/simulation";
 
-/** Series that may be null on the wire or absent on pre-Stage-3 results. */
+/** Series that may be null on the wire or absent on pre-Stage-3/Stage-24 results. */
 export type OptionalSeriesKey =
   | "maximum_evaporation_w_m2"
   | "skin_wettedness"
@@ -6348,7 +7387,12 @@ export type OptionalSeriesKey =
   | "solar_transmitted_w_m2"
   | "longwave_window_w_m2"
   | "sky_temperature_c"
-  | "surround_temperature_c";
+  | "surround_temperature_c"
+  | "set_temperature_c"
+  | "thermal_sensation"
+  | "thermal_discomfort"
+  | "cumulative_skin_excess_degree_hours"
+  | "cumulative_core_excess_degree_hours";
 
 export function hasOptionalSeries(
   points: TimeSeriesPoint[],
@@ -6367,6 +7411,7 @@ export function pluckOptionalSeries(
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   });
 }
+
 ```
 
 ### File: `frontend/src/lib/use-global-batch.ts`
@@ -6701,11 +7746,16 @@ import type { CustomSiteCreate, WeatherPrefetchStatus, WeatherSourceId } from "@
 /** Mirrors DEFAULT_WEATHER_SOURCE in the backend. */
 export const DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5";
 
-export const WEATHER_SOURCE_IDS: WeatherSourceId[] = ["open_meteo_era5", "nasa_power"];
+export const WEATHER_SOURCE_IDS: WeatherSourceId[] = [
+  "open_meteo_era5",
+  "nasa_power",
+  "open_meteo_forecast",
+];
 
 export const WEATHER_SOURCE_LABELS: Record<WeatherSourceId, string> = {
   open_meteo_era5: "ERA5 via Open-Meteo (default)",
   nasa_power: "NASA POWER (MERRA-2 / CERES)",
+  open_meteo_forecast: "Open-Meteo Forecast (near-real-time NWP)",
 };
 
 /** Label for any source id, including ids the frontend does not know yet. */
@@ -7303,7 +8353,10 @@ export type SimulationSeriesChannel =
   | "rc_clothing_surface_temperature_c"
   | "rc_longwave_radiation_w_m2"
   | "rc_evaporation_w_m2"
-  | "rc_absorbed_solar_w_m2";
+  | "rc_absorbed_solar_w_m2"
+  | "rc_set_temperature_c"
+  | "rc_thermal_sensation"
+  | "rc_cumulative_skin_excess_degree_hours";
 
 export type SimulationSeriesPointComparison = {
   minute: number;
@@ -8024,6 +9077,12 @@ export type MaterialListItem = {
   is_archived: boolean;
   latest_version_number: number | null;
   created_at: string;
+  latest_mode?: string | null;
+  clothing_insulation_clo?: number | null;
+  solar_reflectance?: number | null;
+  infrared_emissivity?: number | null;
+  infrared_emissivity_window?: number | null;
+  infrared_transmittance?: number | null;
 };
 
 export type MaterialListResponse = {
@@ -8117,6 +9176,26 @@ export type SpectralOpticalDerivation = {
   derived_provenance: Record<string, ParameterSource>;
   usable: boolean;
   warnings: string[];
+};
+
+export type MaterialPresetCategory = "baseline" | "radiative_cooling";
+
+export type MaterialPresetItem = {
+  slug: string;
+  name: string;
+  category: MaterialPresetCategory;
+  institution: string;
+  citation: string;
+  description: string;
+  initial_version: MaterialVersionInput;
+};
+
+export type MaterialPresetSeedResponse = {
+  created_count: number;
+  existing_count: number;
+  created_slugs: string[];
+  existing_slugs: string[];
+  items: MaterialListItem[];
 };
 ```
 
@@ -8701,6 +9780,12 @@ export type TimeSeriesPoint = {
   longwave_window_w_m2?: number | null;
   sky_temperature_c?: number | null;
   surround_temperature_c?: number | null;
+  /** Stage 24 (ADR 0024): transient thermal comfort & cumulative exceedance. */
+  set_temperature_c?: number | null;
+  thermal_sensation?: number | null;
+  thermal_discomfort?: number | null;
+  cumulative_skin_excess_degree_hours?: number | null;
+  cumulative_core_excess_degree_hours?: number | null;
 };
 
 export type EnergyDiagnostics = {
@@ -8895,6 +9980,11 @@ export type SimulationJobList = {
   total: number;
   limit: number;
   offset: number;
+};
+
+export type BatchSimulationSubmitted = {
+  jobs: SimulationJob[];
+  compare_ids: string[];
 };
 
 export type MaterialFieldDescriptor = {
@@ -9351,7 +10441,7 @@ export type Paged<T> = {
  */
 import type { City, EnvironmentAssumptions } from "@/types/simulation";
 
-export type WeatherSourceId = "open_meteo_era5" | "nasa_power";
+export type WeatherSourceId = "open_meteo_era5" | "nasa_power" | "open_meteo_forecast";
 
 export type WeatherSourceInfo = {
   id: WeatherSourceId;
@@ -9533,6 +10623,32 @@ export type WeatherComparisonResponse = {
   payload_sha256: Record<string, string | null>;
   substitutions: Record<string, string[]>;
   warnings: string[];
+};
+
+export type WeatherRefreshMode = "latest_complete_month" | "recent_7d";
+
+export type WeatherRefreshConfigResponse = {
+  scheduled_enabled: boolean;
+  interval_seconds: number;
+  configured_city_ids: string[];
+  configured_sources: string[];
+  default_on_demand_city_ids: string[];
+  latest_complete_month_by_source: Record<string, string>;
+  recent_window_days: number;
+};
+
+export type WeatherRefreshCreate = {
+  city_ids?: string[] | null;
+  sources: WeatherSourceId[];
+  mode?: WeatherRefreshMode;
+  environment_preset?: PrefetchEnvironmentPreset;
+};
+
+export type WeatherRefreshResponse = {
+  mode: WeatherRefreshMode;
+  refreshed_at: string;
+  items: WeatherPrefetchItem[];
+  summary: WeatherPrefetchSummary;
 };
 
 ```

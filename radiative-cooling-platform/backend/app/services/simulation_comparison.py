@@ -1,4 +1,4 @@
-"""Side-by-side comparison of transient weather-driven simulation jobs (Stage 23, ADR 0023)."""
+"""Side-by-side comparison of transient weather-driven simulation jobs (Stage 23–24, ADR 0023/0024)."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ from app.schemas.simulation_comparison import (
     SimulationSeriesPointComparison,
 )
 from app.services.heat_stress import excess_degree_hours
+from app.services.optimization.metrics import excess_integral
 from app.services.reproducibility import flatten_snapshot
 from app.services.stored_requests import load_stored_request
 
@@ -82,7 +83,7 @@ def _compute_run_metrics(
     *,
     skin_threshold_c: float,
     core_threshold_c: float,
-) -> dict[str, float]:
+) -> dict[str, float | None]:
     control = run.result.control
     rc = run.result.radiative_cooling
     summary = run.result.summary
@@ -91,6 +92,14 @@ def _compute_run_metrics(
     rc_skin_dh = excess_degree_hours(rc, "skin_temperature_c", skin_threshold_c)
     control_core_dh = excess_degree_hours(control, "core_temperature_c", core_threshold_c)
     rc_core_dh = excess_degree_hours(rc, "core_temperature_c", core_threshold_c)
+
+    rc_final_set = rc.time_series[-1].set_temperature_c if rc.time_series else None
+    ctrl_final_set = control.time_series[-1].set_temperature_c if control.time_series else None
+    set_improvement = (
+        None
+        if rc_final_set is None or ctrl_final_set is None
+        else ctrl_final_set - rc_final_set
+    )
 
     return {
         "average_skin_temperature_improvement_c": float(summary.average_skin_temperature_improvement_c),
@@ -102,6 +111,8 @@ def _compute_run_metrics(
         "skin_excess_degree_hours_avoided": control_skin_dh - rc_skin_dh,
         "rc_core_excess_degree_hours": rc_core_dh,
         "core_excess_degree_hours_avoided": control_core_dh - rc_core_dh,
+        "rc_final_set_temperature_c": rc_final_set,
+        "final_set_temperature_improvement_c": set_improvement,
     }
 
 
@@ -138,8 +149,24 @@ def _interp_series(
     return out
 
 
+def _running_excess_series(
+    minutes: np.ndarray,
+    values: list[float],
+    threshold_c: float,
+) -> list[float]:
+    running = 0.0
+    out = [0.0]
+    for idx in range(1, len(minutes)):
+        seg_t = [float(minutes[idx - 1]), float(minutes[idx])]
+        running += excess_integral(seg_t, [values[idx - 1], values[idx]], threshold_c) / 60.0
+        out.append(running)
+    return out
+
+
 def _align_time_series(
     runs: Sequence[LoadedSimulationRun],
+    *,
+    skin_threshold_c: float,
 ) -> tuple[list[float], list[SimulationSeriesPointComparison]]:
     minute_sets = [
         np.asarray([round(float(p.minute), 6) for p in run.result.radiative_cooling.time_series], dtype=float)
@@ -158,6 +185,9 @@ def _align_time_series(
         "rc_longwave_radiation_w_m2",
         "rc_evaporation_w_m2",
         "rc_absorbed_solar_w_m2",
+        "rc_set_temperature_c",
+        "rc_thermal_sensation",
+        "rc_cumulative_skin_excess_degree_hours",
     )
     per_channel: dict[str, list[list[float | None]]] = {name: [] for name in channels}
 
@@ -200,6 +230,20 @@ def _align_time_series(
         per_channel["rc_absorbed_solar_w_m2"].append(
             _interp_series(minutes, [p.absorbed_solar_w_m2 for p in rc_pts], union_grid)
         )
+        per_channel["rc_set_temperature_c"].append(
+            _interp_series(minutes, [p.set_temperature_c for p in rc_pts], union_grid)
+        )
+        per_channel["rc_thermal_sensation"].append(
+            _interp_series(minutes, [p.thermal_sensation for p in rc_pts], union_grid)
+        )
+        running_skin_excess = (
+            _running_excess_series(minutes, [p.skin_temperature_c for p in rc_pts], skin_threshold_c)
+            if len(rc_pts) > 0
+            else []
+        )
+        per_channel["rc_cumulative_skin_excess_degree_hours"].append(
+            _interp_series(minutes, running_skin_excess, union_grid)
+        )
 
     points: list[SimulationSeriesPointComparison] = []
     for idx, minute in enumerate(aligned_minutes):
@@ -219,6 +263,11 @@ def _align_time_series(
                 ],
                 rc_evaporation_w_m2=[series[idx] for series in per_channel["rc_evaporation_w_m2"]],
                 rc_absorbed_solar_w_m2=[series[idx] for series in per_channel["rc_absorbed_solar_w_m2"]],
+                rc_set_temperature_c=[series[idx] for series in per_channel["rc_set_temperature_c"]],
+                rc_thermal_sensation=[series[idx] for series in per_channel["rc_thermal_sensation"]],
+                rc_cumulative_skin_excess_degree_hours=[
+                    series[idx] for series in per_channel["rc_cumulative_skin_excess_degree_hours"]
+                ],
             )
         )
     return aligned_minutes, points
@@ -273,7 +322,7 @@ def compare_simulations(
             )
         )
 
-    aligned_minutes, time_series = _align_time_series(runs)
+    aligned_minutes, time_series = _align_time_series(runs, skin_threshold_c=skin_threshold_c)
     members = [_member(run) for run in runs]
     differences = _request_differences(runs)
 
@@ -353,6 +402,9 @@ def simulation_comparison_timeseries_csv(comparison: SimulationComparisonRespons
         "rc_longwave_radiation_w_m2",
         "rc_evaporation_w_m2",
         "rc_absorbed_solar_w_m2",
+        "rc_set_temperature_c",
+        "rc_thermal_sensation",
+        "rc_cumulative_skin_excess_degree_hours",
     )
     header = ["minute"]
     for tag in tags:

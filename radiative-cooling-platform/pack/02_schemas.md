@@ -355,11 +355,15 @@ RadiationTimeConvention = Literal[
     "preceding_hour_mean_step",
 ]
 
-# Stage 22 (ADR 0022): public weather data source of the hourly boundary conditions.
-WeatherSourceId = Literal["open_meteo_era5", "nasa_power"]
+# Stage 22 & 24 (ADR 0022, ADR 0024): public weather data source of the hourly boundary conditions.
+WeatherSourceId = Literal["open_meteo_era5", "nasa_power", "open_meteo_forecast"]
 DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5"
-WEATHER_SOURCE_IDS: tuple[str, ...] = ("open_meteo_era5", "nasa_power")
-_SOURCE_LABEL = {"open_meteo_era5": "ERA5", "nasa_power": "NASA POWER"}
+WEATHER_SOURCE_IDS: tuple[str, ...] = ("open_meteo_era5", "nasa_power", "open_meteo_forecast")
+_SOURCE_LABEL = {
+    "open_meteo_era5": "ERA5",
+    "nasa_power": "NASA POWER",
+    "open_meteo_forecast": "Open-Meteo Forecast NWP",
+}
 _SOURCE_SENTENCE = {
     "open_meteo_era5": (
         "Air temperature, relative humidity, 10 m wind speed and GHI are "
@@ -368,6 +372,10 @@ _SOURCE_SENTENCE = {
     "nasa_power": (
         "Air temperature, relative humidity, 10 m wind speed and GHI are "
         "taken from the NASA POWER hourly API (MERRA-2 meteorology, CERES radiation)."
+    ),
+    "open_meteo_forecast": (
+        "Air temperature, relative humidity, 10 m wind speed and GHI are "
+        "taken from the near-real-time Open-Meteo Forecast & Recent-Past NWP API."
     ),
 }
 
@@ -561,6 +569,12 @@ class EnvironmentAssumptions(BaseModel):
             notes.append(
                 "NASA POWER has no 0-7 cm soil layer: T_soil is the POWER earth skin "
                 "temperature (TS), a proxy recorded in the weather source substitutions (ADR 0022)."
+            )
+        if (self.weather_source == "open_meteo_forecast"
+                and self.mean_radiant_temperature_method == "ground_energy_balance"):
+            notes.append(
+                "Open-Meteo Forecast provides 0 cm surface soil temperature (soil_temperature_0cm) "
+                "in place of ERA5 0-7 cm soil temperature, recorded in source substitutions (ADR 0024)."
             )
         return notes
 
@@ -1147,11 +1161,15 @@ class BatchComparisonResponse(BaseModel):
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE
 from app.schemas.simulation import (
     WeatherSimulationRequest,
+)
+from app.schemas.simulation_comparison import (
+    MAX_COMPARED_SIMULATIONS,
+    MIN_COMPARED_SIMULATIONS,
 )
 
 
@@ -1210,6 +1228,20 @@ class SimulationJobListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class BatchSimulationCreate(BaseModel):
+    """Coordinated multi-city, multi-season, or multi-material transient run submission (Stage 24)."""
+
+    requests: list[WeatherSimulationRequest] = Field(
+        min_length=MIN_COMPARED_SIMULATIONS,
+        max_length=MAX_COMPARED_SIMULATIONS,
+    )
+
+
+class BatchSimulationSubmitted(BaseModel):
+    jobs: list[SimulationJobResponse]
+    compare_ids: list[str]
 
 ```
 
@@ -1489,6 +1521,13 @@ class MaterialListItem(BaseModel):
     is_archived: bool
     latest_version_number: int | None
     created_at: datetime
+    # Stage 24 (ADR 0024): optical summary of the latest version for tabular browsing.
+    latest_mode: str | None = None
+    clothing_insulation_clo: float | None = None
+    solar_reflectance: float | None = None
+    infrared_emissivity: float | None = None
+    infrared_emissivity_window: float | None = None
+    infrared_transmittance: float | None = None
 
 
 class MaterialListResponse(BaseModel):
@@ -1592,6 +1631,31 @@ class SpectralOpticalDerivation(BaseModel):
     derived_provenance: dict[str, ParameterSource] = Field(default_factory=dict)
     usable: bool = False
     warnings: list[str] = Field(default_factory=list)
+
+
+MaterialPresetCategory = Literal["baseline", "radiative_cooling"]
+
+
+class MaterialPresetItem(BaseModel):
+    """Curated literature textile preset (Stage 24, ADR 0024)."""
+
+    slug: str
+    name: str
+    category: MaterialPresetCategory
+    institution: str
+    citation: str
+    description: str
+    initial_version: MaterialVersionCreate
+
+
+class MaterialPresetSeedResponse(BaseModel):
+    """Outcome of POST /api/v1/materials/seed-presets."""
+
+    created_count: int
+    existing_count: int
+    created_slugs: list[str]
+    existing_slugs: list[str]
+    items: list[MaterialListItem]
 
 ```
 
@@ -2790,6 +2854,12 @@ class TimeSeriesPoint(BaseModel):
     # Stage 11: boundary conditions actually used (same for both garments).
     sky_temperature_c: float | None = None
     surround_temperature_c: float | None = None
+    # Stage 24 (ADR 0024): post-processed transient thermal comfort and cumulative exceedance.
+    set_temperature_c: float | None = None
+    thermal_sensation: float | None = None
+    thermal_discomfort: float | None = None
+    cumulative_skin_excess_degree_hours: float | None = None
+    cumulative_core_excess_degree_hours: float | None = None
 
 class ClothingSummary(BaseModel):
     """Resolved clothing quantities actually used by the solver."""
@@ -2973,7 +3043,7 @@ class WeatherSimulationResponse(
 
 ### File: `backend/app/schemas/simulation_comparison.py`
 ```python
-"""Schemas for multi-material and multi-city transient simulation comparison (Stage 23, ADR 0023)."""
+"""Schemas for multi-material and multi-city transient simulation comparison (Stage 23–24, ADR 0023/0024)."""
 
 from __future__ import annotations
 
@@ -2997,6 +3067,8 @@ SIMULATION_COMPARISON_METRICS: tuple[str, ...] = (
     "skin_excess_degree_hours_avoided",
     "rc_core_excess_degree_hours",
     "core_excess_degree_hours_avoided",
+    "rc_final_set_temperature_c",
+    "final_set_temperature_improvement_c",
 )
 
 
@@ -3039,6 +3111,10 @@ class SimulationSeriesPointComparison(BaseModel):
     rc_longwave_radiation_w_m2: list[float | None]
     rc_evaporation_w_m2: list[float | None]
     rc_absorbed_solar_w_m2: list[float | None]
+    # Stage 24 (ADR 0024): thermal comfort & cumulative exceedance channels.
+    rc_set_temperature_c: list[float | None] = Field(default_factory=list)
+    rc_thermal_sensation: list[float | None] = Field(default_factory=list)
+    rc_cumulative_skin_excess_degree_hours: list[float | None] = Field(default_factory=list)
 
 
 class SimulationRequestDifference(BaseModel):
@@ -3930,6 +4006,7 @@ class WeatherComparisonResponse(BaseModel):
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -4057,6 +4134,55 @@ class WeatherPrefetchStatus(BaseModel):
     items: list[WeatherPrefetchItem] = Field(default_factory=list)
     summary: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
+
+
+MAX_ON_DEMAND_REFRESH_ITEMS = 12
+WeatherRefreshMode = Literal["latest_complete_month", "recent_7d"]
+
+
+class WeatherRefreshConfigResponse(BaseModel):
+    """Scheduled & on-demand weather update configuration (Stage 24, ADR 0024)."""
+
+    scheduled_enabled: bool
+    interval_seconds: int
+    configured_city_ids: list[str]
+    configured_sources: list[str]
+    default_on_demand_city_ids: list[str]
+    latest_complete_month_by_source: dict[str, str]
+    recent_window_days: int = 7
+
+
+class WeatherRefreshCreate(BaseModel):
+    """On-demand weather update request (Stage 24, ADR 0024)."""
+
+    city_ids: list[str] | None = Field(default=None, max_length=MAX_ON_DEMAND_REFRESH_ITEMS)
+    sources: list[WeatherSourceId] = Field(
+        default_factory=lambda: [DEFAULT_WEATHER_SOURCE],
+        min_length=1,
+        max_length=3,
+    )
+    mode: WeatherRefreshMode = "latest_complete_month"
+    environment_preset: EnvironmentPresetName = "open_ground_physical"
+
+    @model_validator(mode="after")
+    def _validate_refresh(self) -> "WeatherRefreshCreate":
+        if self.city_ids is not None:
+            cleaned = [c.strip().lower() for c in self.city_ids if c.strip()]
+            if not cleaned:
+                raise ValueError("city_ids cannot be empty when supplied")
+            if len(set(cleaned)) != len(cleaned):
+                raise ValueError("city_ids cannot contain duplicates")
+            self.city_ids = cleaned
+        if len(set(self.sources)) != len(self.sources):
+            raise ValueError("sources cannot contain duplicates")
+        return self
+
+
+class WeatherRefreshResponse(BaseModel):
+    mode: WeatherRefreshMode
+    refreshed_at: datetime
+    items: list[WeatherPrefetchItem]
+    summary: dict[str, Any]
 
 ```
 

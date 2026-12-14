@@ -8,6 +8,7 @@ import { HeatFluxChart } from "@/components/charts/heat-flux-chart";
 import { PhysiologyChart } from "@/components/charts/physiology-chart";
 import { RadiantEnvironmentChart } from "@/components/charts/radiant-environment-chart";
 import { TemperatureChart } from "@/components/charts/temperature-chart";
+import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { WeatherChart } from "@/components/charts/weather-chart";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
@@ -269,6 +270,7 @@ export default function SimulationJobPage() {
             <WeatherChart weather={result.weather} />
             <WeatherQualityPanel weather={result.weather} />
             <TemperatureChart result={result} />
+            <ThermalComfortChart result={result} />
             <HeatFluxChart result={result} />
             <RadiantEnvironmentChart result={result} />
             <PhysiologyChart result={result} />

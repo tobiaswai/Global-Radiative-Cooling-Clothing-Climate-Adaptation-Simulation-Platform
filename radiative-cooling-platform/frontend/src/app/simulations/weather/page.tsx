@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, Suspense, useEffect, useState } from "react";
 
@@ -9,17 +10,36 @@ import { MaterialInputFields } from "@/components/simulation/material-input-fiel
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import {
   createSimulationJob,
+  createSimulationJobBatch,
   getCities,
+  getMaterialPresets,
   getOptimization,
+  getRobustnessStudy,
+  getScreening,
   getSimulationJob,
+  getSurrogateModelContext,
 } from "@/lib/api-client";
 import { getDefaultSimulationDateTime } from "@/lib/date-defaults";
 import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import {
+  MAX_COMPARED_SIMULATIONS,
+  MIN_COMPARED_SIMULATIONS,
+  materialPresetToInput,
   optimizationToWeatherSimulationRequest,
+  robustnessToWeatherSimulationRequest,
+  screeningToWeatherSimulationRequest,
+  surrogateSweepToWeatherSimulationRequest,
   toDateTimeLocalInput,
 } from "@/lib/simulation-comparison";
-import type { City, WeatherSimulationRequest } from "@/types/simulation";
+import { isTerminalJobStatus } from "@/lib/use-simulation-job";
+import type { MaterialPresetItem } from "@/types/material";
+import type {
+  City,
+  SimulationJob,
+  WeatherSimulationRequest,
+} from "@/types/simulation";
+
+type SubmissionMode = "single" | "batch_cities" | "batch_seasons" | "batch_materials";
 
 const initialRequest: WeatherSimulationRequest = {
   city_id: "dubai",
@@ -58,6 +78,19 @@ const initialRequest: WeatherSimulationRequest = {
   },
 };
 
+function buildFourSeasons(baseStartTime: string): string[] {
+  const yearMatch = /^(\d{4})/.exec(baseStartTime);
+  const timeMatch = /T(\d{2}:\d{2})/.exec(baseStartTime);
+  const year = yearMatch ? yearMatch[1] : "2025";
+  const hhmm = timeMatch ? timeMatch[1] : "12:00";
+  return [
+    `${year}-01-15T${hhmm}`,
+    `${year}-04-15T${hhmm}`,
+    `${year}-07-15T${hhmm}`,
+    `${year}-10-15T${hhmm}`,
+  ];
+}
+
 export default function WeatherSimulationPage() {
   return (
     <Suspense
@@ -77,9 +110,35 @@ function WeatherSimulationForm() {
   const searchParams = useSearchParams();
   const fromJobId = searchParams.get("from");
   const fromOptimizationId = searchParams.get("optimization");
+  const fromSurrogateModelId = searchParams.get("surrogate_model");
+  const fromScreeningId = searchParams.get("screening");
+  const fromRobustnessId = searchParams.get("robustness");
+  const paramCity = searchParams.get("city");
+  const paramDate = searchParams.get("date");
+  const paramJson = searchParams.get("params");
 
+  const [mode, setMode] = useState<SubmissionMode>("single");
   const [cities, setCities] = useState<City[]>([]);
+  const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
   const [request, setRequest] = useState<WeatherSimulationRequest>(initialRequest);
+
+  const [batchCities, setBatchCities] = useState<string[]>([
+    "dubai",
+    "guangzhou",
+    "phoenix",
+    "singapore",
+  ]);
+  const [batchSeasons, setBatchSeasons] = useState<string[]>(() =>
+    buildFourSeasons(initialRequest.start_time_local),
+  );
+  const [batchPresetSlugs, setBatchPresetSlugs] = useState<string[]>([
+    "conventional-white-cotton",
+    "nanope-ir-transparent",
+    "tio2-pla-ptfe-metafabric",
+    "selective-mir-window-emitter",
+  ]);
+  const [batchJobs, setBatchJobs] = useState<SimulationJob[] | null>(null);
+
   const [prefillBanner, setPrefillBanner] = useState("");
   const [loadingCities, setLoadingCities] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -90,8 +149,14 @@ function WeatherSimulationForm() {
 
     async function loadInitialData() {
       try {
-        const cityList = await getCities();
-        if (!cancelled) setCities(cityList);
+        const [cityList, presetList] = await Promise.all([
+          getCities(),
+          getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
+        ]);
+        if (!cancelled) {
+          setCities(cityList);
+          setPresets(presetList);
+        }
 
         if (fromJobId) {
           const sourceJob = await getSimulationJob(fromJobId);
@@ -116,7 +181,61 @@ function WeatherSimulationForm() {
                 derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
             });
             setPrefillBanner(
-              `Pre-filled from inverse-design optimum "${opt.name}" (${opt.city_id}). Submit to verify its 2-hour transient temperature and heat-flux curves.`,
+              `Pre-filled from inverse-design optimum "${opt.name}" (${opt.city_id}). Submit to verify its 2-hour transient curves.`,
+            );
+          }
+        } else if (fromSurrogateModelId) {
+          const ctx = await getSurrogateModelContext(fromSurrogateModelId);
+          let parsedParams: Record<string, number> = {};
+          if (paramJson) {
+            try {
+              parsedParams = JSON.parse(paramJson) as Record<string, number>;
+            } catch {
+              parsedParams = {};
+            }
+          }
+          const derived = surrogateSweepToWeatherSimulationRequest(ctx, {
+            cityId: paramCity,
+            sampleDate: paramDate,
+            parameters: parsedParams,
+          });
+          if (!cancelled) {
+            setRequest({
+              ...derived,
+              environment_assumptions:
+                derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+            });
+            setPrefillBanner(
+              `Closed-loop handoff from ML Quick Sweep (${ctx.name}, ${derived.city_id}). Submit to confirm full 2-hour transient physics trajectories.`,
+            );
+          }
+        } else if (fromScreeningId) {
+          const scr = await getScreening(fromScreeningId);
+          if (scr.model_id) {
+            const ctx = await getSurrogateModelContext(scr.model_id);
+            const derived = screeningToWeatherSimulationRequest(scr, ctx);
+            if (!cancelled && derived) {
+              setRequest({
+                ...derived,
+                environment_assumptions:
+                  derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+              });
+              setPrefillBanner(
+                `Closed-loop handoff from Screening "${scr.name}" (physics rank-1 recommended candidate).`,
+              );
+            }
+          }
+        } else if (fromRobustnessId) {
+          const study = await getRobustnessStudy(fromRobustnessId);
+          const derived = robustnessToWeatherSimulationRequest(study);
+          if (!cancelled && derived) {
+            setRequest({
+              ...derived,
+              environment_assumptions:
+                derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+            });
+            setPrefillBanner(
+              `Closed-loop handoff from Robustness Study "${study.name}" (${derived.rc_material.name}).`,
             );
           }
         }
@@ -137,7 +256,61 @@ function WeatherSimulationForm() {
     return () => {
       cancelled = true;
     };
-  }, [fromJobId, fromOptimizationId]);
+  }, [
+    fromJobId,
+    fromOptimizationId,
+    fromSurrogateModelId,
+    fromScreeningId,
+    fromRobustnessId,
+    paramCity,
+    paramDate,
+    paramJson,
+  ]);
+
+  useEffect(() => {
+    if (!batchJobs || batchJobs.every((j) => isTerminalJobStatus(j.status))) {
+      return;
+    }
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      Promise.all(batchJobs.map((j) => getSimulationJob(j.id)))
+        .then((updated) => {
+          if (!disposed) setBatchJobs(updated);
+        })
+        .catch(() => {
+          // Keep existing snapshot on transient poll hiccup
+        });
+    }, 1500);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [batchJobs]);
+
+  function toggleBatchItem(list: string[], item: string, setter: (v: string[]) => void) {
+    if (list.includes(item)) {
+      setter(list.filter((x) => x !== item));
+      return;
+    }
+    if (list.length >= MAX_COMPARED_SIMULATIONS) return;
+    setter([...list, item]);
+  }
+
+  function buildBatchRequests(): WeatherSimulationRequest[] {
+    if (mode === "batch_cities") {
+      return batchCities.map((cityId) => ({ ...request, city_id: cityId }));
+    }
+    if (mode === "batch_seasons") {
+      return batchSeasons.filter(Boolean).map((dt) => ({ ...request, start_time_local: dt }));
+    }
+    const chosenPresets = batchPresetSlugs
+      .map((slug) => presets.find((p) => p.slug === slug))
+      .filter((p): p is MaterialPresetItem => p !== undefined);
+    return chosenPresets.map((preset) => ({
+      ...request,
+      rc_material: materialPresetToInput(preset),
+    }));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -147,8 +320,24 @@ function WeatherSimulationForm() {
     setError("");
 
     try {
-      const job = await createSimulationJob(request);
-      router.push(`/simulations/${job.id}`);
+      if (mode === "single") {
+        const job = await createSimulationJob(request);
+        router.push(`/simulations/${job.id}`);
+        return;
+      }
+
+      const requests = buildBatchRequests();
+      if (
+        requests.length < MIN_COMPARED_SIMULATIONS ||
+        requests.length > MAX_COMPARED_SIMULATIONS
+      ) {
+        throw new Error(
+          `Select between ${MIN_COMPARED_SIMULATIONS} and ${MAX_COMPARED_SIMULATIONS} variations for batch comparison.`,
+        );
+      }
+      const submitted = await createSimulationJobBatch(requests);
+      setBatchJobs(submitted.jobs);
+      setSubmitting(false);
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -159,15 +348,25 @@ function WeatherSimulationForm() {
     }
   }
 
+  const allBatchCompleted =
+    batchJobs !== null &&
+    batchJobs.length >= MIN_COMPARED_SIMULATIONS &&
+    batchJobs.every((j) => j.status === "completed");
+
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl px-6 py-10">
         <header>
-          <p className="text-sm font-medium text-cyan-400">Historical Weather Simulation</p>
-          <h1 className="mt-2 text-3xl font-bold">Historical Weather-Driven Simulation</h1>
+          <p className="text-sm font-medium text-cyan-400">
+            Weather-Driven Transient Simulation
+          </p>
+          <h1 className="mt-2 text-3xl font-bold">
+            Historical &amp; Near-Real-Time Weather Simulation
+          </h1>
           <p className="mt-3 max-w-3xl text-slate-400">
-            Using public historical hourly weather data (ERA5 or NASA POWER), create asynchronous
-            dynamic simulation tasks for ordinary clothing and radiative cooling clothing.
+            Run a single exposure or dispatch a coordinated 2–6 run comparison matrix
+            across cities, seasons, or literature radiative-cooling materials using ERA5,
+            NASA POWER, or near-real-time Open-Meteo Forecast data.
           </p>
         </header>
 
@@ -177,16 +376,218 @@ function WeatherSimulationForm() {
           </div>
         )}
 
+        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-slate-800 bg-slate-900 p-2 text-sm">
+          {(
+            [
+              ["single", "Single Run"],
+              ["batch_cities", "Batch: Multi-City (2–6)"],
+              ["batch_seasons", "Batch: Multi-Season (2–6)"],
+              ["batch_materials", "Batch: Multi-Material (2–6)"],
+            ] as [SubmissionMode, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setMode(key);
+                setBatchJobs(null);
+              }}
+              className={`rounded-lg px-4 py-2 font-medium transition ${
+                mode === key
+                  ? "bg-cyan-400 text-slate-950"
+                  : "text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {batchJobs && (
+          <section className="mt-6 rounded-2xl border border-cyan-800 bg-slate-900 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-semibold text-cyan-300">
+                  Batch Matrix Dispatched ({batchJobs.length} simulation jobs)
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  {allBatchCompleted
+                    ? "All runs completed. Open the side-by-side overlay dashboard to compare trajectories and export tables."
+                    : "Executing physics runs asynchronously via Celery..."}
+                </p>
+              </div>
+              {allBatchCompleted && (
+                <Link
+                  href={`/simulations/compare?ids=${batchJobs.map((j) => j.id).join(",")}`}
+                  className="rounded-xl bg-cyan-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+                >
+                  Open Multi-Run Overlay Comparison →
+                </Link>
+              )}
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {batchJobs.map((j) => (
+                <Link
+                  key={j.id}
+                  href={`/simulations/${j.id}`}
+                  className="rounded-xl border border-slate-800 bg-slate-950 p-3 text-xs hover:border-slate-700"
+                >
+                  <div className="flex justify-between font-medium">
+                    <span className="text-slate-200">{j.city_id}</span>
+                    <span
+                      className={
+                        j.status === "completed"
+                          ? "text-emerald-300"
+                          : j.status === "failed"
+                            ? "text-red-300"
+                            : "text-cyan-300"
+                      }
+                    >
+                      {j.status} ({j.progress}%)
+                    </span>
+                  </div>
+                  <p className="mt-1 truncate text-slate-400">
+                    {j.rc_material_name ?? "RC Garment"} ·{" "}
+                    {j.start_time_local?.slice(0, 16).replace("T", " ") ?? ""}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
         <form
           onSubmit={handleSubmit}
           className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6"
         >
+          {mode === "batch_cities" && (
+            <section className="mb-6 rounded-xl border border-cyan-900/60 bg-slate-950/70 p-4">
+              <p className="text-sm font-semibold text-cyan-300">
+                Select 2 to 6 cities ({batchCities.length} selected)
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {cities.map((c) => {
+                  const active = batchCities.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => toggleBatchItem(batchCities, c.id, setBatchCities)}
+                      className={`rounded-full border px-3 py-1 text-xs transition ${
+                        active
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-700 text-slate-400 hover:border-slate-500"
+                      }`}
+                    >
+                      {c.name} ({c.climate_type})
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {mode === "batch_seasons" && (
+            <section className="mb-6 rounded-xl border border-cyan-900/60 bg-slate-950/70 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-cyan-300">
+                  Configure 2 to 6 seasonal start times ({batchSeasons.length} configured)
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBatchSeasons(buildFourSeasons(request.start_time_local))
+                    }
+                    className="rounded-lg border border-cyan-800 px-3 py-1 text-xs text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Fill 4 Seasons (Jan / Apr / Jul / Oct)
+                  </button>
+                  {batchSeasons.length < MAX_COMPARED_SIMULATIONS && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBatchSeasons([...batchSeasons, request.start_time_local])
+                      }
+                      className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-slate-300"
+                    >
+                      + Add slot
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {batchSeasons.map((dt, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="datetime-local"
+                      value={dt}
+                      onChange={(e) => {
+                        const copy = [...batchSeasons];
+                        copy[idx] = e.target.value;
+                        setBatchSeasons(copy);
+                      }}
+                      className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs"
+                    />
+                    {batchSeasons.length > MIN_COMPARED_SIMULATIONS && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBatchSeasons(batchSeasons.filter((_, i) => i !== idx))
+                        }
+                        className="text-xs text-red-300 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {mode === "batch_materials" && (
+            <section className="mb-6 rounded-xl border border-cyan-900/60 bg-slate-950/70 p-4">
+              <p className="text-sm font-semibold text-cyan-300">
+                Select 2 to 6 literature candidate textiles ({batchPresetSlugs.length} selected)
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {presets.map((p) => {
+                  const active = batchPresetSlugs.includes(p.slug);
+                  return (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      onClick={() =>
+                        toggleBatchItem(batchPresetSlugs, p.slug, setBatchPresetSlugs)
+                      }
+                      className={`rounded-xl border p-3 text-left text-xs transition ${
+                        active
+                          ? "border-cyan-400 bg-cyan-950/60 text-cyan-100"
+                          : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-700"
+                      }`}
+                    >
+                      <span className="font-semibold">{p.name}</span>
+                      <span className="mt-1 block font-mono text-[11px] text-slate-400">
+                        ρ={p.initial_version.solar_reflectance} · ε=
+                        {p.initial_version.infrared_emissivity} · clo=
+                        {p.initial_version.clothing_insulation_clo}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <label className="block">
-              <span className="mb-2 block text-sm text-slate-300">City</span>
+              <span className="mb-2 block text-sm text-slate-300">
+                {mode === "batch_cities" ? "Reference City" : "City"}
+              </span>
               <select
                 value={request.city_id}
-                disabled={loadingCities || submitting}
+                disabled={loadingCities || submitting || mode === "batch_cities"}
                 onChange={(event) => {
                   setRequest((current) => ({
                     ...current,
@@ -208,12 +609,14 @@ function WeatherSimulationForm() {
             </label>
 
             <label className="block">
-              <span className="mb-2 block text-sm text-slate-300">Local Start Time</span>
+              <span className="mb-2 block text-sm text-slate-300">
+                {mode === "batch_seasons" ? "Reference Start Time" : "Local Start Time"}
+              </span>
               <input
                 type="datetime-local"
                 required
                 value={request.start_time_local}
-                disabled={submitting}
+                disabled={submitting || mode === "batch_seasons"}
                 onChange={(event) => {
                   setRequest((current) => ({
                     ...current,
@@ -300,20 +703,22 @@ function WeatherSimulationForm() {
               </div>
             </section>
 
-            <section className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
-              <h2 className="text-lg font-semibold">Radiative Cooling Clothing</h2>
-              <div className="mt-4">
-                <MaterialInputFields
-                  material={request.rc_material}
-                  showName
-                  enableLibrary
-                  disabled={submitting}
-                  onChange={(rc_material) =>
-                    setRequest((current) => ({ ...current, rc_material }))
-                  }
-                />
-              </div>
-            </section>
+            {mode !== "batch_materials" && (
+              <section className="rounded-xl border border-slate-800 bg-slate-950/50 p-5">
+                <h2 className="text-lg font-semibold">Radiative Cooling Clothing</h2>
+                <div className="mt-4">
+                  <MaterialInputFields
+                    material={request.rc_material}
+                    showName
+                    enableLibrary
+                    disabled={submitting}
+                    onChange={(rc_material) =>
+                      setRequest((current) => ({ ...current, rc_material }))
+                    }
+                  />
+                </div>
+              </section>
+            )}
           </div>
 
           <button
@@ -322,8 +727,10 @@ function WeatherSimulationForm() {
             className="mt-6 rounded-xl bg-cyan-400 px-7 py-3 font-semibold text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting
-              ? "Simulation task being set up..."
-              : "Create Historical Weather Simulation Task"}
+              ? "Submitting simulation task(s)..."
+              : mode === "single"
+                ? "Create Weather Simulation Task"
+                : "Dispatch Batch Matrix & Track Comparison"}
           </button>
 
           {error && (

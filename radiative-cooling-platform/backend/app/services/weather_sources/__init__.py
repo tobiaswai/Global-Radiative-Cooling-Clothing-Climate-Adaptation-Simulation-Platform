@@ -1,4 +1,4 @@
-"""Registry of public weather sources (Stage 22, ADR 0022)."""
+"""Registry of public weather sources (Stage 22 & 24, ADR 0022/0024)."""
 
 from __future__ import annotations
 
@@ -6,10 +6,12 @@ from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WEATHER_SOURCE_IDS
 from app.services.weather_sources.base import WeatherProvider, WeatherSourceDescriptor
 from app.services.weather_sources.nasa_power import NasaPowerProvider
 from app.services.weather_sources.open_meteo import OpenMeteoEra5Provider
+from app.services.weather_sources.open_meteo_forecast import OpenMeteoForecastProvider
 
 _PROVIDERS: dict[str, WeatherProvider] = {
     "open_meteo_era5": OpenMeteoEra5Provider(),
     "nasa_power": NasaPowerProvider(),
+    "open_meteo_forecast": OpenMeteoForecastProvider(),
 }
 assert tuple(_PROVIDERS) == WEATHER_SOURCE_IDS, "registry and WeatherSourceId must agree"
 

@@ -1,4 +1,4 @@
-"""Schemas for multi-material and multi-city transient simulation comparison (Stage 23, ADR 0023)."""
+"""Schemas for multi-material and multi-city transient simulation comparison (Stage 23–24, ADR 0023/0024)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ SIMULATION_COMPARISON_METRICS: tuple[str, ...] = (
     "skin_excess_degree_hours_avoided",
     "rc_core_excess_degree_hours",
     "core_excess_degree_hours_avoided",
+    "rc_final_set_temperature_c",
+    "final_set_temperature_improvement_c",
 )
 
 
@@ -64,6 +66,10 @@ class SimulationSeriesPointComparison(BaseModel):
     rc_longwave_radiation_w_m2: list[float | None]
     rc_evaporation_w_m2: list[float | None]
     rc_absorbed_solar_w_m2: list[float | None]
+    # Stage 24 (ADR 0024): thermal comfort & cumulative exceedance channels.
+    rc_set_temperature_c: list[float | None] = Field(default_factory=list)
+    rc_thermal_sensation: list[float | None] = Field(default_factory=list)
+    rc_cumulative_skin_excess_degree_hours: list[float | None] = Field(default_factory=list)
 
 
 class SimulationRequestDifference(BaseModel):

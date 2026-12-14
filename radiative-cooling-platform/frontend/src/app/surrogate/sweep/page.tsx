@@ -7,12 +7,18 @@ import { Suspense, useEffect, useState } from "react";
 import type { Data } from "plotly.js";
 
 import { SelectField } from "@/components/forms/select-field";
+import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
 import {
   getCities,
   getSurrogateModel,
+  getSurrogateModelContext,
   listSurrogateModels,
   predictSurrogate,
 } from "@/lib/api-client";
+import {
+  surrogateSweepToCsv,
+  triggerTextDownload,
+} from "@/lib/client-export";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
@@ -21,6 +27,7 @@ import type { DecisionVariableName, MetricName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
   SurrogateModel,
+  SurrogateModelContext,
   SurrogateModelDetail,
   SurrogatePredictResponse,
 } from "@/types/surrogate";
@@ -55,6 +62,7 @@ function SweepContent() {
   const [models, setModels] = useState<SurrogateModel[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(requestedModel);
   const [detail, setDetail] = useState<SurrogateModelDetail | null>(null);
+  const [modelContext, setModelContext] = useState<SurrogateModelContext | null>(null);
   const [cities, setCities] = useState<City[]>([]);
   const [cityId, setCityId] = useState("");
   const [sampleDate, setSampleDate] = useState("");
@@ -105,10 +113,14 @@ function SweepContent() {
   useEffect(() => {
     if (!selectedId) return;
     let disposed = false;
-    getSurrogateModel(selectedId)
-      .then((d) => {
+    Promise.all([
+      getSurrogateModel(selectedId),
+      getSurrogateModelContext(selectedId).catch(() => null),
+    ])
+      .then(([d, ctx]) => {
         if (disposed) return;
         setDetail(d);
+        setModelContext(ctx);
         setParameters(d.base_parameters);
         setCityId(d.training_cities[0] ?? "");
         const month = d.months.includes(7) ? 7 : d.months[0];
@@ -514,6 +526,71 @@ function SweepContent() {
                 })}
               </tbody>
             </table>
+            <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-800 pt-4">
+              <Link
+                href={`/simulations/weather?surrogate_model=${encodeURIComponent(detail.id)}&city=${encodeURIComponent(cityId)}&date=${encodeURIComponent(sampleDate)}&params=${encodeURIComponent(JSON.stringify(parameters))}`}
+                className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+              >
+                Simulate 2h transient trajectory →
+              </Link>
+              {modelContext && (
+                <SaveCandidateButton
+                  baseMaterial={modelContext.base_material}
+                  parameters={parameters}
+                  defaultName={`${detail.name} (${cityId} ${sampleDate})`}
+                  sourceReference={`surrogate sweep model ${detail.id}`}
+                />
+              )}
+              {sweep.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerTextDownload(
+                        `surrogate-sweep-${cityId}-${sweepVariable}.csv`,
+                        surrogateSweepToCsv({
+                          sweepVariable,
+                          targets: detail.targets,
+                          currentPoint: point,
+                          verifiedPoint: checked,
+                          sweepPoints: sweep,
+                        }),
+                        "text/csv;charset=utf-8",
+                      )
+                    }
+                    className="rounded-lg border border-cyan-800 px-3.5 py-2 text-xs text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Export Sweep CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerTextDownload(
+                        `surrogate-sweep-${cityId}-${sweepVariable}.json`,
+                        JSON.stringify(
+                          {
+                            model_id: detail.id,
+                            city_id: cityId,
+                            sample_date: sampleDate,
+                            sweep_variable: sweepVariable,
+                            current_parameters: parameters,
+                            prediction: current,
+                            verification:
+                              verification?.key === pointKey ? verification.data : null,
+                          },
+                          null,
+                          2,
+                        ),
+                        "application/json;charset=utf-8",
+                      )
+                    }
+                    className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                  >
+                    Export Sweep JSON
+                  </button>
+                </>
+              )}
+            </div>
           </section>
         )}
 

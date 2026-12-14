@@ -1127,3 +1127,56 @@ export const getWeatherPrefetch = (taskId: string) =>
 
 export const compareWeatherSources = (body: WeatherComparisonCreate) =>
   postJson<WeatherComparisonResponse>(`${WEATHER}/compare`, body, "Weather source comparison failed");
+
+// Stage 24 (ADR 0024): literature material presets, batch simulation matrix,
+// screening raw exports, and on-demand weather refresh.
+import type {
+  MaterialPresetItem,
+  MaterialPresetSeedResponse,
+} from "@/types/material";
+import type { BatchSimulationSubmitted } from "@/types/simulation";
+import type {
+  WeatherRefreshConfigResponse,
+  WeatherRefreshCreate,
+  WeatherRefreshResponse,
+} from "@/types/weather";
+
+export const getMaterialPresets = () =>
+  getJson<MaterialPresetItem[]>(
+    "/api/v1/materials/presets",
+    "Unable to load literature material presets",
+  );
+
+export const seedMaterialPresets = () =>
+  postJson<MaterialPresetSeedResponse>(
+    "/api/v1/materials/seed-presets",
+    {},
+    "Unable to seed literature material presets",
+  );
+
+export const createSimulationJobBatch = (requests: WeatherSimulationRequest[]) =>
+  postJson<BatchSimulationSubmitted>(
+    "/api/v1/simulations/jobs/batch",
+    { requests },
+    "Unable to create batch simulation jobs",
+  );
+
+export function getScreeningExportUrl(
+  screeningId: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/surrogate/screenings/${encodeURIComponent(screeningId)}/export?format=${format}`;
+}
+
+export const getWeatherRefreshConfig = () =>
+  getJson<WeatherRefreshConfigResponse>(
+    `${WEATHER}/refresh-config`,
+    "Unable to load weather refresh configuration",
+  );
+
+export const triggerWeatherRefresh = (body: WeatherRefreshCreate) =>
+  postJson<WeatherRefreshResponse>(
+    `${WEATHER}/refresh`,
+    body,
+    "On-demand weather refresh failed",
+  );

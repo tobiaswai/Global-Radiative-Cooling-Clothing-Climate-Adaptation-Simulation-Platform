@@ -155,7 +155,11 @@ def test_catalog_sources_and_prefetch_api(client, monkeypatch, tmp_path):
     assert len(catalog["entries"]) == 1 and catalog["total_bytes"] == 2
 
     sources = client.get("/api/v1/weather/sources").json()
-    assert [(s["id"], s["default"]) for s in sources] == [("open_meteo_era5", True), ("nasa_power", False)]
+    assert [(s["id"], s["default"]) for s in sources] == [
+        ("open_meteo_era5", True),
+        ("nasa_power", False),
+        ("open_meteo_forecast", False),
+    ]
 
     body = {"city_ids": ["atlantis"], "start_month": "2023-07", "end_month": "2023-07"}
     assert client.post("/api/v1/weather/prefetch", json=body).status_code == 422

@@ -1,11 +1,15 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE
 from app.schemas.simulation import (
     WeatherSimulationRequest,
+)
+from app.schemas.simulation_comparison import (
+    MAX_COMPARED_SIMULATIONS,
+    MIN_COMPARED_SIMULATIONS,
 )
 
 
@@ -64,3 +68,17 @@ class SimulationJobListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class BatchSimulationCreate(BaseModel):
+    """Coordinated multi-city, multi-season, or multi-material transient run submission (Stage 24)."""
+
+    requests: list[WeatherSimulationRequest] = Field(
+        min_length=MIN_COMPARED_SIMULATIONS,
+        max_length=MAX_COMPARED_SIMULATIONS,
+    )
+
+
+class BatchSimulationSubmitted(BaseModel):
+    jobs: list[SimulationJobResponse]
+    compare_ids: list[str]

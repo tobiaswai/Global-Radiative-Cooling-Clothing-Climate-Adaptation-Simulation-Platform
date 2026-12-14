@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
 import { CrossEvaluationChart } from "@/components/robustness/cross-evaluation-chart";
 import { cancelRobustnessStudy, getRobustnessExportUrl, getRobustnessStudy } from "@/lib/api-client";
 import { formatNumber } from "@/lib/format";
@@ -125,13 +126,13 @@ export default function RobustnessDetailPage() {
           </table>
         </section>
 
-        {result && <ResultSections result={result} />}
+        {result && <ResultSections study={detail} result={result} />}
       </div>
     </main>
   );
 }
 
-function ResultSections({ result }: { result: RobustnessResult }) {
+function ResultSections({ study, result }: { study: RobustnessStudyDetail; result: RobustnessResult }) {
   const keys = result.outcomes.filter((o) => o.verdict).map((o) => o.key);
   const cross = result.cross_evaluation;
   return (
@@ -226,18 +227,37 @@ function ResultSections({ result }: { result: RobustnessResult }) {
           <CrossEvaluationChart cross={cross} />
           {cross.robust_design && (
             <section className="rounded-2xl border border-cyan-900 bg-slate-900 p-6">
-              <p className="text-sm uppercase tracking-wide text-cyan-400">
-                Robust design ({cross.robust_basis === "feasible_everywhere" ? "feasible in every variant" : "least worst-case violation"})
-              </p>
-              <p className="mt-2 text-lg">
-                {cross.robust_design}: {Object.entries(cross.design_parameters[cross.robust_design])
-                  .map(([k, v]) => `${variableLabel(k)} = ${v.toFixed(3)}`).join(" · ")}
-              </p>
-              <p className="mt-1 text-sm text-slate-400">
-                worst-case regret {formatNumber(cross.max_regret[cross.robust_design], 4)} ·
-                worst violation {formatNumber(cross.worst_violation[cross.robust_design], 4)} ·
-                metric {METRIC_LABELS[cross.objective_metric as MetricName] ?? cross.objective_metric}
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm uppercase tracking-wide text-cyan-400">
+                    Robust design ({cross.robust_basis === "feasible_everywhere" ? "feasible in every variant" : "least worst-case violation"})
+                  </p>
+                  <p className="mt-2 text-lg">
+                    {cross.robust_design}: {Object.entries(cross.design_parameters[cross.robust_design])
+                      .map(([k, v]) => `${variableLabel(k)} = ${v.toFixed(3)}`).join(" · ")}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    worst-case regret {formatNumber(cross.max_regret[cross.robust_design], 4)} ·
+                    worst violation {formatNumber(cross.worst_violation[cross.robust_design], 4)} ·
+                    metric {METRIC_LABELS[cross.objective_metric as MetricName] ?? cross.objective_metric}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    href={`/simulations/weather?robustness=${encodeURIComponent(study.id)}`}
+                    className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+                  >
+                    Simulate 2h trajectory →
+                  </Link>
+                  <SaveCandidateButton
+                    baseMaterial={study.request.base.base_material}
+                    parameters={cross.design_parameters[cross.robust_design]}
+                    defaultName={`${study.name} (${cross.robust_design} robust)`}
+                    sourceReference={`robustness study ${study.id}`}
+                    buttonLabel="Save robust design"
+                  />
+                </div>
+              </div>
             </section>
           )}
         </>

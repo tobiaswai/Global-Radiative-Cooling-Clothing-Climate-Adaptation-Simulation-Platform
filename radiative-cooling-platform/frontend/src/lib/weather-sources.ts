@@ -8,11 +8,16 @@ import type { CustomSiteCreate, WeatherPrefetchStatus, WeatherSourceId } from "@
 /** Mirrors DEFAULT_WEATHER_SOURCE in the backend. */
 export const DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5";
 
-export const WEATHER_SOURCE_IDS: WeatherSourceId[] = ["open_meteo_era5", "nasa_power"];
+export const WEATHER_SOURCE_IDS: WeatherSourceId[] = [
+  "open_meteo_era5",
+  "nasa_power",
+  "open_meteo_forecast",
+];
 
 export const WEATHER_SOURCE_LABELS: Record<WeatherSourceId, string> = {
   open_meteo_era5: "ERA5 via Open-Meteo (default)",
   nasa_power: "NASA POWER (MERRA-2 / CERES)",
+  open_meteo_forecast: "Open-Meteo Forecast (near-real-time NWP)",
 };
 
 /** Label for any source id, including ids the frontend does not know yet. */

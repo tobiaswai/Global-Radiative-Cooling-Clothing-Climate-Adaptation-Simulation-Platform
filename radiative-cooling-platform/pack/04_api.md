@@ -1275,6 +1275,8 @@ from app.schemas.material import (
     MaterialCreate,
     MaterialListItem,
     MaterialListResponse,
+    MaterialPresetItem,
+    MaterialPresetSeedResponse,
     MaterialResponse,
     MaterialUpdate,
     MaterialVersionCreate,
@@ -1283,6 +1285,11 @@ from app.schemas.material import (
     SpectrumSummary,
     MaterialVersionListItem,
     MaterialVersionListResponse,
+)
+from app.services.material_presets import (
+    list_material_presets,
+    material_to_list_item,
+    seed_material_presets,
 )
 from app.services.material_resolution import (
     MaterialVersionNotFoundError,
@@ -1330,6 +1337,26 @@ def version_column_values(request: MaterialVersionCreate) -> dict:
     values = request.model_dump(mode="json")
     values["parameter_sources_json"] = values.pop("parameter_sources")
     return values
+
+
+@router.get(
+    "/presets",
+    response_model=list[MaterialPresetItem],
+)
+def get_material_presets() -> list[MaterialPresetItem]:
+    """Curated literature radiative-cooling and baseline textile presets (Stage 24, ADR 0024)."""
+    return list_material_presets()
+
+
+@router.post(
+    "/seed-presets",
+    response_model=MaterialPresetSeedResponse,
+)
+def seed_presets(
+    session: Session = Depends(get_db),
+) -> MaterialPresetSeedResponse:
+    """Idempotently seed missing literature textile presets into the database (Stage 24)."""
+    return seed_material_presets(session)
 
 
 @router.get(
@@ -1500,28 +1527,7 @@ def list_materials(
         .limit(limit)
     ).all()
 
-    items = []
-
-    for material in materials:
-        latest_version = max(
-            (
-                version.version_number
-                for version in material.versions
-            ),
-            default=None,
-        )
-
-        items.append(
-            MaterialListItem(
-                id=material.id,
-                name=material.name,
-                slug=material.slug,
-                institution=material.institution,
-                is_archived=material.is_archived,
-                latest_version_number=latest_version,
-                created_at=material.created_at,
-            )
-        )
+    items = [material_to_list_item(material) for material in materials]
 
     return MaterialListResponse(
         items=items,
@@ -2516,6 +2522,8 @@ from app.core.cities import get_city
 from app.db.session import SessionLocal, get_db
 from app.models.simulation_job import SimulationJob
 from app.schemas.job import (
+    BatchSimulationCreate,
+    BatchSimulationSubmitted,
     SimulationJobDetail,
     SimulationJobListResponse,
     SimulationJobResponse,
@@ -2696,6 +2704,69 @@ def create_simulation_job(
         ) from error
 
     return job_to_response(job)
+
+
+@router.post(
+    "/jobs/batch",
+    response_model=BatchSimulationSubmitted,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_simulation_job_batch(
+    batch: BatchSimulationCreate,
+    session: Session = Depends(get_db),
+) -> BatchSimulationSubmitted:
+    """Create and enqueue 2..6 transient weather-driven simulation jobs for direct comparison (Stage 24)."""
+    resolved_requests: list[WeatherSimulationRequest] = []
+    for item in batch.requests:
+        try:
+            get_city(item.city_id)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        resolved_requests.append(resolve_request_materials(session, item))
+
+    jobs: list[SimulationJob] = []
+    for resolved in resolved_requests:
+        control_version_id, rc_version_id = linked_material_version_ids(resolved)
+        job = SimulationJob(
+            city_id=resolved.city_id,
+            status="queued",
+            stage="queued",
+            progress=0,
+            request_json=resolved.model_dump(mode="json"),
+            control_material_version_id=control_version_id,
+            rc_material_version_id=rc_version_id,
+        )
+        session.add(job)
+        jobs.append(job)
+
+    session.commit()
+    for job in jobs:
+        session.refresh(job)
+
+    try:
+        for job in jobs:
+            celery_result = run_weather_simulation_task.delay(job.id)
+            job.celery_task_id = celery_result.id
+        session.commit()
+    except Exception as error:
+        for job in jobs:
+            if not job.celery_task_id:
+                job.status = "failed"
+                job.stage = "queue_submission_failed"
+                job.error_message = str(error)
+        session.commit()
+        raise HTTPException(
+            status_code=503,
+            detail=f"Unable to submit batch tasks to Celery: {error}",
+        ) from error
+
+    now = db_now(session)
+    responses = [job_to_response(job, now=now) for job in jobs]
+    return BatchSimulationSubmitted(
+        jobs=responses,
+        compare_ids=[job.id for job in jobs],
+    )
+
 
 @router.get("/jobs", response_model=SimulationJobListResponse)
 def list_simulation_jobs(
@@ -3020,7 +3091,7 @@ def export_simulation_result(
 ```python
 from celery import group
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -3048,6 +3119,7 @@ from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArt
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
 from app.services.surrogate.screening import estimate_screening, screening_variables, validate_metrics
+from app.services.surrogate.screening_export import export_screening_csv, export_screening_json
 from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.services.weather_quality import WeatherDataError
@@ -3331,6 +3403,35 @@ def get_screening(screening_id: str, session: Session = Depends(get_db)):
     return screening_to_detail(screening)
 
 
+@router.get("/screenings/{screening_id}/export")
+def export_screening(
+    screening_id: str,
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    session: Session = Depends(get_db),
+) -> Response:
+    screening = session.get(SurrogateScreening, screening_id)
+    if screening is None:
+        raise HTTPException(status_code=404, detail="Screening not found")
+    if screening.status != "completed" or screening.result_json is None:
+        raise HTTPException(status_code=409, detail=f"screening is {screening.status}")
+
+    detail = screening_to_detail(screening)
+    if format == "json":
+        content = export_screening_json(detail)
+        media_type = "application/json"
+        filename = f"screening-{screening_id}.json"
+    else:
+        content = export_screening_csv(detail)
+        media_type = "text/csv"
+        filename = f"screening-{screening_id}.csv"
+
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.post("/screenings/{screening_id}/cancel", response_model=ScreeningResponse)
 def cancel_screening(screening_id: str, session: Session = Depends(get_db)):
     screening = session.get(SurrogateScreening, screening_id)
@@ -3381,6 +3482,9 @@ from app.schemas.weather_pipeline import (
     WeatherPrefetchItem,
     WeatherPrefetchStatus,
     WeatherPrefetchSubmitted,
+    WeatherRefreshConfigResponse,
+    WeatherRefreshCreate,
+    WeatherRefreshResponse,
     WeatherSourceInfo,
 )
 from app.services import weather as weather_service
@@ -3390,7 +3494,11 @@ from app.services.weather import (
 )
 from app.services.weather_catalog import list_catalog
 from app.services.weather_comparison import compare_weather_sources
-from app.services.weather_prefetch import prefetch_plan
+from app.services.weather_prefetch import (
+    build_refresh_config,
+    prefetch_plan,
+    run_on_demand_refresh,
+)
 from app.services.weather_quality import WeatherDataError
 from app.services.weather_sources import list_descriptors
 
@@ -3565,6 +3673,21 @@ async def compare_sources(request: WeatherComparisonCreate) -> WeatherComparison
         raise HTTPException(status_code=422, detail=str(error)) from error
     except RuntimeError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+# --- Stage 24: scheduled & on-demand weather refresh --------------------------
+
+@router.get("/refresh-config", response_model=WeatherRefreshConfigResponse)
+def get_weather_refresh_config() -> WeatherRefreshConfigResponse:
+    return build_refresh_config()
+
+
+@router.post("/refresh", response_model=WeatherRefreshResponse)
+async def refresh_weather_now(request: WeatherRefreshCreate) -> WeatherRefreshResponse:
+    try:
+        return await run_on_demand_refresh(request)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 ```
 

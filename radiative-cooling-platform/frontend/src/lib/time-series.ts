@@ -1,6 +1,6 @@
 import type { TimeSeriesPoint } from "@/types/simulation";
 
-/** Series that may be null on the wire or absent on pre-Stage-3 results. */
+/** Series that may be null on the wire or absent on pre-Stage-3/Stage-24 results. */
 export type OptionalSeriesKey =
   | "maximum_evaporation_w_m2"
   | "skin_wettedness"
@@ -11,7 +11,12 @@ export type OptionalSeriesKey =
   | "solar_transmitted_w_m2"
   | "longwave_window_w_m2"
   | "sky_temperature_c"
-  | "surround_temperature_c";
+  | "surround_temperature_c"
+  | "set_temperature_c"
+  | "thermal_sensation"
+  | "thermal_discomfort"
+  | "cumulative_skin_excess_degree_hours"
+  | "cumulative_core_excess_degree_hours";
 
 export function hasOptionalSeries(
   points: TimeSeriesPoint[],

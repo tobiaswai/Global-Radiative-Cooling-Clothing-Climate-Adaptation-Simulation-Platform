@@ -4,7 +4,7 @@
  */
 import type { City, EnvironmentAssumptions } from "@/types/simulation";
 
-export type WeatherSourceId = "open_meteo_era5" | "nasa_power";
+export type WeatherSourceId = "open_meteo_era5" | "nasa_power" | "open_meteo_forecast";
 
 export type WeatherSourceInfo = {
   id: WeatherSourceId;
@@ -186,4 +186,30 @@ export type WeatherComparisonResponse = {
   payload_sha256: Record<string, string | null>;
   substitutions: Record<string, string[]>;
   warnings: string[];
+};
+
+export type WeatherRefreshMode = "latest_complete_month" | "recent_7d";
+
+export type WeatherRefreshConfigResponse = {
+  scheduled_enabled: boolean;
+  interval_seconds: number;
+  configured_city_ids: string[];
+  configured_sources: string[];
+  default_on_demand_city_ids: string[];
+  latest_complete_month_by_source: Record<string, string>;
+  recent_window_days: number;
+};
+
+export type WeatherRefreshCreate = {
+  city_ids?: string[] | null;
+  sources: WeatherSourceId[];
+  mode?: WeatherRefreshMode;
+  environment_preset?: PrefetchEnvironmentPreset;
+};
+
+export type WeatherRefreshResponse = {
+  mode: WeatherRefreshMode;
+  refreshed_at: string;
+  items: WeatherPrefetchItem[];
+  summary: WeatherPrefetchSummary;
 };

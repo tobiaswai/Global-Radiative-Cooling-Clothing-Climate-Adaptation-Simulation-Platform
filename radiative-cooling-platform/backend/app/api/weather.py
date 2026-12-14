@@ -25,6 +25,9 @@ from app.schemas.weather_pipeline import (
     WeatherPrefetchItem,
     WeatherPrefetchStatus,
     WeatherPrefetchSubmitted,
+    WeatherRefreshConfigResponse,
+    WeatherRefreshCreate,
+    WeatherRefreshResponse,
     WeatherSourceInfo,
 )
 from app.services import weather as weather_service
@@ -34,7 +37,11 @@ from app.services.weather import (
 )
 from app.services.weather_catalog import list_catalog
 from app.services.weather_comparison import compare_weather_sources
-from app.services.weather_prefetch import prefetch_plan
+from app.services.weather_prefetch import (
+    build_refresh_config,
+    prefetch_plan,
+    run_on_demand_refresh,
+)
 from app.services.weather_quality import WeatherDataError
 from app.services.weather_sources import list_descriptors
 
@@ -209,3 +216,18 @@ async def compare_sources(request: WeatherComparisonCreate) -> WeatherComparison
         raise HTTPException(status_code=422, detail=str(error)) from error
     except RuntimeError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+# --- Stage 24: scheduled & on-demand weather refresh --------------------------
+
+@router.get("/refresh-config", response_model=WeatherRefreshConfigResponse)
+def get_weather_refresh_config() -> WeatherRefreshConfigResponse:
+    return build_refresh_config()
+
+
+@router.post("/refresh", response_model=WeatherRefreshResponse)
+async def refresh_weather_now(request: WeatherRefreshCreate) -> WeatherRefreshResponse:
+    try:
+        return await run_on_demand_refresh(request)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error

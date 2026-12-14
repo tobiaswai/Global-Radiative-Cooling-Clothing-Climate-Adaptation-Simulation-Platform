@@ -1,12 +1,20 @@
 /**
- * Stage 23 (ADR 0023): pure helpers and mirrored constants for transient simulation
- * comparison, ASTM G173-03 solar spectral derivation links, and optimization handoff.
+ * Stage 23–24 (ADR 0023 / ADR 0024): pure helpers and mirrored constants for
+ * transient simulation comparison, ASTM G173-03 solar spectral derivation links,
+ * literature preset conversion, and closed-loop discovery-to-simulation handoffs.
  */
 import { broadbandEmissivity, outsideWindowEmissivity } from "@/lib/planck";
 import type { SimulationSeriesChannel } from "@/types/comparison";
-import type { SpectralOpticalDerivation } from "@/types/material";
+import type {
+  MaterialCreate,
+  MaterialMode,
+  MaterialPresetItem,
+  SpectralOpticalDerivation,
+} from "@/types/material";
 import type { OptimizationJobDetail } from "@/types/optimization";
+import type { RobustnessStudyDetail } from "@/types/robustness";
 import type { MaterialInput, TimeSeriesPoint, WeatherSimulationRequest } from "@/types/simulation";
+import type { ScreeningDetail, SurrogateModelContext } from "@/types/surrogate";
 
 export const DEFAULT_SKIN_THRESHOLD_C = 35;
 export const DEFAULT_CORE_THRESHOLD_C = 38;
@@ -27,6 +35,8 @@ export const SIMULATION_COMPARISON_METRICS = [
   "skin_excess_degree_hours_avoided",
   "rc_core_excess_degree_hours",
   "core_excess_degree_hours_avoided",
+  "rc_final_set_temperature_c",
+  "final_set_temperature_improvement_c",
 ] as const;
 
 export type SimulationComparisonMetric = (typeof SIMULATION_COMPARISON_METRICS)[number];
@@ -41,6 +51,8 @@ export const SIMULATION_METRIC_LABELS: Record<SimulationComparisonMetric, string
   skin_excess_degree_hours_avoided: "Skin excess degree-hours avoided (°C·h)",
   rc_core_excess_degree_hours: "RC core excess degree-hours (°C·h)",
   core_excess_degree_hours_avoided: "Core excess degree-hours avoided (°C·h)",
+  rc_final_set_temperature_c: "RC final SET* (°C)",
+  final_set_temperature_improvement_c: "Final SET* reduction (°C)",
 };
 
 export const SIMULATION_SERIES_OPTIONS: {
@@ -52,6 +64,21 @@ export const SIMULATION_SERIES_OPTIONS: {
   { value: "rc_core_temperature_c", label: "RC core temperature", yAxisTitle: "Core temperature (°C)" },
   { value: "skin_cooling_c", label: "Skin cooling (Control - RC)", yAxisTitle: "Skin cooling (°C)" },
   { value: "core_cooling_c", label: "Core cooling (Control - RC)", yAxisTitle: "Core cooling (°C)" },
+  {
+    value: "rc_set_temperature_c",
+    label: "RC Standard Effective Temperature (SET*)",
+    yAxisTitle: "SET* (°C)",
+  },
+  {
+    value: "rc_thermal_sensation",
+    label: "RC thermal sensation (TSENS)",
+    yAxisTitle: "TSENS (-5 to +5)",
+  },
+  {
+    value: "rc_cumulative_skin_excess_degree_hours",
+    label: "RC cumulative skin excess degree-hours",
+    yAxisTitle: "Cumulative skin excess (°C·h)",
+  },
   {
     value: "rc_clothing_surface_temperature_c",
     label: "RC clothing surface temperature",
@@ -126,6 +153,28 @@ export function toDateTimeLocalInput(iso: string): string {
   return match ? match[1] : iso.slice(0, 16);
 }
 
+/** Convert a built-in MaterialPresetItem into a simulation form MaterialInput. */
+export function materialPresetToInput(preset: MaterialPresetItem): MaterialInput {
+  const v = preset.initial_version;
+  return {
+    name: preset.name.slice(0, 100),
+    clothing_insulation_clo: v.clothing_insulation_clo,
+    evaporative_resistance_m2pa_w: v.evaporative_resistance_m2pa_w,
+    clothing_area_factor: v.clothing_area_factor,
+    solar_reflectance: v.solar_reflectance,
+    solar_transmittance: v.solar_transmittance,
+    infrared_emissivity: v.infrared_emissivity,
+    infrared_emissivity_window: v.infrared_emissivity_window ?? null,
+    infrared_emissivity_ground_facing: v.infrared_emissivity_ground_facing ?? null,
+    infrared_transmittance: v.infrared_transmittance,
+    projected_solar_area_factor: v.projected_solar_area_factor,
+    material_version_id: null,
+    source_type: v.source_type,
+    source_reference: v.source_reference,
+    parameter_sources: v.parameter_sources ?? null,
+  };
+}
+
 /**
  * Mirror of backend app/services/optimization/variables.py::candidate_material.
  * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
@@ -195,6 +244,182 @@ export function optimizationToWeatherSimulationRequest(
     control_material: req.control_material,
     rc_material: rcMaterial,
     environment_assumptions: req.environment_assumptions,
+  };
+}
+
+/** Build a WeatherSimulationRequest from a Surrogate Sweep selection + SurrogateModelContext (Stage 24). */
+export function surrogateSweepToWeatherSimulationRequest(
+  context: SurrogateModelContext,
+  options: {
+    cityId?: string | null;
+    sampleDate?: string | null;
+    parameters: Record<string, number>;
+    label?: string;
+  },
+): WeatherSimulationRequest {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const cityId = options.cityId || context.city_ids[0] || "dubai";
+  const month = context.months[0] ?? 7;
+  const datePart =
+    options.sampleDate && /^\d{4}-\d{2}-\d{2}$/.test(options.sampleDate)
+      ? options.sampleDate
+      : `${context.year}-${pad(month)}-15`;
+  const startLocal = `${datePart}T${pad(context.local_start_hour)}:00`;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    context.base_material,
+    options.parameters,
+    (options.label ?? `${context.name} (sweep candidate)`).slice(0, 100),
+  );
+  return {
+    city_id: cityId,
+    start_time_local: startLocal,
+    duration_minutes: context.duration_minutes,
+    output_interval_minutes: context.output_interval_minutes,
+    person: context.person,
+    control_material: context.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: context.environment_assumptions,
+  };
+}
+
+/** Build a WeatherSimulationRequest from a completed ScreeningDetail + SurrogateModelContext (Stage 24). */
+export function screeningToWeatherSimulationRequest(
+  screening: ScreeningDetail,
+  context: SurrogateModelContext,
+): WeatherSimulationRequest | null {
+  const recommended = screening.result?.recommended;
+  if (!recommended) return null;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const cityId = screening.request.city_ids[0] ?? context.city_ids[0] ?? "dubai";
+  const month = screening.request.months[0] ?? context.months[0] ?? 7;
+  const sampleDate = `${screening.request.year}-${pad(month)}-15`;
+  return surrogateSweepToWeatherSimulationRequest(context, {
+    cityId,
+    sampleDate,
+    parameters: recommended.parameters,
+    label: `${screening.name} (rank-1 candidate)`,
+  });
+}
+
+/** Build a WeatherSimulationRequest from a completed RobustnessStudyDetail (Stage 24). */
+export function robustnessToWeatherSimulationRequest(
+  study: RobustnessStudyDetail,
+): WeatherSimulationRequest | null {
+  if (!study.result) return null;
+  const cross = study.result.cross_evaluation;
+  let chosenParams: Record<string, number> | null = null;
+  let tag = "robust candidate";
+
+  if (cross?.robust_design && cross.design_parameters[cross.robust_design]) {
+    chosenParams = cross.design_parameters[cross.robust_design];
+    tag = `robust: ${cross.robust_design}`;
+  } else {
+    const firstCompleted = study.result.outcomes.find(
+      (o) => Object.keys(o.best_parameters).length > 0,
+    );
+    if (firstCompleted) {
+      chosenParams = firstCompleted.best_parameters;
+      tag = `${firstCompleted.key} optimum`;
+    }
+  }
+  if (!chosenParams) return null;
+
+  const base = study.request.base;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const month = base.months[0] ?? 7;
+  const startLocal = `${base.year}-${pad(month)}-15T${pad(base.local_start_hour)}:00`;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    base.base_material,
+    chosenParams,
+    `${study.name} (${tag})`.slice(0, 100),
+  );
+  return {
+    city_id: base.city_id,
+    start_time_local: startLocal,
+    duration_minutes: base.duration_minutes,
+    output_interval_minutes: base.output_interval_minutes,
+    person: base.person,
+    control_material: base.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: base.environment_assumptions,
+  };
+}
+
+/** Slugify a candidate material name into a valid MaterialCreate slug. */
+export function slugifyMaterialName(name: string, suffix?: string): string {
+  const base = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 160)
+    .replace(/-+$/g, "");
+  const root = base || "derived-rc-candidate";
+  return suffix ? `${root}-${suffix}` : root;
+}
+
+/** Build a persistent MaterialCreate payload from a base MaterialInput and candidate parameters (Stage 24). */
+export function candidateToMaterialCreate(options: {
+  baseMaterial: MaterialInput;
+  parameters: Record<string, number>;
+  name: string;
+  slug: string;
+  sourceReference: string;
+  description?: string | null;
+}): MaterialCreate {
+  const resolved = applyOptimizationCandidateToMaterial(
+    options.baseMaterial,
+    options.parameters,
+    options.name.slice(0, 100),
+  );
+  const irTrans = resolved.infrared_transmittance ?? 0;
+  let mode: MaterialMode = "opaque_emitter";
+  if (irTrans > 0.2) {
+    mode = "infrared_transparent";
+  } else if (
+    resolved.infrared_emissivity_window != null ||
+    resolved.infrared_emissivity_ground_facing != null
+  ) {
+    mode = "hybrid";
+  }
+
+  return {
+    name: options.name.trim(),
+    slug: options.slug.trim(),
+    description: options.description ?? `Derived from ${options.sourceReference}`,
+    institution: "Platform Closed-Loop Design",
+    initial_version: {
+      mode,
+      clothing_insulation_clo: resolved.clothing_insulation_clo,
+      clothing_area_factor: resolved.clothing_area_factor ?? null,
+      evaporative_resistance_m2pa_w: resolved.evaporative_resistance_m2pa_w ?? null,
+      solar_reflectance: resolved.solar_reflectance,
+      solar_transmittance: resolved.solar_transmittance,
+      infrared_emissivity: resolved.infrared_emissivity,
+      infrared_emissivity_window: resolved.infrared_emissivity_window ?? null,
+      infrared_emissivity_ground_facing: resolved.infrared_emissivity_ground_facing ?? null,
+      infrared_transmittance: irTrans,
+      projected_solar_area_factor: resolved.projected_solar_area_factor,
+      areal_density_g_m2: null,
+      specific_heat_j_kgk: null,
+      source_type: "derived",
+      source_reference: options.sourceReference,
+      notes: `Closed-loop candidate parameters: ${Object.entries(options.parameters)
+        .map(([k, v]) => `${k}=${v.toFixed(4)}`)
+        .join(", ")}`,
+      parameter_sources: Object.fromEntries(
+        Object.keys(options.parameters)
+          .filter((k) => k !== "infrared_emissivity_outside_window")
+          .map((k) => [
+            k,
+            {
+              source_type: "derived" as const,
+              reference: options.sourceReference,
+            },
+          ]),
+      ),
+    },
   };
 }
 

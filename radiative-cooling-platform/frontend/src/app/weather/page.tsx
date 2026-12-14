@@ -6,12 +6,13 @@ import { useCallback, useEffect, useState } from "react";
 import { CustomSitesPanel } from "@/components/weather/custom-sites-panel";
 import { WeatherCatalogPanel } from "@/components/weather/weather-catalog-panel";
 import { WeatherPrefetchPanel } from "@/components/weather/weather-prefetch-panel";
+import { WeatherRefreshPanel } from "@/components/weather/weather-refresh-panel";
 import { WeatherSourcesTable } from "@/components/weather/weather-sources-table";
 import { getCities, getWeatherSources } from "@/lib/api-client";
 import type { City } from "@/types/simulation";
 import type { WeatherSourceInfo } from "@/types/weather";
 
-/** Stage 22 (ADR 0022): weather sources, custom sites, cache prefetch and catalog. */
+/** Stage 22 & 24 (ADR 0022/0024): weather sources, on-demand refresh, custom sites, prefetch and catalog. */
 export default function WeatherDataPage() {
   const [sources, setSources] = useState<WeatherSourceInfo[] | null>(null);
   const [cities, setCities] = useState<City[]>([]);
@@ -26,7 +27,8 @@ export default function WeatherDataPage() {
         if (!disposed) setSources(response);
       })
       .catch((caught: unknown) => {
-        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load sources");
+        if (!disposed)
+          setError(caught instanceof Error ? caught.message : "Unable to load sources");
       });
     return () => {
       disposed = true;
@@ -40,7 +42,8 @@ export default function WeatherDataPage() {
         if (!disposed) setCities(response);
       })
       .catch((caught: unknown) => {
-        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load cities");
+        if (!disposed)
+          setError(caught instanceof Error ? caught.message : "Unable to load cities");
       });
     return () => {
       disposed = true;
@@ -55,11 +58,11 @@ export default function WeatherDataPage() {
       <div className="mx-auto max-w-6xl space-y-8 px-6 py-10">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm text-cyan-400">Stage 22 · ADR 0022</p>
+            <p className="text-sm text-cyan-400">Stage 22 &amp; 24 · ADR 0022 / ADR 0024</p>
             <h1 className="mt-2 text-3xl font-bold">Weather Data</h1>
             <p className="mt-3 max-w-3xl text-slate-400">
-              Reanalysis sources behind every simulation, user-registered sites, bulk cache
-              prefetch and the index of cached payloads.
+              Historical reanalysis and near-real-time NWP sources, on-demand recent weather
+              updates, user-registered sites, bulk cache prefetch and the index of cached payloads.
             </p>
           </div>
           <Link
@@ -71,7 +74,10 @@ export default function WeatherDataPage() {
         </header>
 
         {error && (
-          <div role="alert" className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+          <div
+            role="alert"
+            className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300"
+          >
             {error}
           </div>
         )}
@@ -86,12 +92,24 @@ export default function WeatherDataPage() {
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">
+            Scheduled &amp; On-Demand Recent Weather Refresh
+          </h2>
+          <p className="mb-5 mt-1 text-sm text-slate-400">
+            Update trailing 7-day near-real-time weather (Open-Meteo Forecast, 0-day latency) or
+            the latest complete reanalysis month on demand without waiting for scheduled background
+            jobs.
+          </p>
+          <WeatherRefreshPanel cities={cities} onFinished={refreshCatalog} />
+        </section>
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="mb-4 text-xl font-semibold">Custom sites</h2>
           <CustomSitesPanel onSitesChanged={refreshCities} />
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="text-xl font-semibold">Prefetch</h2>
+          <h2 className="text-xl font-semibold">Bulk Historical Prefetch</h2>
           <p className="mb-5 mt-1 text-sm text-slate-400">
             Downloads whole months per city into the local cache so later batches, optimizations
             and screenings start without network access. Already cached months are skipped.

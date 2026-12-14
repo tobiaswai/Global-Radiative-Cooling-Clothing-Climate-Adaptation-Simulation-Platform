@@ -1,6 +1,6 @@
 from celery import group
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -28,6 +28,7 @@ from app.services.surrogate.registry import SurrogateArtifactError, SurrogateArt
 from app.services.surrogate.report import render_validation_report
 from app.services.surrogate.sampling import sample_materials
 from app.services.surrogate.screening import estimate_screening, screening_variables, validate_metrics
+from app.services.surrogate.screening_export import export_screening_csv, export_screening_json
 from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.services.weather_quality import WeatherDataError
@@ -309,6 +310,35 @@ def get_screening(screening_id: str, session: Session = Depends(get_db)):
     if screening is None:
         raise HTTPException(status_code=404, detail="Screening not found")
     return screening_to_detail(screening)
+
+
+@router.get("/screenings/{screening_id}/export")
+def export_screening(
+    screening_id: str,
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    session: Session = Depends(get_db),
+) -> Response:
+    screening = session.get(SurrogateScreening, screening_id)
+    if screening is None:
+        raise HTTPException(status_code=404, detail="Screening not found")
+    if screening.status != "completed" or screening.result_json is None:
+        raise HTTPException(status_code=409, detail=f"screening is {screening.status}")
+
+    detail = screening_to_detail(screening)
+    if format == "json":
+        content = export_screening_json(detail)
+        media_type = "application/json"
+        filename = f"screening-{screening_id}.json"
+    else:
+        content = export_screening_csv(detail)
+        media_type = "text/csv"
+        filename = f"screening-{screening_id}.csv"
+
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/screenings/{screening_id}/cancel", response_model=ScreeningResponse)

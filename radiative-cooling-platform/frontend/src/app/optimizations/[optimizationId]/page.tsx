@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { LeaseBadge } from "@/components/global/lease-badge";
+import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
 import { ConvergenceChart } from "@/components/optimization/convergence-chart";
 import { RequirementMapChart } from "@/components/optimization/requirement-map-chart";
 import { SurrogateSearchPanel } from "@/components/optimization/surrogate-search-panel";
@@ -135,12 +136,20 @@ export default function OptimizationDetailPage() {
                 leaseExpiresAt={job.lease_expires_at}
               />
               {result && (
-                <Link
-                  href={`/simulations/weather?optimization=${job.id}`}
-                  className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
-                >
-                  Simulate best candidate
-                </Link>
+                <>
+                  <Link
+                    href={`/simulations/weather?optimization=${job.id}`}
+                    className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+                  >
+                    Simulate best candidate
+                  </Link>
+                  <SaveCandidateButton
+                    baseMaterial={job.request.base_material}
+                    parameters={result.best.parameters}
+                    defaultName={`${job.name} (best)`}
+                    sourceReference={`optimization job ${job.id}`}
+                  />
+                </>
               )}
               {terminal && !job.robustness_study_id && (
                 <Link

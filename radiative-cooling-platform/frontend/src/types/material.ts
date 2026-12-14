@@ -76,6 +76,12 @@ export type MaterialListItem = {
   is_archived: boolean;
   latest_version_number: number | null;
   created_at: string;
+  latest_mode?: string | null;
+  clothing_insulation_clo?: number | null;
+  solar_reflectance?: number | null;
+  infrared_emissivity?: number | null;
+  infrared_emissivity_window?: number | null;
+  infrared_transmittance?: number | null;
 };
 
 export type MaterialListResponse = {
@@ -169,4 +175,24 @@ export type SpectralOpticalDerivation = {
   derived_provenance: Record<string, ParameterSource>;
   usable: boolean;
   warnings: string[];
+};
+
+export type MaterialPresetCategory = "baseline" | "radiative_cooling";
+
+export type MaterialPresetItem = {
+  slug: string;
+  name: string;
+  category: MaterialPresetCategory;
+  institution: string;
+  citation: string;
+  description: string;
+  initial_version: MaterialVersionInput;
+};
+
+export type MaterialPresetSeedResponse = {
+  created_count: number;
+  existing_count: number;
+  created_slugs: string[];
+  existing_slugs: string[];
+  items: MaterialListItem[];
 };

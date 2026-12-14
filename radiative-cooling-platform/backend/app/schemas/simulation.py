@@ -296,6 +296,12 @@ class TimeSeriesPoint(BaseModel):
     # Stage 11: boundary conditions actually used (same for both garments).
     sky_temperature_c: float | None = None
     surround_temperature_c: float | None = None
+    # Stage 24 (ADR 0024): post-processed transient thermal comfort and cumulative exceedance.
+    set_temperature_c: float | None = None
+    thermal_sensation: float | None = None
+    thermal_discomfort: float | None = None
+    cumulative_skin_excess_degree_hours: float | None = None
+    cumulative_core_excess_degree_hours: float | None = None
 
 class ClothingSummary(BaseModel):
     """Resolved clothing quantities actually used by the solver."""
