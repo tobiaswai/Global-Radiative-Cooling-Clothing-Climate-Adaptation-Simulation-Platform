@@ -25,6 +25,7 @@ from app.schemas.surrogate import (
     SurrogatePredictRequest,
     SurrogatePredictResponse,
     TargetPrediction,
+    TemporalStatus,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import weather_request_options
@@ -235,11 +236,14 @@ def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatas
 
 def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accepted: bool,
                          request: SurrogatePredictRequest, weather: WeatherTimeSeries,
-                         started: float | None = None) -> SurrogatePredictResponse:
+                         started: float | None = None,
+                         temporal_status_value: TemporalStatus | None = None,
+                         training_years: list[int] | None = None) -> SurrogatePredictResponse:
     started = perf_counter() if started is None else started
     spec = bundle_spec(bundle)
     stale = bundle_is_stale(bundle, spec)
-    trusted_model = accepted and not stale
+    unvalidated_temporal = temporal_status_value == "unvalidated_extrapolation"
+    trusted_model = accepted and not stale and not unvalidated_temporal
     targets: list[str] = list(bundle["targets"])
     anchored = is_anchored(bundle)
     wants_surrogate = request.mode != "physics"
@@ -249,6 +253,11 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         warnings.append("model was trained with a different physics version or parameter fingerprint")
     if not accepted:
         warnings.append("model did not pass its validation thresholds; physics results are authoritative")
+    if temporal_status_value is not None:
+        years = training_years if training_years is not None else list(bundle.get("training_years", [spec.year]))
+        note = temporal_warning(temporal_status_value, request.sample_date.year, years)
+        if note:
+            warnings.append(note)
 
     context = _context_for(model_id, weather, spec)
     context_runs = 0
@@ -335,6 +344,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
         context_distance=None if context_distance is None else round(context_distance, 4),
         context_distance_threshold=None if domain is None else round(domain.threshold, 4),
+        temporal_status=temporal_status_value,
     )
 
 
@@ -342,6 +352,7 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
     started = perf_counter()
     model = await anyio.to_thread.run_sync(resolve_model, session, request.model_id)
     training_years, validated = model_temporal(model, "prediction")
+    status = temporal_status(request.sample_date.year, training_years, validated)
     bundle = await anyio.to_thread.run_sync(load_bundle, model.artifact_path, model.artifact_sha256)
     spec = bundle_spec(bundle)
     city = get_city(request.city_id)
@@ -352,13 +363,8 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         **weather_request_options(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
-    response = await anyio.to_thread.run_sync(lambda: predict_from_weather(
+    return await anyio.to_thread.run_sync(lambda: predict_from_weather(
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
+        temporal_status_value=status, training_years=training_years,
     ))
-    status = temporal_status(request.sample_date.year, training_years, validated)
-    note = temporal_warning(status, request.sample_date.year, training_years)
-    return response.model_copy(update={
-        "temporal_status": status,
-        "warnings": [*response.warnings, *([note] if note else [])],
-    })

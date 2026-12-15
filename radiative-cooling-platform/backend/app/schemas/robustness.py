@@ -130,6 +130,20 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
         # Stage 22 (ADR 0022): the same study on another public reanalysis.
         AssumptionVariant(key="nasa-power", label="NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
                           environment_overrides={"weather_source": "nasa_power"}),
+        # Stage 27 (ADR 0027): CERES downwelling longwave sky boundary & high-altitude ISA pressure.
+        AssumptionVariant(
+            key="ceres-longwave",
+            label="CERES downwelling longwave sky (NASA POWER reanalysis_longwave)",
+            environment_overrides={
+                "weather_source": "nasa_power",
+                "sky_temperature_method": "reanalysis_longwave",
+            },
+        ),
+        AssumptionVariant(
+            key="elevation-pressure",
+            label="High-altitude ISA barometric pressure scaling (convection & Lewis)",
+            environment_overrides={"account_for_elevation_pressure": True},
+        ),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")

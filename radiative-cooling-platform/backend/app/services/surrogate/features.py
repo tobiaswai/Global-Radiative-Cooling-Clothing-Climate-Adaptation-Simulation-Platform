@@ -10,9 +10,13 @@ import math
 
 import numpy as np
 
+from app.schemas.environment import EnvironmentAssumptions
+from app.services.clothing import SEA_LEVEL_PRESSURE_PA
 from app.services.exposure_statistics import time_weighted_mean
 from app.services.psychrometrics import vapor_pressure_kpa
 from app.services.weather_interpolation import WeatherInterpolator
+
+PRESSURE_FEATURE = "atmospheric_pressure_mean_pa"
 
 WEATHER_FEATURES: tuple[str, ...] = (
     "air_temperature_mean_c",
@@ -28,6 +32,15 @@ WEATHER_FEATURES: tuple[str, ...] = (
     "surround_temperature_mean_c",
     "surround_temperature_max_c",
 )
+
+
+def weather_feature_names(
+    assumptions: EnvironmentAssumptions | None = None,
+) -> tuple[str, ...]:
+    """Return weather feature columns; includes barometric pressure only when hypobaric physics is active."""
+    if assumptions is not None and assumptions.account_for_elevation_pressure:
+        return (*WEATHER_FEATURES, PRESSURE_FEATURE)
+    return WEATHER_FEATURES
 
 FEATURE_STEP_SECONDS = 300.0
 
@@ -58,7 +71,7 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
     surround = series(lambda e: e.mean_radiant_temperature_c)
     nan = math.nan
 
-    return {
+    out = {
         "air_temperature_mean_c": mean(air),
         "air_temperature_max_c": max(air),
         "relative_humidity_mean_percent": mean(rh),
@@ -75,6 +88,15 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
         "surround_temperature_mean_c": mean(surround),
         "surround_temperature_max_c": max(surround),
     }
+    if interpolator.assumptions.account_for_elevation_pressure:
+        out[PRESSURE_FEATURE] = mean(
+            series(
+                lambda e: SEA_LEVEL_PRESSURE_PA
+                if e.atmospheric_pressure_pa is None
+                else e.atmospheric_pressure_pa
+            )
+        )
+    return out
 
 # --------------------------------------------------------------------------
 # Stage 14: physics-informed features (ADR 0011 amendment)

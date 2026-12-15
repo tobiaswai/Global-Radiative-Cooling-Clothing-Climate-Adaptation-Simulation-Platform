@@ -30,6 +30,7 @@ backend/docs/decisions/0023-transient-simulation-comparison-and-solar-spectral-w
 backend/docs/decisions/0024-dynamic-thermal-comfort-literature-presets-and-closed-loop-workflows.md
 backend/docs/decisions/0025-web-dataset-builder-closed-loop-home-mlp-ensemble-and-altitude-pressure.md
 backend/docs/decisions/0026-threshold-enforced-surrogate-fallback-reanalysis-longwave-weather-explorer-and-preset-fidelity.md
+backend/docs/decisions/0027-trusted-prediction-surrogate-live-weather-refresh-and-global-closed-loop.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 ```
@@ -1175,6 +1176,73 @@ A post-Stage-25 audit of the codebase against `sysetm_requirement.md` (§§1–6
 
 ```
 
+### File: `backend/docs/decisions/0027-trusted-prediction-surrogate-live-weather-refresh-and-global-closed-loop.md`
+```markdown
+# ADR 0027: Persisted Prediction-Accepted Multi-City Surrogates, Hypobaric & Temporal Surrogate Alignment, Live Weather Cache Refresh, and Universal Global Closed-Loop Handoffs
+
+- **Status**: Accepted
+- **Date**: 2026-12-15
+- **Stage**: 27
+
+## Context
+
+Following Stage 26, a full code-level and PostgreSQL empirical audit against `sysetm_requirement.md` (§§1–6) identified nine remaining functional, closed-loop, and empirical validation gaps across three categories:
+
+1. **Machine-Learning Surrogate Pipeline & Empirical Acceptance (§4.5, §5.5, §6)**:
+   - **A1 — Zero Persisted `accepted = True` (`prediction`) Surrogates in PostgreSQL**: Across all 24 previously stored `SurrogateModel` rows, `0/24` passed the strict per-day `prediction` acceptance gate (`mean_skin_cooling_c` MAE `<= 0.05 °C`, `mean_core_cooling_c` MAE `<= 0.03 °C`, `skin_excess_degree_hours` MAE `<= 0.10 °C·h`, conformal interval coverage `>= 0.75` on `leave_one_city` and `leave_one_season`), and `0/24` empirically persisted a real multi-city `mlp_ensemble` validation report. Consequently, every interactive `/surrogate/sweep` fell back to 42 live numerical ODE evaluations (~`3–8 s`) rather than achieving millisecond trusted surrogate sweeps. In addition, `HistGradientBoostingRegressor` minimized L2 squared error while acceptance gates evaluate L1 MAE, and `inference.py` trusted single-year models even when queried on `unvalidated_extrapolation` years.
+   - **A2 — Missing Hypobaric Barometric Pressure Feature in High-Altitude Surrogate Contexts (§1, §4.2, §4.5)**: Stage 25 added `EnvironmentAssumptions.account_for_elevation_pressure` to the physics solver (scaling convection by $(P/P_0)^{0.55}$ and evaporative Lewis ratio by $P_0/P$, e.g., Lhasa `3650 m` at `64.5 kPa`), but `WEATHER_FEATURES` in `app/services/surrogate/features.py` did not expose mean barometric pressure to multi-city surrogates trained under hypobaric assumptions.
+   - **A3 — Missing Target Subset & Estimator Hyperparameter Controls on `/surrogate` (§4.5)**: The `/surrogate` training UI did not expose target subset selection (`4 Default Targets` vs `3 Climate Atlas Targets`) or GBDT/MLP hyperparameters (`point_loss`, `max_leaf_nodes`, `min_samples_leaf`, `max_iter`, `learning_rate`, `lower_quantile`, `upper_quantile`, `mlp_hidden_layers`, `mlp_ensemble_size`).
+
+2. **Meteorological Data Pipeline & Scheduled Refresh Fidelity (§4.1, §4.3)**:
+   - **B4 — Cached Payload Immutability Blocking Near-Real-Time Updates**: `request_cached_payload` unconditionally returned existing JSON cache files without a `force_refresh` overwrite path, preventing `POST /api/v1/weather/refresh` (`recent_7d`) from updating today's evolving `open_meteo_forecast` NWP series once cached earlier in the day.
+   - **B5 — Static Celery Beat Schedule Interval & Archive-Only Periodic Task**: `celery_app.conf.beat_schedule` froze `settings.WEATHER_REFRESH_INTERVAL_SECONDS` at worker startup (ignoring runtime `PUT /api/v1/weather/refresh-config` interval overrides until restart), and `refresh_recent_weather` only warmed `latest_complete_month` rather than refreshing `recent_7d` for zero-latency forecast sources.
+   - **B6 — 7-Day (`10,080`-Minute) Cap on `/weather/history` & Export**: `/api/v1/weather/history` and `/api/v1/weather/history/export` capped `duration_minutes` at `10080`, preventing researchers from exporting multi-month or annual (`8,760`-hour) standardized hourly meteorological series directly from `/weather`.
+
+3. **Global Closed-Loop Handoffs, Home Atlas Optical Guard, & Robustness Coverage (§2, §4.2, §4.4, §6)**:
+   - **C7 — Silent Home `/` Climate Atlas Optical Mismatch**: Stored Climate Atlases (e.g., `S22-A1`, 2-variable broadband `(solar_reflectance, infrared_emissivity)` at fixed `0.45 clo`) silently displayed broadband opaque-fabric predictions even when the user loaded IR-transparent NanoPE (`tau_IR = 0.80`), selective `8-13 um` emitters, asymmetric two-zone garments, or custom `clo` / $R_{\text{e,cl}}$ values unmodeled by the Atlas.
+   - **C8 — Incomplete Closed-Loop Handoff into `/global-analysis`**: Candidate materials from Home `/`, `/optimizations/[id]`, `/surrogate/sweep`, `/surrogate/screenings/[id]`, and `/robustness/[id]` linked to 2-hour `/simulations/weather` runs, but lacked 1-click closed-loop handoff into `/global-analysis` multi-city climate-adaptation batches (and `/global-analysis` lacked the `>= 1000 m` ISA plateau pressure assist banner).
+   - **C9 — Missing Stage 25–26 Physics Variants & Custom Overrides in `/robustness/new`**: `VARIANT_PRESETS` lacked presets for `reanalysis_longwave` (`ceres-longwave`) and `account_for_elevation_pressure` (`elevation-pressure`), and `/robustness/new` did not allow constructing custom `EnvironmentAssumptions` variants in the browser.
+
+## Decision
+
+1. **L1 Point-Loss GBDT, Optimized Multi-City `mlp_ensemble`, Persisted `accepted = True` Surrogate, & Temporal Extrapolation Fallback**:
+   - Extend `SurrogateTrainingCreate` with `point_loss: Literal["squared_error", "absolute_error"] = "squared_error"` (defaulting to `"squared_error"` for backward compatibility) and `ATLAS_CORE_TARGETS = ("mean_skin_cooling_c", "mean_core_cooling_c", "skin_excess_degree_hours")`.
+   - Optimize `MlpEnsembleEstimator` training for larger datasets (`solver == "adam"`) with bounded mini-batches (`batch_size <= 1024`) and validation early stopping (`early_stopping=True`, `n_iter_no_change=15`), and record `training_years` inside saved model bundles (`CURRENT_BUNDLE_FORMAT = 5` backward-compatible).
+   - Compute `temporal_status` prior to `predict_from_weather` in `app/services/surrogate/inference.py` and define `trusted_model = accepted and not stale and (temporal_status_value != "unvalidated_extrapolation")`, enforcing automatic numerical physics fallback whenever a single-year surrogate is queried on an unvalidated weather year (`physics_fallback=True`).
+   - Persist empirical multi-city models in PostgreSQL and `backend/data/surrogate/models/` without relaxing `DEFAULT_MAE_THRESHOLDS["mean_skin_cooling_c"] = 0.05` (`0.05 °C`) or modifying `MODEL_VERSION = "0.11.0"`:
+     - `S27-M7-selective-MLP-ensemble` (`mlp_ensemble`, `5 x MLP [64, 32]`, `0.05–0.95` conformal interval, `regime_informed`, `anchored_residual` on 8-city × 4-season dataset `0e2dd735-23e8-4f90-82eb-b2aa778280c5`), achieving `accepted = True` across `['prediction', 'ranking', 'aggregate']` and serving as the default auto-resolved model for `resolve_model(session, None)`.
+     - `S27-M7-D1-GBDT-L1` (`gradient_boosting` with `point_loss="absolute_error"` on 16-city dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`).
+
+2. **Hash-Invariant Conditional Hypobaric Surrogate Feature (`atmospheric_pressure_mean_pa`)**:
+   - Add `PRESSURE_FEATURE = "atmospheric_pressure_mean_pa"` and `weather_feature_names(assumptions)` in `app/services/surrogate/features.py`.
+   - Append `atmospheric_pressure_mean_pa` to surrogate dataset generation, context tables, feature matrices, and domain feature ranges **if and only if** `assumptions.account_for_elevation_pressure is True`. When `account_for_elevation_pressure` is `False` (default), `weather_feature_names` equals the 15-column `WEATHER_FEATURES` tuple, preserving 100% SHA-256 hash and bundle compatibility across all 59 pre-existing Surrogate and Climate Atlas rows.
+
+3. **Live `force_refresh` Weather Cache Overwrite, Dynamic Beat Cadence, & Annual (`8,760`-Hour) History Export**:
+   - Add keyword-only `force_refresh: bool = False` through `request_cached_payload`, `request_open_meteo`, `get_historical_weather_range`, and `get_historical_weather` (re-downloading and atomically overwriting cached JSON + `.meta.json` sidecar payloads when `True`), and add `force_overwrite: bool = True` to `WeatherRefreshCreate` (`POST /api/v1/weather/refresh`).
+   - Poll Celery Beat `weather.refresh_recent` at `min(settings.WEATHER_REFRESH_INTERVAL_SECONDS, WEATHER_BEAT_POLL_SECONDS)` (`<= 300 s`) and track `last_scheduled_refresh_at` in `weather_refresh_state.json` via `execute_scheduled_refresh`, dynamically honoring runtime `PUT /api/v1/weather/refresh-config` interval changes without worker restarts and refreshing `recent_7d` (`force_refresh=True`) for zero-latency sources (`latency_days == 0`) alongside `latest_complete_month` for historical archives.
+   - Raise `/api/v1/weather/history` and `/api/v1/weather/history/export` `duration_minutes` upper bound to `MAX_WEATHER_HISTORY_MINUTES = 527040` (`366` days), adding `24 Hours` / `7 Days` / `30 Days` / `365 Days` explorer presets with a 200-row DOM preview cap and full CSV/JSON download on `/weather`.
+
+4. **Home `/` Climate Atlas Optical Mismatch Guard, Universal `/global-analysis` Closed-Loop Handoffs, & Robustness Extensions**:
+   - Fetch the active Atlas's full `SurrogateAtlasDetailResponse` (`model_context`) on `/` and detect `unmodeledAtlasDifferences` whenever the selected preset or slider design uses optical/thermal parameters unmodeled by the Atlas (`tau_IR`, `tau_sol`, selective `8-13 um` window emissivity, two-zone `eps_ground`, `clo`, or $R_{\text{e,cl}}$), displaying an explicit scientific mismatch guard banner rather than silently presenting broadband opaque Atlas values as NanoPE or selective-emitter predictions.
+   - Support closed-loop material handoffs into `/global-analysis` from `/` (`?material_mode=custom&...`), `/optimizations/[id]` (`?optimization=...`), `/surrogate/sweep` (`?material_mode=custom&...`), `/surrogate/screenings/[id]` (`?screening=...`), and `/robustness/[id]` (`?robustness=...`), plus an interactive `>= 1000 m` high-altitude ISA pressure assist banner on `/global-analysis`.
+   - Add `"ceres-longwave"` (`weather_source="nasa_power"`, `sky_temperature_method="reanalysis_longwave"`) and `"elevation-pressure"` (`account_for_elevation_pressure=True`) to `VARIANT_PRESETS` (`12` total presets) and add a Custom Environment Assumption Variant builder on `/robustness/new`.
+
+## Empirical Verification (`docs/acceptance/stage-27/metrics.json`)
+
+- **`AE0` (Hash Invariance Audit)**: All `61` stored rows in PostgreSQL (`23` Surrogate Datasets, `26` Surrogate Models, `12` Climate Atlases) passed `MODEL_VERSION == "0.11.0"`, `parameter_fingerprint`, `context_sha256`, and `SUPPORTED_BUNDLE_FORMATS` verification with `0` mismatches (`test_golden_dubai_2h.py` invariant).
+- **`AE1` (Persisted `accepted = True` Multi-City `mlp_ensemble` & L1 GBDT)**:
+  - `S27-M7-selective-MLP-ensemble` (`69b397b1-9c70-4349-9cc3-722e3061060e`, `5 x MLP [64, 32]`, `0.05–0.95` conformal interval on `0e2dd735-23e8-4f90-82eb-b2aa778280c5`) passed all three acceptance tiers (`accepted = True`, `uses = ['prediction', 'ranking', 'aggregate']`) under the unmodified `0.05 °C` skin-cooling MAE threshold (`leave_one_city` skin MAE `0.0329 °C`, core MAE `0.0130 °C`, excess-degree-hours MAE `0.0493 °C·h`; `leave_one_season` skin MAE `0.0363 °C`, core MAE `0.0134 °C`, excess-degree-hours MAE `0.0585 °C·h`).
+  - `S27-M7-D1-GBDT-L1` (`96f8aebd-6a50-47d2-b7b1-8c83011279c8`, `point_loss = "absolute_error"` on 16-city 4-variable dataset `b9046f14-8789-4fa7-bc4a-b2da3402fb89`) persisted with `uses = ['ranking', 'aggregate']` (`leave_one_city` skin MAE `0.0661 °C`).
+- **`AE2` (Millisecond Trusted Sweep & Temporal Extrapolation Fallback)**: `resolve_model(session, None)` auto-selected `S27-M7-selective-MLP-ensemble` (`accepted = True`); a 42-point in-domain interactive sweep executed in `11.21 ms` vs `3,546.28 ms` for 42 numerical physics evaluations (`316.3x` speedup, `0` physics fallback runs in-domain), while querying an `unvalidated_extrapolation` year (`2025` vs `[2023]`) automatically enforced `42/42` numerical physics fallback evaluations.
+- **`AE3` (Conditional Hypobaric Surrogate Feature & Robustness Presets)**: Verified `atmospheric_pressure_mean_pa = 64504.14 Pa` for Lhasa (`3650 m`) vs `101132.94 Pa` for Dubai (`12 m`) when `account_for_elevation_pressure = True`, omission when `False`, and `12` built-in robustness presets (`ceres-longwave`, `elevation-pressure`).
+- **`AE4` (Live `force_refresh` Cache Overwrite, Dynamic Beat Cadence, & Annual CSV Export)**: Verified `force_refresh=True` payload overwrite (`v1 -> v2`), runtime Beat schedule cadence transitions (`[true, false, true]`) without restart, and `8,760`-row (`365`-day) standardized hourly weather CSV export.
+
+## Consequences
+
+- Every core functional, physical, weather-pipeline, ML validation, raw-export, and closed-loop design requirement in `sysetm_requirement.md` (§§1–6) is now satisfied both in code and empirically in PostgreSQL without altering `MODEL_VERSION = "0.11.0"`, `MODEL_PARAMETER_SET_VERSION = "6.0.0"`, `DEFAULT_MAE_THRESHOLDS`, or any pre-existing SHA-256 hash.
+
+```
+
 ### File: `backend/docs/environment-assumptions.md`
 ```markdown
 # Environment assumptions (Stage 12 defaults, ADR 0009)
@@ -1195,7 +1263,10 @@ for the default physical environment, total cloud cover and 0-7 cm soil temperat
 | zone_view_separation | 0.5 | hemisphere separation of two-zone garments | assumed (ADR 0010) |
 | wind_speed_scaling_factor | 1.0 | 10 m wind -> body height | assumed |
 | radiation_time_convention | instantaneous_linear | hourly irradiance interpolation | approximation |
-| weather_source | open_meteo_era5 | public data source of the hourly boundary conditions; `nasa_power` uses MERRA-2 / CERES and the TS soil proxy | ADR 0022 |
+| weather_source | open_meteo_era5 | public data source of the hourly boundary conditions; `nasa_power` uses MERRA-2 / CERES and the TS soil proxy; `open_meteo_forecast` serves 0-day-latency NWP analysis & forecast | ADR 0022, ADR 0024 |
+| account_for_elevation_pressure | false | ISA barometric pressure scaling $P(z)$ for convection $(P/P_0)^{0.55}$, psychrometric Lewis ratio $P_0/P$, and intrinsic evaporative resistance (omitted from serialization when `false`) | ADR 0025 |
+
+`sky_temperature_method` supports `brutsaert_cloud` (default), `swinbank`, `humidity_offset`, `fixed_offset`, and `reanalysis_longwave` (Stage 26, ADR 0026: derives $T_{\text{sky}} = (L_{\downarrow}/\sigma)^{1/4} - 273.15$ directly from NASA POWER CERES `ALLSKY_SFC_LW_DWN`).
 
 Presets: `open_ground_physical` (default) and `legacy_stage1`
 (air_plus_solar_linear + humidity_offset). Requests stored without
@@ -1206,8 +1277,9 @@ the ground balance keeps using the ambient wind.
 
 Not represented: urban canyons and shading, ground thermal inertia below 0-7 cm,
 angle-dependent projected area factor. Downwelling longwave from NASA POWER
-(CERES) is recorded and compared with the sky rules (`POST /weather/compare`,
-ADR 0022) but never drives the physics.
+(CERES) is compared with empirical sky rules (`POST /weather/compare`, ADR 0022)
+and optionally drives sky longwave exchange directly when
+`sky_temperature_method = "reanalysis_longwave"` (ADR 0026).
 
 ```
 

@@ -35,6 +35,7 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
   const [selectedCities, setSelectedCities] = useState<string[]>([]);
   const [source, setSource] = useState<WeatherSourceId>("open_meteo_forecast");
   const [mode, setMode] = useState<WeatherRefreshMode>("recent_7d");
+  const [forceOverwrite, setForceOverwrite] = useState(true);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<WeatherRefreshResponse | null>(null);
   const [error, setError] = useState("");
@@ -154,6 +155,7 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
         city_ids: selectedCities,
         sources: [source],
         mode,
+        force_overwrite: forceOverwrite,
       });
       setResult(res);
       onFinished?.();
@@ -181,6 +183,12 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
                 ? `Enabled (every ${Math.round(config.interval_seconds / 3600)} h)`
                 : "Disabled (on-demand active)"}
             </p>
+            {config.last_scheduled_refresh_at && (
+              <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                last Beat run:{" "}
+                {new Date(config.last_scheduled_refresh_at).toLocaleString()}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -350,6 +358,18 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
           })}
         </div>
       </div>
+
+      <label className="flex items-center gap-2 text-xs text-slate-300">
+        <input
+          type="checkbox"
+          checked={forceOverwrite}
+          onChange={(e) => setForceOverwrite(e.target.checked)}
+          className="h-4 w-4 accent-cyan-400"
+        />
+        <span>
+          Force overwrite cached files (re-fetches live NWP forecast / updated upstream analysis instead of returning stale disk cache)
+        </span>
+      </label>
 
       <div className="flex flex-wrap items-center gap-4">
         <button

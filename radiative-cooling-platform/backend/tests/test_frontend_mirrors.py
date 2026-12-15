@@ -274,3 +274,34 @@ def test_stage26_sky_methods_and_altitude_threshold_are_mirrored():
     cases_text = _read("canonical-cases.ts")
     match = re.search(r"export const HIGH_ALTITUDE_PRESSURE_THRESHOLD_M = ([0-9.]+)", cases_text)
     assert match and float(match.group(1)) == pytest.approx(1000.0)
+
+
+@pytest.mark.unit
+def test_stage27_point_loss_weather_limits_and_robustness_presets_are_mirrored():
+    """Stage 27 (ADR 0027): point_loss, atlas core targets, 1-year weather limit, and robustness presets."""
+    from app.schemas.robustness import VARIANT_PRESETS
+    from app.schemas.surrogate import ATLAS_CORE_TARGETS, DEFAULT_POINT_LOSS, POINT_LOSSES
+    from app.schemas.weather_pipeline import MAX_WEATHER_HISTORY_MINUTES, WEATHER_BEAT_POLL_SECONDS
+
+    assert "ceres-longwave" in VARIANT_PRESETS
+    assert "elevation-pressure" in VARIANT_PRESETS
+
+    train_text = _read("surrogate-training.ts")
+    losses_block = re.search(r"POINT_LOSSES[^=]*=\s*\[(.*?)\]", train_text, flags=re.S)
+    assert losses_block, "POINT_LOSSES not found in surrogate-training.ts"
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', losses_block.group(1))) == POINT_LOSSES
+
+    default_loss = re.search(r'DEFAULT_POINT_LOSS[^=]*=\s*"([a-z0-9_]+)"', train_text)
+    assert default_loss and default_loss.group(1) == DEFAULT_POINT_LOSS
+
+    atlas_targets_block = re.search(r"ATLAS_CORE_TARGETS[^=]*=\s*\[(.*?)\]", train_text, flags=re.S)
+    assert atlas_targets_block, "ATLAS_CORE_TARGETS not found"
+    assert re.findall(r'"([a-z0-9_]+)"', atlas_targets_block.group(1)) == list(ATLAS_CORE_TARGETS)
+
+    weather_types_path = FRONTEND.parent / "types" / "weather.ts"
+    weather_types_text = weather_types_path.read_text(encoding="utf-8")
+    max_hist = re.search(r"export const MAX_WEATHER_HISTORY_MINUTES = (\d+)", weather_types_text)
+    assert max_hist and int(max_hist.group(1)) == MAX_WEATHER_HISTORY_MINUTES
+    poll_sec = re.search(r"export const WEATHER_BEAT_POLL_SECONDS = (\d+)", weather_types_text)
+    assert poll_sec and int(poll_sec.group(1)) == WEATHER_BEAT_POLL_SECONDS
+

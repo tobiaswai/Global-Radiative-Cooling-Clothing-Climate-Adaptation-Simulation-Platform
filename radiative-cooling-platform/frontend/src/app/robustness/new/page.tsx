@@ -13,7 +13,14 @@ import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
 import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
 import type { OptimizationCreate, OptimizationJob } from "@/types/optimization";
-import type { RobustnessEstimate, RobustnessStudyCreate, VariantPresetCatalog } from "@/types/robustness";
+import type {
+  AssumptionVariant,
+  RobustnessEstimate,
+  RobustnessStudyCreate,
+  VariantPresetCatalog,
+} from "@/types/robustness";
+import type { SkyTemperatureMethod } from "@/types/simulation";
+import type { WeatherSourceId } from "@/types/weather";
 
 export default function NewRobustnessPage() {
   return (
@@ -32,6 +39,13 @@ function NewRobustnessContent() {
   const [base, setBase] = useState<OptimizationCreate | null>(null);
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [customVariants, setCustomVariants] = useState<AssumptionVariant[]>([]);
+  const [customKey, setCustomKey] = useState("custom-variant");
+  const [customLabel, setCustomLabel] = useState("Custom environmental boundary");
+  const [customWeatherSource, setCustomWeatherSource] = useState<"" | WeatherSourceId>("");
+  const [customSkyMethod, setCustomSkyMethod] = useState<"" | SkyTemperatureMethod>("");
+  const [customMrtMethod, setCustomMrtMethod] = useState<string>("");
+  const [customElevationPressure, setCustomElevationPressure] = useState<"" | "true" | "false">("");
   const [tolerance, setTolerance] = useState(0.1);
   const [crossEvaluate, setCrossEvaluate] = useState(true);
   const [estimate, setEstimate] = useState<{ key: string; data: RobustnessEstimate | null; error: string } | null>(null);
@@ -75,11 +89,20 @@ function NewRobustnessContent() {
   }, [sourceId]);
 
   const request: RobustnessStudyCreate | null = useMemo(
-    () => (base && catalog
-      ? { name, base, variants: orderedSelection(catalog.presets, selected),
-          stability_tolerance_fraction: tolerance, cross_evaluate: crossEvaluate }
-      : null),
-    [base, catalog, name, selected, tolerance, crossEvaluate],
+    () =>
+      base && catalog
+        ? {
+            name,
+            base,
+            variants: [
+              ...orderedSelection(catalog.presets, selected),
+              ...customVariants,
+            ].slice(0, 8),
+            stability_tolerance_fraction: tolerance,
+            cross_evaluate: crossEvaluate,
+          }
+        : null,
+    [base, catalog, name, selected, customVariants, tolerance, crossEvaluate],
   );
   const requestKey = request ? JSON.stringify(request) : "";
   const enough = (request?.variants.length ?? 0) >= 2;
@@ -100,7 +123,64 @@ function NewRobustnessContent() {
   const current = estimate?.key === requestKey ? estimate : null;
 
   function toggle(key: string) {
-    setSelected((list) => (list.includes(key) ? list.filter((k) => k !== key) : list.length >= 8 ? list : [...list, key]));
+    setSelected((list) =>
+      list.includes(key)
+        ? list.filter((k) => k !== key)
+        : list.length + customVariants.length >= 8
+          ? list
+          : [...list, key],
+    );
+  }
+
+  function addCustomVariant() {
+    const cleanedKey = customKey
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\-_]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    if (!cleanedKey || cleanedKey === "baseline") {
+      setError("Custom variant key must be alphanumeric (not 'baseline').");
+      return;
+    }
+    const existingKeys = new Set([
+      ...(catalog?.presets.map((p) => p.key) ?? []),
+      ...customVariants.map((v) => v.key),
+    ]);
+    if (existingKeys.has(cleanedKey)) {
+      setError(`Variant key "${cleanedKey}" already exists.`);
+      return;
+    }
+    if (selected.length + customVariants.length >= 8) {
+      setError("A robustness study supports at most 8 variants.");
+      return;
+    }
+    const envOverrides: Record<string, unknown> = {};
+    if (customWeatherSource) envOverrides.weather_source = customWeatherSource;
+    if (customSkyMethod) envOverrides.sky_temperature_method = customSkyMethod;
+    if (customMrtMethod) envOverrides.mean_radiant_temperature_method = customMrtMethod;
+    if (customElevationPressure) {
+      envOverrides.account_for_elevation_pressure = customElevationPressure === "true";
+    }
+    if (Object.keys(envOverrides).length === 0) {
+      setError("Select at least one environment assumption override for a custom variant.");
+      return;
+    }
+    setError("");
+    setCustomVariants((prev) => [
+      ...prev,
+      {
+        key: cleanedKey,
+        label: customLabel.trim() || cleanedKey,
+        environment_overrides: envOverrides,
+        person_overrides: {},
+      },
+    ]);
+    setCustomKey(`custom-${customVariants.length + 2}`);
+  }
+
+  function removeCustomVariant(key: string) {
+    setCustomVariants((prev) => prev.filter((v) => v.key !== key));
   }
 
   async function submit() {
@@ -162,7 +242,9 @@ function NewRobustnessContent() {
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="mb-2 text-xl font-semibold">Variants ({selected.length} selected, 2–8)</h2>
+          <h2 className="mb-2 text-xl font-semibold">
+            Variants ({selected.length + customVariants.length} active, 2–8)
+          </h2>
           <p className="mb-4 text-sm text-slate-400">Overrides are applied on top of the base request.</p>
           <div className="space-y-2">
             {catalog?.presets.map((preset) => (
@@ -176,7 +258,112 @@ function NewRobustnessContent() {
                 </span>
               </label>
             ))}
+            {customVariants.map((variant) => (
+              <div
+                key={variant.key}
+                className="flex items-start justify-between gap-3 rounded-lg border border-cyan-800 bg-cyan-950/30 p-3"
+              >
+                <div>
+                  <span className="block text-sm text-cyan-200">
+                    {variant.label}
+                    <span className="ml-2 font-mono text-xs text-cyan-400">{variant.key} (custom)</span>
+                  </span>
+                  <span className="block font-mono text-xs text-slate-400">
+                    {describeOverrides(variant)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeCustomVariant(variant.key)}
+                  className="text-xs text-red-300 underline hover:text-red-200"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
+
+          <details className="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs">
+            <summary className="cursor-pointer text-sm font-semibold text-cyan-300">
+              + Add custom environment assumption variant
+            </summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="block">
+                <span className="mb-1 block text-slate-300">Variant key</span>
+                <input
+                  value={customKey}
+                  onChange={(e) => setCustomKey(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-slate-300">Display label</span>
+                <input
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                />
+              </label>
+              <SelectField
+                label="Weather source override"
+                value={customWeatherSource}
+                options={[
+                  { value: "", label: "(Keep base request source)" },
+                  { value: "open_meteo_era5", label: "ERA5 via Open-Meteo" },
+                  { value: "nasa_power", label: "NASA POWER (MERRA-2 / CERES)" },
+                  { value: "open_meteo_forecast", label: "Open-Meteo NWP Forecast" },
+                ]}
+                onChange={(val) => setCustomWeatherSource(val as "" | WeatherSourceId)}
+              />
+              <SelectField
+                label="Sky longwave override"
+                value={customSkyMethod}
+                options={[
+                  { value: "", label: "(Keep base sky model)" },
+                  { value: "brutsaert_cloud", label: "Brutsaert + cloud cover" },
+                  { value: "reanalysis_longwave", label: "CERES downwelling longwave (NASA POWER)" },
+                  { value: "swinbank", label: "Swinbank clear sky" },
+                  { value: "humidity_offset", label: "Humidity offset" },
+                  { value: "fixed_offset", label: "Fixed offset" },
+                ]}
+                onChange={(val) => {
+                  const next = val as "" | SkyTemperatureMethod;
+                  setCustomSkyMethod(next);
+                  if (next === "reanalysis_longwave" && !customWeatherSource) {
+                    setCustomWeatherSource("nasa_power");
+                  }
+                }}
+              />
+              <SelectField
+                label="Ground / MRT override"
+                value={customMrtMethod}
+                options={[
+                  { value: "", label: "(Keep base MRT model)" },
+                  { value: "ground_energy_balance", label: "Physical ground surface balance" },
+                  { value: "equal_to_air", label: "Shaded (T_surround = T_air)" },
+                  { value: "air_plus_solar_linear", label: "Legacy linear GHI proxy" },
+                ]}
+                onChange={setCustomMrtMethod}
+              />
+              <SelectField
+                label="ISA elevation barometric pressure"
+                value={customElevationPressure}
+                options={[
+                  { value: "", label: "(Keep base setting)" },
+                  { value: "true", label: "Enabled (hypobaric scaling)" },
+                  { value: "false", label: "Disabled (sea-level 101.3 kPa)" },
+                ]}
+                onChange={(val) => setCustomElevationPressure(val as "" | "true" | "false")}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={addCustomVariant}
+              className="mt-4 rounded-lg border border-cyan-700 px-4 py-2 font-semibold text-cyan-300 hover:bg-cyan-950"
+            >
+              Append Custom Variant
+            </button>
+          </details>
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">

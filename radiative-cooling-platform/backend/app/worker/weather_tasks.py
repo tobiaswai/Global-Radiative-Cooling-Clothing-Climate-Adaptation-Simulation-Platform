@@ -11,11 +11,11 @@ from app.schemas.environment import WEATHER_SOURCE_IDS, preset_assumptions
 from app.schemas.weather_pipeline import WeatherPrefetchCreate, WeatherPrefetchItem
 from app.services.environment_model import required_weather_variables
 from app.services.weather_prefetch import (
-    effective_refresh_schedule,
-    latest_complete_month,
+    execute_scheduled_refresh,
     prefetch_month,
     prefetch_plan,
     preset_extra_variables,
+    refresh_recent_window,
     summarize,
 )
 from app.services.weather_sources import get_provider
@@ -46,27 +46,11 @@ def prefetch_weather(self, request_json: dict) -> dict:
 
 @celery_app.task(name="weather.refresh_recent")
 def refresh_recent_weather() -> dict:
-    """Beat task: fetch the latest complete month for the configured sites and sources."""
-    schedule = effective_refresh_schedule()
-    if not schedule.enabled:
-        return {"enabled": False}
-    extra_variables = required_weather_variables(preset_assumptions("open_ground_physical"))
-    today = datetime.now(timezone.utc).date()
-    results = []
-    for source in schedule.sources:
-        if source not in WEATHER_SOURCE_IDS:
-            logger.warning("WEATHER_REFRESH_SOURCES contains unknown source %r; skipped", source)
-            continue
-        year, month = latest_complete_month(today, get_provider(source).descriptor.latency_days)
-        for city_id in schedule.city_ids:
-            try:
-                get_city(city_id)
-            except ValueError as error:
-                logger.warning("weather refresh skipped %s: %s", city_id, error)
-                continue
-            item = asyncio.run(prefetch_month(
-                city_id=city_id, source=source, year=year, month=month,
-                extra_variables=extra_variables,
-            ))
-            results.append(item.model_dump(mode="json"))
-    return {"enabled": True, "items": results}
+    """Beat task (Stage 22 & 27): dynamically honors runtime interval_seconds and refreshes
+    rolling recent_7d on zero-latency forecast sources plus latest complete months on archives."""
+    return asyncio.run(
+        execute_scheduled_refresh(
+            prefetch_month_fn=prefetch_month,
+            refresh_recent_window_fn=refresh_recent_window,
+        )
+    )

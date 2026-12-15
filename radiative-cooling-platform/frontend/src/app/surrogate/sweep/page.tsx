@@ -567,6 +567,12 @@ function SweepContent() {
               >
                 Simulate 2h transient trajectory →
               </Link>
+              <Link
+                href={`/global-analysis?surrogate_model=${encodeURIComponent(detail.id)}&params=${encodeURIComponent(JSON.stringify(parameters))}`}
+                className="rounded-lg border border-cyan-700 px-3.5 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+              >
+                Global Climate Batch →
+              </Link>
               {modelContext && (
                 <SaveCandidateButton
                   baseMaterial={modelContext.base_material}

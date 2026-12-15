@@ -23,6 +23,7 @@ export type PredictionSource = "surrogate" | "physics" | "none";
 export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
 export type RegressorType = "gradient_boosting" | "mlp_ensemble";
+export type PointLoss = "squared_error" | "absolute_error";
 export type ScreeningStatus =
   | "queued"
   | "running"
@@ -236,9 +237,18 @@ export type ValidationReport = {
 export type SurrogateTrainingCreate = {
   name: string;
   dataset_id: string;
+  targets?: MetricName[];
+  lower_quantile?: number;
+  upper_quantile?: number;
+  max_iter?: number;
+  learning_rate?: number;
+  max_leaf_nodes?: number;
+  min_samples_leaf?: number;
+  l2_regularization?: number;
   feature_set?: FeatureSet;
   target_mode?: TargetMode;
   regressor_type?: RegressorType;
+  point_loss?: PointLoss;
   mlp_hidden_layers?: number[];
   mlp_ensemble_size?: number;
   max_rows?: number | null;
@@ -255,6 +265,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     feature_set?: FeatureSet;
     target_mode?: TargetMode;
     regressor_type?: RegressorType;
+    point_loss?: PointLoss;
     mlp_hidden_layers?: number[];
     mlp_ensemble_size?: number;
   } & AggregateRuleFields;

@@ -3494,8 +3494,9 @@ def get_model_context(model_id: str, session: Session = Depends(get_db)):
 
 ### File: `backend/app/api/weather.py`
 ```python
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
+from zoneinfo import ZoneInfo
 
 from celery.result import AsyncResult
 from fastapi import APIRouter, HTTPException, Query, status
@@ -3517,6 +3518,7 @@ from app.schemas.weather import (
 )
 from app.schemas.weather_comparison import WeatherComparisonCreate, WeatherComparisonResponse
 from app.schemas.weather_pipeline import (
+    MAX_WEATHER_HISTORY_MINUTES,
     WeatherCatalogEntry,
     WeatherCatalogResponse,
     WeatherPrefetchCreate,
@@ -3534,6 +3536,9 @@ from app.services.environment_model import required_weather_variables
 from app.services.weather import (
     city_to_response,
     get_historical_weather,
+    get_historical_weather_range,
+    normalize_local_datetime,
+    to_utc,
 )
 from app.services.weather_catalog import list_catalog
 from app.services.weather_comparison import compare_weather_sources
@@ -3575,7 +3580,7 @@ async def weather_history(
     duration_minutes: int = Query(
         default=120,
         ge=1,
-        le=1440,
+        le=MAX_WEATHER_HISTORY_MINUTES,
     ),
     source: WeatherSourceId = Query(default=DEFAULT_WEATHER_SOURCE),
     include_physical_extras: bool = Query(
@@ -3589,10 +3594,24 @@ async def weather_history(
         if include_physical_extras:
             kwargs["extra_variables"] = required_weather_variables(preset_assumptions("open_ground_physical"))
 
-        return await get_historical_weather(
+        if duration_minutes <= 1440:
+            return await get_historical_weather(
+                city=city,
+                start_time_local=start_time_local,
+                duration_minutes=duration_minutes,
+                **kwargs,
+            )
+
+        start_norm = normalize_local_datetime(start_time_local, city.timezone)
+        end_norm = (to_utc(start_norm) + timedelta(minutes=duration_minutes)).astimezone(
+            ZoneInfo(city.timezone)
+        )
+        return await get_historical_weather_range(
             city=city,
-            start_time_local=start_time_local,
-            duration_minutes=duration_minutes,
+            start_time_local=start_norm,
+            end_time_local=end_norm,
+            padding_hours=0,
+            require_window_coverage=False,
             **kwargs,
         )
     except WeatherDataError as error:
@@ -3616,11 +3635,11 @@ async def weather_history(
 async def export_weather_history(
     city_id: str = Query(...),
     start_time_local: datetime = Query(...),
-    duration_minutes: int = Query(default=1440, ge=1, le=1440),
+    duration_minutes: int = Query(default=1440, ge=1, le=MAX_WEATHER_HISTORY_MINUTES),
     source: WeatherSourceId = Query(default=DEFAULT_WEATHER_SOURCE),
     format: str = Query(default="csv", pattern="^(csv|json)$"),
 ) -> Response:
-    """Export cleaned hourly meteorological time series as UTF-8 BOM CSV or JSON (Stage 26, ADR 0026)."""
+    """Export cleaned hourly meteorological time series (up to 1 full year) as UTF-8 BOM CSV or JSON (Stage 26 & 27)."""
     try:
         city = get_city(city_id)
         kwargs: dict = {
@@ -3628,12 +3647,26 @@ async def export_weather_history(
         }
         if source != DEFAULT_WEATHER_SOURCE:
             kwargs["source"] = source
-        series = await get_historical_weather(
-            city=city,
-            start_time_local=start_time_local,
-            duration_minutes=duration_minutes,
-            **kwargs,
-        )
+        if duration_minutes <= 1440:
+            series = await get_historical_weather(
+                city=city,
+                start_time_local=start_time_local,
+                duration_minutes=duration_minutes,
+                **kwargs,
+            )
+        else:
+            start_norm = normalize_local_datetime(start_time_local, city.timezone)
+            end_norm = (to_utc(start_norm) + timedelta(minutes=duration_minutes)).astimezone(
+                ZoneInfo(city.timezone)
+            )
+            series = await get_historical_weather_range(
+                city=city,
+                start_time_local=start_norm,
+                end_time_local=end_norm,
+                padding_hours=0,
+                require_window_coverage=False,
+                **kwargs,
+            )
     except WeatherDataError as error:
         raise HTTPException(status_code=422, detail=error.to_detail()) from error
     except ValueError as error:

@@ -23,6 +23,7 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroup
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import StandardScaler
 
+from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
     CURRENT_BUNDLE_FORMAT,
@@ -48,6 +49,7 @@ from app.services.surrogate.features import (
     WEATHER_FEATURES,
     derived_features,
     material_quantities,
+    weather_feature_names,
 )
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
@@ -80,9 +82,13 @@ def anchor_columns_for(feature_set: str) -> list[str]:
     return columns
 
 
-def context_columns(target_mode: str = "absolute", feature_set: str = "base") -> list[str]:
+def context_columns(
+    target_mode: str = "absolute",
+    feature_set: str = "base",
+    assumptions: EnvironmentAssumptions | None = None,
+) -> list[str]:
     """Day-level context: what the domain box and the context domain cover."""
-    columns = list(WEATHER_FEATURES)
+    columns = list(weather_feature_names(assumptions))
     if target_mode == ANCHORED:
         columns += anchor_columns_for(feature_set)
     return columns
@@ -96,7 +102,7 @@ def target_maximized(target: str) -> bool:
 def feature_columns_for(
     spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
 ) -> list[str]:
-    columns = [*WEATHER_FEATURES, *spec.variable_names]
+    columns = [*weather_feature_names(spec.environment_assumptions), *spec.variable_names]
     if feature_set in DERIVED_FEATURE_SETS:
         columns += list(DERIVED_FEATURES)
     if target_mode == ANCHORED:
@@ -218,6 +224,8 @@ def _regressor(training: SurrogateTrainingCreate, quantile: float | None = None)
     )
     if quantile is not None:
         params.update(loss="quantile", quantile=quantile)
+    elif training.point_loss != "squared_error":
+        params.update(loss=training.point_loss)
     return HistGradientBoostingRegressor(**params)
 
 
@@ -249,13 +257,18 @@ def _fit_mlp_ensemble_core(
             else:
                 sample_idx = rng.choice(n_rows, size=subsample_size, replace=True)
             member_seed = int((training.random_seed * 1009 + idx * 997) % (2**31 - 1))
+            use_early_stopping = solver == "adam" and len(sample_idx) >= 200
+            adam_batch = min(1024, max(200, len(sample_idx) // 6))
             mlp = MLPRegressor(
                 hidden_layer_sizes=hidden,
                 activation="relu",
                 solver=solver,
                 alpha=alpha,
+                batch_size=adam_batch if solver == "adam" else "auto",
                 learning_rate_init=lr_init,
                 max_iter=max_iter,
+                early_stopping=use_early_stopping,
+                n_iter_no_change=15 if use_early_stopping else 10,
                 random_state=member_seed,
             )
             mlp.fit(scaled_x[sample_idx], scaled_y[sample_idx])
@@ -587,10 +600,11 @@ def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                    target_mode: str = "absolute", feature_set: str = "base") -> dict[str, tuple[float, float]]:
     ranges: dict[str, tuple[float, float]] = {}
-    for column in context_columns(target_mode, feature_set):
-        values = frame[column].dropna()
-        if len(values):
-            ranges[column] = (float(values.min()), float(values.max()))
+    for column in context_columns(target_mode, feature_set, spec.environment_assumptions):
+        if column in frame.columns:
+            values = frame[column].dropna()
+            if len(values):
+                ranges[column] = (float(values.min()), float(values.max()))
     for variable in spec.variables:
         ranges[variable.name] = (float(variable.lower), float(variable.upper))
     return ranges
@@ -628,7 +642,11 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         frame = attach_anchors(frame, anchors, anchor_columns_for(training.feature_set))
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
     columns = feature_columns_for(spec, training.feature_set, training.target_mode)
-    domain_columns = context_columns(training.target_mode, training.feature_set)
+    domain_columns = [
+        c
+        for c in context_columns(training.target_mode, training.feature_set, spec.environment_assumptions)
+        if c in frame.columns
+    ]
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
     offsets = target_offsets(frame, targets, training.target_mode)
@@ -714,6 +732,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
         "accepted_uses": list(outcome.report.accepted_uses),
         "training_cities": outcome.report.training_cities,
+        "training_years": list(outcome.report.training_years),
         "context_sha256": context_sha256(spec),
         "model_version": MODEL_VERSION,
         "parameter_fingerprint": current_fingerprint(spec),

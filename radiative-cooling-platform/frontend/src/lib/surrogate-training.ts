@@ -1,6 +1,8 @@
+import type { MetricName } from "@/types/optimization";
 import type {
   AggregateRuleFields,
   FeatureSet,
+  PointLoss,
   RegressorType,
   SurrogateDataset,
   SurrogateDatasetChunk,
@@ -17,6 +19,70 @@ export const REGRESSOR_TYPES: readonly RegressorType[] = [
   "mlp_ensemble",
 ] as const;
 export const DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting";
+
+export const POINT_LOSSES: readonly PointLoss[] = [
+  "squared_error",
+  "absolute_error",
+] as const;
+export const DEFAULT_POINT_LOSS: PointLoss = "squared_error";
+
+export const POINT_LOSS_LABELS: Record<PointLoss, string> = {
+  squared_error: "L2 Squared Error (mean estimator)",
+  absolute_error: "L1 Absolute Error (MAE-aligned estimator, Stage 27)",
+};
+
+export const DEFAULT_SURROGATE_TARGETS: readonly MetricName[] = [
+  "mean_skin_cooling_c",
+  "mean_core_cooling_c",
+  "skin_excess_degree_hours",
+  "peak_core_temperature_c",
+] as const;
+
+export const ATLAS_CORE_TARGETS: readonly MetricName[] = [
+  "mean_skin_cooling_c",
+  "mean_core_cooling_c",
+  "skin_excess_degree_hours",
+] as const;
+
+export const ALL_SURROGATE_TARGETS: readonly MetricName[] = [
+  "mean_skin_cooling_c",
+  "mean_core_cooling_c",
+  "skin_excess_degree_hours",
+  "core_excess_degree_hours",
+  "peak_core_temperature_c",
+  "peak_skin_temperature_c",
+  "mean_skin_temperature_c",
+  "skin_exceedance_fraction",
+  "core_exceedance_fraction",
+] as const;
+
+export type TrainingHyperparameters = {
+  targets?: MetricName[];
+  point_loss?: PointLoss;
+  max_iter?: number;
+  max_leaf_nodes?: number;
+  learning_rate?: number;
+  min_samples_leaf?: number;
+  l2_regularization?: number;
+  mlp_hidden_layers?: number[];
+  mlp_ensemble_size?: number;
+  lower_quantile?: number;
+  upper_quantile?: number;
+};
+
+export const DEFAULT_TRAINING_HYPERPARAMETERS: Required<TrainingHyperparameters> = {
+  targets: [...DEFAULT_SURROGATE_TARGETS],
+  point_loss: DEFAULT_POINT_LOSS,
+  max_iter: 300,
+  max_leaf_nodes: 31,
+  learning_rate: 0.08,
+  min_samples_leaf: 40,
+  l2_regularization: 0.0,
+  mlp_hidden_layers: [64, 32],
+  mlp_ensemble_size: 5,
+  lower_quantile: 0.1,
+  upper_quantile: 0.9,
+};
 
 export const REGRESSOR_LABELS: Record<RegressorType, string> = {
   gradient_boosting: "Gradient Boosting + Quantile / Conformal",
@@ -83,16 +149,64 @@ export function trainingRequest(
   targetMode: TargetMode,
   aggregate: AggregateOptions,
   regressorType: RegressorType = DEFAULT_REGRESSOR_TYPE,
+  hyperparams?: TrainingHyperparameters,
 ): SurrogateTrainingCreate {
   const resolved = normalizeFeatureSet(featureSet, targetMode);
   const suffix = targetMode === ANCHORED_TARGET_MODE ? "anchored" : "absolute";
   const familySuffix = regressorType === "mlp_ensemble" ? " mlp-ensemble" : "";
+  const lossSuffix =
+    regressorType === "gradient_boosting" && hyperparams?.point_loss === "absolute_error"
+      ? " l1"
+      : "";
+
+  const extra: Partial<SurrogateTrainingCreate> = {};
+  if (hyperparams) {
+    if (hyperparams.targets && hyperparams.targets.length > 0) {
+      extra.targets = [...hyperparams.targets];
+    }
+    if (hyperparams.point_loss && hyperparams.point_loss !== DEFAULT_POINT_LOSS) {
+      extra.point_loss = hyperparams.point_loss;
+    }
+    if (hyperparams.max_iter !== undefined && hyperparams.max_iter !== 300) {
+      extra.max_iter = hyperparams.max_iter;
+    }
+    if (hyperparams.max_leaf_nodes !== undefined && hyperparams.max_leaf_nodes !== 31) {
+      extra.max_leaf_nodes = hyperparams.max_leaf_nodes;
+    }
+    if (hyperparams.learning_rate !== undefined && Math.abs(hyperparams.learning_rate - 0.08) > 1e-9) {
+      extra.learning_rate = hyperparams.learning_rate;
+    }
+    if (hyperparams.min_samples_leaf !== undefined && hyperparams.min_samples_leaf !== 40) {
+      extra.min_samples_leaf = hyperparams.min_samples_leaf;
+    }
+    if (hyperparams.l2_regularization !== undefined && hyperparams.l2_regularization > 0) {
+      extra.l2_regularization = hyperparams.l2_regularization;
+    }
+    if (hyperparams.mlp_hidden_layers && hyperparams.mlp_hidden_layers.length > 0) {
+      const isDefault =
+        hyperparams.mlp_hidden_layers.length === 2 &&
+        hyperparams.mlp_hidden_layers[0] === 64 &&
+        hyperparams.mlp_hidden_layers[1] === 32;
+      if (!isDefault) extra.mlp_hidden_layers = [...hyperparams.mlp_hidden_layers];
+    }
+    if (hyperparams.mlp_ensemble_size !== undefined && hyperparams.mlp_ensemble_size !== 5) {
+      extra.mlp_ensemble_size = hyperparams.mlp_ensemble_size;
+    }
+    if (hyperparams.lower_quantile !== undefined && Math.abs(hyperparams.lower_quantile - 0.1) > 1e-9) {
+      extra.lower_quantile = hyperparams.lower_quantile;
+    }
+    if (hyperparams.upper_quantile !== undefined && Math.abs(hyperparams.upper_quantile - 0.9) > 1e-9) {
+      extra.upper_quantile = hyperparams.upper_quantile;
+    }
+  }
+
   return {
-    name: `${dataset.name} ${suffix} ${resolved}${familySuffix}`,
+    name: `${dataset.name} ${suffix} ${resolved}${familySuffix}${lossSuffix}`,
     dataset_id: dataset.id,
     feature_set: resolved,
     target_mode: targetMode,
     regressor_type: regressorType,
+    ...extra,
     ...aggregate,
   };
 }

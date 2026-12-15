@@ -2438,6 +2438,20 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
         # Stage 22 (ADR 0022): the same study on another public reanalysis.
         AssumptionVariant(key="nasa-power", label="NASA POWER weather (MERRA-2 / CERES) instead of ERA5",
                           environment_overrides={"weather_source": "nasa_power"}),
+        # Stage 27 (ADR 0027): CERES downwelling longwave sky boundary & high-altitude ISA pressure.
+        AssumptionVariant(
+            key="ceres-longwave",
+            label="CERES downwelling longwave sky (NASA POWER reanalysis_longwave)",
+            environment_overrides={
+                "weather_source": "nasa_power",
+                "sky_temperature_method": "reanalysis_longwave",
+            },
+        ),
+        AssumptionVariant(
+            key="elevation-pressure",
+            label="High-altitude ISA barometric pressure scaling (convection & Lewis)",
+            environment_overrides={"account_for_elevation_pressure": True},
+        ),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")
@@ -3266,6 +3280,10 @@ TargetMode = Literal["absolute", "anchored_residual"]
 RegressorType = Literal["gradient_boosting", "mlp_ensemble"]
 REGRESSOR_TYPES: tuple[str, ...] = ("gradient_boosting", "mlp_ensemble")
 DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting"
+# Stage 27 (ADR 0027): selectable GBDT point-estimator loss (L2 vs L1 MAE-aligned).
+PointLoss = Literal["squared_error", "absolute_error"]
+POINT_LOSSES: tuple[str, ...] = ("squared_error", "absolute_error")
+DEFAULT_POINT_LOSS: PointLoss = "squared_error"
 
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
@@ -3285,6 +3303,12 @@ DEFAULT_TARGETS: list[MetricName] = [
     "mean_core_cooling_c",
     "skin_excess_degree_hours",
     "peak_core_temperature_c",
+]
+
+ATLAS_CORE_TARGETS: list[MetricName] = [
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "skin_excess_degree_hours",
 ]
 
 DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
@@ -3476,6 +3500,8 @@ class SurrogateTrainingCreate(BaseModel):
     regressor_type: RegressorType = DEFAULT_REGRESSOR_TYPE
     mlp_hidden_layers: list[int] = Field(default_factory=lambda: [64, 32], min_length=1, max_length=3)
     mlp_ensemble_size: int = Field(default=5, ge=3, le=15)
+    # Stage 27 (ADR 0027): L2 ("squared_error") or L1 ("absolute_error") GBDT point loss.
+    point_loss: PointLoss = DEFAULT_POINT_LOSS
     # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
     acceptance_basis: AcceptanceBasis = "in_domain"
     minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -4184,11 +4210,13 @@ class WeatherPrefetchStatus(BaseModel):
 
 MAX_ON_DEMAND_REFRESH_ITEMS = 12
 MAX_SCHEDULED_REFRESH_CITIES = 30
+MAX_WEATHER_HISTORY_MINUTES = 527040  # 366 days * 1440 min/day (full leap-year hourly series, Stage 27)
+WEATHER_BEAT_POLL_SECONDS = 300
 WeatherRefreshMode = Literal["latest_complete_month", "recent_7d"]
 
 
 class WeatherRefreshConfigResponse(BaseModel):
-    """Scheduled & on-demand weather update configuration (Stage 24 & 26, ADR 0024/0026)."""
+    """Scheduled & on-demand weather update configuration (Stage 24, 26, 27, ADR 0024/0026/0027)."""
 
     scheduled_enabled: bool
     interval_seconds: int
@@ -4198,6 +4226,8 @@ class WeatherRefreshConfigResponse(BaseModel):
     latest_complete_month_by_source: dict[str, str]
     recent_window_days: int = 7
     override_active: bool = False
+    last_scheduled_refresh_at: datetime | None = None
+    beat_poll_seconds: int = WEATHER_BEAT_POLL_SECONDS
 
 
 class WeatherRefreshConfigUpdate(BaseModel):
@@ -4236,6 +4266,10 @@ class WeatherRefreshCreate(BaseModel):
     )
     mode: WeatherRefreshMode = "latest_complete_month"
     environment_preset: EnvironmentPresetName = "open_ground_physical"
+    force_overwrite: bool = Field(
+        default=True,
+        description="When True (Stage 27 default), re-downloads upstream payloads and overwrites existing disk cache files",
+    )
 
     @model_validator(mode="after")
     def _validate_refresh(self) -> "WeatherRefreshCreate":

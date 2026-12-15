@@ -20,6 +20,8 @@ import {
   DEFAULT_DEMO_RC_MATERIAL,
   FOUR_REPRESENTATIVE_CLIMATE_SCENES,
   buildCustomMaterialQuery,
+  buildGlobalAnalysisMaterialQuery,
+  unmodeledAtlasDifferences,
   type RepresentativeClimateScene,
 } from "@/lib/canonical-cases";
 import {
@@ -33,6 +35,7 @@ import { materialPresetToInput } from "@/lib/simulation-comparison";
 import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
 import type { MaterialPresetItem } from "@/types/material";
 import type { MaterialInput, SimulationResponse } from "@/types/simulation";
+import type { SurrogateModelContext } from "@/types/surrogate";
 
 type PhysicsPreviewRow = {
   scene: RepresentativeClimateScene;
@@ -155,10 +158,14 @@ export default function HomePage() {
 
   const [atlases, setAtlases] = useState<Atlas[]>([]);
   const [selectedAtlasId, setSelectedAtlasId] = useState<string>("");
+  const [atlasModelContext, setAtlasModelContext] =
+    useState<SurrogateModelContext | null>(null);
   const [atlasVariableNames, setAtlasVariableNames] = useState<string[]>([]);
   const [atlasResult, setAtlasResult] = useState<AtlasQueryResponse | null>(
     null,
   );
+  const [acknowledgeAtlasTruncation, setAcknowledgeAtlasTruncation] =
+    useState(false);
   const [queryingAtlas, setQueryingAtlas] = useState(false);
   const [error, setError] = useState("");
 
@@ -195,15 +202,19 @@ export default function HomePage() {
     let disposed = false;
     getAtlas(selectedAtlasId)
       .then(async (detail) => {
-        if (!detail.model_id) return [];
-        const ctx = await getSurrogateModelContext(detail.model_id);
-        return ctx.variables.map((v) => v.name);
+        if (!detail.model_id) return null;
+        return await getSurrogateModelContext(detail.model_id);
       })
-      .then((names) => {
-        if (!disposed) setAtlasVariableNames(names);
+      .then((ctx) => {
+        if (disposed) return;
+        setAtlasModelContext(ctx);
+        setAtlasVariableNames(ctx ? ctx.variables.map((v) => v.name) : []);
       })
       .catch(() => {
-        if (!disposed) setAtlasVariableNames([]);
+        if (!disposed) {
+          setAtlasModelContext(null);
+          setAtlasVariableNames([]);
+        }
       });
     return () => {
       disposed = true;
@@ -213,6 +224,8 @@ export default function HomePage() {
   /** Stage 26 (ADR 0026): Preserve full multi-band & two-zone optical parameters of presets. */
   function handleSelectPreset(slug: string) {
     setSelectedPresetSlug(slug);
+    setAtlasResult(null);
+    setAcknowledgeAtlasTruncation(false);
     const match = presets.find((p) => p.slug === slug);
     if (!match) return;
     setCandidate(materialPresetToInput(match));
@@ -381,6 +394,11 @@ export default function HomePage() {
       ? { evaporative_resistance_m2pa_w: candidate.evaporative_resistance_m2pa_w }
       : {}),
   };
+
+  const atlasDiffs = unmodeledAtlasDifferences(candidate, atlasModelContext);
+  const hasCriticalAtlasOpticsDiff = atlasDiffs.some((d) => d.criticalOptics);
+  const atlasBlockedByOptics =
+    hasCriticalAtlasOpticsDiff && !acknowledgeAtlasTruncation;
 
   const atlasMaterial = atlasResult?.materials[0] ?? null;
 
@@ -606,9 +624,14 @@ export default function HomePage() {
                 {atlases.length > 0 && (
                   <button
                     type="button"
-                    disabled={queryingAtlas}
+                    disabled={queryingAtlas || atlasBlockedByOptics}
                     onClick={() => void handleQueryAtlas()}
-                    className="rounded-xl border border-cyan-700 px-4 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-950 disabled:opacity-50"
+                    title={
+                      atlasBlockedByOptics
+                        ? "Selected Atlas does not model IR-transparent / selective / two-zone optics of this textile"
+                        : undefined
+                    }
+                    className="rounded-xl border border-cyan-700 px-4 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-950 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {queryingAtlas
                       ? "Querying Atlas..."
@@ -616,6 +639,54 @@ export default function HomePage() {
                   </button>
                 )}
               </div>
+
+              {atlases.length > 0 && atlasDiffs.length > 0 && (
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    hasCriticalAtlasOpticsDiff
+                      ? "border-amber-700 bg-amber-950/40 text-amber-200"
+                      : "border-slate-700 bg-slate-900/80 text-slate-300"
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {hasCriticalAtlasOpticsDiff
+                      ? "Atlas optical architecture mismatch detected"
+                      : "Note: selected Atlas fixes unmodeled thermal properties"}
+                  </p>
+                  <p className="mt-1 text-[11px] opacity-90">
+                    The active Climate Atlas only varies{" "}
+                    <span className="font-mono">
+                      {atlasVariableNames.join(", ") || "solar_reflectance, infrared_emissivity"}
+                    </span>
+                    . The following garment parameters remain pinned to the Atlas base garment:
+                  </p>
+                  <ul className="mt-1.5 space-y-0.5 font-mono text-[11px]">
+                    {atlasDiffs.map((d) => (
+                      <li key={d.field}>
+                        • {d.label}: {d.candidateValue} → fixed {d.atlasFixedValue}
+                      </li>
+                    ))}
+                  </ul>
+                  {hasCriticalAtlasOpticsDiff && (
+                    <label className="mt-2 flex items-center gap-2 text-[11px] text-amber-100">
+                      <input
+                        type="checkbox"
+                        checked={acknowledgeAtlasTruncation}
+                        onChange={(e) =>
+                          setAcknowledgeAtlasTruncation(e.target.checked)
+                        }
+                        className="h-3.5 w-3.5 accent-amber-400"
+                      />
+                      <span>
+                        Query truncated gray/opaque approximation anyway (use{" "}
+                        <strong>4-Climate Physics Preview</strong> or{" "}
+                        <strong>Global Climate Batch</strong> for full{" "}
+                        {tauIr > 0 ? "IR-transparent" : "multi-band"} physics)
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
 
               {atlases.length > 1 && (
                 <label className="block pt-1 text-xs text-slate-400">
@@ -649,6 +720,12 @@ export default function HomePage() {
                   className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:border-cyan-600"
                 >
                   4-Climate ERA5 Batch Matrix →
+                </Link>
+                <Link
+                  href={buildGlobalAnalysisMaterialQuery(candidate, "all_cities")}
+                  className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 hover:bg-cyan-950"
+                >
+                  Global Multi-City Climate Batch →
                 </Link>
               </div>
             </div>

@@ -188,6 +188,8 @@ export type WeatherComparisonResponse = {
   warnings: string[];
 };
 
+export const MAX_WEATHER_HISTORY_MINUTES = 527040;
+export const WEATHER_BEAT_POLL_SECONDS = 300;
 export type WeatherRefreshMode = "latest_complete_month" | "recent_7d";
 
 export type WeatherRefreshConfigResponse = {
@@ -199,6 +201,8 @@ export type WeatherRefreshConfigResponse = {
   latest_complete_month_by_source: Record<string, string>;
   recent_window_days: number;
   override_active?: boolean;
+  last_scheduled_refresh_at?: string | null;
+  beat_poll_seconds?: number;
 };
 
 export type WeatherRefreshConfigUpdate = {
@@ -213,6 +217,7 @@ export type WeatherRefreshCreate = {
   sources: WeatherSourceId[];
   mode?: WeatherRefreshMode;
   environment_preset?: PrefetchEnvironmentPreset;
+  force_overwrite?: boolean;
 };
 
 export type WeatherRefreshResponse = {

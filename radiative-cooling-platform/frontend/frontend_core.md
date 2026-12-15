@@ -5817,6 +5817,7 @@ import type {
   PersonInput,
   WeatherSimulationRequest,
 } from "@/types/simulation";
+import type { SurrogateModelContext } from "@/types/surrogate";
 
 export const FOUR_TYPICAL_CLIMATE_CITIES = [
   "guangzhou",
@@ -6060,6 +6061,173 @@ export function buildCustomMaterialQuery(
     params.set("city", cityId);
   }
   return `/simulations/weather?${params.toString()}`;
+}
+
+/**
+ * Stage 27 (ADR 0027): Closed-loop URL builder handing off a virtual garment from
+ * Home `/` (or any material workbench) directly into `/global-analysis` multi-city
+ * annual/seasonal climate adaptation evaluation.
+ */
+export function buildGlobalAnalysisMaterialQuery(
+  material: Pick<
+    MaterialInput,
+    | "name"
+    | "solar_reflectance"
+    | "solar_transmittance"
+    | "infrared_emissivity"
+    | "infrared_transmittance"
+    | "infrared_emissivity_window"
+    | "infrared_emissivity_ground_facing"
+    | "clothing_insulation_clo"
+    | "evaporative_resistance_m2pa_w"
+  >,
+  caseMode: "all_cities" | "four_climates" = "all_cities",
+): string {
+  const params = new URLSearchParams({
+    case: caseMode,
+    name: material.name,
+    rho: String(material.solar_reflectance),
+    eps: String(material.infrared_emissivity),
+    clo: String(material.clothing_insulation_clo),
+  });
+  if (material.evaporative_resistance_m2pa_w != null) {
+    params.set("re", String(material.evaporative_resistance_m2pa_w));
+  }
+  if ((material.solar_transmittance ?? 0) > 0) {
+    params.set("tau_sol", String(material.solar_transmittance));
+  }
+  if ((material.infrared_transmittance ?? 0) > 0) {
+    params.set("tau_ir", String(material.infrared_transmittance));
+  }
+  if (material.infrared_emissivity_window != null) {
+    params.set("eps_w", String(material.infrared_emissivity_window));
+  }
+  if (material.infrared_emissivity_ground_facing != null) {
+    params.set("eps_g", String(material.infrared_emissivity_ground_facing));
+  }
+  return `/global-analysis?${params.toString()}`;
+}
+
+export type UnmodeledAtlasDiff = {
+  field: string;
+  label: string;
+  candidateValue: string;
+  atlasFixedValue: string;
+  criticalOptics: boolean;
+};
+
+/**
+ * Stage 27 (ADR 0027): Detect candidate textile parameters that the selected
+ * Climate Atlas surrogate model did NOT vary during training, preventing silent
+ * truncation of IR-transparent (NanoPE tau_IR=0.80), selective window, two-zone,
+ * or custom thermal/evaporative resistance properties.
+ */
+export function unmodeledAtlasDifferences(
+  candidate: MaterialInput,
+  context: Pick<SurrogateModelContext, "base_material" | "variables"> | null,
+): UnmodeledAtlasDiff[] {
+  if (!context) return [];
+  const varied = new Set<string>(context.variables.map((v) => v.name));
+  const base = context.base_material;
+  const diffs: UnmodeledAtlasDiff[] = [];
+
+  const candTauIr = candidate.infrared_transmittance ?? 0;
+  const baseTauIr = base.infrared_transmittance ?? 0;
+  if (!varied.has("infrared_transmittance") && Math.abs(candTauIr - baseTauIr) > 0.02) {
+    diffs.push({
+      field: "infrared_transmittance",
+      label: "IR transmittance (τ_IR)",
+      candidateValue: candTauIr.toFixed(2),
+      atlasFixedValue: baseTauIr.toFixed(2),
+      criticalOptics: true,
+    });
+  }
+
+  const candTauSol = candidate.solar_transmittance ?? 0;
+  const baseTauSol = base.solar_transmittance ?? 0;
+  if (!varied.has("solar_transmittance") && Math.abs(candTauSol - baseTauSol) > 0.02) {
+    diffs.push({
+      field: "solar_transmittance",
+      label: "Solar transmittance (τ_sol)",
+      candidateValue: candTauSol.toFixed(2),
+      atlasFixedValue: baseTauSol.toFixed(2),
+      criticalOptics: true,
+    });
+  }
+
+  const candSelective =
+    candidate.infrared_emissivity_window != null &&
+    Math.abs(candidate.infrared_emissivity_window - candidate.infrared_emissivity) > 0.01;
+  const baseSelective =
+    base.infrared_emissivity_window != null &&
+    Math.abs(base.infrared_emissivity_window - base.infrared_emissivity) > 0.01;
+  const modelsSelective =
+    varied.has("infrared_emissivity_window") ||
+    varied.has("infrared_emissivity_outside_window");
+  if (!modelsSelective && (candSelective || baseSelective)) {
+    const cWin = candidate.infrared_emissivity_window ?? candidate.infrared_emissivity;
+    const bWin = base.infrared_emissivity_window ?? base.infrared_emissivity;
+    if (Math.abs(cWin - bWin) > 0.01 || candSelective !== baseSelective) {
+      diffs.push({
+        field: "infrared_emissivity_window",
+        label: "Selective 8–13 µm window (ε_W)",
+        candidateValue: candSelective ? `${cWin.toFixed(2)} (selective)` : "gray",
+        atlasFixedValue: baseSelective ? `${bWin.toFixed(2)} (selective)` : "gray (= ε)",
+        criticalOptics: true,
+      });
+    }
+  }
+
+  const candGround = candidate.infrared_emissivity_ground_facing;
+  const baseGround = base.infrared_emissivity_ground_facing;
+  if (
+    !varied.has("infrared_emissivity_ground_facing") &&
+    (candGround != null || baseGround != null) &&
+    Math.abs((candGround ?? candidate.infrared_emissivity) - (baseGround ?? base.infrared_emissivity)) > 0.02
+  ) {
+    diffs.push({
+      field: "infrared_emissivity_ground_facing",
+      label: "Ground-facing zone (ε_ground)",
+      candidateValue: candGround != null ? candGround.toFixed(2) : "uniform",
+      atlasFixedValue: baseGround != null ? baseGround.toFixed(2) : "uniform",
+      criticalOptics: true,
+    });
+  }
+
+  if (
+    !varied.has("clothing_insulation_clo") &&
+    Math.abs(candidate.clothing_insulation_clo - base.clothing_insulation_clo) > 0.02
+  ) {
+    diffs.push({
+      field: "clothing_insulation_clo",
+      label: "Thermal insulation (I_cl)",
+      candidateValue: `${candidate.clothing_insulation_clo.toFixed(2)} clo`,
+      atlasFixedValue: `${base.clothing_insulation_clo.toFixed(2)} clo`,
+      criticalOptics: false,
+    });
+  }
+
+  if (
+    !varied.has("evaporative_resistance_m2pa_w") &&
+    (candidate.evaporative_resistance_m2pa_w != null || base.evaporative_resistance_m2pa_w != null) &&
+    candidate.evaporative_resistance_m2pa_w !== base.evaporative_resistance_m2pa_w
+  ) {
+    diffs.push({
+      field: "evaporative_resistance_m2pa_w",
+      label: "Evaporative resistance (Re,cl)",
+      candidateValue:
+        candidate.evaporative_resistance_m2pa_w != null
+          ? `${candidate.evaporative_resistance_m2pa_w.toFixed(1)} m²·Pa/W`
+          : "derived from clo",
+      atlasFixedValue:
+        base.evaporative_resistance_m2pa_w != null
+          ? `${base.evaporative_resistance_m2pa_w.toFixed(1)} m²·Pa/W`
+          : "derived from clo",
+      criticalOptics: false,
+    });
+  }
+
+  return diffs;
 }
 
 function clampFloat(raw: string | null | undefined, min: number, max: number): number | null {
@@ -7300,6 +7468,7 @@ export function defaultSense(metric: string): "minimize" | "maximize" {
  */
 import { broadbandEmissivity, outsideWindowEmissivity } from "@/lib/planck";
 import type { SimulationSeriesChannel } from "@/types/comparison";
+import type { GlobalBatchCreate } from "@/types/global-batch";
 import type {
   MaterialCreate,
   MaterialMode,
@@ -7749,6 +7918,131 @@ export function buildNewVersionHrefFromDerivation(
   return `/materials/${materialId}/versions/new?${params.toString()}`;
 }
 
+/**
+ * Stage 27 (ADR 0027): Closed-loop converters mapping completed inverse-design
+ * optimizations, surrogate screenings, parameter sweeps, and robustness studies
+ * directly into ready-to-submit multi-city GlobalBatchCreate requests.
+ */
+export function optimizationToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  detail: OptimizationJobDetail,
+  allCityIds: string[],
+): GlobalBatchCreate | null {
+  if (!detail.result) return null;
+  const req = detail.request;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    req.base_material,
+    detail.result.best.parameters,
+    `${detail.name} (best candidate)`.slice(0, 100),
+  );
+  const sortedMonths = [...req.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${detail.name}`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : [req.city_id],
+    year: req.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: req.local_start_hour,
+    duration_minutes: req.duration_minutes,
+    skin_threshold_c: req.skin_threshold_c,
+    core_threshold_c: req.core_threshold_c,
+    person: req.person,
+    control_material: req.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: req.environment_assumptions,
+  };
+}
+
+export function surrogateSweepToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  context: SurrogateModelContext,
+  parameters: Record<string, number>,
+  allCityIds: string[],
+): GlobalBatchCreate {
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    context.base_material,
+    parameters,
+    `${context.name} (sweep candidate)`.slice(0, 100),
+  );
+  const sortedMonths = [...context.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${context.name} sweep`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : context.city_ids,
+    year: context.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: context.local_start_hour,
+    duration_minutes: context.duration_minutes,
+    skin_threshold_c: context.skin_threshold_c,
+    core_threshold_c: context.core_threshold_c,
+    person: context.person,
+    control_material: context.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: context.environment_assumptions,
+  };
+}
+
+export function screeningToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  screening: ScreeningDetail,
+  context: SurrogateModelContext,
+  allCityIds: string[],
+): GlobalBatchCreate | null {
+  const recommended = screening.result?.recommended;
+  if (!recommended) return null;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    context.base_material,
+    recommended.parameters,
+    `${screening.name} (rank-1 candidate)`.slice(0, 100),
+  );
+  const sortedMonths = [...screening.request.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${screening.name}`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : screening.request.city_ids,
+    year: screening.request.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: context.local_start_hour,
+    duration_minutes: context.duration_minutes,
+    skin_threshold_c: context.skin_threshold_c,
+    core_threshold_c: context.core_threshold_c,
+    person: context.person,
+    control_material: context.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: context.environment_assumptions,
+  };
+}
+
+export function robustnessToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  study: RobustnessStudyDetail,
+  allCityIds: string[],
+): GlobalBatchCreate | null {
+  const simReq = robustnessToWeatherSimulationRequest(study);
+  if (!simReq) return null;
+  const baseOpt = study.request.base;
+  const sortedMonths = [...baseOpt.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${study.name}`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : [baseOpt.city_id],
+    year: baseOpt.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: baseOpt.local_start_hour,
+    duration_minutes: baseOpt.duration_minutes,
+    skin_threshold_c: baseOpt.skin_threshold_c,
+    core_threshold_c: baseOpt.core_threshold_c,
+    person: simReq.person,
+    control_material: simReq.control_material,
+    rc_material: simReq.rc_material,
+    environment_assumptions: simReq.environment_assumptions ?? base.environment_assumptions,
+  };
+}
+
 ```
 
 ### File: `frontend/src/lib/surrogate-assist.ts`
@@ -7931,9 +8225,11 @@ export function splitHistory(
 
 ### File: `frontend/src/lib/surrogate-training.ts`
 ```typescript
+import type { MetricName } from "@/types/optimization";
 import type {
   AggregateRuleFields,
   FeatureSet,
+  PointLoss,
   RegressorType,
   SurrogateDataset,
   SurrogateDatasetChunk,
@@ -7950,6 +8246,70 @@ export const REGRESSOR_TYPES: readonly RegressorType[] = [
   "mlp_ensemble",
 ] as const;
 export const DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting";
+
+export const POINT_LOSSES: readonly PointLoss[] = [
+  "squared_error",
+  "absolute_error",
+] as const;
+export const DEFAULT_POINT_LOSS: PointLoss = "squared_error";
+
+export const POINT_LOSS_LABELS: Record<PointLoss, string> = {
+  squared_error: "L2 Squared Error (mean estimator)",
+  absolute_error: "L1 Absolute Error (MAE-aligned estimator, Stage 27)",
+};
+
+export const DEFAULT_SURROGATE_TARGETS: readonly MetricName[] = [
+  "mean_skin_cooling_c",
+  "mean_core_cooling_c",
+  "skin_excess_degree_hours",
+  "peak_core_temperature_c",
+] as const;
+
+export const ATLAS_CORE_TARGETS: readonly MetricName[] = [
+  "mean_skin_cooling_c",
+  "mean_core_cooling_c",
+  "skin_excess_degree_hours",
+] as const;
+
+export const ALL_SURROGATE_TARGETS: readonly MetricName[] = [
+  "mean_skin_cooling_c",
+  "mean_core_cooling_c",
+  "skin_excess_degree_hours",
+  "core_excess_degree_hours",
+  "peak_core_temperature_c",
+  "peak_skin_temperature_c",
+  "mean_skin_temperature_c",
+  "skin_exceedance_fraction",
+  "core_exceedance_fraction",
+] as const;
+
+export type TrainingHyperparameters = {
+  targets?: MetricName[];
+  point_loss?: PointLoss;
+  max_iter?: number;
+  max_leaf_nodes?: number;
+  learning_rate?: number;
+  min_samples_leaf?: number;
+  l2_regularization?: number;
+  mlp_hidden_layers?: number[];
+  mlp_ensemble_size?: number;
+  lower_quantile?: number;
+  upper_quantile?: number;
+};
+
+export const DEFAULT_TRAINING_HYPERPARAMETERS: Required<TrainingHyperparameters> = {
+  targets: [...DEFAULT_SURROGATE_TARGETS],
+  point_loss: DEFAULT_POINT_LOSS,
+  max_iter: 300,
+  max_leaf_nodes: 31,
+  learning_rate: 0.08,
+  min_samples_leaf: 40,
+  l2_regularization: 0.0,
+  mlp_hidden_layers: [64, 32],
+  mlp_ensemble_size: 5,
+  lower_quantile: 0.1,
+  upper_quantile: 0.9,
+};
 
 export const REGRESSOR_LABELS: Record<RegressorType, string> = {
   gradient_boosting: "Gradient Boosting + Quantile / Conformal",
@@ -8016,16 +8376,64 @@ export function trainingRequest(
   targetMode: TargetMode,
   aggregate: AggregateOptions,
   regressorType: RegressorType = DEFAULT_REGRESSOR_TYPE,
+  hyperparams?: TrainingHyperparameters,
 ): SurrogateTrainingCreate {
   const resolved = normalizeFeatureSet(featureSet, targetMode);
   const suffix = targetMode === ANCHORED_TARGET_MODE ? "anchored" : "absolute";
   const familySuffix = regressorType === "mlp_ensemble" ? " mlp-ensemble" : "";
+  const lossSuffix =
+    regressorType === "gradient_boosting" && hyperparams?.point_loss === "absolute_error"
+      ? " l1"
+      : "";
+
+  const extra: Partial<SurrogateTrainingCreate> = {};
+  if (hyperparams) {
+    if (hyperparams.targets && hyperparams.targets.length > 0) {
+      extra.targets = [...hyperparams.targets];
+    }
+    if (hyperparams.point_loss && hyperparams.point_loss !== DEFAULT_POINT_LOSS) {
+      extra.point_loss = hyperparams.point_loss;
+    }
+    if (hyperparams.max_iter !== undefined && hyperparams.max_iter !== 300) {
+      extra.max_iter = hyperparams.max_iter;
+    }
+    if (hyperparams.max_leaf_nodes !== undefined && hyperparams.max_leaf_nodes !== 31) {
+      extra.max_leaf_nodes = hyperparams.max_leaf_nodes;
+    }
+    if (hyperparams.learning_rate !== undefined && Math.abs(hyperparams.learning_rate - 0.08) > 1e-9) {
+      extra.learning_rate = hyperparams.learning_rate;
+    }
+    if (hyperparams.min_samples_leaf !== undefined && hyperparams.min_samples_leaf !== 40) {
+      extra.min_samples_leaf = hyperparams.min_samples_leaf;
+    }
+    if (hyperparams.l2_regularization !== undefined && hyperparams.l2_regularization > 0) {
+      extra.l2_regularization = hyperparams.l2_regularization;
+    }
+    if (hyperparams.mlp_hidden_layers && hyperparams.mlp_hidden_layers.length > 0) {
+      const isDefault =
+        hyperparams.mlp_hidden_layers.length === 2 &&
+        hyperparams.mlp_hidden_layers[0] === 64 &&
+        hyperparams.mlp_hidden_layers[1] === 32;
+      if (!isDefault) extra.mlp_hidden_layers = [...hyperparams.mlp_hidden_layers];
+    }
+    if (hyperparams.mlp_ensemble_size !== undefined && hyperparams.mlp_ensemble_size !== 5) {
+      extra.mlp_ensemble_size = hyperparams.mlp_ensemble_size;
+    }
+    if (hyperparams.lower_quantile !== undefined && Math.abs(hyperparams.lower_quantile - 0.1) > 1e-9) {
+      extra.lower_quantile = hyperparams.lower_quantile;
+    }
+    if (hyperparams.upper_quantile !== undefined && Math.abs(hyperparams.upper_quantile - 0.9) > 1e-9) {
+      extra.upper_quantile = hyperparams.upper_quantile;
+    }
+  }
+
   return {
-    name: `${dataset.name} ${suffix} ${resolved}${familySuffix}`,
+    name: `${dataset.name} ${suffix} ${resolved}${familySuffix}${lossSuffix}`,
     dataset_id: dataset.id,
     feature_set: resolved,
     target_mode: targetMode,
     regressor_type: regressorType,
+    ...extra,
     ...aggregate,
   };
 }
@@ -10791,6 +11199,7 @@ export type PredictionSource = "surrogate" | "physics" | "none";
 export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
 export type RegressorType = "gradient_boosting" | "mlp_ensemble";
+export type PointLoss = "squared_error" | "absolute_error";
 export type ScreeningStatus =
   | "queued"
   | "running"
@@ -11004,9 +11413,18 @@ export type ValidationReport = {
 export type SurrogateTrainingCreate = {
   name: string;
   dataset_id: string;
+  targets?: MetricName[];
+  lower_quantile?: number;
+  upper_quantile?: number;
+  max_iter?: number;
+  learning_rate?: number;
+  max_leaf_nodes?: number;
+  min_samples_leaf?: number;
+  l2_regularization?: number;
   feature_set?: FeatureSet;
   target_mode?: TargetMode;
   regressor_type?: RegressorType;
+  point_loss?: PointLoss;
   mlp_hidden_layers?: number[];
   mlp_ensemble_size?: number;
   max_rows?: number | null;
@@ -11023,6 +11441,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     feature_set?: FeatureSet;
     target_mode?: TargetMode;
     regressor_type?: RegressorType;
+    point_loss?: PointLoss;
     mlp_hidden_layers?: number[];
     mlp_ensemble_size?: number;
   } & AggregateRuleFields;
@@ -11413,6 +11832,8 @@ export type WeatherComparisonResponse = {
   warnings: string[];
 };
 
+export const MAX_WEATHER_HISTORY_MINUTES = 527040;
+export const WEATHER_BEAT_POLL_SECONDS = 300;
 export type WeatherRefreshMode = "latest_complete_month" | "recent_7d";
 
 export type WeatherRefreshConfigResponse = {
@@ -11424,6 +11845,8 @@ export type WeatherRefreshConfigResponse = {
   latest_complete_month_by_source: Record<string, string>;
   recent_window_days: number;
   override_active?: boolean;
+  last_scheduled_refresh_at?: string | null;
+  beat_poll_seconds?: number;
 };
 
 export type WeatherRefreshConfigUpdate = {
@@ -11438,6 +11861,7 @@ export type WeatherRefreshCreate = {
   sources: WeatherSourceId[];
   mode?: WeatherRefreshMode;
   environment_preset?: PrefetchEnvironmentPreset;
+  force_overwrite?: boolean;
 };
 
 export type WeatherRefreshResponse = {

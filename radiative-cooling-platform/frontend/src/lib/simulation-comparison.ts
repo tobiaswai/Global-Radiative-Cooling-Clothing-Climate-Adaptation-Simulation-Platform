@@ -5,6 +5,7 @@
  */
 import { broadbandEmissivity, outsideWindowEmissivity } from "@/lib/planck";
 import type { SimulationSeriesChannel } from "@/types/comparison";
+import type { GlobalBatchCreate } from "@/types/global-batch";
 import type {
   MaterialCreate,
   MaterialMode,
@@ -452,4 +453,129 @@ export function buildNewVersionHrefFromDerivation(
     params.set("ir_transmittance", fields.infrared_transmittance.toFixed(4));
   }
   return `/materials/${materialId}/versions/new?${params.toString()}`;
+}
+
+/**
+ * Stage 27 (ADR 0027): Closed-loop converters mapping completed inverse-design
+ * optimizations, surrogate screenings, parameter sweeps, and robustness studies
+ * directly into ready-to-submit multi-city GlobalBatchCreate requests.
+ */
+export function optimizationToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  detail: OptimizationJobDetail,
+  allCityIds: string[],
+): GlobalBatchCreate | null {
+  if (!detail.result) return null;
+  const req = detail.request;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    req.base_material,
+    detail.result.best.parameters,
+    `${detail.name} (best candidate)`.slice(0, 100),
+  );
+  const sortedMonths = [...req.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${detail.name}`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : [req.city_id],
+    year: req.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: req.local_start_hour,
+    duration_minutes: req.duration_minutes,
+    skin_threshold_c: req.skin_threshold_c,
+    core_threshold_c: req.core_threshold_c,
+    person: req.person,
+    control_material: req.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: req.environment_assumptions,
+  };
+}
+
+export function surrogateSweepToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  context: SurrogateModelContext,
+  parameters: Record<string, number>,
+  allCityIds: string[],
+): GlobalBatchCreate {
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    context.base_material,
+    parameters,
+    `${context.name} (sweep candidate)`.slice(0, 100),
+  );
+  const sortedMonths = [...context.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${context.name} sweep`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : context.city_ids,
+    year: context.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: context.local_start_hour,
+    duration_minutes: context.duration_minutes,
+    skin_threshold_c: context.skin_threshold_c,
+    core_threshold_c: context.core_threshold_c,
+    person: context.person,
+    control_material: context.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: context.environment_assumptions,
+  };
+}
+
+export function screeningToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  screening: ScreeningDetail,
+  context: SurrogateModelContext,
+  allCityIds: string[],
+): GlobalBatchCreate | null {
+  const recommended = screening.result?.recommended;
+  if (!recommended) return null;
+  const rcMaterial = applyOptimizationCandidateToMaterial(
+    context.base_material,
+    recommended.parameters,
+    `${screening.name} (rank-1 candidate)`.slice(0, 100),
+  );
+  const sortedMonths = [...screening.request.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${screening.name}`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : screening.request.city_ids,
+    year: screening.request.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: context.local_start_hour,
+    duration_minutes: context.duration_minutes,
+    skin_threshold_c: context.skin_threshold_c,
+    core_threshold_c: context.core_threshold_c,
+    person: context.person,
+    control_material: context.control_material,
+    rc_material: rcMaterial,
+    environment_assumptions: context.environment_assumptions,
+  };
+}
+
+export function robustnessToGlobalBatchCreate(
+  base: GlobalBatchCreate,
+  study: RobustnessStudyDetail,
+  allCityIds: string[],
+): GlobalBatchCreate | null {
+  const simReq = robustnessToWeatherSimulationRequest(study);
+  if (!simReq) return null;
+  const baseOpt = study.request.base;
+  const sortedMonths = [...baseOpt.months].sort((a, b) => a - b);
+  return {
+    ...base,
+    name: `Global confirmation: ${study.name}`.slice(0, 200),
+    city_ids: allCityIds.length > 0 ? allCityIds : [baseOpt.city_id],
+    year: baseOpt.year,
+    start_month: sortedMonths[0] ?? 1,
+    end_month: sortedMonths.at(-1) ?? 12,
+    local_start_hour: baseOpt.local_start_hour,
+    duration_minutes: baseOpt.duration_minutes,
+    skin_threshold_c: baseOpt.skin_threshold_c,
+    core_threshold_c: baseOpt.core_threshold_c,
+    person: simReq.person,
+    control_material: simReq.control_material,
+    rc_material: simReq.rc_material,
+    environment_assumptions: simReq.environment_assumptions ?? base.environment_assumptions,
+  };
 }

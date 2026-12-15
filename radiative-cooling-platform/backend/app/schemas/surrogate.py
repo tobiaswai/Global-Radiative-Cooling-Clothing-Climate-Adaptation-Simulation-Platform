@@ -32,6 +32,10 @@ TargetMode = Literal["absolute", "anchored_residual"]
 RegressorType = Literal["gradient_boosting", "mlp_ensemble"]
 REGRESSOR_TYPES: tuple[str, ...] = ("gradient_boosting", "mlp_ensemble")
 DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting"
+# Stage 27 (ADR 0027): selectable GBDT point-estimator loss (L2 vs L1 MAE-aligned).
+PointLoss = Literal["squared_error", "absolute_error"]
+POINT_LOSSES: tuple[str, ...] = ("squared_error", "absolute_error")
+DEFAULT_POINT_LOSS: PointLoss = "squared_error"
 
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
@@ -51,6 +55,12 @@ DEFAULT_TARGETS: list[MetricName] = [
     "mean_core_cooling_c",
     "skin_excess_degree_hours",
     "peak_core_temperature_c",
+]
+
+ATLAS_CORE_TARGETS: list[MetricName] = [
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "skin_excess_degree_hours",
 ]
 
 DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
@@ -242,6 +252,8 @@ class SurrogateTrainingCreate(BaseModel):
     regressor_type: RegressorType = DEFAULT_REGRESSOR_TYPE
     mlp_hidden_layers: list[int] = Field(default_factory=lambda: [64, 32], min_length=1, max_length=3)
     mlp_ensemble_size: int = Field(default=5, ge=3, le=15)
+    # Stage 27 (ADR 0027): L2 ("squared_error") or L1 ("absolute_error") GBDT point loss.
+    point_loss: PointLoss = DEFAULT_POINT_LOSS
     # Stage 16 (ADR 0016). Thresholds are unchanged; these define the basis and the ranking use.
     acceptance_basis: AcceptanceBasis = "in_domain"
     minimum_in_domain_share: float = Field(default=0.5, ge=0.0, le=1.0)

@@ -2,6 +2,7 @@ from celery import Celery
 from kombu import Queue
 
 from app.core.config import settings
+from app.schemas.weather_pipeline import WEATHER_BEAT_POLL_SECONDS
 
 
 celery_app = Celery(
@@ -66,10 +67,11 @@ celery_app.conf.beat_schedule = {
         "schedule": settings.LEASE_REAPER_INTERVAL_SECONDS,
         "options": {"queue": "default"},
     },
-    # Stage 22 (ADR 0022). A no-op unless WEATHER_REFRESH_ENABLED is true.
+    # Stage 22 & 27 (ADR 0022, ADR 0027): polls every <=300 s and honors runtime
+    # interval_seconds / enabled overrides from data/sites/weather_refresh_config.json.
     "refresh-recent-weather": {
         "task": "weather.refresh_recent",
-        "schedule": settings.WEATHER_REFRESH_INTERVAL_SECONDS,
+        "schedule": min(settings.WEATHER_REFRESH_INTERVAL_SECONDS, WEATHER_BEAT_POLL_SECONDS),
         "options": {"queue": "default"},
     },
 }

@@ -3,6 +3,7 @@ from datetime import datetime
 import pytest
 
 from app.api import weather as weather_api
+from app.schemas.weather_pipeline import MAX_WEATHER_HISTORY_MINUTES
 from app.schemas.weather import (
     CityResponse,
     WeatherPoint,
@@ -231,7 +232,7 @@ def test_weather_history_converts_service_error_to_502(
     "duration",
     [
         0,
-        1441,
+        MAX_WEATHER_HISTORY_MINUTES + 1,
     ],
 )
 def test_weather_history_validates_duration(

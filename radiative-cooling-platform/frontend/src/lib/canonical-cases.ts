@@ -12,6 +12,7 @@ import type {
   PersonInput,
   WeatherSimulationRequest,
 } from "@/types/simulation";
+import type { SurrogateModelContext } from "@/types/surrogate";
 
 export const FOUR_TYPICAL_CLIMATE_CITIES = [
   "guangzhou",
@@ -255,6 +256,173 @@ export function buildCustomMaterialQuery(
     params.set("city", cityId);
   }
   return `/simulations/weather?${params.toString()}`;
+}
+
+/**
+ * Stage 27 (ADR 0027): Closed-loop URL builder handing off a virtual garment from
+ * Home `/` (or any material workbench) directly into `/global-analysis` multi-city
+ * annual/seasonal climate adaptation evaluation.
+ */
+export function buildGlobalAnalysisMaterialQuery(
+  material: Pick<
+    MaterialInput,
+    | "name"
+    | "solar_reflectance"
+    | "solar_transmittance"
+    | "infrared_emissivity"
+    | "infrared_transmittance"
+    | "infrared_emissivity_window"
+    | "infrared_emissivity_ground_facing"
+    | "clothing_insulation_clo"
+    | "evaporative_resistance_m2pa_w"
+  >,
+  caseMode: "all_cities" | "four_climates" = "all_cities",
+): string {
+  const params = new URLSearchParams({
+    case: caseMode,
+    name: material.name,
+    rho: String(material.solar_reflectance),
+    eps: String(material.infrared_emissivity),
+    clo: String(material.clothing_insulation_clo),
+  });
+  if (material.evaporative_resistance_m2pa_w != null) {
+    params.set("re", String(material.evaporative_resistance_m2pa_w));
+  }
+  if ((material.solar_transmittance ?? 0) > 0) {
+    params.set("tau_sol", String(material.solar_transmittance));
+  }
+  if ((material.infrared_transmittance ?? 0) > 0) {
+    params.set("tau_ir", String(material.infrared_transmittance));
+  }
+  if (material.infrared_emissivity_window != null) {
+    params.set("eps_w", String(material.infrared_emissivity_window));
+  }
+  if (material.infrared_emissivity_ground_facing != null) {
+    params.set("eps_g", String(material.infrared_emissivity_ground_facing));
+  }
+  return `/global-analysis?${params.toString()}`;
+}
+
+export type UnmodeledAtlasDiff = {
+  field: string;
+  label: string;
+  candidateValue: string;
+  atlasFixedValue: string;
+  criticalOptics: boolean;
+};
+
+/**
+ * Stage 27 (ADR 0027): Detect candidate textile parameters that the selected
+ * Climate Atlas surrogate model did NOT vary during training, preventing silent
+ * truncation of IR-transparent (NanoPE tau_IR=0.80), selective window, two-zone,
+ * or custom thermal/evaporative resistance properties.
+ */
+export function unmodeledAtlasDifferences(
+  candidate: MaterialInput,
+  context: Pick<SurrogateModelContext, "base_material" | "variables"> | null,
+): UnmodeledAtlasDiff[] {
+  if (!context) return [];
+  const varied = new Set<string>(context.variables.map((v) => v.name));
+  const base = context.base_material;
+  const diffs: UnmodeledAtlasDiff[] = [];
+
+  const candTauIr = candidate.infrared_transmittance ?? 0;
+  const baseTauIr = base.infrared_transmittance ?? 0;
+  if (!varied.has("infrared_transmittance") && Math.abs(candTauIr - baseTauIr) > 0.02) {
+    diffs.push({
+      field: "infrared_transmittance",
+      label: "IR transmittance (τ_IR)",
+      candidateValue: candTauIr.toFixed(2),
+      atlasFixedValue: baseTauIr.toFixed(2),
+      criticalOptics: true,
+    });
+  }
+
+  const candTauSol = candidate.solar_transmittance ?? 0;
+  const baseTauSol = base.solar_transmittance ?? 0;
+  if (!varied.has("solar_transmittance") && Math.abs(candTauSol - baseTauSol) > 0.02) {
+    diffs.push({
+      field: "solar_transmittance",
+      label: "Solar transmittance (τ_sol)",
+      candidateValue: candTauSol.toFixed(2),
+      atlasFixedValue: baseTauSol.toFixed(2),
+      criticalOptics: true,
+    });
+  }
+
+  const candSelective =
+    candidate.infrared_emissivity_window != null &&
+    Math.abs(candidate.infrared_emissivity_window - candidate.infrared_emissivity) > 0.01;
+  const baseSelective =
+    base.infrared_emissivity_window != null &&
+    Math.abs(base.infrared_emissivity_window - base.infrared_emissivity) > 0.01;
+  const modelsSelective =
+    varied.has("infrared_emissivity_window") ||
+    varied.has("infrared_emissivity_outside_window");
+  if (!modelsSelective && (candSelective || baseSelective)) {
+    const cWin = candidate.infrared_emissivity_window ?? candidate.infrared_emissivity;
+    const bWin = base.infrared_emissivity_window ?? base.infrared_emissivity;
+    if (Math.abs(cWin - bWin) > 0.01 || candSelective !== baseSelective) {
+      diffs.push({
+        field: "infrared_emissivity_window",
+        label: "Selective 8–13 µm window (ε_W)",
+        candidateValue: candSelective ? `${cWin.toFixed(2)} (selective)` : "gray",
+        atlasFixedValue: baseSelective ? `${bWin.toFixed(2)} (selective)` : "gray (= ε)",
+        criticalOptics: true,
+      });
+    }
+  }
+
+  const candGround = candidate.infrared_emissivity_ground_facing;
+  const baseGround = base.infrared_emissivity_ground_facing;
+  if (
+    !varied.has("infrared_emissivity_ground_facing") &&
+    (candGround != null || baseGround != null) &&
+    Math.abs((candGround ?? candidate.infrared_emissivity) - (baseGround ?? base.infrared_emissivity)) > 0.02
+  ) {
+    diffs.push({
+      field: "infrared_emissivity_ground_facing",
+      label: "Ground-facing zone (ε_ground)",
+      candidateValue: candGround != null ? candGround.toFixed(2) : "uniform",
+      atlasFixedValue: baseGround != null ? baseGround.toFixed(2) : "uniform",
+      criticalOptics: true,
+    });
+  }
+
+  if (
+    !varied.has("clothing_insulation_clo") &&
+    Math.abs(candidate.clothing_insulation_clo - base.clothing_insulation_clo) > 0.02
+  ) {
+    diffs.push({
+      field: "clothing_insulation_clo",
+      label: "Thermal insulation (I_cl)",
+      candidateValue: `${candidate.clothing_insulation_clo.toFixed(2)} clo`,
+      atlasFixedValue: `${base.clothing_insulation_clo.toFixed(2)} clo`,
+      criticalOptics: false,
+    });
+  }
+
+  if (
+    !varied.has("evaporative_resistance_m2pa_w") &&
+    (candidate.evaporative_resistance_m2pa_w != null || base.evaporative_resistance_m2pa_w != null) &&
+    candidate.evaporative_resistance_m2pa_w !== base.evaporative_resistance_m2pa_w
+  ) {
+    diffs.push({
+      field: "evaporative_resistance_m2pa_w",
+      label: "Evaporative resistance (Re,cl)",
+      candidateValue:
+        candidate.evaporative_resistance_m2pa_w != null
+          ? `${candidate.evaporative_resistance_m2pa_w.toFixed(1)} m²·Pa/W`
+          : "derived from clo",
+      atlasFixedValue:
+        base.evaporative_resistance_m2pa_w != null
+          ? `${base.evaporative_resistance_m2pa_w.toFixed(1)} m²·Pa/W`
+          : "derived from clo",
+      criticalOptics: false,
+    });
+  }
+
+  return diffs;
 }
 
 function clampFloat(raw: string | null | undefined, min: number, max: number): number | null {

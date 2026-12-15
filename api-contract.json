@@ -13716,6 +13716,15 @@
               "title": "Name",
               "type": "string"
             },
+            "point_loss": {
+              "default": "squared_error",
+              "enum": [
+                "squared_error",
+                "absolute_error"
+              ],
+              "title": "Point Loss",
+              "type": "string"
+            },
             "random_seed": {
               "default": 0,
               "title": "Random Seed",
@@ -15215,8 +15224,13 @@
           "type": "object"
         },
         "WeatherRefreshConfigResponse": {
-          "description": "Scheduled & on-demand weather update configuration (Stage 24 & 26, ADR 0024/0026).",
+          "description": "Scheduled & on-demand weather update configuration (Stage 24, 26, 27, ADR 0024/0026/0027).",
           "properties": {
+            "beat_poll_seconds": {
+              "default": 300,
+              "title": "Beat Poll Seconds",
+              "type": "integer"
+            },
             "configured_city_ids": {
               "items": {
                 "type": "string"
@@ -15241,6 +15255,18 @@
             "interval_seconds": {
               "title": "Interval Seconds",
               "type": "integer"
+            },
+            "last_scheduled_refresh_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Scheduled Refresh At"
             },
             "latest_complete_month_by_source": {
               "additionalProperties": {
@@ -15344,6 +15370,12 @@
               ],
               "title": "Environment Preset",
               "type": "string"
+            },
+            "force_overwrite": {
+              "default": true,
+              "description": "When True (Stage 27 default), re-downloads upstream payloads and overwrites existing disk cache files",
+              "title": "Force Overwrite",
+              "type": "boolean"
             },
             "mode": {
               "default": "latest_complete_month",
@@ -20018,7 +20050,7 @@
               "required": false,
               "schema": {
                 "default": 120,
-                "maximum": 1440,
+                "maximum": 527040,
                 "minimum": 1,
                 "title": "Duration Minutes",
                 "type": "integer"
@@ -20082,7 +20114,7 @@
       },
       "/api/v1/weather/history/export": {
         "get": {
-          "description": "Export cleaned hourly meteorological time series as UTF-8 BOM CSV or JSON (Stage 26, ADR 0026).",
+          "description": "Export cleaned hourly meteorological time series (up to 1 full year) as UTF-8 BOM CSV or JSON (Stage 26 & 27).",
           "operationId": "export_weather_history_api_v1_weather_history_export_get",
           "parameters": [
             {
@@ -20110,7 +20142,7 @@
               "required": false,
               "schema": {
                 "default": 1440,
-                "maximum": 1440,
+                "maximum": 527040,
                 "minimum": 1,
                 "title": "Duration Minutes",
                 "type": "integer"

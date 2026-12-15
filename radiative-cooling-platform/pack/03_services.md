@@ -12590,9 +12590,13 @@ import math
 
 import numpy as np
 
+from app.schemas.environment import EnvironmentAssumptions
+from app.services.clothing import SEA_LEVEL_PRESSURE_PA
 from app.services.exposure_statistics import time_weighted_mean
 from app.services.psychrometrics import vapor_pressure_kpa
 from app.services.weather_interpolation import WeatherInterpolator
+
+PRESSURE_FEATURE = "atmospheric_pressure_mean_pa"
 
 WEATHER_FEATURES: tuple[str, ...] = (
     "air_temperature_mean_c",
@@ -12608,6 +12612,15 @@ WEATHER_FEATURES: tuple[str, ...] = (
     "surround_temperature_mean_c",
     "surround_temperature_max_c",
 )
+
+
+def weather_feature_names(
+    assumptions: EnvironmentAssumptions | None = None,
+) -> tuple[str, ...]:
+    """Return weather feature columns; includes barometric pressure only when hypobaric physics is active."""
+    if assumptions is not None and assumptions.account_for_elevation_pressure:
+        return (*WEATHER_FEATURES, PRESSURE_FEATURE)
+    return WEATHER_FEATURES
 
 FEATURE_STEP_SECONDS = 300.0
 
@@ -12638,7 +12651,7 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
     surround = series(lambda e: e.mean_radiant_temperature_c)
     nan = math.nan
 
-    return {
+    out = {
         "air_temperature_mean_c": mean(air),
         "air_temperature_max_c": max(air),
         "relative_humidity_mean_percent": mean(rh),
@@ -12655,6 +12668,15 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
         "surround_temperature_mean_c": mean(surround),
         "surround_temperature_max_c": max(surround),
     }
+    if interpolator.assumptions.account_for_elevation_pressure:
+        out[PRESSURE_FEATURE] = mean(
+            series(
+                lambda e: SEA_LEVEL_PRESSURE_PA
+                if e.atmospheric_pressure_pa is None
+                else e.atmospheric_pressure_pa
+            )
+        )
+    return out
 
 # --------------------------------------------------------------------------
 # Stage 14: physics-informed features (ADR 0011 amendment)
@@ -12760,7 +12782,7 @@ from app.services.surrogate.anchors import (
     ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, anchor_material,
     anchor_state_values, anchor_values, uses_anchor_state,
 )
-from app.services.surrogate.features import WEATHER_FEATURES, weather_features
+from app.services.surrogate.features import WEATHER_FEATURES, weather_feature_names, weather_features
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import simulate_material_with_interpolator
 
@@ -12798,7 +12820,12 @@ class AnchorOutput:
 
 
 def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
-    return [*CONTEXT_COLUMNS, *WEATHER_FEATURES, *spec.variable_names, *LABEL_COLUMNS]
+    return [
+        *CONTEXT_COLUMNS,
+        *weather_feature_names(spec.environment_assumptions),
+        *spec.variable_names,
+        *LABEL_COLUMNS,
+    ]
 
 
 def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year: int | None = None) -> SampleWindowSpec:
@@ -12964,6 +12991,7 @@ from app.schemas.surrogate import (
     SurrogatePredictRequest,
     SurrogatePredictResponse,
     TargetPrediction,
+    TemporalStatus,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.environment_model import weather_request_options
@@ -13174,11 +13202,14 @@ def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatas
 
 def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accepted: bool,
                          request: SurrogatePredictRequest, weather: WeatherTimeSeries,
-                         started: float | None = None) -> SurrogatePredictResponse:
+                         started: float | None = None,
+                         temporal_status_value: TemporalStatus | None = None,
+                         training_years: list[int] | None = None) -> SurrogatePredictResponse:
     started = perf_counter() if started is None else started
     spec = bundle_spec(bundle)
     stale = bundle_is_stale(bundle, spec)
-    trusted_model = accepted and not stale
+    unvalidated_temporal = temporal_status_value == "unvalidated_extrapolation"
+    trusted_model = accepted and not stale and not unvalidated_temporal
     targets: list[str] = list(bundle["targets"])
     anchored = is_anchored(bundle)
     wants_surrogate = request.mode != "physics"
@@ -13188,6 +13219,11 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         warnings.append("model was trained with a different physics version or parameter fingerprint")
     if not accepted:
         warnings.append("model did not pass its validation thresholds; physics results are authoritative")
+    if temporal_status_value is not None:
+        years = training_years if training_years is not None else list(bundle.get("training_years", [spec.year]))
+        note = temporal_warning(temporal_status_value, request.sample_date.year, years)
+        if note:
+            warnings.append(note)
 
     context = _context_for(model_id, weather, spec)
     context_runs = 0
@@ -13274,6 +13310,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
         context_distance=None if context_distance is None else round(context_distance, 4),
         context_distance_threshold=None if domain is None else round(domain.threshold, 4),
+        temporal_status=temporal_status_value,
     )
 
 
@@ -13281,6 +13318,7 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
     started = perf_counter()
     model = await anyio.to_thread.run_sync(resolve_model, session, request.model_id)
     training_years, validated = model_temporal(model, "prediction")
+    status = temporal_status(request.sample_date.year, training_years, validated)
     bundle = await anyio.to_thread.run_sync(load_bundle, model.artifact_path, model.artifact_sha256)
     spec = bundle_spec(bundle)
     city = get_city(request.city_id)
@@ -13291,16 +13329,11 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
         **weather_request_options(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
-    response = await anyio.to_thread.run_sync(lambda: predict_from_weather(
+    return await anyio.to_thread.run_sync(lambda: predict_from_weather(
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
+        temporal_status_value=status, training_years=training_years,
     ))
-    status = temporal_status(request.sample_date.year, training_years, validated)
-    note = temporal_warning(status, request.sample_date.year, training_years)
-    return response.model_copy(update={
-        "temporal_status": status,
-        "warnings": [*response.warnings, *([note] if note else [])],
-    })
 ```
 
 ### File: `backend/app/services/surrogate/jobs.py`
@@ -14517,6 +14550,7 @@ from sklearn.model_selection import GroupKFold, GroupShuffleSplit, LeaveOneGroup
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import StandardScaler
 
+from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.surrogate import (
     ACCEPTANCE_SPLITS,
     CURRENT_BUNDLE_FORMAT,
@@ -14542,6 +14576,7 @@ from app.services.surrogate.features import (
     WEATHER_FEATURES,
     derived_features,
     material_quantities,
+    weather_feature_names,
 )
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import MODEL_VERSION
@@ -14574,9 +14609,13 @@ def anchor_columns_for(feature_set: str) -> list[str]:
     return columns
 
 
-def context_columns(target_mode: str = "absolute", feature_set: str = "base") -> list[str]:
+def context_columns(
+    target_mode: str = "absolute",
+    feature_set: str = "base",
+    assumptions: EnvironmentAssumptions | None = None,
+) -> list[str]:
     """Day-level context: what the domain box and the context domain cover."""
-    columns = list(WEATHER_FEATURES)
+    columns = list(weather_feature_names(assumptions))
     if target_mode == ANCHORED:
         columns += anchor_columns_for(feature_set)
     return columns
@@ -14590,7 +14629,7 @@ def target_maximized(target: str) -> bool:
 def feature_columns_for(
     spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
 ) -> list[str]:
-    columns = [*WEATHER_FEATURES, *spec.variable_names]
+    columns = [*weather_feature_names(spec.environment_assumptions), *spec.variable_names]
     if feature_set in DERIVED_FEATURE_SETS:
         columns += list(DERIVED_FEATURES)
     if target_mode == ANCHORED:
@@ -14712,6 +14751,8 @@ def _regressor(training: SurrogateTrainingCreate, quantile: float | None = None)
     )
     if quantile is not None:
         params.update(loss="quantile", quantile=quantile)
+    elif training.point_loss != "squared_error":
+        params.update(loss=training.point_loss)
     return HistGradientBoostingRegressor(**params)
 
 
@@ -14743,13 +14784,18 @@ def _fit_mlp_ensemble_core(
             else:
                 sample_idx = rng.choice(n_rows, size=subsample_size, replace=True)
             member_seed = int((training.random_seed * 1009 + idx * 997) % (2**31 - 1))
+            use_early_stopping = solver == "adam" and len(sample_idx) >= 200
+            adam_batch = min(1024, max(200, len(sample_idx) // 6))
             mlp = MLPRegressor(
                 hidden_layer_sizes=hidden,
                 activation="relu",
                 solver=solver,
                 alpha=alpha,
+                batch_size=adam_batch if solver == "adam" else "auto",
                 learning_rate_init=lr_init,
                 max_iter=max_iter,
+                early_stopping=use_early_stopping,
+                n_iter_no_change=15 if use_early_stopping else 10,
                 random_state=member_seed,
             )
             mlp.fit(scaled_x[sample_idx], scaled_y[sample_idx])
@@ -15081,10 +15127,11 @@ def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                    target_mode: str = "absolute", feature_set: str = "base") -> dict[str, tuple[float, float]]:
     ranges: dict[str, tuple[float, float]] = {}
-    for column in context_columns(target_mode, feature_set):
-        values = frame[column].dropna()
-        if len(values):
-            ranges[column] = (float(values.min()), float(values.max()))
+    for column in context_columns(target_mode, feature_set, spec.environment_assumptions):
+        if column in frame.columns:
+            values = frame[column].dropna()
+            if len(values):
+                ranges[column] = (float(values.min()), float(values.max()))
     for variable in spec.variables:
         ranges[variable.name] = (float(variable.lower), float(variable.upper))
     return ranges
@@ -15122,7 +15169,11 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         frame = attach_anchors(frame, anchors, anchor_columns_for(training.feature_set))
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
     columns = feature_columns_for(spec, training.feature_set, training.target_mode)
-    domain_columns = context_columns(training.target_mode, training.feature_set)
+    domain_columns = [
+        c
+        for c in context_columns(training.target_mode, training.feature_set, spec.environment_assumptions)
+        if c in frame.columns
+    ]
     features = frame[columns].to_numpy(dtype=float)
     targets = list(training.targets)
     offsets = target_offsets(frame, targets, training.target_mode)
@@ -15208,6 +15259,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
         "accepted_uses": list(outcome.report.accepted_uses),
         "training_cities": outcome.report.training_cities,
+        "training_years": list(outcome.report.training_years),
         "context_sha256": context_sha256(spec),
         "model_version": MODEL_VERSION,
         "parameter_fingerprint": current_fingerprint(spec),
@@ -16410,21 +16462,28 @@ def build_weather_lock_name(
 
 async def request_open_meteo(
     params: dict[str, str | float],
+    *,
+    force_refresh: bool = False,
 ) -> tuple[dict, bool]:
     # The global name is resolved at call time so tests can patch the downloader.
+    refresh_kwargs = {"force_refresh": True} if force_refresh else {}
     return await request_cached_payload(
-        params, lambda p: download_open_meteo_payload(p)
+        params, lambda p: download_open_meteo_payload(p), **refresh_kwargs
     )
 
 
 async def request_cached_payload(
     params: dict[str, str | float],
     downloader,
+    *,
+    force_refresh: bool = False,
 ) -> tuple[dict, bool]:
-    """Disk cache + Redis lock shared by every weather source (Stage 22).
+    """Disk cache + Redis lock shared by every weather source (Stage 22, 27).
 
     ``params`` is the cache key material; non-default providers include a
     ``provider`` entry so their keys never collide with Open-Meteo keys.
+    When ``force_refresh=True`` (Stage 27, ADR 0027), bypasses any existing
+    cached file and atomically overwrites it with fresh upstream data.
     """
     cache_path = build_cache_path(
         params
@@ -16435,12 +16494,13 @@ async def request_cached_payload(
         exist_ok=True,
     )
 
-    cached_payload = read_cached_payload(
-        cache_path
-    )
+    if not force_refresh:
+        cached_payload = read_cached_payload(
+            cache_path
+        )
 
-    if cached_payload is not None:
-        return cached_payload, True
+        if cached_payload is not None:
+            return cached_payload, True
 
     redis_client = Redis.from_url(
         settings.weather_lock_redis_url,
@@ -16472,12 +16532,13 @@ async def request_cached_payload(
                 "the weather download lock"
             )
 
-        cached_payload = read_cached_payload(
-            cache_path
-        )
+        if not force_refresh:
+            cached_payload = read_cached_payload(
+                cache_path
+            )
 
-        if cached_payload is not None:
-            return cached_payload, True
+            if cached_payload is not None:
+                return cached_payload, True
 
         payload = await downloader(
             params
@@ -16494,9 +16555,10 @@ async def request_cached_payload(
         # Redis is unreachable or timed out. redis-py raises RedisError
         # subclasses (NOT the builtin ConnectionError); OSError covers socket
         # level failures. Weather must stay available without the lock.
-        cached_payload = read_cached_payload(cache_path)
-        if cached_payload is not None:
-            return cached_payload, True
+        if not force_refresh:
+            cached_payload = read_cached_payload(cache_path)
+            if cached_payload is not None:
+                return cached_payload, True
         payload = await downloader(params)
         write_cached_payload_atomic(cache_path, payload)
         return payload, False
@@ -16706,21 +16768,27 @@ async def get_historical_weather(
     duration_minutes: int,
     extra_variables: tuple[str, ...] = (),
     source: str | None = None,
+    *,
+    force_refresh: bool = False,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
         ZoneInfo(city.timezone)
     )
-    # ``source`` is forwarded only when set so patched range functions with the
-    # Stage 21 signature keep working.
-    source_kwargs = {} if source in (None, DEFAULT_WEATHER_SOURCE) else {"source": source}
+    # ``source`` and ``force_refresh`` are forwarded only when non-default so patched
+    # range functions with the Stage 21 signature keep working.
+    extra_kwargs: dict = {}
+    if source not in (None, DEFAULT_WEATHER_SOURCE):
+        extra_kwargs["source"] = source
+    if force_refresh:
+        extra_kwargs["force_refresh"] = True
     return await get_historical_weather_range(
         city=city,
         start_time_local=start_time,
         end_time_local=end_time,
         padding_hours=1,
         extra_variables=extra_variables,
-        **source_kwargs,
+        **extra_kwargs,
     )
 
 async def get_historical_weather_range(
@@ -16732,6 +16800,7 @@ async def get_historical_weather_range(
     require_window_coverage: bool = True,
     extra_variables: tuple[str, ...] = (),
     source: str | None = None,
+    force_refresh: bool = False,
 ) -> WeatherTimeSeries:
     """Fetch, normalise and validate an hourly series for a local time range.
 
@@ -16769,10 +16838,13 @@ async def get_historical_weather_range(
 
     params = provider.build_params(city, query_start, query_end, extra_variables)
 
+    refresh_kwargs = {"force_refresh": True} if force_refresh else {}
     if is_default_source:
-        payload, from_cache = await request_open_meteo(params)
+        payload, from_cache = await request_open_meteo(params, **refresh_kwargs)
     else:
-        payload, from_cache = await request_cached_payload(params, provider.download)
+        payload, from_cache = await request_cached_payload(
+            params, provider.download, **refresh_kwargs
+        )
 
     raw_points = provider.parse(payload, city)
 
@@ -17524,10 +17596,11 @@ from uuid import uuid4
 
 from app.core.cities import get_city
 from app.core.config import BACKEND_DIRECTORY, settings
-from app.schemas.environment import DEFAULT_WEATHER_SOURCE, preset_assumptions
+from app.schemas.environment import DEFAULT_WEATHER_SOURCE, WEATHER_SOURCE_IDS, preset_assumptions
 from app.schemas.weather import WeatherTimeSeries
 from app.schemas.weather_pipeline import (
     MAX_ON_DEMAND_REFRESH_ITEMS,
+    WEATHER_BEAT_POLL_SECONDS,
     WeatherPrefetchCreate,
     WeatherPrefetchItem,
     WeatherRefreshConfigResponse,
@@ -17549,6 +17622,7 @@ DEFAULT_REFRESH_FALLBACK_CITIES: tuple[str, ...] = (
 )
 RECENT_REFRESH_WINDOW_DAYS = 7
 REFRESH_CONFIG_PATH: Path = BACKEND_DIRECTORY / "data" / "sites" / "weather_refresh_config.json"
+REFRESH_STATE_PATH: Path = BACKEND_DIRECTORY / "data" / "sites" / "weather_refresh_state.json"
 
 WEATHER_HISTORY_CSV_HEADERS: list[str] = [
     "timestamp",
@@ -17622,6 +17696,64 @@ def effective_refresh_schedule(path: Path | None = None) -> EffectiveRefreshSche
     )
 
 
+def _resolve_state_path(state_path: Path | None, config_path: Path | None = None) -> Path:
+    if state_path is not None:
+        return state_path
+    base = config_path if config_path is not None else REFRESH_CONFIG_PATH
+    return base.with_name("weather_refresh_state.json")
+
+
+def load_last_scheduled_refresh_at(
+    state_path: Path | None = None,
+    *,
+    config_path: Path | None = None,
+) -> datetime | None:
+    target = _resolve_state_path(state_path, config_path)
+    if not target.exists():
+        return None
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        stamp = raw.get("last_scheduled_refresh_at")
+        if not isinstance(stamp, str) or not stamp:
+            return None
+        parsed = datetime.fromisoformat(stamp)
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def save_last_scheduled_refresh_at(
+    refreshed_at: datetime,
+    *,
+    state_path: Path | None = None,
+    config_path: Path | None = None,
+) -> None:
+    target = _resolve_state_path(state_path, config_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    utc_value = (
+        refreshed_at.astimezone(timezone.utc)
+        if refreshed_at.tzinfo is not None
+        else refreshed_at.replace(tzinfo=timezone.utc)
+    )
+    temp = target.with_name(f"{target.name}.{uuid4().hex}.tmp")
+    temp.write_text(
+        json.dumps({"last_scheduled_refresh_at": utc_value.isoformat()}, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(temp, target)
+
+
+def is_scheduled_refresh_due(
+    now: datetime,
+    interval_seconds: int,
+    last_refresh_at: datetime | None,
+) -> bool:
+    if last_refresh_at is None:
+        return True
+    elapsed = (now.astimezone(timezone.utc) - last_refresh_at.astimezone(timezone.utc)).total_seconds()
+    return elapsed >= max(60, int(interval_seconds))
+
+
 def export_weather_history_csv(series: WeatherTimeSeries) -> str:
     output = io.StringIO()
     writer = csv.writer(output)
@@ -17676,9 +17808,12 @@ async def prefetch_month(
     extra_variables: tuple[str, ...],
     local_start_hour: int = 12,
     duration_minutes: int = 120,
+    force_refresh: bool = False,
 ) -> WeatherPrefetchItem:
     start, end = monthly_prefetch_window(year, month, local_start_hour, duration_minutes)
-    source_kwargs = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+    call_kwargs: dict = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+    if force_refresh:
+        call_kwargs["force_refresh"] = True
     try:
         series = await get_historical_weather_range(
             city=get_city(city_id),
@@ -17687,7 +17822,7 @@ async def prefetch_month(
             padding_hours=1,
             require_window_coverage=False,
             extra_variables=extra_variables,
-            **source_kwargs,
+            **call_kwargs,
         )
     except (WeatherDataError, ValueError, RuntimeError) as error:
         return WeatherPrefetchItem(
@@ -17718,14 +17853,17 @@ async def refresh_recent_window(
     today: date,
     extra_variables: tuple[str, ...],
     window_days: int = RECENT_REFRESH_WINDOW_DAYS,
+    force_refresh: bool = False,
 ) -> WeatherPrefetchItem:
-    """Warm a trailing N-day rolling window ending at ``today - latency_days``."""
+    """Warm or overwrite a trailing N-day rolling window ending at ``today - latency_days``."""
     descriptor = get_provider(source).descriptor
     end_day = today - timedelta(days=descriptor.latency_days)
     start_day = end_day - timedelta(days=max(1, window_days - 1))
     start = datetime(start_day.year, start_day.month, start_day.day, 0, 0)
     end = datetime(end_day.year, end_day.month, end_day.day, 14, 0)
-    source_kwargs = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+    call_kwargs: dict = {} if source == DEFAULT_WEATHER_SOURCE else {"source": source}
+    if force_refresh:
+        call_kwargs["force_refresh"] = True
     try:
         series = await get_historical_weather_range(
             city=get_city(city_id),
@@ -17734,7 +17872,7 @@ async def refresh_recent_window(
             padding_hours=1,
             require_window_coverage=False,
             extra_variables=extra_variables,
-            **source_kwargs,
+            **call_kwargs,
         )
     except (WeatherDataError, ValueError, RuntimeError) as error:
         return WeatherPrefetchItem(
@@ -17783,6 +17921,7 @@ def build_refresh_config(
     today: date | None = None,
     *,
     path: Path | None = None,
+    state_path: Path | None = None,
 ) -> WeatherRefreshConfigResponse:
     ref_day = today or datetime.now(timezone.utc).date()
     schedule = effective_refresh_schedule(path)
@@ -17801,6 +17940,8 @@ def build_refresh_config(
         latest_complete_month_by_source=latest_by_source,
         recent_window_days=RECENT_REFRESH_WINDOW_DAYS,
         override_active=schedule.override_active,
+        last_scheduled_refresh_at=load_last_scheduled_refresh_at(state_path, config_path=path),
+        beat_poll_seconds=min(settings.WEATHER_REFRESH_INTERVAL_SECONDS, WEATHER_BEAT_POLL_SECONDS),
     )
 
 
@@ -17839,6 +17980,7 @@ async def run_on_demand_refresh(
                     source=source,
                     today=ref_day,
                     extra_variables=extra,
+                    force_refresh=request.force_overwrite,
                 )
             else:
                 item = await prefetch_month(
@@ -17847,6 +17989,7 @@ async def run_on_demand_refresh(
                     year=year,
                     month=month,
                     extra_variables=extra,
+                    force_refresh=request.force_overwrite,
                 )
             items.append(item)
 
@@ -17856,6 +17999,79 @@ async def run_on_demand_refresh(
         items=items,
         summary=summarize(items),
     )
+
+
+async def execute_scheduled_refresh(
+    *,
+    now: datetime | None = None,
+    config_path: Path | None = None,
+    state_path: Path | None = None,
+    prefetch_month_fn=None,
+    refresh_recent_window_fn=None,
+) -> dict:
+    """Dynamic Beat driver (Stage 27, ADR 0027): honors runtime ``interval_seconds`` and refreshes
+    ``recent_7d`` with ``force_refresh=True`` on zero-latency forecast sources."""
+    ref_now = now or datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+
+    schedule = effective_refresh_schedule(config_path)
+    if not schedule.enabled:
+        return {"enabled": False}
+
+    last_run = load_last_scheduled_refresh_at(state_path, config_path=config_path)
+    if not is_scheduled_refresh_due(ref_now, schedule.interval_seconds, last_run):
+        return {
+            "enabled": True,
+            "due": False,
+            "interval_seconds": schedule.interval_seconds,
+            "last_scheduled_refresh_at": last_run.isoformat() if last_run else None,
+            "items": [],
+        }
+
+    month_runner = prefetch_month_fn or prefetch_month
+    recent_runner = refresh_recent_window_fn or refresh_recent_window
+    extra_variables = required_weather_variables(preset_assumptions("open_ground_physical"))
+    today = ref_now.astimezone(timezone.utc).date()
+    results: list[dict] = []
+
+    for source in schedule.sources:
+        if source not in WEATHER_SOURCE_IDS:
+            continue
+        descriptor = get_provider(source).descriptor
+        year, month = latest_complete_month(today, descriptor.latency_days)
+        for city_id in schedule.city_ids:
+            try:
+                get_city(city_id)
+            except ValueError:
+                continue
+            if descriptor.latency_days == 0:
+                # Zero-latency NWP forecast/recent-analysis source: refresh rolling recent_7d live!
+                item = await recent_runner(
+                    city_id=city_id,
+                    source=source,
+                    today=today,
+                    extra_variables=extra_variables,
+                    force_refresh=True,
+                )
+            else:
+                item = await month_runner(
+                    city_id=city_id,
+                    source=source,
+                    year=year,
+                    month=month,
+                    extra_variables=extra_variables,
+                )
+            results.append(item.model_dump(mode="json"))
+
+    save_last_scheduled_refresh_at(ref_now, state_path=state_path, config_path=config_path)
+    return {
+        "enabled": True,
+        "due": True,
+        "interval_seconds": schedule.interval_seconds,
+        "last_scheduled_refresh_at": ref_now.isoformat(),
+        "items": results,
+    }
 
 ```
 

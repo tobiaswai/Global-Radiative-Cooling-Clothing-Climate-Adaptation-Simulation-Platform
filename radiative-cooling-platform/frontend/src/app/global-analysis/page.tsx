@@ -14,11 +14,28 @@ import {
   estimateGlobalBatch,
   getGlobalBatch,
   getGlobalCities,
+  getOptimization,
+  getRobustnessStudy,
+  getScreening,
+  getSurrogateModelContext,
 } from "@/lib/api-client";
 
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
+import {
+  DEFAULT_DEMO_CONTROL_MATERIAL,
+  DEFAULT_DEMO_PERSON,
+  FOUR_TYPICAL_CLIMATE_CITIES,
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  applyMaterialOverridesFromParams,
+} from "@/lib/canonical-cases";
+import {
+  optimizationToGlobalBatchCreate,
+  robustnessToGlobalBatchCreate,
+  screeningToGlobalBatchCreate,
+  surrogateSweepToGlobalBatchCreate,
+} from "@/lib/simulation-comparison";
 
 import type {
   AnalysisResolution,
@@ -28,7 +45,10 @@ import type {
   GlobalBatchEstimate,
   GlobalCity,
 } from "@/types/global-batch";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 
 type EstimateState = {
   requestKey: string;
@@ -122,7 +142,25 @@ export default function GlobalAnalysisPage() {
 
 function GlobalAnalysisForm() {
   const router = useRouter();
-  const sourceBatchId = useSearchParams().get("from");
+  const searchParams = useSearchParams();
+  const sourceBatchId = searchParams.get("from");
+  const fromOptimizationId = searchParams.get("optimization");
+  const fromScreeningId = searchParams.get("screening");
+  const fromRobustnessId = searchParams.get("robustness");
+  const fromSurrogateModelId = searchParams.get("surrogate_model");
+  const paramCase = searchParams.get("case");
+  const paramJson = searchParams.get("params");
+  const paramName = searchParams.get("name");
+  const paramRho = searchParams.get("rho");
+  const paramEps = searchParams.get("eps");
+  const paramClo = searchParams.get("clo");
+  const paramRe = searchParams.get("re");
+  const paramTauSol = searchParams.get("tau_sol");
+  const paramTauIr = searchParams.get("tau_ir");
+  const paramEpsW = searchParams.get("eps_w");
+  const paramEpsG = searchParams.get("eps_g");
+
+  const [prefillBanner, setPrefillBanner] = useState("");
 
   const [
     cities,
@@ -174,6 +212,7 @@ function GlobalAnalysisForm() {
         }
 
         setCities(response);
+        const allIds = response.map((city) => city.id);
 
         if (sourceBatchId) {
           const source = await getGlobalBatch(sourceBatchId);
@@ -183,12 +222,96 @@ function GlobalAnalysisForm() {
             ...source.request,
             name: `${source.request.name} (copy)`,
           });
+          setPrefillBanner(`Cloned configuration from batch "${source.request.name}".`);
+        } else if (fromOptimizationId) {
+          const opt = await getOptimization(fromOptimizationId);
+          const derived = optimizationToGlobalBatchCreate(initialRequest, opt, allIds);
+          if (!disposed && derived) {
+            setRequest(derived);
+            setPrefillBanner(
+              `Closed-loop handoff from Inverse Optimization "${opt.name}" (${opt.city_id} best candidate). Submit to evaluate global multi-city climate adaptation.`,
+            );
+          }
+        } else if (fromScreeningId) {
+          const scr = await getScreening(fromScreeningId);
+          if (scr.model_id) {
+            const ctx = await getSurrogateModelContext(scr.model_id);
+            const derived = screeningToGlobalBatchCreate(initialRequest, scr, ctx, allIds);
+            if (!disposed && derived) {
+              setRequest(derived);
+              setPrefillBanner(
+                `Closed-loop handoff from Surrogate Screening "${scr.name}" (physics rank-1 recommended garment).`,
+              );
+            }
+          }
+        } else if (fromRobustnessId) {
+          const study = await getRobustnessStudy(fromRobustnessId);
+          const derived = robustnessToGlobalBatchCreate(initialRequest, study, allIds);
+          if (!disposed && derived) {
+            setRequest(derived);
+            setPrefillBanner(
+              `Closed-loop handoff from Robustness Study "${study.name}" (${derived.rc_material.name}).`,
+            );
+          }
+        } else if (fromSurrogateModelId) {
+          const ctx = await getSurrogateModelContext(fromSurrogateModelId);
+          let parsedParams: Record<string, number> = {};
+          if (paramJson) {
+            try {
+              parsedParams = JSON.parse(paramJson) as Record<string, number>;
+            } catch {
+              parsedParams = {};
+            }
+          }
+          const derived = surrogateSweepToGlobalBatchCreate(
+            initialRequest,
+            ctx,
+            parsedParams,
+            allIds,
+          );
+          if (!disposed) {
+            setRequest(derived);
+            setPrefillBanner(
+              `Closed-loop handoff from ML Quick Sweep (${ctx.name}). Submit to confirm annual/seasonal multi-city physics performance.`,
+            );
+          }
+        } else if (paramCase || paramRho || paramEps || paramClo || paramName) {
+          const rcMaterial = applyMaterialOverridesFromParams(initialRequest.rc_material, {
+            name: paramName,
+            rho: paramRho,
+            eps: paramEps,
+            clo: paramClo,
+            re: paramRe,
+            tau_sol: paramTauSol,
+            tau_ir: paramTauIr,
+            eps_w: paramEpsW,
+            eps_g: paramEpsG,
+          });
+          const targetCities =
+            paramCase === "four_climates"
+              ? allIds.filter((id) =>
+                  (FOUR_TYPICAL_CLIMATE_CITIES as readonly string[]).includes(id),
+                )
+              : allIds;
+          setRequest((current) => ({
+            ...current,
+            name: `Global climate adaptation: ${rcMaterial.name}`.slice(0, 200),
+            city_ids: targetCities.length > 0 ? targetCities : allIds,
+            person: { ...DEFAULT_DEMO_PERSON },
+            control_material: { ...DEFAULT_DEMO_CONTROL_MATERIAL },
+            rc_material: rcMaterial,
+            environment_assumptions: withElevationPressure(
+              DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+              true,
+            ),
+          }));
+          setPrefillBanner(
+            `Closed-loop handoff from Home Workbench ("${rcMaterial.name}", ρ=${rcMaterial.solar_reflectance.toFixed(2)}, ε=${rcMaterial.infrared_emissivity.toFixed(2)}, clo=${rcMaterial.clothing_insulation_clo.toFixed(2)}, ISA plateau pressure enabled).`,
+          );
         } else {
           setRequest((current) => ({
             ...current,
-            city_ids: response.map(
-              (city) => city.id,
-            ),
+            city_ids: allIds,
           }));
         }
       } catch (caughtError) {
@@ -212,7 +335,24 @@ function GlobalAnalysisForm() {
     return () => {
       disposed = true;
     };
-  }, [sourceBatchId]);
+  }, [
+    sourceBatchId,
+    fromOptimizationId,
+    fromScreeningId,
+    fromRobustnessId,
+    fromSurrogateModelId,
+    paramCase,
+    paramJson,
+    paramName,
+    paramRho,
+    paramEps,
+    paramClo,
+    paramRe,
+    paramTauSol,
+    paramTauIr,
+    paramEpsW,
+    paramEpsG,
+  ]);
 
   const canEstimate =
     request.city_ids.length > 0 &&
@@ -293,6 +433,19 @@ function GlobalAnalysisForm() {
 
   const selectedCityCount =
     request.city_ids.length;
+
+  const highAltitudeSelectedCities = useMemo(
+    () =>
+      cities.filter(
+        (c) =>
+          request.city_ids.includes(c.id) &&
+          c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+      ),
+    [cities, request.city_ids],
+  );
+  const elevationPressureEnabled = Boolean(
+    request.environment_assumptions?.account_for_elevation_pressure,
+  );
 
   const heatwaveAvailable =
     request.enable_heatwave_analysis &&
@@ -435,6 +588,40 @@ function GlobalAnalysisForm() {
         {error && (
           <div className="mt-6 rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">
             {error}
+          </div>
+        )}
+
+        {prefillBanner && (
+          <div className="mt-6 rounded-xl border border-cyan-800 bg-cyan-950/40 p-4 text-sm text-cyan-200">
+            {prefillBanner}
+          </div>
+        )}
+
+        {highAltitudeSelectedCities.length > 0 && !elevationPressureEnabled && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-4 text-xs text-amber-200">
+            <span>
+              Selected cities include high-altitude plateau site(s) (
+              {highAltitudeSelectedCities
+                .map((c) => `${c.name} ${c.elevation_m} m`)
+                .join(", ")}
+              ), while ISA barometric pressure correction is currently disabled.
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  environment_assumptions: withElevationPressure(
+                    current.environment_assumptions ??
+                      DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                    true,
+                  ),
+                }))
+              }
+              className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+            >
+              Enable ISA Elevation Pressure
+            </button>
           </div>
         )}
 

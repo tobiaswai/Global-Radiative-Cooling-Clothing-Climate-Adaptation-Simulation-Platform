@@ -82,11 +82,25 @@ export default function RobustnessDetailPage() {
                 {OBJECTIVE_LABELS[base.objective.metric as ObjectiveName]} · {detail.variant_count} variants
               </p>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               {result && (
-                <a href={getRobustnessExportUrl(detail.id)} className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300">
-                  Download export
-                </a>
+                <>
+                  <Link
+                    href={`/simulations/weather?robustness=${encodeURIComponent(detail.id)}`}
+                    className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+                  >
+                    Simulate robust design
+                  </Link>
+                  <Link
+                    href={`/global-analysis?robustness=${encodeURIComponent(detail.id)}`}
+                    className="rounded-lg border border-cyan-700 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Global Climate Batch →
+                  </Link>
+                  <a href={getRobustnessExportUrl(detail.id)} className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:bg-slate-800">
+                    Download export
+                  </a>
+                </>
               )}
               {detail.status === "running" && (
                 <button type="button" onClick={handleCancel} disabled={cancelling}
@@ -248,6 +262,12 @@ function ResultSections({ study, result }: { study: RobustnessStudyDetail; resul
                     className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
                   >
                     Simulate 2h trajectory →
+                  </Link>
+                  <Link
+                    href={`/global-analysis?robustness=${encodeURIComponent(study.id)}`}
+                    className="rounded-lg border border-cyan-700 px-4 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Global Climate Batch →
                   </Link>
                   <SaveCandidateButton
                     baseMaterial={study.request.base.base_material}

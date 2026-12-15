@@ -15,7 +15,19 @@ import {
   weatherSourceLabel,
 } from "@/lib/weather-sources";
 import type { City, WeatherTimeSeries } from "@/types/simulation";
-import type { WeatherSourceId } from "@/types/weather";
+import {
+  MAX_WEATHER_HISTORY_MINUTES,
+  type WeatherSourceId,
+} from "@/types/weather";
+
+const PREVIEW_ROW_LIMIT = 200;
+
+const WINDOW_DURATION_PRESETS: readonly { label: string; minutes: number }[] = [
+  { label: "24 Hours", minutes: 1440 },
+  { label: "7 Days", minutes: 7 * 1440 },
+  { label: "30 Days (1 Month)", minutes: 30 * 1440 },
+  { label: "365 Days (1 Year)", minutes: 365 * 1440 },
+];
 
 type Props = {
   cities: City[];
@@ -99,10 +111,31 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
           suffix="min"
           value={durationMinutes}
           min={60}
-          max={1440}
+          max={MAX_WEATHER_HISTORY_MINUTES}
           step={60}
           onChange={setDurationMinutes}
         />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-slate-400">Quick range presets:</span>
+        {WINDOW_DURATION_PRESETS.map((preset) => {
+          const active = durationMinutes === preset.minutes;
+          return (
+            <button
+              key={preset.minutes}
+              type="button"
+              onClick={() => setDurationMinutes(preset.minutes)}
+              className={`rounded-full border px-3 py-1 transition ${
+                active
+                  ? "border-cyan-500 bg-cyan-950/70 text-cyan-200"
+                  : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -159,6 +192,15 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
         </div>
       )}
 
+      {series && series.points.length > PREVIEW_ROW_LIMIT && (
+        <p className="rounded-lg border border-cyan-900/60 bg-cyan-950/30 px-3 py-2 text-xs text-cyan-200">
+          Showing first {PREVIEW_ROW_LIMIT} of {series.points.length.toLocaleString()} cleaned hourly
+          points in the browser preview — click{" "}
+          <strong>Export Loaded CSV</strong> or <strong>Download Raw JSON</strong> above to download
+          all {series.points.length.toLocaleString()} hourly rows.
+        </p>
+      )}
+
       {series && series.points.length > 0 && (
         <div className="max-h-80 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-3">
           <table className="w-full text-left text-xs">
@@ -177,7 +219,7 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
               </tr>
             </thead>
             <tbody>
-              {series.points.map((pt) => (
+              {series.points.slice(0, PREVIEW_ROW_LIMIT).map((pt) => (
                 <tr key={pt.timestamp} className="border-b border-slate-900 font-mono">
                   <td className="px-2 py-1.5 text-slate-200">
                     {pt.timestamp.slice(0, 19).replace("T", " ")}

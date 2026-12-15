@@ -255,6 +255,12 @@ function Recommended({
           >
             Simulate 2h trajectory →
           </Link>
+          <Link
+            href={`/global-analysis?screening=${encodeURIComponent(screeningId)}`}
+            className="rounded-lg border border-cyan-700 px-4 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+          >
+            Global Climate Batch →
+          </Link>
           {modelContext && (
             <SaveCandidateButton
               baseMaterial={modelContext.base_material}

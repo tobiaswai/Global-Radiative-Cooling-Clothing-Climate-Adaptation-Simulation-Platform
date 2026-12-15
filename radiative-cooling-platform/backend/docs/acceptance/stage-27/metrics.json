@@ -1,0 +1,57 @@
+{
+  "all_passed": true,
+  "AE0": {
+    "passed": true,
+    "audited_rows": 61,
+    "datasets": 23,
+    "models": 26,
+    "atlases": 12,
+    "mismatches": []
+  },
+  "AE1": {
+    "passed": true,
+    "mlp_model_id": "69b397b1-9c70-4349-9cc3-722e3061060e",
+    "mlp_accepted_prediction": true,
+    "mlp_accepted_uses": [
+      "prediction",
+      "ranking",
+      "aggregate"
+    ],
+    "mlp_loco_skin_mae_c": 0.032896,
+    "mlp_loso_skin_mae_c": 0.036315,
+    "gbdt_l1_model_id": "96f8aebd-6a50-47d2-b7b1-8c83011279c8",
+    "gbdt_l1_accepted_prediction": false,
+    "gbdt_l1_accepted_uses": [
+      "ranking",
+      "aggregate"
+    ],
+    "gbdt_l1_loco_skin_mae_c": 0.066099
+  },
+  "AE2": {
+    "passed": true,
+    "auto_resolved_model_id": "69b397b1-9c70-4349-9cc3-722e3061060e",
+    "auto_resolved_model_name": "S27-M7-selective-MLP-ensemble",
+    "in_domain_42pt_sweep_ms": 11.21,
+    "physics_fallback_42pt_ms": 3546.28,
+    "sweep_speedup_factor": 316.3,
+    "in_domain_physics_fallbacks": 0,
+    "unvalidated_year_physics_fallbacks": 42
+  },
+  "AE3": {
+    "passed": true,
+    "lhasa_pressure_feature_pa": 64504.14,
+    "dubai_pressure_feature_pa": 101132.94,
+    "robustness_preset_count": 12
+  },
+  "AE4": {
+    "passed": true,
+    "force_refresh_overwrote_version": 2,
+    "dynamic_beat_due_sequence": [
+      true,
+      false,
+      true
+    ],
+    "max_weather_history_minutes": 527040,
+    "annual_weather_csv_rows": 8760
+  }
+}

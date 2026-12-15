@@ -143,6 +143,12 @@ export default function OptimizationDetailPage() {
                   >
                     Simulate best candidate
                   </Link>
+                  <Link
+                    href={`/global-analysis?optimization=${encodeURIComponent(job.id)}`}
+                    className="rounded-lg border border-cyan-700 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Global Climate Batch →
+                  </Link>
                   <SaveCandidateButton
                     baseMaterial={job.request.base_material}
                     parameters={result.best.parameters}

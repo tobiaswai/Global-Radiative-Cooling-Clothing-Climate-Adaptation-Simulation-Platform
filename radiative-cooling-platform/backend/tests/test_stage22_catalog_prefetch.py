@@ -132,7 +132,8 @@ def test_default_source_prefetch_keeps_the_stage21_signature(monkeypatch, hourly
 
 
 @pytest.mark.unit
-def test_refresh_is_disabled_by_default_and_fetches_latest_month(monkeypatch, hourly_weather):
+def test_refresh_is_disabled_by_default_and_fetches_latest_month(monkeypatch, hourly_weather, tmp_path):
+    monkeypatch.setattr(prefetch_module, "REFRESH_CONFIG_PATH", tmp_path / "weather_refresh_config.json")
     assert weather_tasks.refresh_recent_weather.run() == {"enabled": False}
     recorder = RecordingRange(hourly_weather)
     monkeypatch.setattr(prefetch_module, "get_historical_weather_range", recorder)

@@ -2210,11 +2210,28 @@ import {
   estimateGlobalBatch,
   getGlobalBatch,
   getGlobalCities,
+  getOptimization,
+  getRobustnessStudy,
+  getScreening,
+  getSurrogateModelContext,
 } from "@/lib/api-client";
 
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
+import {
+  DEFAULT_DEMO_CONTROL_MATERIAL,
+  DEFAULT_DEMO_PERSON,
+  FOUR_TYPICAL_CLIMATE_CITIES,
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  applyMaterialOverridesFromParams,
+} from "@/lib/canonical-cases";
+import {
+  optimizationToGlobalBatchCreate,
+  robustnessToGlobalBatchCreate,
+  screeningToGlobalBatchCreate,
+  surrogateSweepToGlobalBatchCreate,
+} from "@/lib/simulation-comparison";
 
 import type {
   AnalysisResolution,
@@ -2224,7 +2241,10 @@ import type {
   GlobalBatchEstimate,
   GlobalCity,
 } from "@/types/global-batch";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 
 type EstimateState = {
   requestKey: string;
@@ -2318,7 +2338,25 @@ export default function GlobalAnalysisPage() {
 
 function GlobalAnalysisForm() {
   const router = useRouter();
-  const sourceBatchId = useSearchParams().get("from");
+  const searchParams = useSearchParams();
+  const sourceBatchId = searchParams.get("from");
+  const fromOptimizationId = searchParams.get("optimization");
+  const fromScreeningId = searchParams.get("screening");
+  const fromRobustnessId = searchParams.get("robustness");
+  const fromSurrogateModelId = searchParams.get("surrogate_model");
+  const paramCase = searchParams.get("case");
+  const paramJson = searchParams.get("params");
+  const paramName = searchParams.get("name");
+  const paramRho = searchParams.get("rho");
+  const paramEps = searchParams.get("eps");
+  const paramClo = searchParams.get("clo");
+  const paramRe = searchParams.get("re");
+  const paramTauSol = searchParams.get("tau_sol");
+  const paramTauIr = searchParams.get("tau_ir");
+  const paramEpsW = searchParams.get("eps_w");
+  const paramEpsG = searchParams.get("eps_g");
+
+  const [prefillBanner, setPrefillBanner] = useState("");
 
   const [
     cities,
@@ -2370,6 +2408,7 @@ function GlobalAnalysisForm() {
         }
 
         setCities(response);
+        const allIds = response.map((city) => city.id);
 
         if (sourceBatchId) {
           const source = await getGlobalBatch(sourceBatchId);
@@ -2379,12 +2418,96 @@ function GlobalAnalysisForm() {
             ...source.request,
             name: `${source.request.name} (copy)`,
           });
+          setPrefillBanner(`Cloned configuration from batch "${source.request.name}".`);
+        } else if (fromOptimizationId) {
+          const opt = await getOptimization(fromOptimizationId);
+          const derived = optimizationToGlobalBatchCreate(initialRequest, opt, allIds);
+          if (!disposed && derived) {
+            setRequest(derived);
+            setPrefillBanner(
+              `Closed-loop handoff from Inverse Optimization "${opt.name}" (${opt.city_id} best candidate). Submit to evaluate global multi-city climate adaptation.`,
+            );
+          }
+        } else if (fromScreeningId) {
+          const scr = await getScreening(fromScreeningId);
+          if (scr.model_id) {
+            const ctx = await getSurrogateModelContext(scr.model_id);
+            const derived = screeningToGlobalBatchCreate(initialRequest, scr, ctx, allIds);
+            if (!disposed && derived) {
+              setRequest(derived);
+              setPrefillBanner(
+                `Closed-loop handoff from Surrogate Screening "${scr.name}" (physics rank-1 recommended garment).`,
+              );
+            }
+          }
+        } else if (fromRobustnessId) {
+          const study = await getRobustnessStudy(fromRobustnessId);
+          const derived = robustnessToGlobalBatchCreate(initialRequest, study, allIds);
+          if (!disposed && derived) {
+            setRequest(derived);
+            setPrefillBanner(
+              `Closed-loop handoff from Robustness Study "${study.name}" (${derived.rc_material.name}).`,
+            );
+          }
+        } else if (fromSurrogateModelId) {
+          const ctx = await getSurrogateModelContext(fromSurrogateModelId);
+          let parsedParams: Record<string, number> = {};
+          if (paramJson) {
+            try {
+              parsedParams = JSON.parse(paramJson) as Record<string, number>;
+            } catch {
+              parsedParams = {};
+            }
+          }
+          const derived = surrogateSweepToGlobalBatchCreate(
+            initialRequest,
+            ctx,
+            parsedParams,
+            allIds,
+          );
+          if (!disposed) {
+            setRequest(derived);
+            setPrefillBanner(
+              `Closed-loop handoff from ML Quick Sweep (${ctx.name}). Submit to confirm annual/seasonal multi-city physics performance.`,
+            );
+          }
+        } else if (paramCase || paramRho || paramEps || paramClo || paramName) {
+          const rcMaterial = applyMaterialOverridesFromParams(initialRequest.rc_material, {
+            name: paramName,
+            rho: paramRho,
+            eps: paramEps,
+            clo: paramClo,
+            re: paramRe,
+            tau_sol: paramTauSol,
+            tau_ir: paramTauIr,
+            eps_w: paramEpsW,
+            eps_g: paramEpsG,
+          });
+          const targetCities =
+            paramCase === "four_climates"
+              ? allIds.filter((id) =>
+                  (FOUR_TYPICAL_CLIMATE_CITIES as readonly string[]).includes(id),
+                )
+              : allIds;
+          setRequest((current) => ({
+            ...current,
+            name: `Global climate adaptation: ${rcMaterial.name}`.slice(0, 200),
+            city_ids: targetCities.length > 0 ? targetCities : allIds,
+            person: { ...DEFAULT_DEMO_PERSON },
+            control_material: { ...DEFAULT_DEMO_CONTROL_MATERIAL },
+            rc_material: rcMaterial,
+            environment_assumptions: withElevationPressure(
+              DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+              true,
+            ),
+          }));
+          setPrefillBanner(
+            `Closed-loop handoff from Home Workbench ("${rcMaterial.name}", ρ=${rcMaterial.solar_reflectance.toFixed(2)}, ε=${rcMaterial.infrared_emissivity.toFixed(2)}, clo=${rcMaterial.clothing_insulation_clo.toFixed(2)}, ISA plateau pressure enabled).`,
+          );
         } else {
           setRequest((current) => ({
             ...current,
-            city_ids: response.map(
-              (city) => city.id,
-            ),
+            city_ids: allIds,
           }));
         }
       } catch (caughtError) {
@@ -2408,7 +2531,24 @@ function GlobalAnalysisForm() {
     return () => {
       disposed = true;
     };
-  }, [sourceBatchId]);
+  }, [
+    sourceBatchId,
+    fromOptimizationId,
+    fromScreeningId,
+    fromRobustnessId,
+    fromSurrogateModelId,
+    paramCase,
+    paramJson,
+    paramName,
+    paramRho,
+    paramEps,
+    paramClo,
+    paramRe,
+    paramTauSol,
+    paramTauIr,
+    paramEpsW,
+    paramEpsG,
+  ]);
 
   const canEstimate =
     request.city_ids.length > 0 &&
@@ -2489,6 +2629,19 @@ function GlobalAnalysisForm() {
 
   const selectedCityCount =
     request.city_ids.length;
+
+  const highAltitudeSelectedCities = useMemo(
+    () =>
+      cities.filter(
+        (c) =>
+          request.city_ids.includes(c.id) &&
+          c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+      ),
+    [cities, request.city_ids],
+  );
+  const elevationPressureEnabled = Boolean(
+    request.environment_assumptions?.account_for_elevation_pressure,
+  );
 
   const heatwaveAvailable =
     request.enable_heatwave_analysis &&
@@ -2631,6 +2784,40 @@ function GlobalAnalysisForm() {
         {error && (
           <div className="mt-6 rounded-xl border border-red-900 bg-red-950 p-4 text-red-300">
             {error}
+          </div>
+        )}
+
+        {prefillBanner && (
+          <div className="mt-6 rounded-xl border border-cyan-800 bg-cyan-950/40 p-4 text-sm text-cyan-200">
+            {prefillBanner}
+          </div>
+        )}
+
+        {highAltitudeSelectedCities.length > 0 && !elevationPressureEnabled && (
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-4 text-xs text-amber-200">
+            <span>
+              Selected cities include high-altitude plateau site(s) (
+              {highAltitudeSelectedCities
+                .map((c) => `${c.name} ${c.elevation_m} m`)
+                .join(", ")}
+              ), while ISA barometric pressure correction is currently disabled.
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  environment_assumptions: withElevationPressure(
+                    current.environment_assumptions ??
+                      DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                    true,
+                  ),
+                }))
+              }
+              className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+            >
+              Enable ISA Elevation Pressure
+            </button>
           </div>
         )}
 
@@ -5242,6 +5429,12 @@ export default function OptimizationDetailPage() {
                   >
                     Simulate best candidate
                   </Link>
+                  <Link
+                    href={`/global-analysis?optimization=${encodeURIComponent(job.id)}`}
+                    className="rounded-lg border border-cyan-700 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Global Climate Batch →
+                  </Link>
                   <SaveCandidateButton
                     baseMaterial={job.request.base_material}
                     parameters={result.best.parameters}
@@ -6937,6 +7130,8 @@ import {
   DEFAULT_DEMO_RC_MATERIAL,
   FOUR_REPRESENTATIVE_CLIMATE_SCENES,
   buildCustomMaterialQuery,
+  buildGlobalAnalysisMaterialQuery,
+  unmodeledAtlasDifferences,
   type RepresentativeClimateScene,
 } from "@/lib/canonical-cases";
 import {
@@ -6950,6 +7145,7 @@ import { materialPresetToInput } from "@/lib/simulation-comparison";
 import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
 import type { MaterialPresetItem } from "@/types/material";
 import type { MaterialInput, SimulationResponse } from "@/types/simulation";
+import type { SurrogateModelContext } from "@/types/surrogate";
 
 type PhysicsPreviewRow = {
   scene: RepresentativeClimateScene;
@@ -7072,10 +7268,14 @@ export default function HomePage() {
 
   const [atlases, setAtlases] = useState<Atlas[]>([]);
   const [selectedAtlasId, setSelectedAtlasId] = useState<string>("");
+  const [atlasModelContext, setAtlasModelContext] =
+    useState<SurrogateModelContext | null>(null);
   const [atlasVariableNames, setAtlasVariableNames] = useState<string[]>([]);
   const [atlasResult, setAtlasResult] = useState<AtlasQueryResponse | null>(
     null,
   );
+  const [acknowledgeAtlasTruncation, setAcknowledgeAtlasTruncation] =
+    useState(false);
   const [queryingAtlas, setQueryingAtlas] = useState(false);
   const [error, setError] = useState("");
 
@@ -7112,15 +7312,19 @@ export default function HomePage() {
     let disposed = false;
     getAtlas(selectedAtlasId)
       .then(async (detail) => {
-        if (!detail.model_id) return [];
-        const ctx = await getSurrogateModelContext(detail.model_id);
-        return ctx.variables.map((v) => v.name);
+        if (!detail.model_id) return null;
+        return await getSurrogateModelContext(detail.model_id);
       })
-      .then((names) => {
-        if (!disposed) setAtlasVariableNames(names);
+      .then((ctx) => {
+        if (disposed) return;
+        setAtlasModelContext(ctx);
+        setAtlasVariableNames(ctx ? ctx.variables.map((v) => v.name) : []);
       })
       .catch(() => {
-        if (!disposed) setAtlasVariableNames([]);
+        if (!disposed) {
+          setAtlasModelContext(null);
+          setAtlasVariableNames([]);
+        }
       });
     return () => {
       disposed = true;
@@ -7130,6 +7334,8 @@ export default function HomePage() {
   /** Stage 26 (ADR 0026): Preserve full multi-band & two-zone optical parameters of presets. */
   function handleSelectPreset(slug: string) {
     setSelectedPresetSlug(slug);
+    setAtlasResult(null);
+    setAcknowledgeAtlasTruncation(false);
     const match = presets.find((p) => p.slug === slug);
     if (!match) return;
     setCandidate(materialPresetToInput(match));
@@ -7298,6 +7504,11 @@ export default function HomePage() {
       ? { evaporative_resistance_m2pa_w: candidate.evaporative_resistance_m2pa_w }
       : {}),
   };
+
+  const atlasDiffs = unmodeledAtlasDifferences(candidate, atlasModelContext);
+  const hasCriticalAtlasOpticsDiff = atlasDiffs.some((d) => d.criticalOptics);
+  const atlasBlockedByOptics =
+    hasCriticalAtlasOpticsDiff && !acknowledgeAtlasTruncation;
 
   const atlasMaterial = atlasResult?.materials[0] ?? null;
 
@@ -7523,9 +7734,14 @@ export default function HomePage() {
                 {atlases.length > 0 && (
                   <button
                     type="button"
-                    disabled={queryingAtlas}
+                    disabled={queryingAtlas || atlasBlockedByOptics}
                     onClick={() => void handleQueryAtlas()}
-                    className="rounded-xl border border-cyan-700 px-4 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-950 disabled:opacity-50"
+                    title={
+                      atlasBlockedByOptics
+                        ? "Selected Atlas does not model IR-transparent / selective / two-zone optics of this textile"
+                        : undefined
+                    }
+                    className="rounded-xl border border-cyan-700 px-4 py-2.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-950 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {queryingAtlas
                       ? "Querying Atlas..."
@@ -7533,6 +7749,54 @@ export default function HomePage() {
                   </button>
                 )}
               </div>
+
+              {atlases.length > 0 && atlasDiffs.length > 0 && (
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    hasCriticalAtlasOpticsDiff
+                      ? "border-amber-700 bg-amber-950/40 text-amber-200"
+                      : "border-slate-700 bg-slate-900/80 text-slate-300"
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {hasCriticalAtlasOpticsDiff
+                      ? "Atlas optical architecture mismatch detected"
+                      : "Note: selected Atlas fixes unmodeled thermal properties"}
+                  </p>
+                  <p className="mt-1 text-[11px] opacity-90">
+                    The active Climate Atlas only varies{" "}
+                    <span className="font-mono">
+                      {atlasVariableNames.join(", ") || "solar_reflectance, infrared_emissivity"}
+                    </span>
+                    . The following garment parameters remain pinned to the Atlas base garment:
+                  </p>
+                  <ul className="mt-1.5 space-y-0.5 font-mono text-[11px]">
+                    {atlasDiffs.map((d) => (
+                      <li key={d.field}>
+                        • {d.label}: {d.candidateValue} → fixed {d.atlasFixedValue}
+                      </li>
+                    ))}
+                  </ul>
+                  {hasCriticalAtlasOpticsDiff && (
+                    <label className="mt-2 flex items-center gap-2 text-[11px] text-amber-100">
+                      <input
+                        type="checkbox"
+                        checked={acknowledgeAtlasTruncation}
+                        onChange={(e) =>
+                          setAcknowledgeAtlasTruncation(e.target.checked)
+                        }
+                        className="h-3.5 w-3.5 accent-amber-400"
+                      />
+                      <span>
+                        Query truncated gray/opaque approximation anyway (use{" "}
+                        <strong>4-Climate Physics Preview</strong> or{" "}
+                        <strong>Global Climate Batch</strong> for full{" "}
+                        {tauIr > 0 ? "IR-transparent" : "multi-band"} physics)
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
 
               {atlases.length > 1 && (
                 <label className="block pt-1 text-xs text-slate-400">
@@ -7566,6 +7830,12 @@ export default function HomePage() {
                   className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-200 hover:border-cyan-600"
                 >
                   4-Climate ERA5 Batch Matrix →
+                </Link>
+                <Link
+                  href={buildGlobalAnalysisMaterialQuery(candidate, "all_cities")}
+                  className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 hover:bg-cyan-950"
+                >
+                  Global Multi-City Climate Batch →
                 </Link>
               </div>
             </div>
@@ -8019,11 +8289,25 @@ export default function RobustnessDetailPage() {
                 {OBJECTIVE_LABELS[base.objective.metric as ObjectiveName]} · {detail.variant_count} variants
               </p>
             </div>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               {result && (
-                <a href={getRobustnessExportUrl(detail.id)} className="rounded-lg border border-cyan-700 px-4 py-2 text-cyan-300">
-                  Download export
-                </a>
+                <>
+                  <Link
+                    href={`/simulations/weather?robustness=${encodeURIComponent(detail.id)}`}
+                    className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+                  >
+                    Simulate robust design
+                  </Link>
+                  <Link
+                    href={`/global-analysis?robustness=${encodeURIComponent(detail.id)}`}
+                    className="rounded-lg border border-cyan-700 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Global Climate Batch →
+                  </Link>
+                  <a href={getRobustnessExportUrl(detail.id)} className="rounded-lg border border-slate-700 px-4 py-2 text-slate-200 hover:bg-slate-800">
+                    Download export
+                  </a>
+                </>
               )}
               {detail.status === "running" && (
                 <button type="button" onClick={handleCancel} disabled={cancelling}
@@ -8186,6 +8470,12 @@ function ResultSections({ study, result }: { study: RobustnessStudyDetail; resul
                   >
                     Simulate 2h trajectory →
                   </Link>
+                  <Link
+                    href={`/global-analysis?robustness=${encodeURIComponent(study.id)}`}
+                    className="rounded-lg border border-cyan-700 px-4 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Global Climate Batch →
+                  </Link>
                   <SaveCandidateButton
                     baseMaterial={study.request.base.base_material}
                     parameters={cross.design_parameters[cross.robust_design]}
@@ -8221,7 +8511,14 @@ import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
 import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
 import type { OptimizationCreate, OptimizationJob } from "@/types/optimization";
-import type { RobustnessEstimate, RobustnessStudyCreate, VariantPresetCatalog } from "@/types/robustness";
+import type {
+  AssumptionVariant,
+  RobustnessEstimate,
+  RobustnessStudyCreate,
+  VariantPresetCatalog,
+} from "@/types/robustness";
+import type { SkyTemperatureMethod } from "@/types/simulation";
+import type { WeatherSourceId } from "@/types/weather";
 
 export default function NewRobustnessPage() {
   return (
@@ -8240,6 +8537,13 @@ function NewRobustnessContent() {
   const [base, setBase] = useState<OptimizationCreate | null>(null);
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
+  const [customVariants, setCustomVariants] = useState<AssumptionVariant[]>([]);
+  const [customKey, setCustomKey] = useState("custom-variant");
+  const [customLabel, setCustomLabel] = useState("Custom environmental boundary");
+  const [customWeatherSource, setCustomWeatherSource] = useState<"" | WeatherSourceId>("");
+  const [customSkyMethod, setCustomSkyMethod] = useState<"" | SkyTemperatureMethod>("");
+  const [customMrtMethod, setCustomMrtMethod] = useState<string>("");
+  const [customElevationPressure, setCustomElevationPressure] = useState<"" | "true" | "false">("");
   const [tolerance, setTolerance] = useState(0.1);
   const [crossEvaluate, setCrossEvaluate] = useState(true);
   const [estimate, setEstimate] = useState<{ key: string; data: RobustnessEstimate | null; error: string } | null>(null);
@@ -8283,11 +8587,20 @@ function NewRobustnessContent() {
   }, [sourceId]);
 
   const request: RobustnessStudyCreate | null = useMemo(
-    () => (base && catalog
-      ? { name, base, variants: orderedSelection(catalog.presets, selected),
-          stability_tolerance_fraction: tolerance, cross_evaluate: crossEvaluate }
-      : null),
-    [base, catalog, name, selected, tolerance, crossEvaluate],
+    () =>
+      base && catalog
+        ? {
+            name,
+            base,
+            variants: [
+              ...orderedSelection(catalog.presets, selected),
+              ...customVariants,
+            ].slice(0, 8),
+            stability_tolerance_fraction: tolerance,
+            cross_evaluate: crossEvaluate,
+          }
+        : null,
+    [base, catalog, name, selected, customVariants, tolerance, crossEvaluate],
   );
   const requestKey = request ? JSON.stringify(request) : "";
   const enough = (request?.variants.length ?? 0) >= 2;
@@ -8308,7 +8621,64 @@ function NewRobustnessContent() {
   const current = estimate?.key === requestKey ? estimate : null;
 
   function toggle(key: string) {
-    setSelected((list) => (list.includes(key) ? list.filter((k) => k !== key) : list.length >= 8 ? list : [...list, key]));
+    setSelected((list) =>
+      list.includes(key)
+        ? list.filter((k) => k !== key)
+        : list.length + customVariants.length >= 8
+          ? list
+          : [...list, key],
+    );
+  }
+
+  function addCustomVariant() {
+    const cleanedKey = customKey
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\-_]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    if (!cleanedKey || cleanedKey === "baseline") {
+      setError("Custom variant key must be alphanumeric (not 'baseline').");
+      return;
+    }
+    const existingKeys = new Set([
+      ...(catalog?.presets.map((p) => p.key) ?? []),
+      ...customVariants.map((v) => v.key),
+    ]);
+    if (existingKeys.has(cleanedKey)) {
+      setError(`Variant key "${cleanedKey}" already exists.`);
+      return;
+    }
+    if (selected.length + customVariants.length >= 8) {
+      setError("A robustness study supports at most 8 variants.");
+      return;
+    }
+    const envOverrides: Record<string, unknown> = {};
+    if (customWeatherSource) envOverrides.weather_source = customWeatherSource;
+    if (customSkyMethod) envOverrides.sky_temperature_method = customSkyMethod;
+    if (customMrtMethod) envOverrides.mean_radiant_temperature_method = customMrtMethod;
+    if (customElevationPressure) {
+      envOverrides.account_for_elevation_pressure = customElevationPressure === "true";
+    }
+    if (Object.keys(envOverrides).length === 0) {
+      setError("Select at least one environment assumption override for a custom variant.");
+      return;
+    }
+    setError("");
+    setCustomVariants((prev) => [
+      ...prev,
+      {
+        key: cleanedKey,
+        label: customLabel.trim() || cleanedKey,
+        environment_overrides: envOverrides,
+        person_overrides: {},
+      },
+    ]);
+    setCustomKey(`custom-${customVariants.length + 2}`);
+  }
+
+  function removeCustomVariant(key: string) {
+    setCustomVariants((prev) => prev.filter((v) => v.key !== key));
   }
 
   async function submit() {
@@ -8370,7 +8740,9 @@ function NewRobustnessContent() {
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="mb-2 text-xl font-semibold">Variants ({selected.length} selected, 2–8)</h2>
+          <h2 className="mb-2 text-xl font-semibold">
+            Variants ({selected.length + customVariants.length} active, 2–8)
+          </h2>
           <p className="mb-4 text-sm text-slate-400">Overrides are applied on top of the base request.</p>
           <div className="space-y-2">
             {catalog?.presets.map((preset) => (
@@ -8384,7 +8756,112 @@ function NewRobustnessContent() {
                 </span>
               </label>
             ))}
+            {customVariants.map((variant) => (
+              <div
+                key={variant.key}
+                className="flex items-start justify-between gap-3 rounded-lg border border-cyan-800 bg-cyan-950/30 p-3"
+              >
+                <div>
+                  <span className="block text-sm text-cyan-200">
+                    {variant.label}
+                    <span className="ml-2 font-mono text-xs text-cyan-400">{variant.key} (custom)</span>
+                  </span>
+                  <span className="block font-mono text-xs text-slate-400">
+                    {describeOverrides(variant)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeCustomVariant(variant.key)}
+                  className="text-xs text-red-300 underline hover:text-red-200"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
+
+          <details className="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs">
+            <summary className="cursor-pointer text-sm font-semibold text-cyan-300">
+              + Add custom environment assumption variant
+            </summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="block">
+                <span className="mb-1 block text-slate-300">Variant key</span>
+                <input
+                  value={customKey}
+                  onChange={(e) => setCustomKey(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                />
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="mb-1 block text-slate-300">Display label</span>
+                <input
+                  value={customLabel}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                />
+              </label>
+              <SelectField
+                label="Weather source override"
+                value={customWeatherSource}
+                options={[
+                  { value: "", label: "(Keep base request source)" },
+                  { value: "open_meteo_era5", label: "ERA5 via Open-Meteo" },
+                  { value: "nasa_power", label: "NASA POWER (MERRA-2 / CERES)" },
+                  { value: "open_meteo_forecast", label: "Open-Meteo NWP Forecast" },
+                ]}
+                onChange={(val) => setCustomWeatherSource(val as "" | WeatherSourceId)}
+              />
+              <SelectField
+                label="Sky longwave override"
+                value={customSkyMethod}
+                options={[
+                  { value: "", label: "(Keep base sky model)" },
+                  { value: "brutsaert_cloud", label: "Brutsaert + cloud cover" },
+                  { value: "reanalysis_longwave", label: "CERES downwelling longwave (NASA POWER)" },
+                  { value: "swinbank", label: "Swinbank clear sky" },
+                  { value: "humidity_offset", label: "Humidity offset" },
+                  { value: "fixed_offset", label: "Fixed offset" },
+                ]}
+                onChange={(val) => {
+                  const next = val as "" | SkyTemperatureMethod;
+                  setCustomSkyMethod(next);
+                  if (next === "reanalysis_longwave" && !customWeatherSource) {
+                    setCustomWeatherSource("nasa_power");
+                  }
+                }}
+              />
+              <SelectField
+                label="Ground / MRT override"
+                value={customMrtMethod}
+                options={[
+                  { value: "", label: "(Keep base MRT model)" },
+                  { value: "ground_energy_balance", label: "Physical ground surface balance" },
+                  { value: "equal_to_air", label: "Shaded (T_surround = T_air)" },
+                  { value: "air_plus_solar_linear", label: "Legacy linear GHI proxy" },
+                ]}
+                onChange={setCustomMrtMethod}
+              />
+              <SelectField
+                label="ISA elevation barometric pressure"
+                value={customElevationPressure}
+                options={[
+                  { value: "", label: "(Keep base setting)" },
+                  { value: "true", label: "Enabled (hypobaric scaling)" },
+                  { value: "false", label: "Disabled (sea-level 101.3 kPa)" },
+                ]}
+                onChange={(val) => setCustomElevationPressure(val as "" | "true" | "false")}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={addCustomVariant}
+              className="mt-4 rounded-lg border border-cyan-700 px-4 py-2 font-semibold text-cyan-300 hover:bg-cyan-950"
+            >
+              Append Custom Variant
+            </button>
+          </details>
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -12421,7 +12898,13 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { USE_DESCRIPTIONS, isUsableModel } from "@/lib/screening";
 import {
   AGGREGATE_DEFAULTS,
+  ALL_SURROGATE_TARGETS,
+  ATLAS_CORE_TARGETS,
   DEFAULT_REGRESSOR_TYPE,
+  DEFAULT_SURROGATE_TARGETS,
+  DEFAULT_TRAINING_HYPERPARAMETERS,
+  POINT_LOSSES,
+  POINT_LOSS_LABELS,
   REGIME_FEATURE_SET,
   REGRESSOR_LABELS,
   REGRESSOR_TYPES,
@@ -12431,12 +12914,14 @@ import {
   trainingRequest,
   validateAggregateOptions,
   type AggregateOptions,
+  type TrainingHyperparameters,
 } from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { MetricName } from "@/types/optimization";
 import type {
   ExposureMatchRule,
   FeatureSet,
+  PointLoss,
   RegressorType,
   SurrogateDataset,
   SurrogateModel,
@@ -12471,6 +12956,9 @@ export default function SurrogatePage() {
   const [targetMode, setTargetMode] = useState<TargetMode>("anchored_residual");
   const [regressorType, setRegressorType] = useState<RegressorType>(DEFAULT_REGRESSOR_TYPE);
   const [aggregate, setAggregate] = useState<AggregateOptions>(AGGREGATE_DEFAULTS);
+  const [hyperparams, setHyperparams] = useState<Required<TrainingHyperparameters>>(
+    DEFAULT_TRAINING_HYPERPARAMETERS,
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -12528,11 +13016,39 @@ export default function SurrogatePage() {
       setError(problem);
       return;
     }
+    if (hyperparams.targets.length === 0) {
+      setError("Select at least one target metric to train.");
+      return;
+    }
+    if (hyperparams.lower_quantile >= hyperparams.upper_quantile) {
+      setError("Lower quantile must be strictly smaller than upper quantile.");
+      return;
+    }
     return run(dataset.id, () =>
       trainSurrogateModel(
-        trainingRequest(dataset, featureSet, targetMode, aggregate, regressorType),
+        trainingRequest(
+          dataset,
+          featureSet,
+          targetMode,
+          aggregate,
+          regressorType,
+          hyperparams,
+        ),
       ),
     );
+  }
+
+  function toggleTarget(metric: MetricName) {
+    setHyperparams((prev) => {
+      const exists = prev.targets.includes(metric);
+      if (exists && prev.targets.length <= 1) return prev;
+      return {
+        ...prev,
+        targets: exists
+          ? prev.targets.filter((t) => t !== metric)
+          : [...prev.targets, metric],
+      };
+    });
   }
 
   function backfill(dataset: SurrogateDataset) {
@@ -12644,7 +13160,206 @@ export default function SurrogatePage() {
             />
           </div>
 
-          <details className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+          <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Target metrics ({hyperparams.targets.length} selected)
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Use the 3 Climate Atlas Targets preset to exclude max-aggregated{" "}
+                  <span className="font-mono">peak_core_temperature_c</span> when training
+                  aggregate-trusted Global Climate Atlas surrogates (ADR 0020, ADR 0027).
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHyperparams((prev) => ({
+                      ...prev,
+                      targets: [...DEFAULT_SURROGATE_TARGETS],
+                    }))
+                  }
+                  className="rounded-lg border border-slate-700 px-2.5 py-1 text-slate-200 hover:border-cyan-600"
+                >
+                  4 Default Targets
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHyperparams((prev) => ({
+                      ...prev,
+                      targets: [...ATLAS_CORE_TARGETS],
+                    }))
+                  }
+                  className="rounded-lg border border-cyan-700 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                >
+                  3 Climate Atlas Targets
+                </button>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {ALL_SURROGATE_TARGETS.map((metric) => {
+                const active = hyperparams.targets.includes(metric);
+                return (
+                  <button
+                    key={metric}
+                    type="button"
+                    onClick={() => toggleTarget(metric)}
+                    className={`rounded-full border px-3 py-1 text-xs transition ${
+                      active
+                        ? "border-cyan-500 bg-cyan-950/70 text-cyan-200"
+                        : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600"
+                    }`}
+                  >
+                    {METRIC_LABELS[metric] ?? metric}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <details className="mt-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+            <summary className="cursor-pointer text-sm font-semibold">
+              Estimator hyperparameters &amp; loss ({SHORT_REGRESSOR_LABELS[regressorType]})
+            </summary>
+            <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+              {regressorType === "gradient_boosting" ? (
+                <>
+                  <SelectField<PointLoss>
+                    label="Point estimator loss"
+                    value={hyperparams.point_loss}
+                    options={POINT_LOSSES.map((loss) => ({
+                      value: loss,
+                      label: POINT_LOSS_LABELS[loss],
+                    }))}
+                    hint="L1 aligns point trees directly with the 0.05 °C MAE gate."
+                    onChange={(point_loss) =>
+                      setHyperparams((prev) => ({ ...prev, point_loss }))
+                    }
+                  />
+                  <NumberField
+                    label="Max boosting iterations"
+                    value={hyperparams.max_iter}
+                    min={20}
+                    max={2000}
+                    step={50}
+                    onChange={(max_iter) =>
+                      setHyperparams((prev) => ({ ...prev, max_iter }))
+                    }
+                  />
+                  <NumberField
+                    label="Max leaf nodes"
+                    value={hyperparams.max_leaf_nodes}
+                    min={8}
+                    max={255}
+                    step={8}
+                    onChange={(max_leaf_nodes) =>
+                      setHyperparams((prev) => ({ ...prev, max_leaf_nodes }))
+                    }
+                  />
+                  <NumberField
+                    label="Learning rate"
+                    value={hyperparams.learning_rate}
+                    min={0.01}
+                    max={0.5}
+                    step={0.01}
+                    onChange={(learning_rate) =>
+                      setHyperparams((prev) => ({ ...prev, learning_rate }))
+                    }
+                  />
+                  <NumberField
+                    label="Min samples per leaf"
+                    value={hyperparams.min_samples_leaf}
+                    min={1}
+                    max={1000}
+                    step={5}
+                    onChange={(min_samples_leaf) =>
+                      setHyperparams((prev) => ({ ...prev, min_samples_leaf }))
+                    }
+                  />
+                </>
+              ) : (
+                <>
+                  <NumberField
+                    label="MLP ensemble size"
+                    value={hyperparams.mlp_ensemble_size}
+                    min={3}
+                    max={15}
+                    step={1}
+                    onChange={(mlp_ensemble_size) =>
+                      setHyperparams((prev) => ({ ...prev, mlp_ensemble_size }))
+                    }
+                  />
+                  <SelectField
+                    label="MLP hidden layer architecture"
+                    value={hyperparams.mlp_hidden_layers.join(",")}
+                    options={[
+                      { value: "64,32", label: "[64, 32] (default compact)" },
+                      { value: "128,64", label: "[128, 64] (medium capacity)" },
+                      { value: "128,64,32", label: "[128, 64, 32] (3-layer deep)" },
+                    ]}
+                    onChange={(val) =>
+                      setHyperparams((prev) => ({
+                        ...prev,
+                        mlp_hidden_layers: val.split(",").map(Number),
+                      }))
+                    }
+                  />
+                  <NumberField
+                    label="Max epochs"
+                    value={hyperparams.max_iter}
+                    min={50}
+                    max={1000}
+                    step={50}
+                    onChange={(max_iter) =>
+                      setHyperparams((prev) => ({ ...prev, max_iter }))
+                    }
+                  />
+                  <NumberField
+                    label="L2 regularization (alpha)"
+                    value={hyperparams.l2_regularization}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    onChange={(l2_regularization) =>
+                      setHyperparams((prev) => ({ ...prev, l2_regularization }))
+                    }
+                  />
+                </>
+              )}
+              <NumberField
+                label="Lower interval quantile"
+                value={hyperparams.lower_quantile}
+                min={0.02}
+                max={0.45}
+                step={0.05}
+                onChange={(lower_quantile) =>
+                  setHyperparams((prev) => ({ ...prev, lower_quantile }))
+                }
+              />
+              <NumberField
+                label="Upper interval quantile"
+                value={hyperparams.upper_quantile}
+                min={0.55}
+                max={0.98}
+                step={0.05}
+                onChange={(upper_quantile) =>
+                  setHyperparams((prev) => ({ ...prev, upper_quantile }))
+                }
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setHyperparams(DEFAULT_TRAINING_HYPERPARAMETERS)}
+              className="mt-3 text-xs text-slate-400 underline hover:text-white"
+            >
+              Reset hyperparameters &amp; targets
+            </button>
+          </details>
+
+          <details className="mt-4 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
             <summary className="cursor-pointer text-sm font-semibold">
               Aggregate acceptance (city × year × material, used by atlases)
             </summary>
@@ -13273,6 +13988,12 @@ function Recommended({
             className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
           >
             Simulate 2h trajectory →
+          </Link>
+          <Link
+            href={`/global-analysis?screening=${encodeURIComponent(screeningId)}`}
+            className="rounded-lg border border-cyan-700 px-4 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+          >
+            Global Climate Batch →
           </Link>
           {modelContext && (
             <SaveCandidateButton
@@ -14451,6 +15172,12 @@ function SweepContent() {
                 className="rounded-lg bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
               >
                 Simulate 2h transient trajectory →
+              </Link>
+              <Link
+                href={`/global-analysis?surrogate_model=${encodeURIComponent(detail.id)}&params=${encodeURIComponent(JSON.stringify(parameters))}`}
+                className="rounded-lg border border-cyan-700 px-3.5 py-2 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+              >
+                Global Climate Batch →
               </Link>
               {modelContext && (
                 <SaveCandidateButton
@@ -18020,7 +18747,19 @@ import {
   weatherSourceLabel,
 } from "@/lib/weather-sources";
 import type { City, WeatherTimeSeries } from "@/types/simulation";
-import type { WeatherSourceId } from "@/types/weather";
+import {
+  MAX_WEATHER_HISTORY_MINUTES,
+  type WeatherSourceId,
+} from "@/types/weather";
+
+const PREVIEW_ROW_LIMIT = 200;
+
+const WINDOW_DURATION_PRESETS: readonly { label: string; minutes: number }[] = [
+  { label: "24 Hours", minutes: 1440 },
+  { label: "7 Days", minutes: 7 * 1440 },
+  { label: "30 Days (1 Month)", minutes: 30 * 1440 },
+  { label: "365 Days (1 Year)", minutes: 365 * 1440 },
+];
 
 type Props = {
   cities: City[];
@@ -18104,10 +18843,31 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
           suffix="min"
           value={durationMinutes}
           min={60}
-          max={1440}
+          max={MAX_WEATHER_HISTORY_MINUTES}
           step={60}
           onChange={setDurationMinutes}
         />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-slate-400">Quick range presets:</span>
+        {WINDOW_DURATION_PRESETS.map((preset) => {
+          const active = durationMinutes === preset.minutes;
+          return (
+            <button
+              key={preset.minutes}
+              type="button"
+              onClick={() => setDurationMinutes(preset.minutes)}
+              className={`rounded-full border px-3 py-1 transition ${
+                active
+                  ? "border-cyan-500 bg-cyan-950/70 text-cyan-200"
+                  : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -18164,6 +18924,15 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
         </div>
       )}
 
+      {series && series.points.length > PREVIEW_ROW_LIMIT && (
+        <p className="rounded-lg border border-cyan-900/60 bg-cyan-950/30 px-3 py-2 text-xs text-cyan-200">
+          Showing first {PREVIEW_ROW_LIMIT} of {series.points.length.toLocaleString()} cleaned hourly
+          points in the browser preview — click{" "}
+          <strong>Export Loaded CSV</strong> or <strong>Download Raw JSON</strong> above to download
+          all {series.points.length.toLocaleString()} hourly rows.
+        </p>
+      )}
+
       {series && series.points.length > 0 && (
         <div className="max-h-80 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-3">
           <table className="w-full text-left text-xs">
@@ -18182,7 +18951,7 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
               </tr>
             </thead>
             <tbody>
-              {series.points.map((pt) => (
+              {series.points.slice(0, PREVIEW_ROW_LIMIT).map((pt) => (
                 <tr key={pt.timestamp} className="border-b border-slate-900 font-mono">
                   <td className="px-2 py-1.5 text-slate-200">
                     {pt.timestamp.slice(0, 19).replace("T", " ")}
@@ -18588,6 +19357,7 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
   const [selectedCities, setSelectedCities] = useState<string[]>([]);
   const [source, setSource] = useState<WeatherSourceId>("open_meteo_forecast");
   const [mode, setMode] = useState<WeatherRefreshMode>("recent_7d");
+  const [forceOverwrite, setForceOverwrite] = useState(true);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<WeatherRefreshResponse | null>(null);
   const [error, setError] = useState("");
@@ -18707,6 +19477,7 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
         city_ids: selectedCities,
         sources: [source],
         mode,
+        force_overwrite: forceOverwrite,
       });
       setResult(res);
       onFinished?.();
@@ -18734,6 +19505,12 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
                 ? `Enabled (every ${Math.round(config.interval_seconds / 3600)} h)`
                 : "Disabled (on-demand active)"}
             </p>
+            {config.last_scheduled_refresh_at && (
+              <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                last Beat run:{" "}
+                {new Date(config.last_scheduled_refresh_at).toLocaleString()}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -18903,6 +19680,18 @@ export function WeatherRefreshPanel({ cities, onFinished }: WeatherRefreshPanelP
           })}
         </div>
       </div>
+
+      <label className="flex items-center gap-2 text-xs text-slate-300">
+        <input
+          type="checkbox"
+          checked={forceOverwrite}
+          onChange={(e) => setForceOverwrite(e.target.checked)}
+          className="h-4 w-4 accent-cyan-400"
+        />
+        <span>
+          Force overwrite cached files (re-fetches live NWP forecast / updated upstream analysis instead of returning stale disk cache)
+        </span>
+      </label>
 
       <div className="flex flex-wrap items-center gap-4">
         <button

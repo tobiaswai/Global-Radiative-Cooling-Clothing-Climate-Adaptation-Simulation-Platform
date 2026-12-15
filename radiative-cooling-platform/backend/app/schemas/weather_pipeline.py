@@ -134,11 +134,13 @@ class WeatherPrefetchStatus(BaseModel):
 
 MAX_ON_DEMAND_REFRESH_ITEMS = 12
 MAX_SCHEDULED_REFRESH_CITIES = 30
+MAX_WEATHER_HISTORY_MINUTES = 527040  # 366 days * 1440 min/day (full leap-year hourly series, Stage 27)
+WEATHER_BEAT_POLL_SECONDS = 300
 WeatherRefreshMode = Literal["latest_complete_month", "recent_7d"]
 
 
 class WeatherRefreshConfigResponse(BaseModel):
-    """Scheduled & on-demand weather update configuration (Stage 24 & 26, ADR 0024/0026)."""
+    """Scheduled & on-demand weather update configuration (Stage 24, 26, 27, ADR 0024/0026/0027)."""
 
     scheduled_enabled: bool
     interval_seconds: int
@@ -148,6 +150,8 @@ class WeatherRefreshConfigResponse(BaseModel):
     latest_complete_month_by_source: dict[str, str]
     recent_window_days: int = 7
     override_active: bool = False
+    last_scheduled_refresh_at: datetime | None = None
+    beat_poll_seconds: int = WEATHER_BEAT_POLL_SECONDS
 
 
 class WeatherRefreshConfigUpdate(BaseModel):
@@ -186,6 +190,10 @@ class WeatherRefreshCreate(BaseModel):
     )
     mode: WeatherRefreshMode = "latest_complete_month"
     environment_preset: EnvironmentPresetName = "open_ground_physical"
+    force_overwrite: bool = Field(
+        default=True,
+        description="When True (Stage 27 default), re-downloads upstream payloads and overwrites existing disk cache files",
+    )
 
     @model_validator(mode="after")
     def _validate_refresh(self) -> "WeatherRefreshCreate":

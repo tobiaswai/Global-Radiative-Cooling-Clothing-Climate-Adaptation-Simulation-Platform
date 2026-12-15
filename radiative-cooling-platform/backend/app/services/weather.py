@@ -206,21 +206,28 @@ def build_weather_lock_name(
 
 async def request_open_meteo(
     params: dict[str, str | float],
+    *,
+    force_refresh: bool = False,
 ) -> tuple[dict, bool]:
     # The global name is resolved at call time so tests can patch the downloader.
+    refresh_kwargs = {"force_refresh": True} if force_refresh else {}
     return await request_cached_payload(
-        params, lambda p: download_open_meteo_payload(p)
+        params, lambda p: download_open_meteo_payload(p), **refresh_kwargs
     )
 
 
 async def request_cached_payload(
     params: dict[str, str | float],
     downloader,
+    *,
+    force_refresh: bool = False,
 ) -> tuple[dict, bool]:
-    """Disk cache + Redis lock shared by every weather source (Stage 22).
+    """Disk cache + Redis lock shared by every weather source (Stage 22, 27).
 
     ``params`` is the cache key material; non-default providers include a
     ``provider`` entry so their keys never collide with Open-Meteo keys.
+    When ``force_refresh=True`` (Stage 27, ADR 0027), bypasses any existing
+    cached file and atomically overwrites it with fresh upstream data.
     """
     cache_path = build_cache_path(
         params
@@ -231,12 +238,13 @@ async def request_cached_payload(
         exist_ok=True,
     )
 
-    cached_payload = read_cached_payload(
-        cache_path
-    )
+    if not force_refresh:
+        cached_payload = read_cached_payload(
+            cache_path
+        )
 
-    if cached_payload is not None:
-        return cached_payload, True
+        if cached_payload is not None:
+            return cached_payload, True
 
     redis_client = Redis.from_url(
         settings.weather_lock_redis_url,
@@ -268,12 +276,13 @@ async def request_cached_payload(
                 "the weather download lock"
             )
 
-        cached_payload = read_cached_payload(
-            cache_path
-        )
+        if not force_refresh:
+            cached_payload = read_cached_payload(
+                cache_path
+            )
 
-        if cached_payload is not None:
-            return cached_payload, True
+            if cached_payload is not None:
+                return cached_payload, True
 
         payload = await downloader(
             params
@@ -290,9 +299,10 @@ async def request_cached_payload(
         # Redis is unreachable or timed out. redis-py raises RedisError
         # subclasses (NOT the builtin ConnectionError); OSError covers socket
         # level failures. Weather must stay available without the lock.
-        cached_payload = read_cached_payload(cache_path)
-        if cached_payload is not None:
-            return cached_payload, True
+        if not force_refresh:
+            cached_payload = read_cached_payload(cache_path)
+            if cached_payload is not None:
+                return cached_payload, True
         payload = await downloader(params)
         write_cached_payload_atomic(cache_path, payload)
         return payload, False
@@ -502,21 +512,27 @@ async def get_historical_weather(
     duration_minutes: int,
     extra_variables: tuple[str, ...] = (),
     source: str | None = None,
+    *,
+    force_refresh: bool = False,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
         ZoneInfo(city.timezone)
     )
-    # ``source`` is forwarded only when set so patched range functions with the
-    # Stage 21 signature keep working.
-    source_kwargs = {} if source in (None, DEFAULT_WEATHER_SOURCE) else {"source": source}
+    # ``source`` and ``force_refresh`` are forwarded only when non-default so patched
+    # range functions with the Stage 21 signature keep working.
+    extra_kwargs: dict = {}
+    if source not in (None, DEFAULT_WEATHER_SOURCE):
+        extra_kwargs["source"] = source
+    if force_refresh:
+        extra_kwargs["force_refresh"] = True
     return await get_historical_weather_range(
         city=city,
         start_time_local=start_time,
         end_time_local=end_time,
         padding_hours=1,
         extra_variables=extra_variables,
-        **source_kwargs,
+        **extra_kwargs,
     )
 
 async def get_historical_weather_range(
@@ -528,6 +544,7 @@ async def get_historical_weather_range(
     require_window_coverage: bool = True,
     extra_variables: tuple[str, ...] = (),
     source: str | None = None,
+    force_refresh: bool = False,
 ) -> WeatherTimeSeries:
     """Fetch, normalise and validate an hourly series for a local time range.
 
@@ -565,10 +582,13 @@ async def get_historical_weather_range(
 
     params = provider.build_params(city, query_start, query_end, extra_variables)
 
+    refresh_kwargs = {"force_refresh": True} if force_refresh else {}
     if is_default_source:
-        payload, from_cache = await request_open_meteo(params)
+        payload, from_cache = await request_open_meteo(params, **refresh_kwargs)
     else:
-        payload, from_cache = await request_cached_payload(params, provider.download)
+        payload, from_cache = await request_cached_payload(
+            params, provider.download, **refresh_kwargs
+        )
 
     raw_points = provider.parse(payload, city)
 

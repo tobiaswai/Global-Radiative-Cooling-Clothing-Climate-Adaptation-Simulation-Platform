@@ -18,7 +18,7 @@ from app.services.surrogate.anchors import (
     ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, anchor_material,
     anchor_state_values, anchor_values, uses_anchor_state,
 )
-from app.services.surrogate.features import WEATHER_FEATURES, weather_features
+from app.services.surrogate.features import WEATHER_FEATURES, weather_feature_names, weather_features
 from app.services.surrogate.sampling import sample_materials
 from app.services.two_node import simulate_material_with_interpolator
 
@@ -56,7 +56,12 @@ class AnchorOutput:
 
 
 def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
-    return [*CONTEXT_COLUMNS, *WEATHER_FEATURES, *spec.variable_names, *LABEL_COLUMNS]
+    return [
+        *CONTEXT_COLUMNS,
+        *weather_feature_names(spec.environment_assumptions),
+        *spec.variable_names,
+        *LABEL_COLUMNS,
+    ]
 
 
 def window_spec(spec: SurrogateDatasetCreate, city_id: str, month: int, *, year: int | None = None) -> SampleWindowSpec:

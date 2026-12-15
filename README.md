@@ -2,7 +2,7 @@
 
 An interactive virtual testing and inverse-design platform for evaluating how radiative-cooling clothing performs across global climates without requiring proprietary human or laboratory experiment data. It unifies multi-source meteorological data pipelines, a transient two-node human-clothing-environment heat-transfer solver, constrained Differential Evolution inverse optimization, environmental robustness analysis, and physics-labeled machine-learning surrogate models.
 
-The backend API is currently versioned as `0.4.0` (delivered through **Stage 26 / ADR 0026**).
+The backend API is currently versioned as `0.4.0` (delivered through **Stage 27 / ADR 0027**).
 
 ## 1. Research Purpose
 
@@ -22,7 +22,7 @@ The platform operates on five core principles:
 
 - **Three public weather sources:** Open-Meteo ERA5 historical archive (`open_meteo_era5`), Open-Meteo NWP forecast/recent analysis (`open_meteo_forecast`, zero-day latency for near-real-time days and forecasts), and NASA POWER (`nasa_power`, MERRA-2 meteorology + CERES shortwave and all-sky downwelling longwave).
 - **Built-in and custom sites:** preconfigured typical climate cities (Guangzhou, Singapore, Dubai, Lhasa, Phoenix, Riyadh, etc.) plus user-defined latitude/longitude/elevation sites (`data/sites/custom_sites.json`).
-- **Disk caching, hourly explorer, and scheduled/on-demand refresh:** standardized hourly ingestion (`T_air`, `RH`, `GHI`, `DNI`, `DHI`, wind speed, cloud cover, soil temperature, downwelling longwave), quality checks, atomic local JSON payload caching (`backend/data/cache/weather/`) with `.meta.json` sidecar catalog and SHA-256 provenance, interactive hourly time-series explorer with CSV/JSON export (`/weather`), browser-configurable Celery Beat refresh schedules, immediate on-demand refresh, and cross-source comparison (`/weather/compare`).
+- **Disk caching, hourly explorer, and scheduled/on-demand refresh:** standardized hourly ingestion (`T_air`, `RH`, `GHI`, `DNI`, `DHI`, wind speed, cloud cover, soil temperature, downwelling longwave), quality checks, atomic local JSON payload caching (`backend/data/cache/weather/`) with `.meta.json` sidecar catalog and SHA-256 provenance, interactive hourly time-series explorer with up-to-1-year (`8,760`-hour) CSV/JSON export (`/weather`), runtime-enforced Celery Beat refresh cadence (`weather_refresh_schedule.json` + `weather_refresh_state.json`), immediate `force_refresh` live cache overwrite, and cross-source comparison (`/weather/compare`).
 - **Literature material presets and versioning:** 8 curated peer-reviewed textile presets (conventional cotton baselines, athletic polyester, IR-transparent nanoporous `PE`, porous `P(VdF-HFP)`, hierarchical `TiO2`-`PLA`/`PTFE` metafabric, selective `8-13 um` emitter, and asymmetric two-zone garment) with one-click seeding into the versioned Material Library (`/materials`).
 - **Dual-band spectral derivation:** upload `0.28-2.50 um` solar reflectance/transmittance and `2.5-25 um` MIR emissivity/transmittance curves to automatically derive optical parameters via ASTM G173-03 AM1.5G and 305 K Planck blackbody integration while enforcing optical conservation ($\rho + \tau \le 1$, $\varepsilon + \tau \le 1$).
 
@@ -35,20 +35,20 @@ The platform operates on five core principles:
 
 ### Global and comparative climate analysis
 
-- **Resumable multi-city global batches:** representative-day or daily-stride annual/multi-month evaluations with durable per-city monthly checkpoints, worker leases, SSE live progress, heatwave event detection, MapLibre GL GeoJSON mapping, and multi-batch Spearman rank comparisons (`/global-analysis`, `/global-analysis/compare`).
+- **Resumable multi-city global batches:** representative-day or daily-stride annual/multi-month evaluations with durable per-city monthly checkpoints, worker leases, SSE live progress, heatwave event detection, high-altitude ISA barometric pressure assist (`>= 1000 m`), MapLibre GL GeoJSON mapping, multi-batch Spearman rank comparisons (`/global-analysis`, `/global-analysis/compare`), and one-click closed-loop candidate handoffs from `/`, `/optimizations/[id]`, `/surrogate/sweep`, `/surrogate/screenings/[id]`, and `/robustness/[id]`.
 
 ### Constrained inverse optimization and robustness
 
 - **Inverse material design (`/optimizations`):** constrained black-box Differential Evolution (`scipy.optimize.differential_evolution`) and optional Trust-Region Surrogate-Assisted Differential Evolution with Gaussian-kernel local residual correction and physics polish across broadband, selective `8-13 um`, two-zone, and thermal/evaporative parameters, plus optional surrogate population warm-start.
 - **Design diagnostics and library promotion:** 2-D parameter requirement maps, full-range sensitivity tables, ZIP artifact bundles (`candidates.csv`, `history.csv`, `sensitivities.csv`, `requirement-map.csv`, `result.json`), and one-click promotion (`<SaveCandidateButton>`) into the Material Library.
-- **Environmental robustness studies (`/robustness`):** cross-evaluate whether optimal material designs and rankings remain stable across alternative weather sources and sky/ground longwave assumptions.
+- **Environmental robustness studies (`/robustness`):** cross-evaluate whether optimal material designs and rankings remain stable across 12 built-in weather-source, sky/ground longwave, CERES reanalysis (`ceres-longwave`), and ISA hypobaric (`elevation-pressure`) presets plus custom `EnvironmentAssumptions` variants.
 
 ### Surrogate modeling, screening, and fast closed-loop workbench
 
 - **End-to-end Web dataset builder (`/surrogate/datasets/new`):** Sobol quasi-Monte Carlo sampling over configurable material decision variables, cities, multi-year windows, and anchored residual contexts with live simulation-budget estimation.
-- **Dual tabular model families (`/surrogate`):** train either **Quantile Gradient Boosted Trees (`gradient_boosting`)** or a **Bootstrap Neural Network Ensemble (`mlp_ensemble`)** with `StandardScaler` + split-conformal uncertainty intervals.
-- **Rigorous scientific validation & enforced physics fallback:** grouped K-fold, `leave_one_city`, `leave_one_season`, and `leave_one_year` temporal splits; robust context-distance domain gating; use-specific acceptance gates (`prediction`, `ranking`, `aggregate`); structured CSV/JSON validation exports; and automatic 64-point physics fallback on `/surrogate/sweep` whenever validation thresholds are not met or inputs lie outside the training domain.
-- **Interactive sweep, large-grid screening, and climate atlas:** parameter sweeps (`/surrogate/sweep`), 1024-candidate multi-city coarse screenings with pessimistic lower-bound ranking and top-K physics confirmation (`/surrogate/screenings`), precomputed global Climate Atlases (`/surrogate/atlases`), and the **Home `/` Fast Material-to-Climate Closed-Loop Workbench & Canonical Case Studies Gallery** (preserving full multi-band and two-zone preset optics with CSV/JSON preview export).
+- **Dual tabular model families (`/surrogate`):** train either **Quantile Gradient Boosted Trees (`gradient_boosting`)** (supporting L2 `squared_error` or L1 `absolute_error` point loss) or a **Bootstrap Neural Network Ensemble (`mlp_ensemble`)** with `StandardScaler` + split-conformal uncertainty intervals, configurable target metric subsets (`4 Default Targets` or `3 Climate Atlas Targets`), estimator hyperparameter controls, and persisted `accepted = True` (`prediction`) multi-city models meeting the strict `0.05 °C` skin-cooling MAE threshold.
+- **Rigorous scientific validation & enforced physics fallback:** grouped K-fold, `leave_one_city`, `leave_one_season`, and `leave_one_year` temporal splits; conditional hypobaric surrogate feature (`atmospheric_pressure_mean_pa` when `account_for_elevation_pressure=True`); robust context-distance domain gating; use-specific acceptance gates (`prediction`, `ranking`, `aggregate`); structured CSV/JSON validation exports; and automatic physics fallback whenever validation thresholds are not met, queries lie outside the training domain, or weather windows trigger `unvalidated_extrapolation`.
+- **Interactive sweep, large-grid screening, and climate atlas:** parameter sweeps (`/surrogate/sweep`), 1024-candidate multi-city coarse screenings with pessimistic lower-bound ranking and top-K physics confirmation (`/surrogate/screenings`), precomputed global Climate Atlases (`/surrogate/atlases`), and the **Home `/` Fast Material-to-Climate Closed-Loop Workbench & Canonical Case Studies Gallery** (with automatic Atlas optical-mismatch guarding for IR-transparent NanoPE, selective `8-13 um`, two-zone, and custom `clo`/`Re,cl` presets, full multi-band/two-zone live physics preview, CSV/JSON export, and 1-click handoff to `/global-analysis`).
 
 ### Operations and benchmarks
 
@@ -261,8 +261,8 @@ python scripts/dump_api_contract.py
 
 Reproducible architecture decision records and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
 
-- **ADRs (`0001`–`0026`):** `radiative-cooling-platform/backend/docs/decisions/`
-- **Stage Acceptance Reports (`stage-2`–`stage-26`):** `radiative-cooling-platform/backend/docs/acceptance/`
+- **ADRs (`0001`–`0027`):** `radiative-cooling-platform/backend/docs/decisions/`
+- **Stage Acceptance Reports (`stage-2`–`stage-27`):** `radiative-cooling-platform/backend/docs/acceptance/`
 
 ## 11. API Contract and Metrics Reference
 
