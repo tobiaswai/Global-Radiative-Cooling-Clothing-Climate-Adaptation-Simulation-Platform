@@ -58,7 +58,7 @@ class AnchorOutput:
 def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
     return [
         *CONTEXT_COLUMNS,
-        *weather_feature_names(spec.environment_assumptions),
+        *weather_feature_names(getattr(spec, "environment_assumptions", None)),
         *spec.variable_names,
         *LABEL_COLUMNS,
     ]

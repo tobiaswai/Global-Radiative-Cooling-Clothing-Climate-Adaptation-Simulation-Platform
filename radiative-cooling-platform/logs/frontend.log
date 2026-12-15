@@ -36,3 +36,4 @@
  GET /surrogate/screenings/2dc7fa7f-1fb4-46e8-ab2b-1e52fe6a18b1 200 in 924ms (next.js: 893ms, application-code: 31ms)
  GET /surrogate/atlases/new?model=96f8aebd-6a50-47d2-b7b1-8c83011279c8 200 in 86ms (next.js: 53ms, application-code: 33ms)
  GET /surrogate/atlases/30fe3e46-08b2-4aa5-9ae7-81dd48be6512 200 in 831ms (next.js: 801ms, application-code: 30ms)
+[?25h

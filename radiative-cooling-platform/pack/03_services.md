@@ -12822,7 +12822,7 @@ class AnchorOutput:
 def frame_columns(spec: SurrogateDatasetCreate) -> list[str]:
     return [
         *CONTEXT_COLUMNS,
-        *weather_feature_names(spec.environment_assumptions),
+        *weather_feature_names(getattr(spec, "environment_assumptions", None)),
         *spec.variable_names,
         *LABEL_COLUMNS,
     ]
@@ -14629,7 +14629,8 @@ def target_maximized(target: str) -> bool:
 def feature_columns_for(
     spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
 ) -> list[str]:
-    columns = [*weather_feature_names(spec.environment_assumptions), *spec.variable_names]
+    assumptions = getattr(spec, "environment_assumptions", None)
+    columns = [*weather_feature_names(assumptions), *spec.variable_names]
     if feature_set in DERIVED_FEATURE_SETS:
         columns += list(DERIVED_FEATURES)
     if target_mode == ANCHORED:
@@ -15127,7 +15128,8 @@ def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
 def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                    target_mode: str = "absolute", feature_set: str = "base") -> dict[str, tuple[float, float]]:
     ranges: dict[str, tuple[float, float]] = {}
-    for column in context_columns(target_mode, feature_set, spec.environment_assumptions):
+    assumptions = getattr(spec, "environment_assumptions", None)
+    for column in context_columns(target_mode, feature_set, assumptions):
         if column in frame.columns:
             values = frame[column].dropna()
             if len(values):
@@ -15171,7 +15173,11 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     columns = feature_columns_for(spec, training.feature_set, training.target_mode)
     domain_columns = [
         c
-        for c in context_columns(training.target_mode, training.feature_set, spec.environment_assumptions)
+        for c in context_columns(
+            training.target_mode,
+            training.feature_set,
+            getattr(spec, "environment_assumptions", None),
+        )
         if c in frame.columns
     ]
     features = frame[columns].to_numpy(dtype=float)
