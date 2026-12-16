@@ -14,13 +14,14 @@ Set RECORD_BENCHMARK=1 to write timings to docs/acceptance/stage-8-observability
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import math
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, process_time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -68,6 +69,7 @@ ANNUAL_METRIC_KEYS = (
     "longest_heatwave_days",
     "heatwave_events",
     "heat_stress",
+    "two_sided_comfort",
 )
 
 
@@ -180,8 +182,11 @@ async def test_resume_recomputes_only_missing_months_and_matches_uninterrupted(
     request = make_request(person, control_material, rc_material)
 
     # --- 1. uninterrupted reference run -------------------------------------
+    gc.collect()
     started = perf_counter()
+    cpu_started = process_time()
     full = await analyze_city_climate_adaptation(city_id="dubai", request=request)
+    full_cpu_seconds = process_time() - cpu_started
     full_seconds = perf_counter() - started
 
     assert provider.calls == 12
@@ -208,13 +213,16 @@ async def test_resume_recomputes_only_missing_months_and_matches_uninterrupted(
     # --- 3. resume from the saved checkpoints -------------------------------
     provider.calls = 0
     stages: list[str] = []
+    gc.collect()
     started = perf_counter()
+    cpu_started = process_time()
     resumed = await analyze_city_climate_adaptation(
         city_id="dubai",
         request=request,
         initial_monthly_results=saved,
         progress_callback=lambda _progress, stage: stages.append(stage),
     )
+    resumed_cpu_seconds = process_time() - cpu_started
     resumed_seconds = perf_counter() - started
 
     assert provider.calls == 12 - CRASH_AFTER_MONTH, "resume must not refetch checkpointed months"
@@ -231,9 +239,12 @@ async def test_resume_recomputes_only_missing_months_and_matches_uninterrupted(
     assert set(restored_hashes) == {f"{m:02d}" for m in range(CRASH_AFTER_MONTH + 1, 13)}
 
     # Cost: the resumed run should scale with the missing months, not the year.
+    # Measure process CPU time after gc.collect() so shared CI VM hypervisor pauses
+    # or accumulated gen-2 garbage from earlier tests do not skew sub-second runs.
     expected_fraction = (12 - CRASH_AFTER_MONTH) / 12
-    assert resumed_seconds < full_seconds * (expected_fraction + 0.35), (
-        f"resume took {resumed_seconds:.2f}s vs full {full_seconds:.2f}s"
+    assert resumed_cpu_seconds < full_cpu_seconds * (expected_fraction + 0.35), (
+        f"resume CPU took {resumed_cpu_seconds:.3f}s vs full CPU {full_cpu_seconds:.3f}s "
+        f"(wall: {resumed_seconds:.2f}s vs {full_seconds:.2f}s)"
     )
 
     if os.environ.get("RECORD_BENCHMARK") == "1":

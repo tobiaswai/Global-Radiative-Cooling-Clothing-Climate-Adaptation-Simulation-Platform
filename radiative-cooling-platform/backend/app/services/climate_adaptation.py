@@ -540,6 +540,7 @@ async def analyze_city_climate_adaptation(
                 simulation.radiative_cooling,
                 comfort_band_lower_set_c=request.comfort_band_lower_set_c,
                 comfort_band_upper_set_c=request.comfort_band_upper_set_c,
+                summary=simulation.summary,
             )
 
             exposure = compute_exposure_window_statistics(sample_weather)

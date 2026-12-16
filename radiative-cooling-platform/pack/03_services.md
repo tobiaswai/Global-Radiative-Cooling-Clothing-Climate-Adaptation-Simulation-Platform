@@ -1351,6 +1351,7 @@ async def analyze_city_climate_adaptation(
                 simulation.radiative_cooling,
                 comfort_band_lower_set_c=request.comfort_band_lower_set_c,
                 comfort_band_upper_set_c=request.comfort_band_upper_set_c,
+                summary=simulation.summary,
             )
 
             exposure = compute_exposure_window_statistics(sample_weather)
@@ -5313,22 +5314,27 @@ def sample_two_sided_comfort(
     *,
     comfort_band_lower_set_c: float = DEFAULT_COMFORT_BAND_LOWER_SET_C,
     comfort_band_upper_set_c: float = DEFAULT_COMFORT_BAND_UPPER_SET_C,
+    summary: Any = None,
 ) -> dict[str, float | None]:
     """Per-sample two-sided SET* discomfort/cold degree-hours, heat-load reduction, and sweat loss (ADR 0032)."""
     minutes = [float(p.minute) for p in rc.time_series]
-    ctrl_loads = scenario_environmental_heat_load_series(control)
-    rc_loads = scenario_environmental_heat_load_series(rc)
-    heat_load_red = (
-        None
-        if ctrl_loads is None or rc_loads is None
-        else round(
-            time_weighted_mean(
-                minutes,
-                [cl - rl for cl, rl in zip(ctrl_loads, rc_loads, strict=True)],
-            ),
-            4,
+    precomputed_heat = getattr(summary, "average_heat_load_reduction_w_m2", None)
+    if precomputed_heat is not None:
+        heat_load_red: float | None = float(precomputed_heat)
+    else:
+        ctrl_loads = scenario_environmental_heat_load_series(control)
+        rc_loads = scenario_environmental_heat_load_series(rc)
+        heat_load_red = (
+            None
+            if ctrl_loads is None or rc_loads is None
+            else round(
+                time_weighted_mean(
+                    minutes,
+                    [cl - rl for cl, rl in zip(ctrl_loads, rc_loads, strict=True)],
+                ),
+                4,
+            )
         )
-    )
 
     ctrl_sweat = (
         None
