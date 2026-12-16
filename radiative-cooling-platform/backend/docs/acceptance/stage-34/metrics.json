@@ -1,0 +1,196 @@
+{
+  "stage": 34,
+  "adr": "0034-gridded-global-surrogate-atlas-force-restore-ground-and-urban-canyon-geometry",
+  "model_version": "0.11.0",
+  "overall_verdict": "PASS",
+  "gates": {
+    "CG0_postgresql_and_trajectory_invariance": {
+      "passed": true,
+      "completed_datasets": 15,
+      "completed_models": 27,
+      "completed_atlases": 15,
+      "checked_checkpoints": 3237,
+      "dataset_hash_mismatches": 0,
+      "checkpoint_hash_mismatches": 0,
+      "atlas_schema_errors": 0,
+      "schema_hash_mismatches": 0,
+      "defaults_omitted": true,
+      "trajectory_mismatches": 0
+    },
+    "CG1_gridded_land_surrogate_atlas": {
+      "passed": true,
+      "s34_atlas_id": "19f7c365-c455-43a2-9ca6-181169ff40d5",
+      "s33_model_id": "cd19009a-26d3-46b4-9dae-37c146d72a9d",
+      "global_10deg_total_cells": 432,
+      "global_10deg_land_cells": 127,
+      "regional_10deg_total_cells": 14,
+      "regional_10deg_land_cells": 12,
+      "regional_ocean_cells_filtered": 2,
+      "elevation_range_m": [
+        39.0,
+        5663.0
+      ],
+      "interval_calibrated": true,
+      "grid_cells": [
+        {
+          "city_id": "grid_n020p00_e055p00_z92",
+          "latitude": 20.0,
+          "longitude": 55.0,
+          "in_domain_share": 0.6739,
+          "mean_skin_cooling_c": -0.053564,
+          "mean_skin_cooling_interval_c": [
+            -0.179152,
+            0.072024
+          ]
+        },
+        {
+          "city_id": "grid_n020p00_e075p00_z517",
+          "latitude": 20.0,
+          "longitude": 75.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": -0.228774,
+          "mean_skin_cooling_interval_c": [
+            -0.319191,
+            -0.138357
+          ]
+        },
+        {
+          "city_id": "grid_n020p00_e085p00_z155",
+          "latitude": 20.0,
+          "longitude": 85.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": 0.221566,
+          "mean_skin_cooling_interval_c": [
+            0.147875,
+            0.295257
+          ]
+        },
+        {
+          "city_id": "grid_n020p00_e095p00_z39",
+          "latitude": 20.0,
+          "longitude": 95.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": 0.174631,
+          "mean_skin_cooling_interval_c": [
+            0.144582,
+            0.20468
+          ]
+        },
+        {
+          "city_id": "grid_n020p00_e105p00_z775",
+          "latitude": 20.0,
+          "longitude": 105.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": null,
+          "mean_skin_cooling_interval_c": null
+        },
+        {
+          "city_id": "grid_n030p00_e055p00_z1725",
+          "latitude": 30.0,
+          "longitude": 55.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": 0.377377,
+          "mean_skin_cooling_interval_c": [
+            0.159993,
+            0.594761
+          ]
+        },
+        {
+          "city_id": "grid_n030p00_e065p00_z962",
+          "latitude": 30.0,
+          "longitude": 65.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": 0.081893,
+          "mean_skin_cooling_interval_c": [
+            -0.053844,
+            0.21763
+          ]
+        },
+        {
+          "city_id": "grid_n030p00_e075p00_z206",
+          "latitude": 30.0,
+          "longitude": 75.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": 0.242615,
+          "mean_skin_cooling_interval_c": [
+            0.14241,
+            0.342821
+          ]
+        },
+        {
+          "city_id": "grid_n030p00_e085p00_z5663",
+          "latitude": 30.0,
+          "longitude": 85.0,
+          "in_domain_share": 0.0,
+          "mean_skin_cooling_c": null,
+          "mean_skin_cooling_interval_c": null
+        },
+        {
+          "city_id": "grid_n030p00_e095p00_z3099",
+          "latitude": 30.0,
+          "longitude": 95.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": null,
+          "mean_skin_cooling_interval_c": null
+        },
+        {
+          "city_id": "grid_n030p00_e105p00_z383",
+          "latitude": 30.0,
+          "longitude": 105.0,
+          "in_domain_share": 0.6739,
+          "mean_skin_cooling_c": 0.376699,
+          "mean_skin_cooling_interval_c": [
+            0.33258,
+            0.420818
+          ]
+        },
+        {
+          "city_id": "grid_n030p00_e115p00_z106",
+          "latitude": 30.0,
+          "longitude": 115.0,
+          "in_domain_share": 1.0,
+          "mean_skin_cooling_c": 0.194856,
+          "mean_skin_cooling_interval_c": [
+            0.157559,
+            0.232153
+          ]
+        }
+      ]
+    },
+    "CG2_ground_inertia_and_urban_canyon_physics": {
+      "passed": true,
+      "max_energy_residual_percent": 0.046405,
+      "force_restore_ground": {
+        "passed": true,
+        "steady_weather_points_fetched": 9,
+        "force_restore_weather_points_fetched": 55,
+        "peak_surround_steady_c": 65.9677,
+        "peak_surround_force_restore_c": 64.4685,
+        "late_afternoon_18h_surround_steady_c": 46.9859,
+        "late_afternoon_18h_surround_force_restore_c": 52.0752,
+        "late_afternoon_heat_retention_k": 5.0893
+      },
+      "urban_street_canyon": {
+        "passed": true,
+        "daytime_mean_absorbed_solar_control_w_m2": {
+          "open": 180.4817,
+          "hw_1p0": 55.6025,
+          "hw_2p0": 10.2868
+        },
+        "daytime_mean_absorbed_solar_rc_w_m2": {
+          "open": 15.407,
+          "hw_1p0": 4.7466,
+          "hw_2p0": 0.8781
+        },
+        "nighttime_mean_longwave_loss_rc_w_m2": {
+          "open": 20.6327,
+          "hw_2p0": 5.1351
+        }
+      }
+    },
+    "CG3_openapi_contract_parity": {
+      "passed": true,
+      "schema_count": 205
+    }
+  }
+}

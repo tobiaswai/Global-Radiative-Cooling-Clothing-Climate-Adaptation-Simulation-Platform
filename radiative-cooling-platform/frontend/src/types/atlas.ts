@@ -5,10 +5,21 @@ import type { TargetPrediction, TemporalStatus } from "@/types/surrogate";
 export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type AtlasCitySource = "surrogate" | "physics_required";
 
+export const ALLOWED_GRID_RESOLUTIONS = [2.5, 5.0, 10.0] as const;
+export const MAX_GRID_POINTS = 400;
+
+export type AtlasGridSpec = {
+  min_latitude: number;
+  max_latitude: number;
+  min_longitude: number;
+  max_longitude: number;
+  resolution_deg: number;
+};
+
 export type AtlasCreate = {
   name: string;
   model_id: string;
-  /** null = every configured city. */
+  /** null = every configured city (or resolved grid cells when `grid` is provided). */
   city_ids: string[] | null;
   year: number;
   start_month: number;
@@ -20,6 +31,7 @@ export type AtlasCreate = {
   exposure_match_mode: ExposureMatchMode;
   minimum_in_domain_share: number;
   include_custom_sites?: boolean;
+  grid?: AtlasGridSpec | null;
 };
 
 export type AtlasEstimate = {
@@ -146,6 +158,7 @@ export type AtlasQueryResponse = {
   temporal_status: TemporalStatus;
   training_years: number[];
   interval_calibrated?: boolean;
+  grid?: AtlasGridSpec | null;
 };
 
 export type AtlasComparisonRow = {

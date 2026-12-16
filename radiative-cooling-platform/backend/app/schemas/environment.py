@@ -35,6 +35,9 @@ RadiationTimeConvention = Literal[
     "preceding_hour_mean_step",
 ]
 
+# Stage 34 (ADR 0034): steady algebraic ground balance vs Deardorff (1978) diurnal force-restore thermal inertia.
+GroundModel = Literal["steady", "force_restore"]
+
 # Stage 22 & 24 (ADR 0022, ADR 0024): public weather data source of the hourly boundary conditions.
 WeatherSourceId = Literal["open_meteo_era5", "nasa_power", "open_meteo_forecast"]
 DEFAULT_WEATHER_SOURCE: WeatherSourceId = "open_meteo_era5"
@@ -207,6 +210,26 @@ class EnvironmentAssumptions(BaseModel):
         ),
         json_schema_extra={"source_type": "literature", "reference": "ISO 9920:2007 Annex C; ADR 0028"},
     )
+    # Stage 34 (ADR 0034): optional diurnal force-restore ground thermal inertia and 2-D urban street-canyon H/W geometry.
+    # Both are omitted when equal to their defaults ("steady" / None) so default hashes and trajectories stay byte-identical.
+    ground_model: GroundModel = Field(
+        default="steady",
+        description=(
+            "Ground surface temperature formulation when mean_radiant_temperature_method='ground_energy_balance': "
+            "'steady' solves instantaneous flux equilibrium; 'force_restore' integrates Deardorff (1978) diurnal thermal inertia"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "Deardorff 1978; ADR 0034"},
+    )
+    urban_canyon_aspect_ratio: float | None = Field(
+        default=None,
+        ge=0.2,
+        le=3.0,
+        description=(
+            "Optional symmetric street-canyon height-to-width ratio H/W (0.2-3.0, Oke 1987): "
+            "reduces sky view factor, attenuates direct solar beam by canyon wall shading, and mixes wall radiant emission"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "Oke 1987; Masson 2000; ADR 0034"},
+    )
 
     @model_serializer(mode="wrap")
     def _omit_default_optional_assumptions(self, handler):
@@ -220,6 +243,10 @@ class EnvironmentAssumptions(BaseModel):
                 data.pop("account_for_solar_altitude", None)
             if data.get("account_for_clothing_pumping") is False:
                 data.pop("account_for_clothing_pumping", None)
+            if data.get("ground_model") == "steady":
+                data.pop("ground_model", None)
+            if data.get("urban_canyon_aspect_ratio") is None:
+                data.pop("urban_canyon_aspect_ratio", None)
         return data
 
     def describe(self) -> list[str]:
@@ -315,6 +342,21 @@ class EnvironmentAssumptions(BaseModel):
             notes.append(
                 "Clothing pumping enabled: walking speed and relative air motion dynamically reduce "
                 "effective dry thermal insulation and evaporative resistance per ISO 9920:2007 (ADR 0028)."
+            )
+        if (
+            self.ground_model == "force_restore"
+            and self.mean_radiant_temperature_method == "ground_energy_balance"
+        ):
+            notes.append(
+                "Force-restore ground thermal inertia enabled: dT_g/dt integrates net ground radiative-convective "
+                "flux with diurnal restore rate omega = 2*pi/86400 s^-1 and pavement/soil thermal inertia "
+                "P_g = 1500 J/(m^2 K s^0.5) (Deardorff 1978, ADR 0034)."
+            )
+        if self.urban_canyon_aspect_ratio is not None:
+            notes.append(
+                f"Urban street-canyon geometry enabled (H/W = {self.urban_canyon_aspect_ratio:g}): "
+                "sky view factor scales by sqrt(1 + (H/W)^2) - H/W, direct solar beam is shaded by canyon walls, "
+                "and non-sky longwave surroundings mix street floor and canyon wall temperatures (Oke 1987, ADR 0034)."
             )
         return notes
 

@@ -276,3 +276,16 @@ Given the configurable two-sided `SET*` comfort band $[L, U]$ (default $[22.2, 2
   - **`trend_per_year`**: Ordinary least-squares annual trend slope $\frac{\sum_{i=1}^n (y_i - \bar{y})(v_i - \bar{v})}{\sum_{i=1}^n (y_i - \bar{y})^2}$ (`unit / yr`, $n \ge 2$)
 - **Min-max assumption-variant aggregation (`assumption_aggregation = "worst_case"`)**: Evaluates each candidate across variants $v \in \mathcal{V}$ and reduces per metric direction ($\max_{v \in \mathcal{V}} M_v(x)$ for minimized metrics; $\min_{v \in \mathcal{V}} M_v(x)$ for maximized metrics).
 - **Aggregate split-conformal interval margin (`AggregateIntervalCalibration`)**: Signed CQR nonconformity quantile $m_t = Q_{\lceil(N+1)(1-\alpha)\rceil / N}\bigl(\{\max(\bar{l}_u - \bar{y}_u, \bar{y}_u - \bar{u}_u)\}_{u=1}^N\bigr)$ over out-of-fold `city | year | material` units, producing calibrated aggregate bounds $[\min(\bar{l} - m_t, \bar{p}), \max(\bar{u} + m_t, \bar{p})]$.
+
+---
+
+## Stage 34 Spatial Land-Grid Atlas & Microclimate Physics (`ADR 0034`)
+
+- **Gridded Land-Cell Climate Atlas (`AtlasGridSpec`)**: Evaluates regular latitude–longitude cell centers at $\Delta\theta \in \{2.5^\circ, 5.0^\circ, 10.0^\circ\}$ across $[\phi_{\min}, \phi_{\max}] \times [\lambda_{\min}, \lambda_{\max}]$, retaining terrestrial cells via `global-land-mask` (`MAX_GRID_POINTS = 400`, e.g., `127` land cells globally at $10^\circ$), resolving Open-Meteo DEM elevations $z$ (`grid_{ns}{lat}_{ew}{lon}_z{elev}`), and reporting identical calibrated aggregate cooling, adaptation-rate, and excess degree-hour metrics per $\Delta\theta \times \Delta\theta$ polygon cell.
+- **Deardorff (1978) Force-Restore Ground Surface Temperature (`ground_model = "force_restore"`)**:
+  $$C_{\text{slab}}\frac{dT_g}{dt} = (1 - \alpha_g)\text{GHI} + \varepsilon_g \sigma (T_{\text{sky}}^4 - T_g^4) - h_g(T_g - T_a) - K_{\text{soil}}(T_g - T_{\text{soil}}), \qquad C_{\text{slab}} = \frac{P_g}{\sqrt{2\omega_1}}$$
+  with $\omega_1 = 2\pi / 86400\,\text{s}^{-1}$, $P_g = 1500\,\text{J m}^{-2}\,\text{K}^{-1}\,\text{s}^{-1/2}$, and `24 h` pre-exposure spin-up padding.
+- **Oke (1987) / Masson (2000) 2-D Urban Street-Canyon Geometry (`urban_canyon_aspect_ratio` $r = H/W \in [0.2, 3.0]$)**:
+  - Canyon sky factor $\psi_{\text{canyon}}(r) = \sqrt{1 + r^2} - r$ and effective sky view factor $\text{SVF}_{\text{eff}} = \text{SVF}_0 \cdot \psi_{\text{canyon}}(r)$.
+  - Azimuthally averaged direct-beam wall shading fraction $f_{\text{shade}}(\beta, r) = \min\!\bigl(1, \frac{2}{\pi}\frac{r}{\max(10^{-3}, \tan\beta)}\bigr)$ at solar elevation $\beta$.
+  - Fourth-power floor/wall surroundings radiative temperature $T_{\text{surround}} = \bigl[\psi_{\text{canyon}} T_{\text{floor}}^4 + (1 - \psi_{\text{canyon}}) T_{\text{wall}}^4\bigr]^{1/4}$ with $T_{\text{wall}} = T_a + 0.25(T_{\text{floor}} - T_a)$.

@@ -1,4 +1,4 @@
-import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { EnvironmentAssumptions, GroundModel } from "@/types/simulation";
 
 /**
  * Mirrors the backend defaults (ADR 0009): open-ground physical environment.
@@ -92,6 +92,37 @@ export function withClothingPumping(
 }
 
 /**
+ * Toggle Stage 34 Deardorff force-restore ground thermal inertia while omitting
+ * `ground_model` when equal to the default `"steady"`.
+ */
+export function withGroundModel(
+  current: EnvironmentAssumptions,
+  model: GroundModel,
+): EnvironmentAssumptions {
+  if (model === "force_restore") {
+    return { ...current, ground_model: "force_restore" };
+  }
+  const rest = { ...current };
+  delete rest.ground_model;
+  return rest;
+}
+
+/**
+ * Set optional Stage 34 urban street-canyon H/W aspect ratio while omitting the key when null.
+ */
+export function withUrbanCanyonAspectRatio(
+  current: EnvironmentAssumptions,
+  aspectRatio: number | null | undefined,
+): EnvironmentAssumptions {
+  if (typeof aspectRatio === "number" && Number.isFinite(aspectRatio)) {
+    return { ...current, urban_canyon_aspect_ratio: aspectRatio };
+  }
+  const rest = { ...current };
+  delete rest.urban_canyon_aspect_ratio;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -108,7 +139,9 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
   if (
     value.account_for_elevation_pressure ||
     value.account_for_solar_altitude ||
-    value.account_for_clothing_pumping
+    value.account_for_clothing_pumping ||
+    (value.ground_model && value.ground_model !== "steady") ||
+    value.urban_canyon_aspect_ratio != null
   ) {
     return "custom";
   }

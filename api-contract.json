@@ -938,6 +938,16 @@
               "title": "Exposure Match Mode",
               "type": "string"
             },
+            "grid": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AtlasGridSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "include_custom_sites": {
               "default": false,
               "title": "Include Custom Sites",
@@ -1218,6 +1228,46 @@
             "untrained_city_ids"
           ],
           "title": "AtlasEstimate",
+          "type": "object"
+        },
+        "AtlasGridSpec": {
+          "description": "Regular latitude-longitude land grid specification (Stage 34, ADR 0034).",
+          "properties": {
+            "max_latitude": {
+              "default": 65.0,
+              "maximum": 75.0,
+              "minimum": -65.0,
+              "title": "Max Latitude",
+              "type": "number"
+            },
+            "max_longitude": {
+              "default": 180.0,
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "title": "Max Longitude",
+              "type": "number"
+            },
+            "min_latitude": {
+              "default": -55.0,
+              "maximum": 75.0,
+              "minimum": -65.0,
+              "title": "Min Latitude",
+              "type": "number"
+            },
+            "min_longitude": {
+              "default": -180.0,
+              "maximum": 180.0,
+              "minimum": -180.0,
+              "title": "Min Longitude",
+              "type": "number"
+            },
+            "resolution_deg": {
+              "default": 10.0,
+              "title": "Resolution Deg",
+              "type": "number"
+            }
+          },
+          "title": "AtlasGridSpec",
           "type": "object"
         },
         "AtlasListResponse": {
@@ -1557,6 +1607,16 @@
             "elapsed_ms": {
               "title": "Elapsed Ms",
               "type": "number"
+            },
+            "grid": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AtlasGridSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "interval_calibrated": {
               "default": false,
@@ -3758,6 +3818,18 @@
               "title": "Ground Emissivity",
               "type": "number"
             },
+            "ground_model": {
+              "default": "steady",
+              "description": "Ground surface temperature formulation when mean_radiant_temperature_method='ground_energy_balance': 'steady' solves instantaneous flux equilibrium; 'force_restore' integrates Deardorff (1978) diurnal thermal inertia",
+              "enum": [
+                "steady",
+                "force_restore"
+              ],
+              "reference": "Deardorff 1978; ADR 0034",
+              "source_type": "literature",
+              "title": "Ground Model",
+              "type": "string"
+            },
             "ground_soil_conductance_w_m2k": {
               "default": 15.0,
               "description": "Effective conductance between the ground surface and the ERA5 0-7 cm soil layer (k/d)",
@@ -3854,6 +3926,22 @@
               "source_type": "assumed",
               "title": "Solar Mrt Gain K Per W M2",
               "type": "number"
+            },
+            "urban_canyon_aspect_ratio": {
+              "anyOf": [
+                {
+                  "maximum": 3.0,
+                  "minimum": 0.2,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional symmetric street-canyon height-to-width ratio H/W (0.2-3.0, Oke 1987): reduces sky view factor, attenuates direct solar beam by canyon wall shading, and mixes wall radiant emission",
+              "reference": "Oke 1987; Masson 2000; ADR 0034",
+              "source_type": "literature",
+              "title": "Urban Canyon Aspect Ratio"
             },
             "weather_source": {
               "default": "open_meteo_era5",

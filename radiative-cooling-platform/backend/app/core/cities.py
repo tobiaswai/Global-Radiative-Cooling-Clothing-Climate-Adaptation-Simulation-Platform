@@ -234,6 +234,11 @@ def get_city(city_id: str) -> CityConfig:
     if custom is not None:
         return custom
 
+    if normalized_id.startswith("grid_"):
+        from app.core.grid_sites import parse_grid_city
+
+        return parse_grid_city(normalized_id)
+
     supported = ", ".join(sorted(CITIES))
 
     raise ValueError(

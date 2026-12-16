@@ -24,7 +24,7 @@ from app.services.two_node import simulate_material_with_interpolator
 from app.services.weather import get_historical_weather_range, slice_weather_time_series
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.weather_quality import WeatherDataError
-from app.services.environment_model import weather_request_options
+from app.services.environment_model import padding_hours_for, weather_request_options
 
 CACHE_DECIMALS = 6
 
@@ -116,9 +116,10 @@ async def prepare_samples(
                 prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
                     hours=request.local_start_hour, minutes=request.duration_minutes
                 )
+                pad_hours = padding_hours_for(v_assumptions)
                 month_weather = await get_historical_weather_range(
                     city=city, start_time_local=month_start, end_time_local=prefetch_end,
-                    padding_hours=1, require_window_coverage=False,
+                    padding_hours=pad_hours, require_window_coverage=False,
                     **weather_request_options(v_assumptions),
                 )
                 if multi_variant and multi_city:
@@ -139,7 +140,7 @@ async def prepare_samples(
                     try:
                         sliced = slice_weather_time_series(
                             weather=month_weather, start_time_local=start,
-                            duration_minutes=request.duration_minutes, padding_hours=1,
+                            duration_minutes=request.duration_minutes, padding_hours=pad_hours,
                         )
                         interpolator = WeatherInterpolator.from_series(
                             sliced, assumptions=v_assumptions

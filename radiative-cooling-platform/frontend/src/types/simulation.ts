@@ -33,6 +33,8 @@ export type RadiationTimeConvention =
   | "instantaneous_linear"
   | "preceding_hour_mean_step";
 
+export type GroundModel = "steady" | "force_restore";
+
 export type EnvironmentAssumptions = {
   mean_radiant_temperature_method: MeanRadiantTemperatureMethod;
   solar_mrt_gain_k_per_w_m2: number;
@@ -64,6 +66,12 @@ export type EnvironmentAssumptions = {
    */
   account_for_solar_altitude?: boolean;
   account_for_clothing_pumping?: boolean;
+  /**
+   * Stage 34 (ADR 0034). Optional Deardorff (1978) diurnal force-restore ground thermal inertia
+   * and Oke (1987) 2-D urban street-canyon H/W aspect ratio. Omitted when equal to defaults.
+   */
+  ground_model?: GroundModel;
+  urban_canyon_aspect_ratio?: number | null;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };

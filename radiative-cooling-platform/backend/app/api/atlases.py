@@ -13,15 +13,16 @@ from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.surrogate import SurrogateAtlas, SurrogateModel
 from app.schemas.atlas import (
-    REQUIRED_TARGET, AtlasCreate, AtlasDetail, AtlasEstimate, AtlasListResponse, AtlasMaterial,
-    AtlasQueryRequest, AtlasQueryResponse, AtlasResponse, AtlasVerificationComparison,
-    AtlasVerificationCreate, AtlasVerificationRecord,
+    MAX_ATLAS_CITIES, REQUIRED_TARGET, AtlasCreate, AtlasDetail, AtlasEstimate, AtlasListResponse,
+    AtlasMaterial, AtlasQueryRequest, AtlasQueryResponse, AtlasResponse,
+    AtlasVerificationComparison, AtlasVerificationCreate, AtlasVerificationRecord,
 )
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.surrogate.atlas import (
     atlas_query_csv, atlas_query_json, atlas_to_detail, atlas_to_response, compare_with_batch,
     cooling_threshold_of, load_atlas_context, query_atlas, resolve_atlas_material, verification_batch_request,
 )
+from app.services.surrogate.grid import resolve_grid_cities
 from app.services.surrogate.jobs import model_accepted_uses, model_is_stale, model_is_usable, model_target_mode
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.training import ANCHORED
@@ -47,16 +48,21 @@ def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, Surro
                                                     "aggregate prediction or ranking (ADR 0016, ADR 0020)")
     if REQUIRED_TARGET not in (model.targets_json or []):
         raise HTTPException(status_code=422, detail=f"the model must predict {REQUIRED_TARGET}")
+    if request.grid is not None and request.city_ids is not None:
+        raise HTTPException(status_code=422, detail="Specify either grid or city_ids, not both")
     try:
-        if request.city_ids is not None:
-            default_or_requested = request.city_ids
+        if request.grid is not None:
+            ids = [c.id for c in resolve_grid_cities(request.grid)]
+        elif request.city_ids is not None:
+            ids = [get_city(c).id for c in request.city_ids]
         elif request.include_custom_sites:
-            default_or_requested = [c.id for c in list_cities(include_custom=True)]
+            ids = [c.id for c in list_cities(include_custom=True)]
         else:
-            default_or_requested = list(CITIES)
-        ids = [get_city(c).id for c in default_or_requested]
+            ids = [get_city(c).id for c in list(CITIES)]
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
     return request.model_copy(update={"city_ids": ids}), model
 
 
@@ -197,6 +203,14 @@ def verify(atlas_id: str, body: AtlasVerificationCreate, session: Session = Depe
     if unknown or not cities:
         raise HTTPException(status_code=422, detail="cities must be a non-empty subset of the atlas cities: "
                                                     + ", ".join(unknown))
+    if len(cities) > MAX_ATLAS_CITIES:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"physics verification batch supports at most {MAX_ATLAS_CITIES} cities/grid cells; "
+                "pass a subset in city_ids"
+            ),
+        )
     batch = create_global_batch(
         verification_batch_request(request, spec, resolved.material, label=body.material.label, city_ids=cities),
         session,

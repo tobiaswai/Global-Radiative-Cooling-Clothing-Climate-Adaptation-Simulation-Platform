@@ -13588,7 +13588,9 @@ export default function AtlasDetailPage() {
       );
     });
   const runVerify = (material: AtlasMaterial) => run(`verify:${material.label}`, async () => {
-    await verifyAtlasMaterial(atlasId, material);
+    const reqCities = detail?.request.city_ids ?? null;
+    const subset = reqCities && reqCities.length > 100 ? reqCities.slice(0, 100) : undefined;
+    await verifyAtlasMaterial(atlasId, material, subset);
     setRevision((r) => r + 1);
   });
   const runCancel = () => run("cancel", async () => {
@@ -13631,6 +13633,11 @@ export default function AtlasDetailPage() {
                   : `${detail.request.year} · months ${detail.request.start_month}–${detail.request.end_month}`}{" "}
                 · {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
                 <span className="font-mono">{detail.model_version}</span>
+                {detail.request.grid && (
+                  <span className="ml-2 rounded-full bg-cyan-950 px-2.5 py-0.5 text-xs text-cyan-300">
+                    {detail.request.grid.resolution_deg}° land grid
+                  </span>
+                )}
               </p>
             </div>
             {!terminal && (
@@ -13807,6 +13814,11 @@ export default function AtlasDetailPage() {
                   )}
                   <AtlasMap
                     cities={current.cities}
+                    gridResolutionDeg={
+                      result.grid?.resolution_deg ??
+                      detail.request.grid?.resolution_deg ??
+                      null
+                    }
                     metric={
                       current.cities.some((c) => c.annual_mean_set_cooling_c != null)
                         ? mapMetric
@@ -13892,7 +13904,13 @@ import {
 import { acceptedUses } from "@/lib/screening";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
-import type { AtlasCreate, AtlasEstimate } from "@/types/atlas";
+import {
+  ALLOWED_GRID_RESOLUTIONS,
+  MAX_GRID_POINTS,
+  type AtlasCreate,
+  type AtlasEstimate,
+  type AtlasGridSpec,
+} from "@/types/atlas";
 import type { ExposureMatchMode } from "@/types/global-batch";
 import type { City } from "@/types/simulation";
 import type { SurrogateModel, SurrogateModelDetail } from "@/types/surrogate";
@@ -13974,7 +13992,10 @@ function NewAtlasContent() {
   const valid =
     request !== null &&
     !(request.start_month > request.end_month && request.year >= 2100) &&
-    (request.city_ids === null || request.city_ids.length > 0);
+    (request.grid != null
+      ? request.grid.min_latitude < request.grid.max_latitude &&
+        request.grid.min_longitude < request.grid.max_longitude
+      : request.city_ids === null || request.city_ids.length > 0);
   const requestKey = request ? JSON.stringify(request) : "";
 
   useEffect(() => {
@@ -14019,8 +14040,47 @@ function NewAtlasContent() {
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
   const mismatch = aggregateRuleMismatch(detail.training, request);
   const rule = describeAggregateRule(detail.training);
-  const allCities = request.city_ids === null;
+  const allCities = request.grid == null && request.city_ids === null;
+  const gridSpec = request.grid ?? null;
   const selected = request.city_ids ?? [];
+
+  function setSpatialMode(mode: "cities" | "grid") {
+    setRequest((current) => {
+      if (!current) return current;
+      if (mode === "grid") {
+        const next: AtlasCreate = {
+          ...current,
+          city_ids: null,
+          sample_days_per_month: 1,
+          grid: current.grid ?? {
+            min_latitude: -55,
+            max_latitude: 65,
+            min_longitude: -180,
+            max_longitude: 180,
+            resolution_deg: 10,
+          },
+        };
+        delete next.include_custom_sites;
+        return next;
+      }
+      const next: AtlasCreate = {
+        ...current,
+        city_ids: null,
+      };
+      delete next.grid;
+      return next;
+    });
+  }
+
+  function updateGrid(patch: Partial<AtlasGridSpec>) {
+    setRequest((current) => {
+      if (!current || !current.grid) return current;
+      return {
+        ...current,
+        grid: { ...current.grid, ...patch },
+      };
+    });
+  }
 
   function toggleCity(cityId: string) {
     const next = selected.includes(cityId) ? selected.filter((c) => c !== cityId) : [...selected, cityId];
@@ -14137,50 +14197,187 @@ function NewAtlasContent() {
           )}
         </Section>
 
-        <Section title={allCities ? `Cities (all ${cities.length})` : `Cities (${selected.length} selected)`}>
-          <div className="mb-4 flex flex-wrap items-center gap-6 text-sm">
-            <label className="flex items-center gap-3">
-              <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
-                onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
-              All configured built-in cities
-            </label>
-            {allCities && (
-              <label className="flex items-center gap-2.5 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={Boolean(request.include_custom_sites)}
-                  className="h-4 w-4 accent-cyan-400"
-                  onChange={(e) =>
-                    setRequest((current) => {
-                      if (!current) return current;
-                      const next = { ...current };
-                      if (e.target.checked) next.include_custom_sites = true;
-                      else delete next.include_custom_sites;
-                      return next;
+        <Section
+          title={
+            gridSpec
+              ? `Spatial domain: Land Grid (${gridSpec.resolution_deg}° cells, max ${MAX_GRID_POINTS})`
+              : allCities
+                ? `Cities (all ${cities.length})`
+                : `Cities (${selected.length} selected)`
+          }
+        >
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setSpatialMode("cities")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  !gridSpec ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Configured Cities
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpatialMode("grid")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  gridSpec ? "bg-cyan-400 text-slate-950" : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Global / Regional Land Grid (Stage 34)
+              </button>
+            </div>
+            {gridSpec && (
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateGrid({
+                      min_latitude: -55,
+                      max_latitude: 65,
+                      min_longitude: -180,
+                      max_longitude: 180,
+                      resolution_deg: 10,
                     })
                   }
-                />
-                Include active custom registered sites (Stage 28)
-              </label>
+                  className="rounded-lg border border-cyan-800 px-3 py-1 text-cyan-300 hover:bg-cyan-950"
+                >
+                  Global Land (10°)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateGrid({
+                      min_latitude: 5,
+                      max_latitude: 45,
+                      min_longitude: 70,
+                      max_longitude: 135,
+                      resolution_deg: 5,
+                    })
+                  }
+                  className="rounded-lg border border-cyan-800 px-3 py-1 text-cyan-300 hover:bg-cyan-950"
+                >
+                  East &amp; South Asia (5°)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateGrid({
+                      min_latitude: 15,
+                      max_latitude: 45,
+                      min_longitude: -10,
+                      max_longitude: 60,
+                      resolution_deg: 5,
+                    })
+                  }
+                  className="rounded-lg border border-cyan-800 px-3 py-1 text-cyan-300 hover:bg-cyan-950"
+                >
+                  MENA &amp; Mediterranean (5°)
+                </button>
+              </div>
             )}
           </div>
-          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {cities.map((city) => {
-              const active = allCities || selected.includes(city.id);
-              const trained = detail.training_cities.includes(city.id);
-              return (
-                <button key={city.id} type="button" aria-pressed={active} disabled={allCities}
-                  onClick={() => toggleCity(city.id)}
-                  className={`rounded-lg border px-3 py-2 text-left text-sm disabled:cursor-default ${
-                    active ? "border-cyan-400 bg-cyan-950" : "border-slate-700 bg-slate-950"}`}>
-                  {city.name}
-                  <span className={`block text-xs ${trained ? "text-emerald-400" : "text-amber-400"}`}>
-                    {trained ? "trained" : "not in training set"}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+
+          {gridSpec ? (
+            <div className="space-y-4">
+              <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-5">
+                <NumberField
+                  label="Min latitude"
+                  suffix="°"
+                  value={gridSpec.min_latitude}
+                  min={-65}
+                  max={75}
+                  step={2.5}
+                  onChange={(v) => updateGrid({ min_latitude: v })}
+                />
+                <NumberField
+                  label="Max latitude"
+                  suffix="°"
+                  value={gridSpec.max_latitude}
+                  min={-65}
+                  max={75}
+                  step={2.5}
+                  onChange={(v) => updateGrid({ max_latitude: v })}
+                />
+                <NumberField
+                  label="Min longitude"
+                  suffix="°"
+                  value={gridSpec.min_longitude}
+                  min={-180}
+                  max={180}
+                  step={2.5}
+                  onChange={(v) => updateGrid({ min_longitude: v })}
+                />
+                <NumberField
+                  label="Max longitude"
+                  suffix="°"
+                  value={gridSpec.max_longitude}
+                  min={-180}
+                  max={180}
+                  step={2.5}
+                  onChange={(v) => updateGrid({ max_longitude: v })}
+                />
+                <SelectField
+                  label="Grid resolution"
+                  value={String(gridSpec.resolution_deg)}
+                  options={ALLOWED_GRID_RESOLUTIONS.map((r) => ({
+                    value: String(r),
+                    label: `${r}° × ${r}°`,
+                  }))}
+                  onChange={(v) => updateGrid({ resolution_deg: Number(v) })}
+                />
+              </div>
+              <p className="text-xs text-slate-400">
+                Ocean cells are automatically excluded using the 1 km GLOBE land mask, and DEM elevations are batch-resolved from Open-Meteo for ISA hypobaric &amp; ERA5 weather queries (up to {MAX_GRID_POINTS} land cells).
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="mb-4 flex flex-wrap items-center gap-6 text-sm">
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
+                    onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
+                  All configured built-in cities
+                </label>
+                {allCities && (
+                  <label className="flex items-center gap-2.5 text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(request.include_custom_sites)}
+                      className="h-4 w-4 accent-cyan-400"
+                      onChange={(e) =>
+                        setRequest((current) => {
+                          if (!current) return current;
+                          const next = { ...current };
+                          if (e.target.checked) next.include_custom_sites = true;
+                          else delete next.include_custom_sites;
+                          return next;
+                        })
+                      }
+                    />
+                    Include active custom registered sites (Stage 28)
+                  </label>
+                )}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                {cities.map((city) => {
+                  const active = allCities || selected.includes(city.id);
+                  const trained = detail.training_cities.includes(city.id);
+                  return (
+                    <button key={city.id} type="button" aria-pressed={active} disabled={allCities}
+                      onClick={() => toggleCity(city.id)}
+                      className={`rounded-lg border px-3 py-2 text-left text-sm disabled:cursor-default ${
+                        active ? "border-cyan-400 bg-cyan-950" : "border-slate-700 bg-slate-950"}`}>
+                      {city.name}
+                      <span className={`block text-xs ${trained ? "text-emerald-400" : "text-amber-400"}`}>
+                        {trained ? "trained" : "not in training set"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </Section>
 
         <Section title="Workload estimate">
@@ -18990,26 +19187,59 @@ import {
   COOLING_LOW_RGB,
   NEGATIVE_COLOR,
   coolingDomainFor,
+  isGridCityId,
   toFeatureCollection,
+  toGridCellFeatureCollection,
 } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import type { AtlasCityPrediction } from "@/types/atlas";
 
-const SOURCE_ID = "atlas-cities";
-const LAYER_ID = "atlas-city-circles";
+const POINT_SOURCE_ID = "atlas-cities";
+const CIRCLE_LAYER_ID = "atlas-city-circles";
+const GRID_SOURCE_ID = "atlas-grid-cells";
+const GRID_FILL_LAYER_ID = "atlas-grid-fill";
+const GRID_LINE_LAYER_ID = "atlas-grid-line";
+
+const EMPTY_POINTS: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+  type: "FeatureCollection",
+  features: [],
+};
+const EMPTY_POLYGONS: GeoJSON.FeatureCollection<GeoJSON.Polygon> = {
+  type: "FeatureCollection",
+  features: [],
+};
 
 export default function AtlasMap({
   cities,
   metric = "annual_mean_skin_cooling_c",
+  gridResolutionDeg = null,
 }: {
   cities: AtlasCityPrediction[];
   metric?: AtlasMapMetric;
+  gridResolutionDeg?: number | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const data = useMemo(() => toFeatureCollection(cities, metric), [cities, metric]);
+
+  const isGrid = useMemo(
+    () =>
+      (gridResolutionDeg != null && gridResolutionDeg > 0) ||
+      (cities.length > 0 && cities.every((c) => isGridCityId(c.city_id))),
+    [cities, gridResolutionDeg],
+  );
+  const effectiveRes = gridResolutionDeg && gridResolutionDeg > 0 ? gridResolutionDeg : 5.0;
+
+  const pointData = useMemo(
+    () => (isGrid ? EMPTY_POINTS : toFeatureCollection(cities, metric)),
+    [cities, isGrid, metric],
+  );
+  const gridData = useMemo(
+    () => (isGrid ? toGridCellFeatureCollection(cities, effectiveRes, metric) : EMPTY_POLYGONS),
+    [cities, effectiveRes, isGrid, metric],
+  );
   const domain = useMemo(() => coolingDomainFor(cities, metric), [cities, metric]);
-  const dataRef = useRef<GeoJSON.FeatureCollection>(data);
+  const pointRef = useRef<GeoJSON.FeatureCollection>(pointData);
+  const gridRef = useRef<GeoJSON.FeatureCollection>(gridData);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -19037,12 +19267,68 @@ export default function AtlasMap({
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.addControl(new maplibregl.FullscreenControl(), "top-right");
 
+    const openPopup = (
+      p: Record<string, unknown>,
+      coordinates: [number, number],
+      clickLng: number,
+    ) => {
+      const target = coordinates.slice() as [number, number];
+      while (Math.abs(clickLng - target[0]) > 180) {
+        target[0] += clickLng > target[0] ? 360 : -360;
+      }
+      const trusted = p.source === "surrogate";
+      const share = num(p.in_domain_share);
+      new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "320px" })
+        .setLngLat(target)
+        .setHTML(`
+          <div style="color:#0f172a;min-width:240px;line-height:1.5">
+            <strong style="display:block;font-size:16px">${escapeHtml(String(p.city_name ?? ""))}</strong>
+            <div style="color:#475569;font-size:13px">${escapeHtml(String(p.country ?? ""))}</div>
+            <hr style="border:0;border-top:1px solid #cbd5e1;margin:8px 0" />
+            <div><strong>Skin cooling:</strong> ${formatNumber(num(p.skin_value ?? p.value), 2, " °C")}
+              [${formatNumber(num(p.skin_lower ?? p.lower), 2)}, ${formatNumber(num(p.skin_upper ?? p.upper), 2)}]</div>
+            ${
+              num(p.set_value) !== null
+                ? `<div><strong>SET* cooling:</strong> ${formatNumber(num(p.set_value), 2, " °C")}
+                    [${formatNumber(num(p.set_lower), 2)}, ${formatNumber(num(p.set_upper), 2)}]</div>`
+                : ""
+            }
+            <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
+            <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
+            <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
+            <div style="margin-top:4px;color:${trusted ? "#047857" : "#b45309"}">
+              ${trusted ? "Surrogate value" : "Physics required (out of domain / indicative)"}
+            </div>
+          </div>`)
+        .addTo(map);
+    };
+
     map.on("load", () => {
-      map.addSource(SOURCE_ID, { type: "geojson", data: dataRef.current });
+      map.addSource(GRID_SOURCE_ID, { type: "geojson", data: gridRef.current });
       map.addLayer({
-        id: LAYER_ID,
+        id: GRID_FILL_LAYER_ID,
+        type: "fill",
+        source: GRID_SOURCE_ID,
+        paint: {
+          "fill-color": ["get", "color"],
+          "fill-opacity": ["get", "fill_opacity"],
+        },
+      });
+      map.addLayer({
+        id: GRID_LINE_LAYER_ID,
+        type: "line",
+        source: GRID_SOURCE_ID,
+        paint: {
+          "line-color": ["get", "stroke"],
+          "line-width": ["get", "stroke_width"],
+        },
+      });
+
+      map.addSource(POINT_SOURCE_ID, { type: "geojson", data: pointRef.current });
+      map.addLayer({
+        id: CIRCLE_LAYER_ID,
         type: "circle",
-        source: SOURCE_ID,
+        source: POINT_SOURCE_ID,
         paint: {
           "circle-radius": 8,
           "circle-color": ["get", "color"],
@@ -19052,43 +19338,26 @@ export default function AtlasMap({
         },
       });
 
-      map.on("click", LAYER_ID, (event) => {
+      map.on("click", CIRCLE_LAYER_ID, (event) => {
         const feature = event.features?.[0];
         if (!feature || feature.geometry.type !== "Point") return;
         const p = (feature.properties ?? {}) as Record<string, unknown>;
-        const coordinates = (feature.geometry as GeoJSON.Point).coordinates.slice() as [number, number];
-        while (Math.abs(event.lngLat.lng - coordinates[0]) > 180) {
-          coordinates[0] += event.lngLat.lng > coordinates[0] ? 360 : -360;
-        }
-        const trusted = p.source === "surrogate";
-        const share = num(p.in_domain_share);
-
-        new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "320px" })
-          .setLngLat(coordinates)
-          .setHTML(`
-            <div style="color:#0f172a;min-width:240px;line-height:1.5">
-              <strong style="display:block;font-size:16px">${escapeHtml(String(p.city_name ?? ""))}</strong>
-              <div style="color:#475569;font-size:13px">${escapeHtml(String(p.country ?? ""))}</div>
-              <hr style="border:0;border-top:1px solid #cbd5e1;margin:8px 0" />
-              <div><strong>Skin cooling:</strong> ${formatNumber(num(p.skin_value ?? p.value), 2, " °C")}
-                [${formatNumber(num(p.skin_lower ?? p.lower), 2)}, ${formatNumber(num(p.skin_upper ?? p.upper), 2)}]</div>
-              ${
-                num(p.set_value) !== null
-                  ? `<div><strong>SET* cooling:</strong> ${formatNumber(num(p.set_value), 2, " °C")}
-                      [${formatNumber(num(p.set_lower), 2)}, ${formatNumber(num(p.set_upper), 2)}]</div>`
-                  : ""
-              }
-              <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
-              <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
-              <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
-              <div style="margin-top:4px;color:${trusted ? "#047857" : "#b45309"}">
-                ${trusted ? "Surrogate value" : "Physics required (indicative only)"}
-              </div>
-            </div>`)
-          .addTo(map);
+        openPopup(p, (feature.geometry as GeoJSON.Point).coordinates as [number, number], event.lngLat.lng);
       });
-      map.on("mouseenter", LAYER_ID, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", LAYER_ID, () => { map.getCanvas().style.cursor = ""; });
+
+      map.on("click", GRID_FILL_LAYER_ID, (event) => {
+        const feature = event.features?.[0];
+        if (!feature) return;
+        const p = (feature.properties ?? {}) as Record<string, unknown>;
+        const lng = num(p.center_lng) ?? event.lngLat.lng;
+        const lat = num(p.center_lat) ?? event.lngLat.lat;
+        openPopup(p, [lng, lat], event.lngLat.lng);
+      });
+
+      for (const layerId of [CIRCLE_LAYER_ID, GRID_FILL_LAYER_ID]) {
+        map.on("mouseenter", layerId, () => { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", layerId, () => { map.getCanvas().style.cursor = ""; });
+      }
     });
 
     return () => {
@@ -19098,11 +19367,13 @@ export default function AtlasMap({
   }, []);
 
   useEffect(() => {
-    dataRef.current = data;
+    pointRef.current = pointData;
+    gridRef.current = gridData;
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    (map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(data);
-  }, [data]);
+    (map.getSource(POINT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(pointData);
+    (map.getSource(GRID_SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(gridData);
+  }, [pointData, gridData]);
 
   const gradient = `linear-gradient(to right, rgb(${COOLING_LOW_RGB.join(",")}), rgb(${COOLING_HIGH_RGB.join(",")}))`;
 
@@ -19110,17 +19381,29 @@ export default function AtlasMap({
     <div className="relative">
       <div ref={containerRef} className="h-[32rem] w-full overflow-hidden rounded-2xl" aria-label="Climate atlas map" />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 space-y-2 rounded-lg bg-white/95 px-4 py-3 text-xs text-slate-900 shadow-lg">
-        <p className="font-semibold">{ATLAS_METRIC_LABELS[metric] ?? "Annual mean skin cooling"}</p>
+        <p className="font-semibold">
+          {ATLAS_METRIC_LABELS[metric] ?? "Annual mean skin cooling"}
+          {isGrid ? ` · ${effectiveRes}° Land Grid` : ""}
+        </p>
         <div className="flex items-center gap-2">
           <span>{formatNumber(domain[0], 2)}</span>
           <span className="h-2 w-32 rounded" style={{ background: gradient }} />
           <span>{formatNumber(domain[1], 2)} °C</span>
         </div>
         <p className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded-full" style={{ backgroundColor: NEGATIVE_COLOR }} /> warmer than control
+          <span
+            className={`h-3 w-3 ${isGrid ? "rounded-xs" : "rounded-full"}`}
+            style={{ backgroundColor: NEGATIVE_COLOR }}
+          />{" "}
+          warmer than control
         </p>
         <p className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded-full border-2 border-amber-500 bg-transparent" /> physics required
+          <span
+            className={`h-3 w-3 border-2 border-amber-500 ${
+              isGrid ? "rounded-xs bg-slate-400/40" : "rounded-full bg-transparent"
+            }`}
+          />{" "}
+          physics required (out of domain)
         </p>
       </div>
     </div>
@@ -19136,6 +19419,7 @@ function num(value: unknown): number | null {
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]!);
 }
+
 ```
 
 ### File: `frontend/src/components/atlas/atlas-material-editor.tsx`

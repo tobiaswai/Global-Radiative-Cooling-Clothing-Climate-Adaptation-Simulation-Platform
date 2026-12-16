@@ -1,8 +1,12 @@
 "use client";
 
-import { NumberField } from "@/components/forms/number-field";
+import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
-import type { EnvironmentAssumptions, SkyTemperatureMethod } from "@/types/simulation";
+import type {
+  EnvironmentAssumptions,
+  GroundModel,
+  SkyTemperatureMethod,
+} from "@/types/simulation";
 import type { WeatherSourceId } from "@/types/weather";
 import {
   ENVIRONMENT_PRESETS,
@@ -11,7 +15,9 @@ import {
   matchPreset,
   withClothingPumping,
   withElevationPressure,
+  withGroundModel,
   withSolarAltitude,
+  withUrbanCanyonAspectRatio,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -131,6 +137,20 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
 
         {mrt === "ground_energy_balance" && (
           <>
+            <SelectField<GroundModel>
+              label="Ground thermal model (Stage 34)"
+              value={value.ground_model ?? "steady"}
+              disabled={disabled}
+              options={[
+                { value: "steady", label: "Steady surface flux balance (default)" },
+                {
+                  value: "force_restore",
+                  label: "Deardorff force-restore diurnal thermal inertia",
+                },
+              ]}
+              hint="Force-restore pre-integrates a 24 h pavement/soil thermal-inertia slab (afternoon peak lag)."
+              onChange={(m) => onChange(withGroundModel(value, m))}
+            />
             <NumberField label="Ground emissivity" value={value.ground_emissivity}
               min={0.8} max={1} step={0.01} disabled={disabled}
               onChange={(v) => update("ground_emissivity", v)} />
@@ -206,6 +226,18 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           min={0} max={1} step={0.05} disabled={disabled}
           hint="Two-zone garments only: 0 = zones see the same field, 1 = sky zone sees only sky."
           onChange={(v) => update("zone_view_separation", v)} />
+
+        <OptionalNumberField
+          label="Urban canyon H/W aspect ratio (Stage 34)"
+          value={value.urban_canyon_aspect_ratio ?? null}
+          placeholder="Open site (none)"
+          min={0.2}
+          max={3.0}
+          step={0.1}
+          disabled={disabled}
+          hint="Oke (1987) street canyon (0.2–3.0): scales sky view by √(1+(H/W)²)-(H/W) and shades direct beam."
+          onChange={(r) => onChange(withUrbanCanyonAspectRatio(value, r))}
+        />
       </div>
 
       <div className="mt-5 space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">

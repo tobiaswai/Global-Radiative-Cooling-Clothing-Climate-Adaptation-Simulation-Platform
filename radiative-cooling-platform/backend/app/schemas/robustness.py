@@ -147,6 +147,22 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
             label="ISO 9920 walking & wind clothing pumping reduction (I_cl & Re,cl)",
             environment_overrides={"account_for_clothing_pumping": True},
         ),
+        # Stage 34 (ADR 0034): Deardorff force-restore ground thermal inertia & Oke 2-D urban street canyons.
+        AssumptionVariant(
+            key="force-restore-ground",
+            label="Deardorff force-restore diurnal ground thermal inertia (afternoon lag)",
+            environment_overrides={"ground_model": "force_restore"},
+        ),
+        AssumptionVariant(
+            key="urban-canyon-hw1",
+            label="Urban street canyon H/W = 1.0 (Oke sky view & direct-beam wall shading)",
+            environment_overrides={"urban_canyon_aspect_ratio": 1.0},
+        ),
+        AssumptionVariant(
+            key="urban-canyon-hw2",
+            label="Deep urban street canyon H/W = 2.0 (strong sky obstruction & wall shading)",
+            environment_overrides={"urban_canyon_aspect_ratio": 2.0},
+        ),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")

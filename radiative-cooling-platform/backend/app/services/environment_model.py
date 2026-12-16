@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE, EnvironmentAssumptions
 from app.schemas.simulation import EnvironmentInput
 from app.services.ground_surface import (
@@ -23,6 +25,43 @@ ISA_PRESSURE_EXPONENT = 5.25588
 CLOUD_COVER = "cloud_cover"
 SOIL_TEMPERATURE = "soil_temperature_0_to_7cm"
 LONGWAVE_DOWN = "longwave_down_w_m2"
+FORCE_RESTORE_PADDING_HOURS = 24
+
+
+def padding_hours_for(assumptions: EnvironmentAssumptions | None) -> int:
+    """Weather padding hours required prior to exposure start (24 h spin-up for force_restore, 1 h default)."""
+    if (
+        assumptions is not None
+        and assumptions.ground_model == "force_restore"
+        and assumptions.mean_radiant_temperature_method == "ground_energy_balance"
+    ):
+        return FORCE_RESTORE_PADDING_HOURS
+    return 1
+
+
+def canyon_sky_factor(aspect_ratio: float) -> float:
+    """2-D symmetric street-canyon floor sky-opening factor sqrt(1 + (H/W)^2) - H/W (Oke 1987)."""
+    r = max(0.0, float(aspect_ratio))
+    return math.sqrt(1.0 + r * r) - r
+
+
+def canyon_sky_view_factor(open_sky_view_factor: float, aspect_ratio: float) -> float:
+    return max(0.0, min(1.0, float(open_sky_view_factor) * canyon_sky_factor(aspect_ratio)))
+
+
+def canyon_direct_shade_fraction(
+    aspect_ratio: float,
+    solar_altitude_deg: float | None = None,
+) -> float:
+    """Orientation-averaged street-canyon wall shadow fraction (Masson 2000 TEB)."""
+    r = max(0.0, float(aspect_ratio))
+    if r <= 0.0:
+        return 0.0
+    beta = 45.0 if solar_altitude_deg is None else float(solar_altitude_deg)
+    if beta <= 0.5:
+        return 1.0
+    tan_beta = math.tan(math.radians(min(89.9, beta)))
+    return min(1.0, max(0.0, (2.0 / math.pi) * r / tan_beta))
 
 
 def barometric_pressure_pa(elevation_m: float) -> float:
@@ -137,6 +176,8 @@ def derive_environment(
     longwave_down_w_m2: float | None = None,
     elevation_m: float | None = None,
     solar_altitude_deg: float | None = None,
+    ground_surface_temperature_override_c: float | None = None,
+    canyon_solar_altitude_deg: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
     ghi = max(0.0, float(ghi_w_m2))
@@ -158,16 +199,19 @@ def derive_environment(
             assumptions.solar_mrt_gain_k_per_w_m2 * ghi,
         )
     elif method == "ground_energy_balance":
-        mean_radiant = solve_ground_surface_temperature_c(
-            air_c=air,
-            sky_c=sky,
-            ghi_w_m2=ghi,
-            albedo=assumptions.ground_albedo,
-            wind_speed_m_s=wind,
-            soil_c=_require(soil_temperature_c, SOIL_TEMPERATURE),
-            emissivity=assumptions.ground_emissivity,
-            conductance_w_m2k=assumptions.ground_soil_conductance_w_m2k,
-        )
+        if ground_surface_temperature_override_c is not None:
+            mean_radiant = float(ground_surface_temperature_override_c)
+        else:
+            mean_radiant = solve_ground_surface_temperature_c(
+                air_c=air,
+                sky_c=sky,
+                ghi_w_m2=ghi,
+                albedo=assumptions.ground_albedo,
+                wind_speed_m_s=wind,
+                soil_c=_require(soil_temperature_c, SOIL_TEMPERATURE),
+                emissivity=assumptions.ground_emissivity,
+                conductance_w_m2k=assumptions.ground_soil_conductance_w_m2k,
+            )
     else:
         mean_radiant = air
 
@@ -175,6 +219,49 @@ def derive_environment(
     dhi = None if diffuse_horizontal_irradiance_w_m2 is None else max(0.0, float(diffuse_horizontal_irradiance_w_m2))
     if (dni is None) != (dhi is None):
         raise ValueError("DNI and DHI must be supplied together")
+
+    effective_svf = assumptions.sky_view_factor
+    if assumptions.urban_canyon_aspect_ratio is not None:
+        r = float(assumptions.urban_canyon_aspect_ratio)
+        psi = canyon_sky_factor(r)
+        effective_svf = round(canyon_sky_view_factor(assumptions.sky_view_factor, r), 6)
+        alt_for_canyon = (
+            solar_altitude_deg if solar_altitude_deg is not None else canyon_solar_altitude_deg
+        )
+        f_shade = canyon_direct_shade_fraction(r, alt_for_canyon)
+        if dni is not None and dhi is not None:
+            beam_h = max(0.0, ghi - dhi)
+            wall_sw = (beam_h * f_shade + dhi * (1.0 - psi)) / max(0.2, 2.0 * r)
+            dni = dni * (1.0 - f_shade)
+            ghi = dhi * psi + beam_h * (1.0 - f_shade)
+        else:
+            wall_sw = (ghi * f_shade) / max(0.2, 2.0 * r)
+            ghi = ghi * (1.0 - f_shade)
+
+        if method == "ground_energy_balance":
+            wall_backing_c = (
+                air if soil_temperature_c is None else 0.5 * (air + float(soil_temperature_c))
+            )
+            t_wall_c = solve_ground_surface_temperature_c(
+                air_c=air,
+                sky_c=sky,
+                ghi_w_m2=wall_sw,
+                albedo=min(0.8, assumptions.ground_albedo + 0.1),
+                wind_speed_m_s=wind,
+                soil_c=wall_backing_c,
+                emissivity=assumptions.ground_emissivity,
+                conductance_w_m2k=assumptions.ground_soil_conductance_w_m2k,
+            )
+        else:
+            t_wall_c = mean_radiant
+
+        f_ground = max(1e-6, 1.0 - assumptions.sky_view_factor)
+        f_wall = max(0.0, assumptions.sky_view_factor - effective_svf)
+        surr_k4 = (
+            f_ground * (mean_radiant + KELVIN_OFFSET) ** 4
+            + f_wall * (t_wall_c + KELVIN_OFFSET) ** 4
+        ) / (f_ground + f_wall)
+        mean_radiant = surr_k4**0.25 - KELVIN_OFFSET
 
     pressure_pa: float | None = None
     if assumptions.account_for_elevation_pressure and elevation_m is not None:
@@ -191,7 +278,7 @@ def derive_environment(
         relative_humidity_percent=relative_humidity,
         wind_speed_m_s=wind,
         solar_radiation_w_m2=ghi,
-        sky_view_factor=assumptions.sky_view_factor,
+        sky_view_factor=effective_svf,
         direct_normal_irradiance_w_m2=dni,
         diffuse_horizontal_irradiance_w_m2=dhi,
         ground_albedo=assumptions.ground_albedo,

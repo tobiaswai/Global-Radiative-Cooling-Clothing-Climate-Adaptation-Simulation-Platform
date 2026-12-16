@@ -205,6 +205,73 @@ export function toFeatureCollection(
   };
 }
 
+export function isGridCityId(cityId: string): boolean {
+  return cityId.trim().toLowerCase().startsWith("grid_");
+}
+
+/** Rectangular GeoJSON Polygon cells for Stage 34 Gridded Land Atlases. */
+export function toGridCellFeatureCollection(
+  cities: AtlasCityPrediction[],
+  resolutionDeg: number,
+  metric: AtlasMapMetric = "annual_mean_skin_cooling_c",
+): GeoJSON.FeatureCollection<GeoJSON.Polygon> {
+  const domain = coolingDomainFor(cities, metric);
+  const half = Math.max(0.25, resolutionDeg / 2);
+  return {
+    type: "FeatureCollection",
+    features: cities.map((city) => {
+      const trusted = city.source === "surrogate";
+      const skin = city.annual_mean_skin_cooling_c;
+      const setCool = city.annual_mean_set_cooling_c ?? null;
+      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
+      const west = Math.max(-180, city.longitude - half);
+      const east = Math.min(180, city.longitude + half);
+      const south = Math.max(-85, city.latitude - half);
+      const north = Math.min(85, city.latitude + half);
+      return {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [west, south],
+              [east, south],
+              [east, north],
+              [west, north],
+              [west, south],
+            ],
+          ],
+        },
+        properties: {
+          city_id: city.city_id,
+          city_name: city.city_name,
+          country: city.country,
+          source: city.source,
+          center_lng: city.longitude,
+          center_lat: city.latitude,
+          value: active?.value ?? null,
+          lower: active?.lower ?? null,
+          upper: active?.upper ?? null,
+          skin_value: skin?.value ?? null,
+          skin_lower: skin?.lower ?? null,
+          skin_upper: skin?.upper ?? null,
+          set_value: setCool?.value ?? null,
+          set_lower: setCool?.lower ?? null,
+          set_upper: setCool?.upper ?? null,
+          adaptation_rate_percent: city.adaptation_rate_percent,
+          in_domain_share: city.in_domain_share,
+          rank: city.rank,
+          color: trusted ? coolingColor(active?.value, domain) : "#64748b",
+          fill_opacity: trusted ? 0.72 : 0.28,
+          stroke: trusted ? "rgba(255,255,255,0.45)" : "#f59e0b",
+          stroke_width: trusted ? 0.8 : 1.8,
+          physics_required: !trusted,
+        },
+      };
+    }),
+  };
+}
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

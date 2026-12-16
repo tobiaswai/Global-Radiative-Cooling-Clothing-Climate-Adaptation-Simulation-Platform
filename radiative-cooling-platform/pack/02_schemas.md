@@ -330,6 +330,30 @@ CitySource = Literal["surrogate", "physics_required"]
 REQUIRED_TARGET = "mean_skin_cooling_c"
 MAX_ATLAS_MATERIALS = 8
 MAX_ATLAS_CITIES = 100
+MAX_GRID_POINTS = 400
+ALLOWED_GRID_RESOLUTIONS: tuple[float, ...] = (2.5, 5.0, 10.0)
+
+
+class AtlasGridSpec(BaseModel):
+    """Regular latitude-longitude land grid specification (Stage 34, ADR 0034)."""
+
+    min_latitude: float = Field(default=-55.0, ge=-65.0, le=75.0)
+    max_latitude: float = Field(default=65.0, ge=-65.0, le=75.0)
+    min_longitude: float = Field(default=-180.0, ge=-180.0, le=180.0)
+    max_longitude: float = Field(default=180.0, ge=-180.0, le=180.0)
+    resolution_deg: float = Field(default=10.0)
+
+    @model_validator(mode="after")
+    def validate_grid(self) -> "AtlasGridSpec":
+        if float(self.resolution_deg) not in ALLOWED_GRID_RESOLUTIONS:
+            allowed = ", ".join(f"{r:g}" for r in ALLOWED_GRID_RESOLUTIONS)
+            raise ValueError(f"resolution_deg must be one of: {allowed}")
+        self.resolution_deg = float(self.resolution_deg)
+        if self.min_latitude >= self.max_latitude:
+            raise ValueError("min_latitude must be smaller than max_latitude")
+        if self.min_longitude >= self.max_longitude:
+            raise ValueError("min_longitude must be smaller than max_longitude")
+        return self
 
 
 class AtlasCreate(BaseModel):
@@ -348,12 +372,16 @@ class AtlasCreate(BaseModel):
     exposure_match_mode: ExposureMatchMode = "all"
     minimum_in_domain_share: float = Field(default=0.8, gt=0.0, le=1.0)
     include_custom_sites: bool = False
+    grid: AtlasGridSpec | None = None
 
     @model_serializer(mode="wrap")
     def _omit_default_include_custom_sites(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("include_custom_sites") is False:
-            data.pop("include_custom_sites", None)
+        if isinstance(data, dict):
+            if data.get("include_custom_sites") is False:
+                data.pop("include_custom_sites", None)
+            if data.get("grid") is None:
+                data.pop("grid", None)
         return data
 
     @model_validator(mode="after")
@@ -364,8 +392,9 @@ class AtlasCreate(BaseModel):
             raise ValueError("cross-year seasonal span requires year < 2100")
         if self.city_ids is not None:
             ids = [c.strip().lower() for c in self.city_ids]
-            if not ids or len(ids) > MAX_ATLAS_CITIES:
-                raise ValueError(f"city_ids must contain 1-{MAX_ATLAS_CITIES} cities")
+            max_allowed = MAX_GRID_POINTS if self.grid is not None else MAX_ATLAS_CITIES
+            if not ids or len(ids) > max_allowed:
+                raise ValueError(f"city_ids must contain 1-{max_allowed} cities")
             if any(not c for c in ids) or len(set(ids)) != len(ids):
                 raise ValueError("city_ids must be unique and non-empty")
             self.city_ids = ids
@@ -538,6 +567,7 @@ class AtlasQueryResponse(BaseModel):
     temporal_status: TemporalStatus = "in_training"
     training_years: list[int] = Field(default_factory=list)
     interval_calibrated: bool = False
+    grid: AtlasGridSpec | None = None
 
 
 class AtlasVerificationCreate(BaseModel):
@@ -623,6 +653,9 @@ RadiationTimeConvention = Literal[
     "instantaneous_linear",
     "preceding_hour_mean_step",
 ]
+
+# Stage 34 (ADR 0034): steady algebraic ground balance vs Deardorff (1978) diurnal force-restore thermal inertia.
+GroundModel = Literal["steady", "force_restore"]
 
 # Stage 22 & 24 (ADR 0022, ADR 0024): public weather data source of the hourly boundary conditions.
 WeatherSourceId = Literal["open_meteo_era5", "nasa_power", "open_meteo_forecast"]
@@ -796,6 +829,26 @@ class EnvironmentAssumptions(BaseModel):
         ),
         json_schema_extra={"source_type": "literature", "reference": "ISO 9920:2007 Annex C; ADR 0028"},
     )
+    # Stage 34 (ADR 0034): optional diurnal force-restore ground thermal inertia and 2-D urban street-canyon H/W geometry.
+    # Both are omitted when equal to their defaults ("steady" / None) so default hashes and trajectories stay byte-identical.
+    ground_model: GroundModel = Field(
+        default="steady",
+        description=(
+            "Ground surface temperature formulation when mean_radiant_temperature_method='ground_energy_balance': "
+            "'steady' solves instantaneous flux equilibrium; 'force_restore' integrates Deardorff (1978) diurnal thermal inertia"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "Deardorff 1978; ADR 0034"},
+    )
+    urban_canyon_aspect_ratio: float | None = Field(
+        default=None,
+        ge=0.2,
+        le=3.0,
+        description=(
+            "Optional symmetric street-canyon height-to-width ratio H/W (0.2-3.0, Oke 1987): "
+            "reduces sky view factor, attenuates direct solar beam by canyon wall shading, and mixes wall radiant emission"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "Oke 1987; Masson 2000; ADR 0034"},
+    )
 
     @model_serializer(mode="wrap")
     def _omit_default_optional_assumptions(self, handler):
@@ -809,6 +862,10 @@ class EnvironmentAssumptions(BaseModel):
                 data.pop("account_for_solar_altitude", None)
             if data.get("account_for_clothing_pumping") is False:
                 data.pop("account_for_clothing_pumping", None)
+            if data.get("ground_model") == "steady":
+                data.pop("ground_model", None)
+            if data.get("urban_canyon_aspect_ratio") is None:
+                data.pop("urban_canyon_aspect_ratio", None)
         return data
 
     def describe(self) -> list[str]:
@@ -904,6 +961,21 @@ class EnvironmentAssumptions(BaseModel):
             notes.append(
                 "Clothing pumping enabled: walking speed and relative air motion dynamically reduce "
                 "effective dry thermal insulation and evaporative resistance per ISO 9920:2007 (ADR 0028)."
+            )
+        if (
+            self.ground_model == "force_restore"
+            and self.mean_radiant_temperature_method == "ground_energy_balance"
+        ):
+            notes.append(
+                "Force-restore ground thermal inertia enabled: dT_g/dt integrates net ground radiative-convective "
+                "flux with diurnal restore rate omega = 2*pi/86400 s^-1 and pavement/soil thermal inertia "
+                "P_g = 1500 J/(m^2 K s^0.5) (Deardorff 1978, ADR 0034)."
+            )
+        if self.urban_canyon_aspect_ratio is not None:
+            notes.append(
+                f"Urban street-canyon geometry enabled (H/W = {self.urban_canyon_aspect_ratio:g}): "
+                "sky view factor scales by sqrt(1 + (H/W)^2) - H/W, direct solar beam is shaded by canyon walls, "
+                "and non-sky longwave surroundings mix street floor and canyon wall temperatures (Oke 1987, ADR 0034)."
             )
         return notes
 
@@ -3195,6 +3267,22 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
             key="clothing-pumping",
             label="ISO 9920 walking & wind clothing pumping reduction (I_cl & Re,cl)",
             environment_overrides={"account_for_clothing_pumping": True},
+        ),
+        # Stage 34 (ADR 0034): Deardorff force-restore ground thermal inertia & Oke 2-D urban street canyons.
+        AssumptionVariant(
+            key="force-restore-ground",
+            label="Deardorff force-restore diurnal ground thermal inertia (afternoon lag)",
+            environment_overrides={"ground_model": "force_restore"},
+        ),
+        AssumptionVariant(
+            key="urban-canyon-hw1",
+            label="Urban street canyon H/W = 1.0 (Oke sky view & direct-beam wall shading)",
+            environment_overrides={"urban_canyon_aspect_ratio": 1.0},
+        ),
+        AssumptionVariant(
+            key="urban-canyon-hw2",
+            label="Deep urban street canyon H/W = 2.0 (strong sky obstruction & wall shading)",
+            environment_overrides={"urban_canyon_aspect_ratio": 2.0},
         ),
     )
 }

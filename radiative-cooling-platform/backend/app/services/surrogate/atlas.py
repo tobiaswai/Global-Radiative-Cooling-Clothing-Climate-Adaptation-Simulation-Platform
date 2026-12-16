@@ -8,11 +8,13 @@ verification batch with the same context measures surrogate error and nothing el
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
@@ -31,11 +33,13 @@ from app.schemas.atlas import (
 from app.schemas.global_batch import GlobalBatchCreate
 from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate, TargetPrediction
-from app.services.climate_adaptation import is_exposure_eligible
+from app.services.climate_adaptation import get_next_month_start, is_exposure_eligible
+from app.services.environment_model import padding_hours_for, weather_request_options
 from app.services.exposure_statistics import time_weighted_mean
 from app.services.global_batch_export import analytics_metric_of, heat_stress_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
+from app.services.weather import get_historical_weather_range
 from app.services.optimization.variables import candidate_material
 from app.services.surrogate.anchors import anchor_material, base_parameters
 from app.services.surrogate.domain import bundle_material_domain
@@ -118,6 +122,29 @@ async def build_atlas_context(
     simulations = 0
     for position, city in enumerate(cities):
         progress(2 + round(93 * position / len(cities)), f"preparing_{city.id}")
+        if city.id.startswith("grid_") and len(request.ordered_year_months) > 1:
+            first_y, first_m = request.ordered_year_months[0]
+            last_y, last_m = request.ordered_year_months[-1]
+            span_start = datetime(first_y, first_m, 1)
+            span_end = get_next_month_start(year=last_y, month=last_m) + timedelta(
+                hours=spec.local_start_hour,
+                minutes=spec.duration_minutes,
+            )
+            for attempt in range(3):
+                try:
+                    await get_historical_weather_range(
+                        city=city,
+                        start_time_local=span_start,
+                        end_time_local=span_end,
+                        padding_hours=padding_hours_for(spec.environment_assumptions),
+                        require_window_coverage=False,
+                        **weather_request_options(spec.environment_assumptions),
+                    )
+                    break
+                except Exception:  # noqa: BLE001
+                    if attempt == 2:
+                        break
+                    await asyncio.sleep(1.0 * (attempt + 1))
         report = await prepare_samples(atlas_window(spec, request, city.id), require_samples=False)
         skipped.extend({**item, "city_id": city.id} for item in report.skipped)
         payloads.update({f"{city.id}-{month}": sha for month, sha in report.weather_payload_sha256.items()})
@@ -467,6 +494,7 @@ def query_atlas(
         prediction_rows=rows, elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
         temporal_status=temporal_status, training_years=list(training_years),
         interval_calibrated=interval_calibrated,
+        grid=request.grid,
     )
 
 

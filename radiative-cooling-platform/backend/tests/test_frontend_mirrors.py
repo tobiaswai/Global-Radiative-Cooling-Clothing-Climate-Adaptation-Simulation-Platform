@@ -462,5 +462,37 @@ def test_stage33_series_metrics_bounds_and_calibration_fields_are_mirrored():
     assert "interval_calibrated" in atlas_text
 
 
+@pytest.mark.unit
+def test_stage34_grid_constants_and_environment_refinements_are_mirrored():
+    """Stage 34 (ADR 0034): Atlas grid resolutions/bounds, ground_model, and urban_canyon_aspect_ratio."""
+    from app.schemas.atlas import ALLOWED_GRID_RESOLUTIONS, MAX_GRID_POINTS
+    from app.schemas.robustness import VARIANT_PRESETS
+
+    for preset_key in ("force-restore-ground", "urban-canyon-hw1", "urban-canyon-hw2"):
+        assert preset_key in VARIANT_PRESETS
+
+    atlas_types_path = FRONTEND.parent / "types" / "atlas.ts"
+    sim_types_path = FRONTEND.parent / "types" / "simulation.ts"
+    if not atlas_types_path.exists():
+        pytest.skip("frontend sources not available")
+
+    atlas_text = atlas_types_path.read_text(encoding="utf-8")
+    max_pts = re.search(r"export const MAX_GRID_POINTS = (\d+)", atlas_text)
+    assert max_pts and int(max_pts.group(1)) == MAX_GRID_POINTS
+
+    res_block = re.search(r"export const ALLOWED_GRID_RESOLUTIONS\s*=\s*\[(.*?)\]", atlas_text, flags=re.S)
+    assert res_block, "ALLOWED_GRID_RESOLUTIONS missing in types/atlas.ts"
+    fe_res = tuple(float(x) for x in re.findall(r"([0-9.]+)", res_block.group(1)))
+    assert fe_res == ALLOWED_GRID_RESOLUTIONS
+
+    sim_text = sim_types_path.read_text(encoding="utf-8")
+    assert "ground_model" in sim_text
+    assert "urban_canyon_aspect_ratio" in sim_text
+
+    env_lib_text = _read("environment-assumptions.ts")
+    assert "withGroundModel" in env_lib_text
+    assert "withUrbanCanyonAspectRatio" in env_lib_text
+
+
 
 

@@ -11,6 +11,10 @@ start converges monotonically after the first step.
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from app.services.model_parameters import get_parameter_value as _param
 from app.services.psychrometrics import vapor_pressure_kpa
 
@@ -111,3 +115,74 @@ def solve_ground_surface_temperature_c(
     raise RuntimeError(
         f"Ground surface balance did not converge (T_a = {air_c:.2f} C, GHI = {ghi_w_m2:.0f})"
     )
+
+
+# Stage 34 (ADR 0034): Deardorff (1978) diurnal force-restore ground thermal inertia.
+# Kept outside model_parameters so default parameter_fingerprint stays invariant.
+DIURNAL_OMEGA_RAD_S = 2.0 * math.pi / 86400.0
+DEFAULT_GROUND_THERMAL_INERTIA_J_M2_K_S05 = 1500.0
+FORCE_RESTORE_STEP_SECONDS = 300.0
+
+
+def integrate_force_restore_ground_series(
+    *,
+    time_seconds: np.ndarray,
+    air_c: np.ndarray,
+    sky_c: np.ndarray,
+    ghi_w_m2: np.ndarray,
+    wind_speed_m_s: np.ndarray,
+    soil_c: np.ndarray,
+    albedo: float,
+    emissivity: float,
+    conductance_w_m2k: float,
+    thermal_inertia_j_m2_k_s05: float = DEFAULT_GROUND_THERMAL_INERTIA_J_M2_K_S05,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pre-integrate Deardorff (1978) diurnal force-restore ground surface temperature T_g(t)."""
+    t_arr = np.asarray(time_seconds, dtype=float)
+    t_start = float(t_arr[0])
+    t_end = float(t_arr[-1])
+    fine = np.arange(t_start, t_end, FORCE_RESTORE_STEP_SECONDS, dtype=float)
+    if len(fine) == 0 or fine[-1] < t_end:
+        fine = np.append(fine, t_end)
+    grid_t = np.unique(np.concatenate([fine, t_arr]))
+
+    air_g = np.interp(grid_t, t_arr, np.asarray(air_c, dtype=float))
+    sky_g = np.interp(grid_t, t_arr, np.asarray(sky_c, dtype=float))
+    ghi_g = np.maximum(0.0, np.interp(grid_t, t_arr, np.asarray(ghi_w_m2, dtype=float)))
+    wind_g = np.maximum(0.0, np.interp(grid_t, t_arr, np.asarray(wind_speed_m_s, dtype=float)))
+    soil_g = np.interp(grid_t, t_arr, np.asarray(soil_c, dtype=float))
+
+    c_slab = float(thermal_inertia_j_m2_k_s05) / math.sqrt(2.0 * DIURNAL_OMEGA_RAD_S)
+    sky_k4 = (sky_g + KELVIN_OFFSET) ** 4
+    shortwave_abs = (1.0 - float(albedo)) * ghi_g
+    h_conv = GROUND_H0 + GROUND_H1 * wind_g
+
+    def rhs(tg_c: float, idx: int) -> float:
+        gains = shortwave_abs[idx] + float(emissivity) * SIGMA * sky_k4[idx]
+        losses = (
+            float(emissivity) * SIGMA * (tg_c + KELVIN_OFFSET) ** 4
+            + h_conv[idx] * (tg_c - air_g[idx])
+            + float(conductance_w_m2k) * (tg_c - soil_g[idx])
+        )
+        return (gains - losses) / c_slab
+
+    out_tg = np.empty(len(grid_t), dtype=float)
+    out_tg[0] = solve_ground_surface_temperature_c(
+        air_c=float(air_g[0]),
+        sky_c=float(sky_g[0]),
+        ghi_w_m2=float(ghi_g[0]),
+        albedo=float(albedo),
+        wind_speed_m_s=float(wind_g[0]),
+        soil_c=float(soil_g[0]),
+        emissivity=float(emissivity),
+        conductance_w_m2k=float(conductance_w_m2k),
+    )
+
+    for idx in range(len(grid_t) - 1):
+        dt = float(grid_t[idx + 1] - grid_t[idx])
+        curr = float(out_tg[idx])
+        k1 = rhs(curr, idx)
+        k2 = rhs(curr + dt * k1, idx + 1)
+        out_tg[idx + 1] = curr + 0.5 * dt * (k1 + k2)
+
+    return grid_t, out_tg

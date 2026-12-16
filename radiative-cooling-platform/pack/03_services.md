@@ -66,6 +66,7 @@ backend/app/services/surrogate/dataset_io.py
 backend/app/services/surrogate/domain.py
 backend/app/services/surrogate/features.py
 backend/app/services/surrogate/generation.py
+backend/app/services/surrogate/grid.py
 backend/app/services/surrogate/inference.py
 backend/app/services/surrogate/jobs.py
 backend/app/services/surrogate/model_export.py
@@ -1276,9 +1277,12 @@ async def analyze_city_climate_adaptation(
 
         # Monthly prefetch: do not require whole-month coverage here; each
         # sample slice enforces coverage for its own exposure window.
+        from app.services.environment_model import padding_hours_for
+
+        pad_hours = padding_hours_for(request.environment_assumptions)
         month_weather = await get_historical_weather_range(
             city=city, start_time_local=month_start, end_time_local=prefetch_end,
-            padding_hours=1, require_window_coverage=False,
+            padding_hours=pad_hours, require_window_coverage=False,
             **weather_request_options(request.environment_assumptions),
         )
 
@@ -1309,7 +1313,7 @@ async def analyze_city_climate_adaptation(
                     weather=month_weather,
                     start_time_local=start_time_local,
                     duration_minutes=request.duration_minutes,
-                    padding_hours=1,
+                    padding_hours=pad_hours,
                 )
 
                 simulation_request = WeatherSimulationRequest(
@@ -2184,6 +2188,8 @@ def assumptions_applied(
 
 from __future__ import annotations
 
+import math
+
 from app.schemas.environment import DEFAULT_WEATHER_SOURCE, EnvironmentAssumptions
 from app.schemas.simulation import EnvironmentInput
 from app.services.ground_surface import (
@@ -2205,6 +2211,43 @@ ISA_PRESSURE_EXPONENT = 5.25588
 CLOUD_COVER = "cloud_cover"
 SOIL_TEMPERATURE = "soil_temperature_0_to_7cm"
 LONGWAVE_DOWN = "longwave_down_w_m2"
+FORCE_RESTORE_PADDING_HOURS = 24
+
+
+def padding_hours_for(assumptions: EnvironmentAssumptions | None) -> int:
+    """Weather padding hours required prior to exposure start (24 h spin-up for force_restore, 1 h default)."""
+    if (
+        assumptions is not None
+        and assumptions.ground_model == "force_restore"
+        and assumptions.mean_radiant_temperature_method == "ground_energy_balance"
+    ):
+        return FORCE_RESTORE_PADDING_HOURS
+    return 1
+
+
+def canyon_sky_factor(aspect_ratio: float) -> float:
+    """2-D symmetric street-canyon floor sky-opening factor sqrt(1 + (H/W)^2) - H/W (Oke 1987)."""
+    r = max(0.0, float(aspect_ratio))
+    return math.sqrt(1.0 + r * r) - r
+
+
+def canyon_sky_view_factor(open_sky_view_factor: float, aspect_ratio: float) -> float:
+    return max(0.0, min(1.0, float(open_sky_view_factor) * canyon_sky_factor(aspect_ratio)))
+
+
+def canyon_direct_shade_fraction(
+    aspect_ratio: float,
+    solar_altitude_deg: float | None = None,
+) -> float:
+    """Orientation-averaged street-canyon wall shadow fraction (Masson 2000 TEB)."""
+    r = max(0.0, float(aspect_ratio))
+    if r <= 0.0:
+        return 0.0
+    beta = 45.0 if solar_altitude_deg is None else float(solar_altitude_deg)
+    if beta <= 0.5:
+        return 1.0
+    tan_beta = math.tan(math.radians(min(89.9, beta)))
+    return min(1.0, max(0.0, (2.0 / math.pi) * r / tan_beta))
 
 
 def barometric_pressure_pa(elevation_m: float) -> float:
@@ -2319,6 +2362,8 @@ def derive_environment(
     longwave_down_w_m2: float | None = None,
     elevation_m: float | None = None,
     solar_altitude_deg: float | None = None,
+    ground_surface_temperature_override_c: float | None = None,
+    canyon_solar_altitude_deg: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
     ghi = max(0.0, float(ghi_w_m2))
@@ -2340,16 +2385,19 @@ def derive_environment(
             assumptions.solar_mrt_gain_k_per_w_m2 * ghi,
         )
     elif method == "ground_energy_balance":
-        mean_radiant = solve_ground_surface_temperature_c(
-            air_c=air,
-            sky_c=sky,
-            ghi_w_m2=ghi,
-            albedo=assumptions.ground_albedo,
-            wind_speed_m_s=wind,
-            soil_c=_require(soil_temperature_c, SOIL_TEMPERATURE),
-            emissivity=assumptions.ground_emissivity,
-            conductance_w_m2k=assumptions.ground_soil_conductance_w_m2k,
-        )
+        if ground_surface_temperature_override_c is not None:
+            mean_radiant = float(ground_surface_temperature_override_c)
+        else:
+            mean_radiant = solve_ground_surface_temperature_c(
+                air_c=air,
+                sky_c=sky,
+                ghi_w_m2=ghi,
+                albedo=assumptions.ground_albedo,
+                wind_speed_m_s=wind,
+                soil_c=_require(soil_temperature_c, SOIL_TEMPERATURE),
+                emissivity=assumptions.ground_emissivity,
+                conductance_w_m2k=assumptions.ground_soil_conductance_w_m2k,
+            )
     else:
         mean_radiant = air
 
@@ -2357,6 +2405,49 @@ def derive_environment(
     dhi = None if diffuse_horizontal_irradiance_w_m2 is None else max(0.0, float(diffuse_horizontal_irradiance_w_m2))
     if (dni is None) != (dhi is None):
         raise ValueError("DNI and DHI must be supplied together")
+
+    effective_svf = assumptions.sky_view_factor
+    if assumptions.urban_canyon_aspect_ratio is not None:
+        r = float(assumptions.urban_canyon_aspect_ratio)
+        psi = canyon_sky_factor(r)
+        effective_svf = round(canyon_sky_view_factor(assumptions.sky_view_factor, r), 6)
+        alt_for_canyon = (
+            solar_altitude_deg if solar_altitude_deg is not None else canyon_solar_altitude_deg
+        )
+        f_shade = canyon_direct_shade_fraction(r, alt_for_canyon)
+        if dni is not None and dhi is not None:
+            beam_h = max(0.0, ghi - dhi)
+            wall_sw = (beam_h * f_shade + dhi * (1.0 - psi)) / max(0.2, 2.0 * r)
+            dni = dni * (1.0 - f_shade)
+            ghi = dhi * psi + beam_h * (1.0 - f_shade)
+        else:
+            wall_sw = (ghi * f_shade) / max(0.2, 2.0 * r)
+            ghi = ghi * (1.0 - f_shade)
+
+        if method == "ground_energy_balance":
+            wall_backing_c = (
+                air if soil_temperature_c is None else 0.5 * (air + float(soil_temperature_c))
+            )
+            t_wall_c = solve_ground_surface_temperature_c(
+                air_c=air,
+                sky_c=sky,
+                ghi_w_m2=wall_sw,
+                albedo=min(0.8, assumptions.ground_albedo + 0.1),
+                wind_speed_m_s=wind,
+                soil_c=wall_backing_c,
+                emissivity=assumptions.ground_emissivity,
+                conductance_w_m2k=assumptions.ground_soil_conductance_w_m2k,
+            )
+        else:
+            t_wall_c = mean_radiant
+
+        f_ground = max(1e-6, 1.0 - assumptions.sky_view_factor)
+        f_wall = max(0.0, assumptions.sky_view_factor - effective_svf)
+        surr_k4 = (
+            f_ground * (mean_radiant + KELVIN_OFFSET) ** 4
+            + f_wall * (t_wall_c + KELVIN_OFFSET) ** 4
+        ) / (f_ground + f_wall)
+        mean_radiant = surr_k4**0.25 - KELVIN_OFFSET
 
     pressure_pa: float | None = None
     if assumptions.account_for_elevation_pressure and elevation_m is not None:
@@ -2373,7 +2464,7 @@ def derive_environment(
         relative_humidity_percent=relative_humidity,
         wind_speed_m_s=wind,
         solar_radiation_w_m2=ghi,
-        sky_view_factor=assumptions.sky_view_factor,
+        sky_view_factor=effective_svf,
         direct_normal_irradiance_w_m2=dni,
         diffuse_horizontal_irradiance_w_m2=dhi,
         ground_albedo=assumptions.ground_albedo,
@@ -5470,6 +5561,10 @@ start converges monotonically after the first step.
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from app.services.model_parameters import get_parameter_value as _param
 from app.services.psychrometrics import vapor_pressure_kpa
 
@@ -5570,6 +5665,77 @@ def solve_ground_surface_temperature_c(
     raise RuntimeError(
         f"Ground surface balance did not converge (T_a = {air_c:.2f} C, GHI = {ghi_w_m2:.0f})"
     )
+
+
+# Stage 34 (ADR 0034): Deardorff (1978) diurnal force-restore ground thermal inertia.
+# Kept outside model_parameters so default parameter_fingerprint stays invariant.
+DIURNAL_OMEGA_RAD_S = 2.0 * math.pi / 86400.0
+DEFAULT_GROUND_THERMAL_INERTIA_J_M2_K_S05 = 1500.0
+FORCE_RESTORE_STEP_SECONDS = 300.0
+
+
+def integrate_force_restore_ground_series(
+    *,
+    time_seconds: np.ndarray,
+    air_c: np.ndarray,
+    sky_c: np.ndarray,
+    ghi_w_m2: np.ndarray,
+    wind_speed_m_s: np.ndarray,
+    soil_c: np.ndarray,
+    albedo: float,
+    emissivity: float,
+    conductance_w_m2k: float,
+    thermal_inertia_j_m2_k_s05: float = DEFAULT_GROUND_THERMAL_INERTIA_J_M2_K_S05,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pre-integrate Deardorff (1978) diurnal force-restore ground surface temperature T_g(t)."""
+    t_arr = np.asarray(time_seconds, dtype=float)
+    t_start = float(t_arr[0])
+    t_end = float(t_arr[-1])
+    fine = np.arange(t_start, t_end, FORCE_RESTORE_STEP_SECONDS, dtype=float)
+    if len(fine) == 0 or fine[-1] < t_end:
+        fine = np.append(fine, t_end)
+    grid_t = np.unique(np.concatenate([fine, t_arr]))
+
+    air_g = np.interp(grid_t, t_arr, np.asarray(air_c, dtype=float))
+    sky_g = np.interp(grid_t, t_arr, np.asarray(sky_c, dtype=float))
+    ghi_g = np.maximum(0.0, np.interp(grid_t, t_arr, np.asarray(ghi_w_m2, dtype=float)))
+    wind_g = np.maximum(0.0, np.interp(grid_t, t_arr, np.asarray(wind_speed_m_s, dtype=float)))
+    soil_g = np.interp(grid_t, t_arr, np.asarray(soil_c, dtype=float))
+
+    c_slab = float(thermal_inertia_j_m2_k_s05) / math.sqrt(2.0 * DIURNAL_OMEGA_RAD_S)
+    sky_k4 = (sky_g + KELVIN_OFFSET) ** 4
+    shortwave_abs = (1.0 - float(albedo)) * ghi_g
+    h_conv = GROUND_H0 + GROUND_H1 * wind_g
+
+    def rhs(tg_c: float, idx: int) -> float:
+        gains = shortwave_abs[idx] + float(emissivity) * SIGMA * sky_k4[idx]
+        losses = (
+            float(emissivity) * SIGMA * (tg_c + KELVIN_OFFSET) ** 4
+            + h_conv[idx] * (tg_c - air_g[idx])
+            + float(conductance_w_m2k) * (tg_c - soil_g[idx])
+        )
+        return (gains - losses) / c_slab
+
+    out_tg = np.empty(len(grid_t), dtype=float)
+    out_tg[0] = solve_ground_surface_temperature_c(
+        air_c=float(air_g[0]),
+        sky_c=float(sky_g[0]),
+        ghi_w_m2=float(ghi_g[0]),
+        albedo=float(albedo),
+        wind_speed_m_s=float(wind_g[0]),
+        soil_c=float(soil_g[0]),
+        emissivity=float(emissivity),
+        conductance_w_m2k=float(conductance_w_m2k),
+    )
+
+    for idx in range(len(grid_t) - 1):
+        dt = float(grid_t[idx + 1] - grid_t[idx])
+        curr = float(out_tg[idx])
+        k1 = rhs(curr, idx)
+        k2 = rhs(curr + dt * k1, idx + 1)
+        out_tg[idx + 1] = curr + 0.5 * dt * (k1 + k2)
+
+    return grid_t, out_tg
 ```
 
 ### File: `backend/app/services/heat_stress.py`
@@ -7516,7 +7682,7 @@ from app.services.two_node import simulate_material_with_interpolator
 from app.services.weather import get_historical_weather_range, slice_weather_time_series
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.weather_quality import WeatherDataError
-from app.services.environment_model import weather_request_options
+from app.services.environment_model import padding_hours_for, weather_request_options
 
 CACHE_DECIMALS = 6
 
@@ -7608,9 +7774,10 @@ async def prepare_samples(
                 prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
                     hours=request.local_start_hour, minutes=request.duration_minutes
                 )
+                pad_hours = padding_hours_for(v_assumptions)
                 month_weather = await get_historical_weather_range(
                     city=city, start_time_local=month_start, end_time_local=prefetch_end,
-                    padding_hours=1, require_window_coverage=False,
+                    padding_hours=pad_hours, require_window_coverage=False,
                     **weather_request_options(v_assumptions),
                 )
                 if multi_variant and multi_city:
@@ -7631,7 +7798,7 @@ async def prepare_samples(
                     try:
                         sliced = slice_weather_time_series(
                             weather=month_weather, start_time_local=start,
-                            duration_minutes=request.duration_minutes, padding_hours=1,
+                            duration_minutes=request.duration_minutes, padding_hours=pad_hours,
                         )
                         interpolator = WeatherInterpolator.from_series(
                             sliced, assumptions=v_assumptions
@@ -13552,11 +13719,13 @@ verification batch with the same context measures surrogate error and nothing el
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
@@ -13575,11 +13744,13 @@ from app.schemas.atlas import (
 from app.schemas.global_batch import GlobalBatchCreate
 from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate, TargetPrediction
-from app.services.climate_adaptation import is_exposure_eligible
+from app.services.climate_adaptation import get_next_month_start, is_exposure_eligible
+from app.services.environment_model import padding_hours_for, weather_request_options
 from app.services.exposure_statistics import time_weighted_mean
 from app.services.global_batch_export import analytics_metric_of, heat_stress_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
+from app.services.weather import get_historical_weather_range
 from app.services.optimization.variables import candidate_material
 from app.services.surrogate.anchors import anchor_material, base_parameters
 from app.services.surrogate.domain import bundle_material_domain
@@ -13662,6 +13833,29 @@ async def build_atlas_context(
     simulations = 0
     for position, city in enumerate(cities):
         progress(2 + round(93 * position / len(cities)), f"preparing_{city.id}")
+        if city.id.startswith("grid_") and len(request.ordered_year_months) > 1:
+            first_y, first_m = request.ordered_year_months[0]
+            last_y, last_m = request.ordered_year_months[-1]
+            span_start = datetime(first_y, first_m, 1)
+            span_end = get_next_month_start(year=last_y, month=last_m) + timedelta(
+                hours=spec.local_start_hour,
+                minutes=spec.duration_minutes,
+            )
+            for attempt in range(3):
+                try:
+                    await get_historical_weather_range(
+                        city=city,
+                        start_time_local=span_start,
+                        end_time_local=span_end,
+                        padding_hours=padding_hours_for(spec.environment_assumptions),
+                        require_window_coverage=False,
+                        **weather_request_options(spec.environment_assumptions),
+                    )
+                    break
+                except Exception:  # noqa: BLE001
+                    if attempt == 2:
+                        break
+                    await asyncio.sleep(1.0 * (attempt + 1))
         report = await prepare_samples(atlas_window(spec, request, city.id), require_samples=False)
         skipped.extend({**item, "city_id": city.id} for item in report.skipped)
         payloads.update({f"{city.id}-{month}": sha for month, sha in report.weather_payload_sha256.items()})
@@ -14011,6 +14205,7 @@ def query_atlas(
         prediction_rows=rows, elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
         temporal_status=temporal_status, training_years=list(training_years),
         interval_calibrated=interval_calibrated,
+        grid=request.grid,
     )
 
 
@@ -14970,6 +15165,160 @@ def estimate_dataset_cost(spec: SurrogateDatasetCreate) -> SurrogateDatasetEstim
 def materials_frame(spec: SurrogateDatasetCreate) -> pd.DataFrame:
     materials, _ = sample_materials(spec)
     return pd.DataFrame([{"material_index": m.index, **m.parameters} for m in materials])
+```
+
+### File: `backend/app/services/surrogate/grid.py`
+```python
+"""Global land-mask grid generator and batch elevation resolver (Stage 34, ADR 0034)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import time
+from uuid import uuid4
+
+from global_land_mask import globe
+import httpx
+import numpy as np
+
+from app.core.cities import CityConfig
+from app.core.config import BACKEND_DIRECTORY
+from app.core.grid_sites import format_grid_city_id, parse_grid_city
+from app.schemas.atlas import MAX_GRID_POINTS, AtlasGridSpec
+
+OPEN_METEO_ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
+ELEVATION_BATCH_SIZE = 100
+ELEVATION_CACHE_DIRECTORY = BACKEND_DIRECTORY / "data" / "cache" / "elevation"
+
+
+def _axis_centers(low: float, high: float, resolution: float) -> list[float]:
+    span = high - low
+    if span < resolution - 1e-9:
+        return [round(0.5 * (low + high), 2)]
+    count = max(1, int(math.floor((span + 1e-9) / resolution)))
+    centers = [round(low + (idx + 0.5) * resolution, 2) for idx in range(count)]
+    return [c for c in centers if low - 1e-9 <= c <= high + 1e-9]
+
+
+def land_grid_coordinates(spec: AtlasGridSpec) -> list[tuple[float, float]]:
+    """Generate (latitude, longitude) cell centers filtered to continental/island land."""
+    lats = _axis_centers(spec.min_latitude, spec.max_latitude, spec.resolution_deg)
+    lons = _axis_centers(spec.min_longitude, spec.max_longitude, spec.resolution_deg)
+    if not lats or not lons:
+        raise ValueError("Grid bounding box produced zero candidate cells")
+
+    lat_grid, lon_grid = np.meshgrid(
+        np.asarray(lats, dtype=float),
+        np.asarray(lons, dtype=float),
+        indexing="ij",
+    )
+    flat_lats = lat_grid.ravel()
+    flat_lons = lon_grid.ravel()
+    # global_land_mask expects lon in [-180, 180)
+    safe_lons = np.clip(flat_lons, -180.0, 179.9999)
+    land_mask = np.asarray(globe.is_land(flat_lats, safe_lons), dtype=bool)
+
+    coords = [
+        (round(float(lat), 2), round(float(lon), 2))
+        for lat, lon, is_land in zip(flat_lats, flat_lons, land_mask, strict=True)
+        if is_land
+    ]
+    if not coords:
+        raise ValueError(
+            "Selected bounding box contains 0 land grid cells after ocean masking; "
+            "expand the bounding box or choose finer resolution_deg"
+        )
+    if len(coords) > MAX_GRID_POINTS:
+        raise ValueError(
+            f"Grid contains {len(coords)} land cells, exceeding the {MAX_GRID_POINTS}-cell limit; "
+            "increase resolution_deg (e.g. 5.0 or 10.0) or narrow the bounding box"
+        )
+    return coords
+
+
+def _elevation_cache_path(coords: Sequence[tuple[float, float]]) -> Path:
+    serialized = json.dumps([[round(lat, 2), round(lon, 2)] for lat, lon in coords], separators=(",", ":"))
+    digest = hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:24]
+    return ELEVATION_CACHE_DIRECTORY / f"elev-{digest}.json"
+
+
+def fetch_elevations_m(coords: Sequence[tuple[float, float]]) -> list[float]:
+    """Batch-resolve DEM elevations [m] from Open-Meteo Elevation API with local disk caching."""
+    if not coords:
+        return []
+    cache_file = _elevation_cache_path(coords)
+    if cache_file.exists():
+        try:
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            if isinstance(cached, list) and len(cached) == len(coords):
+                return [float(v) for v in cached]
+        except (OSError, ValueError):
+            pass
+
+    elevations: list[float] = []
+    with httpx.Client(timeout=httpx.Timeout(30.0)) as client:
+        for start in range(0, len(coords), ELEVATION_BATCH_SIZE):
+            chunk = coords[start : start + ELEVATION_BATCH_SIZE]
+            params = {
+                "latitude": ",".join(f"{lat:.2f}" for lat, _ in chunk),
+                "longitude": ",".join(f"{lon:.2f}" for _, lon in chunk),
+            }
+            last_error: Exception | None = None
+            for attempt in range(3):
+                try:
+                    response = client.get(OPEN_METEO_ELEVATION_URL, params=params)
+                    if response.status_code == 200:
+                        body = response.json()
+                        raw_list = body.get("elevation") or []
+                        if len(raw_list) != len(chunk):
+                            raise RuntimeError(
+                                f"Open-Meteo Elevation returned {len(raw_list)} values for {len(chunk)} points"
+                            )
+                        elevations.extend(
+                            0.0 if v is None or not math.isfinite(float(v)) else float(v)
+                            for v in raw_list
+                        )
+                        last_error = None
+                        break
+                    last_error = RuntimeError(
+                        f"Open-Meteo Elevation HTTP {response.status_code}: {response.text[:200]}"
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    last_error = exc
+                time.sleep(0.6 * (attempt + 1))
+            if last_error is not None:
+                raise RuntimeError(f"Unable to resolve grid elevations: {last_error}") from last_error
+
+    try:
+        ELEVATION_CACHE_DIRECTORY.mkdir(parents=True, exist_ok=True)
+        tmp = cache_file.with_name(f"{cache_file.name}.{uuid4().hex}.tmp")
+        tmp.write_text(json.dumps(elevations), encoding="utf-8")
+        os.replace(tmp, cache_file)
+    except OSError:
+        pass
+    return elevations
+
+
+def resolve_grid_cities(
+    spec: AtlasGridSpec,
+    *,
+    elevation_fetcher: Callable[[Sequence[tuple[float, float]]], list[float]] | None = None,
+) -> list[CityConfig]:
+    coords = land_grid_coordinates(spec)
+    fetcher = elevation_fetcher or fetch_elevations_m
+    elevations = fetcher(coords)
+    if len(elevations) != len(coords):
+        raise ValueError("elevation_fetcher returned mismatched length")
+    return [
+        parse_grid_city(format_grid_city_id(lat, lon, elev))
+        for (lat, lon), elev in zip(coords, elevations, strict=True)
+    ]
+
 ```
 
 ### File: `backend/app/services/surrogate/inference.py`
@@ -19622,6 +19971,7 @@ async def get_historical_weather(
     source: str | None = None,
     *,
     force_refresh: bool = False,
+    padding_hours: int = 1,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
@@ -19638,7 +19988,7 @@ async def get_historical_weather(
         city=city,
         start_time_local=start_time,
         end_time_local=end_time,
-        padding_hours=1,
+        padding_hours=padding_hours,
         extra_variables=extra_variables,
         **extra_kwargs,
     )
@@ -20399,7 +20749,9 @@ from app.services.environment_model import (
     SOIL_TEMPERATURE,
     derive_environment,
     required_weather_variables,
+    sky_temperature_c,
 )
+from app.services.ground_surface import integrate_force_restore_ground_series
 from app.services.solar_position import solar_altitude_deg
 from app.services.weather_quality import (
     WeatherInsufficientCoverageError,
@@ -20441,6 +20793,9 @@ class WeatherInterpolator:
     latitude_deg: float | None = None
     longitude_deg: float | None = None
     start_timestamp_utc: datetime | None = None
+    # Stage 34 (ADR 0034): pre-integrated Deardorff (1978) force-restore ground temperature trajectory.
+    _ground_grid_seconds: np.ndarray | None = field(default=None, init=False, repr=False)
+    _ground_grid_temperatures: np.ndarray | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         arrays = [self.relative_seconds, self.temperatures, self.humidities, self.wind_speeds, self.ghi_values]
@@ -20479,6 +20834,43 @@ class WeatherInterpolator:
                 "longwave_down_w_m2 is required by sky_temperature_method='reanalysis_longwave' "
                 "(available on weather_source='nasa_power')",
                 context={"variable": LONGWAVE_DOWN},
+            )
+        if (
+            self.assumptions.ground_model == "force_restore"
+            and self.assumptions.mean_radiant_temperature_method == "ground_energy_balance"
+            and self.soil_values is not None
+        ):
+            n = len(self.relative_seconds)
+            sky_series = np.asarray(
+                [
+                    sky_temperature_c(
+                        air_temperature_c=float(self.temperatures[i]),
+                        relative_humidity_percent=float(self.humidities[i]),
+                        cloud_cover_percent=(
+                            None if self.cloud_values is None else float(self.cloud_values[i])
+                        ),
+                        assumptions=self.assumptions,
+                        longwave_down_w_m2=(
+                            None if self.longwave_values is None else float(self.longwave_values[i])
+                        ),
+                    )
+                    for i in range(n)
+                ],
+                dtype=float,
+            )
+            scaled_wind = np.maximum(0.0, self.wind_speeds) * self.assumptions.wind_speed_scaling_factor
+            self._ground_grid_seconds, self._ground_grid_temperatures = (
+                integrate_force_restore_ground_series(
+                    time_seconds=self.relative_seconds,
+                    air_c=self.temperatures,
+                    sky_c=sky_series,
+                    ghi_w_m2=self.ghi_values,
+                    wind_speed_m_s=scaled_wind,
+                    soil_c=self.soil_values,
+                    albedo=self.assumptions.ground_albedo,
+                    emissivity=self.assumptions.ground_emissivity,
+                    conductance_w_m2k=self.assumptions.ground_soil_conductance_w_m2k,
+                )
             )
 
     @property
@@ -20600,17 +20992,29 @@ class WeatherInterpolator:
 
     def environment_at(self, elapsed_seconds: float) -> EnvironmentInput:
         self._check_bounds(elapsed_seconds)
-        alt_deg: float | None = None
+        inst_alt_deg: float | None = None
         if (
-            self.assumptions.account_for_solar_altitude
+            (
+                self.assumptions.account_for_solar_altitude
+                or self.assumptions.urban_canyon_aspect_ratio is not None
+            )
             and self.start_timestamp_utc is not None
             and self.latitude_deg is not None
             and self.longitude_deg is not None
         ):
-            alt_deg = solar_altitude_deg(
+            inst_alt_deg = solar_altitude_deg(
                 self.latitude_deg,
                 self.longitude_deg,
                 self.start_timestamp_utc + timedelta(seconds=float(elapsed_seconds)),
+            )
+        alt_deg = inst_alt_deg if self.assumptions.account_for_solar_altitude else None
+        ground_override: float | None = None
+        if (
+            self._ground_grid_seconds is not None
+            and self._ground_grid_temperatures is not None
+        ):
+            ground_override = float(
+                np.interp(elapsed_seconds, self._ground_grid_seconds, self._ground_grid_temperatures)
             )
         return derive_environment(
             air_temperature_c=self._interpolate(self.temperatures, elapsed_seconds),
@@ -20634,6 +21038,8 @@ class WeatherInterpolator:
             assumptions=self.assumptions,
             elevation_m=self.elevation_m,
             solar_altitude_deg=alt_deg,
+            ground_surface_temperature_override_c=ground_override,
+            canyon_solar_altitude_deg=inst_alt_deg,
         )
 
 ```
@@ -21458,7 +21864,7 @@ from app.services.weather import (
 
 from app.services.model_parameters import build_model_metadata
 
-from app.services.environment_model import weather_request_options
+from app.services.environment_model import padding_hours_for, weather_request_options
 
 MODEL_NAME = "Weather-driven transient two-node prototype"
 
@@ -21549,10 +21955,13 @@ async def execute_weather_simulation(
         "downloading_weather",
     )
 
+    pad_hours = padding_hours_for(request.environment_assumptions)
+    pad_kwargs = {"padding_hours": pad_hours} if pad_hours != 1 else {}
     weather = await get_historical_weather(
         city=city,
         start_time_local=request.start_time_local,
         duration_minutes=request.duration_minutes,
+        **pad_kwargs,
         **weather_request_options(request.environment_assumptions),
     )
 

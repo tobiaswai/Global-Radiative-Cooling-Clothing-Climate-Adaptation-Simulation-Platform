@@ -17,6 +17,30 @@ CitySource = Literal["surrogate", "physics_required"]
 REQUIRED_TARGET = "mean_skin_cooling_c"
 MAX_ATLAS_MATERIALS = 8
 MAX_ATLAS_CITIES = 100
+MAX_GRID_POINTS = 400
+ALLOWED_GRID_RESOLUTIONS: tuple[float, ...] = (2.5, 5.0, 10.0)
+
+
+class AtlasGridSpec(BaseModel):
+    """Regular latitude-longitude land grid specification (Stage 34, ADR 0034)."""
+
+    min_latitude: float = Field(default=-55.0, ge=-65.0, le=75.0)
+    max_latitude: float = Field(default=65.0, ge=-65.0, le=75.0)
+    min_longitude: float = Field(default=-180.0, ge=-180.0, le=180.0)
+    max_longitude: float = Field(default=180.0, ge=-180.0, le=180.0)
+    resolution_deg: float = Field(default=10.0)
+
+    @model_validator(mode="after")
+    def validate_grid(self) -> "AtlasGridSpec":
+        if float(self.resolution_deg) not in ALLOWED_GRID_RESOLUTIONS:
+            allowed = ", ".join(f"{r:g}" for r in ALLOWED_GRID_RESOLUTIONS)
+            raise ValueError(f"resolution_deg must be one of: {allowed}")
+        self.resolution_deg = float(self.resolution_deg)
+        if self.min_latitude >= self.max_latitude:
+            raise ValueError("min_latitude must be smaller than max_latitude")
+        if self.min_longitude >= self.max_longitude:
+            raise ValueError("min_longitude must be smaller than max_longitude")
+        return self
 
 
 class AtlasCreate(BaseModel):
@@ -35,12 +59,16 @@ class AtlasCreate(BaseModel):
     exposure_match_mode: ExposureMatchMode = "all"
     minimum_in_domain_share: float = Field(default=0.8, gt=0.0, le=1.0)
     include_custom_sites: bool = False
+    grid: AtlasGridSpec | None = None
 
     @model_serializer(mode="wrap")
     def _omit_default_include_custom_sites(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("include_custom_sites") is False:
-            data.pop("include_custom_sites", None)
+        if isinstance(data, dict):
+            if data.get("include_custom_sites") is False:
+                data.pop("include_custom_sites", None)
+            if data.get("grid") is None:
+                data.pop("grid", None)
         return data
 
     @model_validator(mode="after")
@@ -51,8 +79,9 @@ class AtlasCreate(BaseModel):
             raise ValueError("cross-year seasonal span requires year < 2100")
         if self.city_ids is not None:
             ids = [c.strip().lower() for c in self.city_ids]
-            if not ids or len(ids) > MAX_ATLAS_CITIES:
-                raise ValueError(f"city_ids must contain 1-{MAX_ATLAS_CITIES} cities")
+            max_allowed = MAX_GRID_POINTS if self.grid is not None else MAX_ATLAS_CITIES
+            if not ids or len(ids) > max_allowed:
+                raise ValueError(f"city_ids must contain 1-{max_allowed} cities")
             if any(not c for c in ids) or len(set(ids)) != len(ids):
                 raise ValueError("city_ids must be unique and non-empty")
             self.city_ids = ids
@@ -225,6 +254,7 @@ class AtlasQueryResponse(BaseModel):
     temporal_status: TemporalStatus = "in_training"
     training_years: list[int] = Field(default_factory=list)
     interval_calibrated: bool = False
+    grid: AtlasGridSpec | None = None
 
 
 class AtlasVerificationCreate(BaseModel):

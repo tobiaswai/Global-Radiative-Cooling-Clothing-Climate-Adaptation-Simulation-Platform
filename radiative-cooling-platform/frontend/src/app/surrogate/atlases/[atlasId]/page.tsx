@@ -162,7 +162,9 @@ export default function AtlasDetailPage() {
       );
     });
   const runVerify = (material: AtlasMaterial) => run(`verify:${material.label}`, async () => {
-    await verifyAtlasMaterial(atlasId, material);
+    const reqCities = detail?.request.city_ids ?? null;
+    const subset = reqCities && reqCities.length > 100 ? reqCities.slice(0, 100) : undefined;
+    await verifyAtlasMaterial(atlasId, material, subset);
     setRevision((r) => r + 1);
   });
   const runCancel = () => run("cancel", async () => {
@@ -205,6 +207,11 @@ export default function AtlasDetailPage() {
                   : `${detail.request.year} · months ${detail.request.start_month}–${detail.request.end_month}`}{" "}
                 · {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
                 <span className="font-mono">{detail.model_version}</span>
+                {detail.request.grid && (
+                  <span className="ml-2 rounded-full bg-cyan-950 px-2.5 py-0.5 text-xs text-cyan-300">
+                    {detail.request.grid.resolution_deg}° land grid
+                  </span>
+                )}
               </p>
             </div>
             {!terminal && (
@@ -381,6 +388,11 @@ export default function AtlasDetailPage() {
                   )}
                   <AtlasMap
                     cities={current.cities}
+                    gridResolutionDeg={
+                      result.grid?.resolution_deg ??
+                      detail.request.grid?.resolution_deg ??
+                      null
+                    }
                     metric={
                       current.cities.some((c) => c.annual_mean_set_cooling_c != null)
                         ? mapMetric

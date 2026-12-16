@@ -3149,9 +3149,13 @@ export function ActivityScheduleEditor({
 ```tsx
 "use client";
 
-import { NumberField } from "@/components/forms/number-field";
+import { NumberField, OptionalNumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
-import type { EnvironmentAssumptions, SkyTemperatureMethod } from "@/types/simulation";
+import type {
+  EnvironmentAssumptions,
+  GroundModel,
+  SkyTemperatureMethod,
+} from "@/types/simulation";
 import type { WeatherSourceId } from "@/types/weather";
 import {
   ENVIRONMENT_PRESETS,
@@ -3160,7 +3164,9 @@ import {
   matchPreset,
   withClothingPumping,
   withElevationPressure,
+  withGroundModel,
   withSolarAltitude,
+  withUrbanCanyonAspectRatio,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -3280,6 +3286,20 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
 
         {mrt === "ground_energy_balance" && (
           <>
+            <SelectField<GroundModel>
+              label="Ground thermal model (Stage 34)"
+              value={value.ground_model ?? "steady"}
+              disabled={disabled}
+              options={[
+                { value: "steady", label: "Steady surface flux balance (default)" },
+                {
+                  value: "force_restore",
+                  label: "Deardorff force-restore diurnal thermal inertia",
+                },
+              ]}
+              hint="Force-restore pre-integrates a 24 h pavement/soil thermal-inertia slab (afternoon peak lag)."
+              onChange={(m) => onChange(withGroundModel(value, m))}
+            />
             <NumberField label="Ground emissivity" value={value.ground_emissivity}
               min={0.8} max={1} step={0.01} disabled={disabled}
               onChange={(v) => update("ground_emissivity", v)} />
@@ -3355,6 +3375,18 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           min={0} max={1} step={0.05} disabled={disabled}
           hint="Two-zone garments only: 0 = zones see the same field, 1 = sky zone sees only sky."
           onChange={(v) => update("zone_view_separation", v)} />
+
+        <OptionalNumberField
+          label="Urban canyon H/W aspect ratio (Stage 34)"
+          value={value.urban_canyon_aspect_ratio ?? null}
+          placeholder="Open site (none)"
+          min={0.2}
+          max={3.0}
+          step={0.1}
+          disabled={disabled}
+          hint="Oke (1987) street canyon (0.2–3.0): scales sky view by √(1+(H/W)²)-(H/W) and shades direct beam."
+          onChange={(r) => onChange(withUrbanCanyonAspectRatio(value, r))}
+        />
       </div>
 
       <div className="mt-5 space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
@@ -7034,6 +7066,73 @@ export function toFeatureCollection(
   };
 }
 
+export function isGridCityId(cityId: string): boolean {
+  return cityId.trim().toLowerCase().startsWith("grid_");
+}
+
+/** Rectangular GeoJSON Polygon cells for Stage 34 Gridded Land Atlases. */
+export function toGridCellFeatureCollection(
+  cities: AtlasCityPrediction[],
+  resolutionDeg: number,
+  metric: AtlasMapMetric = "annual_mean_skin_cooling_c",
+): GeoJSON.FeatureCollection<GeoJSON.Polygon> {
+  const domain = coolingDomainFor(cities, metric);
+  const half = Math.max(0.25, resolutionDeg / 2);
+  return {
+    type: "FeatureCollection",
+    features: cities.map((city) => {
+      const trusted = city.source === "surrogate";
+      const skin = city.annual_mean_skin_cooling_c;
+      const setCool = city.annual_mean_set_cooling_c ?? null;
+      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
+      const west = Math.max(-180, city.longitude - half);
+      const east = Math.min(180, city.longitude + half);
+      const south = Math.max(-85, city.latitude - half);
+      const north = Math.min(85, city.latitude + half);
+      return {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [west, south],
+              [east, south],
+              [east, north],
+              [west, north],
+              [west, south],
+            ],
+          ],
+        },
+        properties: {
+          city_id: city.city_id,
+          city_name: city.city_name,
+          country: city.country,
+          source: city.source,
+          center_lng: city.longitude,
+          center_lat: city.latitude,
+          value: active?.value ?? null,
+          lower: active?.lower ?? null,
+          upper: active?.upper ?? null,
+          skin_value: skin?.value ?? null,
+          skin_lower: skin?.lower ?? null,
+          skin_upper: skin?.upper ?? null,
+          set_value: setCool?.value ?? null,
+          set_lower: setCool?.lower ?? null,
+          set_upper: setCool?.upper ?? null,
+          adaptation_rate_percent: city.adaptation_rate_percent,
+          in_domain_share: city.in_domain_share,
+          rank: city.rank,
+          color: trusted ? coolingColor(active?.value, domain) : "#64748b",
+          fill_opacity: trusted ? 0.72 : 0.28,
+          stroke: trusted ? "rgba(255,255,255,0.45)" : "#f59e0b",
+          stroke_width: trusted ? 0.8 : 1.8,
+          physics_required: !trusted,
+        },
+      };
+    }),
+  };
+}
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -8235,7 +8334,7 @@ export function getDefaultSimulationDateTime(now: Date = new Date()): string {
 
 ### File: `frontend/src/lib/environment-assumptions.ts`
 ```typescript
-import type { EnvironmentAssumptions } from "@/types/simulation";
+import type { EnvironmentAssumptions, GroundModel } from "@/types/simulation";
 
 /**
  * Mirrors the backend defaults (ADR 0009): open-ground physical environment.
@@ -8329,6 +8428,37 @@ export function withClothingPumping(
 }
 
 /**
+ * Toggle Stage 34 Deardorff force-restore ground thermal inertia while omitting
+ * `ground_model` when equal to the default `"steady"`.
+ */
+export function withGroundModel(
+  current: EnvironmentAssumptions,
+  model: GroundModel,
+): EnvironmentAssumptions {
+  if (model === "force_restore") {
+    return { ...current, ground_model: "force_restore" };
+  }
+  const rest = { ...current };
+  delete rest.ground_model;
+  return rest;
+}
+
+/**
+ * Set optional Stage 34 urban street-canyon H/W aspect ratio while omitting the key when null.
+ */
+export function withUrbanCanyonAspectRatio(
+  current: EnvironmentAssumptions,
+  aspectRatio: number | null | undefined,
+): EnvironmentAssumptions {
+  if (typeof aspectRatio === "number" && Number.isFinite(aspectRatio)) {
+    return { ...current, urban_canyon_aspect_ratio: aspectRatio };
+  }
+  const rest = { ...current };
+  delete rest.urban_canyon_aspect_ratio;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -8345,7 +8475,9 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
   if (
     value.account_for_elevation_pressure ||
     value.account_for_solar_altitude ||
-    value.account_for_clothing_pumping
+    value.account_for_clothing_pumping ||
+    (value.ground_model && value.ground_model !== "steady") ||
+    value.urban_canyon_aspect_ratio != null
   ) {
     return "custom";
   }
@@ -11582,10 +11714,21 @@ import type { TargetPrediction, TemporalStatus } from "@/types/surrogate";
 export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
 export type AtlasCitySource = "surrogate" | "physics_required";
 
+export const ALLOWED_GRID_RESOLUTIONS = [2.5, 5.0, 10.0] as const;
+export const MAX_GRID_POINTS = 400;
+
+export type AtlasGridSpec = {
+  min_latitude: number;
+  max_latitude: number;
+  min_longitude: number;
+  max_longitude: number;
+  resolution_deg: number;
+};
+
 export type AtlasCreate = {
   name: string;
   model_id: string;
-  /** null = every configured city. */
+  /** null = every configured city (or resolved grid cells when `grid` is provided). */
   city_ids: string[] | null;
   year: number;
   start_month: number;
@@ -11597,6 +11740,7 @@ export type AtlasCreate = {
   exposure_match_mode: ExposureMatchMode;
   minimum_in_domain_share: number;
   include_custom_sites?: boolean;
+  grid?: AtlasGridSpec | null;
 };
 
 export type AtlasEstimate = {
@@ -11723,6 +11867,7 @@ export type AtlasQueryResponse = {
   temporal_status: TemporalStatus;
   training_years: number[];
   interval_calibrated?: boolean;
+  grid?: AtlasGridSpec | null;
 };
 
 export type AtlasComparisonRow = {
@@ -13462,6 +13607,8 @@ export type RadiationTimeConvention =
   | "instantaneous_linear"
   | "preceding_hour_mean_step";
 
+export type GroundModel = "steady" | "force_restore";
+
 export type EnvironmentAssumptions = {
   mean_radiant_temperature_method: MeanRadiantTemperatureMethod;
   solar_mrt_gain_k_per_w_m2: number;
@@ -13493,6 +13640,12 @@ export type EnvironmentAssumptions = {
    */
   account_for_solar_altitude?: boolean;
   account_for_clothing_pumping?: boolean;
+  /**
+   * Stage 34 (ADR 0034). Optional Deardorff (1978) diurnal force-restore ground thermal inertia
+   * and Oke (1987) 2-D urban street-canyon H/W aspect ratio. Omitted when equal to defaults.
+   */
+  ground_model?: GroundModel;
+  urban_canyon_aspect_ratio?: number | null;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };

@@ -463,9 +463,12 @@ async def analyze_city_climate_adaptation(
 
         # Monthly prefetch: do not require whole-month coverage here; each
         # sample slice enforces coverage for its own exposure window.
+        from app.services.environment_model import padding_hours_for
+
+        pad_hours = padding_hours_for(request.environment_assumptions)
         month_weather = await get_historical_weather_range(
             city=city, start_time_local=month_start, end_time_local=prefetch_end,
-            padding_hours=1, require_window_coverage=False,
+            padding_hours=pad_hours, require_window_coverage=False,
             **weather_request_options(request.environment_assumptions),
         )
 
@@ -496,7 +499,7 @@ async def analyze_city_climate_adaptation(
                     weather=month_weather,
                     start_time_local=start_time_local,
                     duration_minutes=request.duration_minutes,
-                    padding_hours=1,
+                    padding_hours=pad_hours,
                 )
 
                 simulation_request = WeatherSimulationRequest(

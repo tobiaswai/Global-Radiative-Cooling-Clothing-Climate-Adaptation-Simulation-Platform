@@ -522,6 +522,7 @@ async def get_historical_weather(
     source: str | None = None,
     *,
     force_refresh: bool = False,
+    padding_hours: int = 1,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
@@ -538,7 +539,7 @@ async def get_historical_weather(
         city=city,
         start_time_local=start_time,
         end_time_local=end_time,
-        padding_hours=1,
+        padding_hours=padding_hours,
         extra_variables=extra_variables,
         **extra_kwargs,
     )

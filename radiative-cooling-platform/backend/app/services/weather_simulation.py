@@ -19,7 +19,7 @@ from app.services.weather import (
 
 from app.services.model_parameters import build_model_metadata
 
-from app.services.environment_model import weather_request_options
+from app.services.environment_model import padding_hours_for, weather_request_options
 
 MODEL_NAME = "Weather-driven transient two-node prototype"
 
@@ -110,10 +110,13 @@ async def execute_weather_simulation(
         "downloading_weather",
     )
 
+    pad_hours = padding_hours_for(request.environment_assumptions)
+    pad_kwargs = {"padding_hours": pad_hours} if pad_hours != 1 else {}
     weather = await get_historical_weather(
         city=city,
         start_time_local=request.start_time_local,
         duration_minutes=request.duration_minutes,
+        **pad_kwargs,
         **weather_request_options(request.environment_assumptions),
     )
 
