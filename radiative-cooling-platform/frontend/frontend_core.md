@@ -13150,6 +13150,7 @@ export type SurrogateModelDetail = SurrogateModel & {
   months: number[];
   local_start_hour: number;
   duration_minutes: number;
+  sampling_strategy?: SamplingStrategy;
 };
 
 /** GET /surrogate/models/{id}/context: the fixed context the model is valid in. */

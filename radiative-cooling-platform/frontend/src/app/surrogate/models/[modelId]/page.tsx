@@ -22,7 +22,12 @@ import {
 import { describeAggregateRule } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import { MODEL_USES } from "@/lib/screening";
-import { DEFAULT_REGRESSOR_TYPE, REGRESSOR_LABELS } from "@/lib/surrogate-training";
+import {
+  DEFAULT_REGRESSOR_TYPE,
+  DEFAULT_SAMPLING_STRATEGY,
+  REGRESSOR_LABELS,
+  SAMPLING_STRATEGY_LABELS,
+} from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { ModelUse, SurrogateModelDetail } from "@/types/surrogate";
 
@@ -134,6 +139,22 @@ export default function SurrogateModelPage() {
             <Item label="Temporal validation" value={report?.temporal_validation ? "leave-one-year" : "not evaluated"} />
             <Item label="Acceptance basis" value={report?.acceptance_basis ?? "—"} />
             <Item label="Context radius" value={formatNumber(report?.context_domain_threshold, 3)} />
+            <Item
+              label="Material simplex radius"
+              value={
+                report?.material_domain_threshold != null
+                  ? `${formatNumber(report.material_domain_threshold, 3)} (${report.material_domain_columns?.length ?? 0} vars)`
+                  : "not recorded (pre-Stage 30)"
+              }
+            />
+            <Item
+              label="Dataset sampling"
+              value={
+                SAMPLING_STRATEGY_LABELS[detail.sampling_strategy ?? DEFAULT_SAMPLING_STRATEGY] ??
+                detail.sampling_strategy ??
+                DEFAULT_SAMPLING_STRATEGY
+              }
+            />
             <Item label="Aggregate rule" value={rule ?? "not recorded (trained before Stage 20)"} />
           </dl>
         </section>

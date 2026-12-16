@@ -3889,6 +3889,7 @@ class SurrogateModelDetail(SurrogateModelResponse):
     months: list[int]
     local_start_hour: int
     duration_minutes: int
+    sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
 
 
 class SurrogateModelListResponse(BaseModel):

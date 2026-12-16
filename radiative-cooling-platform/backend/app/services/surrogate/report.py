@@ -28,7 +28,8 @@ def _ranking_table(rows: list[RankingMetrics]) -> list[str]:
 
 
 def render_validation_report(*, name: str, model_id: str, dataset_id: str | None,
-                             report: ValidationReport, training: SurrogateTrainingCreate) -> str:
+                             report: ValidationReport, training: SurrogateTrainingCreate,
+                             sampling_strategy: str | None = None) -> str:
     uses = ", ".join(report.accepted_uses) or "none"
     years = ", ".join(str(y) for y in report.training_years) or "—"
     temporal = ("leave-one-year evaluated (part of acceptance)" if report.temporal_validation
@@ -40,17 +41,29 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
             f"`mlp_ensemble` ({training.mlp_ensemble_size} x MLP [{layers}], "
             "Gaussian spread + split-conformal calibration)"
         )
+    mat_domain_note = (
+        f"; material simplex radius {_f(report.material_domain_threshold, '.3f')} "
+        f"({len(report.material_domain_columns)} variables)"
+        if report.material_domain_threshold is not None
+        else ""
+    )
+    sampling_line = (
+        [f"- Dataset sampling strategy: `{sampling_strategy}`"]
+        if sampling_strategy
+        else []
+    )
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
         f"- Regressor family: {regressor_note}",
+        *sampling_line,
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
         f"- Weather years: {years}; temporal validation: {temporal}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
         f"(nominal coverage {report.nominal_interval_coverage:.0%})",
         f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
         f"{training.minimum_in_domain_share:g}; context radius {_f(report.context_domain_threshold, '.3f')} "
-        f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features)",
+        f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features){mat_domain_note}",
         f"- Aggregate rule: T_air >= {training.aggregate_minimum_air_temperature_c} C; "
         f"GHI >= {training.aggregate_minimum_solar_radiation_w_m2} W/m² "
         f"(mode `{training.aggregate_exposure_match_mode}`); factor "

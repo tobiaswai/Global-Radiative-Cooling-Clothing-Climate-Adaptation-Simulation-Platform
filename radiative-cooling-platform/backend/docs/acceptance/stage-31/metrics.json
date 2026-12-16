@@ -1,0 +1,61 @@
+{
+  "stage": 31,
+  "adr": "0031-live-simplex-surrogate-atlas-warm-start-and-ui-polish",
+  "model_version": "0.11.0",
+  "overall_verdict": "PASS",
+  "persisted_assets": {
+    "dataset_id": "d141df80-3b83-42f5-bc7c-ac23f336af02",
+    "dataset_name": "S31-D8-16city-3yr-simplex-optics",
+    "dataset_rows": 36864,
+    "model_id": "b5b562b2-fc73-4ca9-9deb-083eb3481c03",
+    "model_name": "S31-M9-16city-3yr-simplex-MLP-ensemble",
+    "atlas_id": "30caae49-e87b-416b-b3fa-22218c1d2fad",
+    "atlas_name": "S31-A4-16city-simplex-optics-atlas"
+  },
+  "gates": {
+    "AF0_postgresql_hash_invariance": {
+      "passed": true,
+      "completed_datasets": 15,
+      "completed_models": 26,
+      "completed_atlases": 13,
+      "hash_mismatches": 0
+    },
+    "AF1_live_s31_simplex_model_and_atlas": {
+      "passed": true,
+      "dataset_rows": 36864,
+      "accepted": true,
+      "accepted_uses": [
+        "prediction",
+        "ranking",
+        "aggregate"
+      ],
+      "loco_skin_cooling_mae_c": 0.035797,
+      "loso_skin_cooling_mae_c": 0.040739,
+      "loyo_skin_cooling_mae_c": 0.041243,
+      "loco_set_cooling_mae_c": 0.081893,
+      "material_domain_threshold": 1.954068,
+      "auto_resolved_default_model": true,
+      "all_8_presets_16_cities_in_domain_trusted": true,
+      "atlas_8_preset_query_elapsed_ms": 297.49,
+      "dubai_nanope_physics_set_cooling_c": 2.65349,
+      "s28_nanope_set_abs_error_c": 3.82608,
+      "s31_nanope_set_abs_error_c": 0.80147,
+      "s31_nanope_skin_abs_error_c": 0.15782
+    },
+    "AF2_8d_simplex_warm_start_and_worst_case": {
+      "passed": true,
+      "compatibility_issues": [],
+      "candidates_scored": 256,
+      "valid_candidates": 256
+    },
+    "AF3_model_report_and_export_metadata": {
+      "passed": true,
+      "sampling_strategy": "sobol_simplex",
+      "material_domain_threshold": 1.954068
+    },
+    "AF4_openapi_contract_snapshot_sync": {
+      "passed": true,
+      "schema_count": 192
+    }
+  }
+}

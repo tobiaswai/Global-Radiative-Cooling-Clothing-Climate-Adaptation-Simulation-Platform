@@ -153,6 +153,45 @@ def export_model_validation_csv(detail: SurrogateModelDetail) -> str:
                 "",
             ])
 
+    if report.context_domain_threshold is not None:
+        writer.writerow([
+            "domain_metadata",
+            *common_prefix,
+            "all",
+            f"sampling={detail.sampling_strategy}",
+            "context_domain",
+            len(report.context_domain_columns),
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            report.context_domain_threshold,
+            "",
+        ])
+    if report.material_domain_threshold is not None:
+        writer.writerow([
+            "domain_metadata",
+            *common_prefix,
+            "all",
+            f"sampling={detail.sampling_strategy}",
+            "material_domain",
+            len(report.material_domain_columns),
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            report.material_domain_threshold,
+            "",
+        ])
+
     return output.getvalue()
 
 

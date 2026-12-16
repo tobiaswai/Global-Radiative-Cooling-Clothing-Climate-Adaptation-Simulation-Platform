@@ -135,6 +135,7 @@ def model_to_detail(m: SurrogateModel) -> SurrogateModelDetail:
         training_cities=report.training_cities if report else list(spec.city_ids),
         year=spec.year, years=list(spec.all_years), months=spec.months,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
+        sampling_strategy=spec.sampling_strategy,
     )
 
 

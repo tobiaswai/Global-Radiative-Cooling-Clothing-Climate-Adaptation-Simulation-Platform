@@ -689,15 +689,9 @@ function NewOptimizationContent() {
                   options={(Object.keys(CITY_AGGREGATION_LABELS) as CityAggregationMode[]).map(
                     (mode) => ({ value: mode, label: CITY_AGGREGATION_LABELS[mode] }),
                   )}
-                  hint="Worst-case guarantees every selected city satisfies constraints and optimizes the hardest climate (uses physics search)."
+                  hint="Equal-weight mean averages city scores equally; worst-case guarantees every selected city satisfies constraints and optimizes the hardest climate (compatible with both physics DE and surrogate-assisted search, Stage 31)."
                   onChange={(mode) =>
-                    setRequest((current) => {
-                      const next = { ...current, city_aggregation: mode };
-                      if (mode === "worst_case" && searchModeOf(next) === "surrogate_assisted") {
-                        return withSearchMode(next, "physics", null);
-                      }
-                      return next;
-                    })
+                    setRequest((current) => ({ ...current, city_aggregation: mode }))
                   }
                 />
               </div>

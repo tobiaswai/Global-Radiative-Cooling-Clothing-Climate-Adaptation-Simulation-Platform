@@ -2,7 +2,7 @@
 
 An interactive virtual testing and inverse-design platform for evaluating how radiative-cooling clothing performs across global climates without requiring proprietary human or laboratory experiment data. It unifies multi-source meteorological data pipelines, a transient two-node human-clothing-environment heat-transfer solver, constrained Differential Evolution inverse optimization, environmental robustness analysis, and physics-labeled machine-learning surrogate models.
 
-The backend API is currently versioned as `0.4.0` (delivered through **Stage 30 / ADR 0030**).
+The backend API is currently versioned as `0.4.0` (delivered through **Stage 31 / ADR 0031**).
 
 ## 1. Research Purpose
 
@@ -109,8 +109,8 @@ Docker Compose runs PostgreSQL 17 and Redis 7. FastAPI, Celery workers, Celery B
     │   ├── alembic/
     │   ├── app/
     │   ├── docs/
-    │   │   ├── acceptance/   (reproducible stage-2 .. stage-30 reports & metrics.json)
-    │   │   └── decisions/    (ADR 0001 .. ADR 0030)
+    │   │   ├── acceptance/   (reproducible stage-2 .. stage-31 reports & metrics.json)
+    │   │   └── decisions/    (ADR 0001 .. ADR 0031)
     │   ├── scripts/          (stage acceptance & experiment runners)
     │   ├── tests/
     │   └── requirements.txt
@@ -262,8 +262,8 @@ python scripts/dump_api_contract.py
 
 Reproducible architecture decision records and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
 
-- **ADRs (`0001`–`0030`):** `radiative-cooling-platform/backend/docs/decisions/`
-- **Stage Acceptance Reports (`stage-2`–`stage-30`):** `radiative-cooling-platform/backend/docs/acceptance/`
+- **ADRs (`0001`–`0031`):** `radiative-cooling-platform/backend/docs/decisions/`
+- **Stage Acceptance Reports (`stage-2`–`stage-31`):** `radiative-cooling-platform/backend/docs/acceptance/`
 
 ## 11. API Contract and Metrics Reference
 

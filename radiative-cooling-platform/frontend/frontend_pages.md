@@ -6966,15 +6966,9 @@ function NewOptimizationContent() {
                   options={(Object.keys(CITY_AGGREGATION_LABELS) as CityAggregationMode[]).map(
                     (mode) => ({ value: mode, label: CITY_AGGREGATION_LABELS[mode] }),
                   )}
-                  hint="Worst-case guarantees every selected city satisfies constraints and optimizes the hardest climate (uses physics search)."
+                  hint="Equal-weight mean averages city scores equally; worst-case guarantees every selected city satisfies constraints and optimizes the hardest climate (compatible with both physics DE and surrogate-assisted search, Stage 31)."
                   onChange={(mode) =>
-                    setRequest((current) => {
-                      const next = { ...current, city_aggregation: mode };
-                      if (mode === "worst_case" && searchModeOf(next) === "surrogate_assisted") {
-                        return withSearchMode(next, "physics", null);
-                      }
-                      return next;
-                    })
+                    setRequest((current) => ({ ...current, city_aggregation: mode }))
                   }
                 />
               </div>
@@ -8862,7 +8856,11 @@ export default function HomePage() {
                     <h3 className="text-sm font-semibold text-cyan-300">
                       Global Surrogate Climate Atlas Prediction (
                       {atlasMaterial.summary?.surrogate_city_count ?? 0} cities
-                      in-domain)
+                      in-domain
+                      {(atlasMaterial.summary?.physics_required_city_count ?? 0) > 0
+                        ? ` · ${atlasMaterial.summary?.physics_required_city_count} physics-required`
+                        : ""}
+                      )
                     </h3>
                     <span className="font-mono text-xs text-slate-400">
                       {formatNumber(atlasResult.elapsed_ms, 1)} ms ·{" "}
@@ -8878,6 +8876,11 @@ export default function HomePage() {
                     </p>
                   ) : (
                     <>
+                      {atlasMaterial.message && (
+                        <p className="mt-3 rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                          {atlasMaterial.message}
+                        </p>
+                      )}
                       <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
                           <dt className="text-slate-500">Global mean skin cooling</dt>
@@ -8923,6 +8926,7 @@ export default function HomePage() {
                             <tr>
                               <th className="py-1.5 pr-2">City</th>
                               <th className="px-2 py-1.5">Annual Skin Cooling</th>
+                              <th className="px-2 py-1.5">Annual SET* Cooling</th>
                               <th className="px-2 py-1.5">Conformal Interval</th>
                               <th className="py-1.5 pl-2">Adaptation Rate</th>
                             </tr>
@@ -8940,6 +8944,11 @@ export default function HomePage() {
                                   {city.annual_mean_skin_cooling_c
                                     ? `${formatNumber(city.annual_mean_skin_cooling_c.value, 2)} °C`
                                     : city.source}
+                                </td>
+                                <td className="px-2 py-1.5 font-mono text-cyan-200">
+                                  {city.annual_mean_set_cooling_c
+                                    ? `${formatNumber(city.annual_mean_set_cooling_c.value, 2)} °C`
+                                    : "—"}
                                 </td>
                                 <td className="px-2 py-1.5 font-mono text-slate-400">
                                   {city.annual_mean_skin_cooling_c
@@ -13905,7 +13914,12 @@ import {
 import { describeAggregateRule } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import { MODEL_USES } from "@/lib/screening";
-import { DEFAULT_REGRESSOR_TYPE, REGRESSOR_LABELS } from "@/lib/surrogate-training";
+import {
+  DEFAULT_REGRESSOR_TYPE,
+  DEFAULT_SAMPLING_STRATEGY,
+  REGRESSOR_LABELS,
+  SAMPLING_STRATEGY_LABELS,
+} from "@/lib/surrogate-training";
 import { formatYears } from "@/lib/temporal";
 import type { ModelUse, SurrogateModelDetail } from "@/types/surrogate";
 
@@ -14017,6 +14031,22 @@ export default function SurrogateModelPage() {
             <Item label="Temporal validation" value={report?.temporal_validation ? "leave-one-year" : "not evaluated"} />
             <Item label="Acceptance basis" value={report?.acceptance_basis ?? "—"} />
             <Item label="Context radius" value={formatNumber(report?.context_domain_threshold, 3)} />
+            <Item
+              label="Material simplex radius"
+              value={
+                report?.material_domain_threshold != null
+                  ? `${formatNumber(report.material_domain_threshold, 3)} (${report.material_domain_columns?.length ?? 0} vars)`
+                  : "not recorded (pre-Stage 30)"
+              }
+            />
+            <Item
+              label="Dataset sampling"
+              value={
+                SAMPLING_STRATEGY_LABELS[detail.sampling_strategy ?? DEFAULT_SAMPLING_STRATEGY] ??
+                detail.sampling_strategy ??
+                DEFAULT_SAMPLING_STRATEGY
+              }
+            />
             <Item label="Aggregate rule" value={rule ?? "not recorded (trained before Stage 20)"} />
           </dl>
         </section>

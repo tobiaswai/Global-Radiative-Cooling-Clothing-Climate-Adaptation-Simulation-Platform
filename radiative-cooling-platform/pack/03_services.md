@@ -9683,7 +9683,8 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import is_anchored, predict_table, with_features
-from app.services.surrogate.screening import Accumulator, required_metrics
+from app.services.surrogate.sampling import scale_optical_simplex_unit
+from app.services.surrogate.screening import Accumulator, aggregate_city_triples, required_metrics
 
 MATCHED_FIELDS = ("local_start_hour", "duration_minutes", "output_interval_minutes",
                   "skin_threshold_c", "core_threshold_c")
@@ -9735,8 +9736,6 @@ def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[s
     missing = sorted(required_metrics(request) - set(targets))
     if missing:
         issues.append("objective/constraint metrics are not surrogate targets: " + ", ".join(missing))
-    if len(request.effective_city_ids) > 1 and request.city_aggregation == "worst_case":
-        issues.append("city_aggregation 'worst_case' requires physics search mode")
     return issues
 
 
@@ -9785,7 +9784,17 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
 
     exponent = int(math.log2(request.surrogate_candidate_count))
     unit = _engine(qmc.Sobol, len(names), request.seed or 0).random_base2(m=exponent)
-    points = qmc.scale(unit, space.lower, space.upper)
+    has_transmittance_simplex = any(
+        n in {"infrared_transmittance", "solar_transmittance"} for n in names
+    )
+    if has_transmittance_simplex:
+        points = np.clip(
+            scale_optical_simplex_unit(unit, request.variables, request.base_material),
+            space.lower,
+            space.upper,
+        )
+    else:
+        points = qmc.scale(unit, space.lower, space.upper)
     candidates = []
     for x in points:
         parameters = {n: float(v) for n, v in zip(names, x)}
@@ -9808,7 +9817,10 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
 
     anchored = is_anchored(bundle)
     anchor = anchor_material(spec) if anchored else None
-    accumulator = Accumulator(targets, len(candidates))
+    city_order = list(dict.fromkeys(s.city_id for s in samples if s.city_id))
+    multi_city = len(city_order) > 1
+    accumulator = None if multi_city else Accumulator(targets, len(candidates))
+    by_city = {cid: Accumulator(targets, len(candidates)) for cid in city_order} if multi_city else {}
     in_domain = out_of_domain = anchor_runs = 0
     for sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
@@ -9820,7 +9832,10 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
             continue
         in_domain += 1
         table = with_features(bundle, spec, material_table.assign(**values), quantities)
-        accumulator.add(sample.weight_days, predict_table(bundle, table))
+        if multi_city:
+            by_city[sample.city_id].add(sample.weight_days, predict_table(bundle, table))
+        else:
+            accumulator.add(sample.weight_days, predict_table(bundle, table))
     report.update(in_domain_samples=in_domain, out_of_domain_samples=out_of_domain,
                   anchor_simulations=anchor_runs)
     if in_domain == 0:
@@ -9829,7 +9844,11 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
         report["warnings"].append(f"{out_of_domain} sample day(s) outside the surrogate domain were "
                                   "ignored when ranking initial candidates")
 
-    predicted = accumulator.result()
+    if multi_city:
+        active_city_results = [by_city[cid].result() for cid in city_order if by_city[cid].weight > 0]
+        predicted = aggregate_city_triples(active_city_results, targets, mode=request.city_aggregation)
+    else:
+        predicted = accumulator.result()
     objective = ObjectiveFunction(request)  # reference only shifts the score; ranking is unchanged
     scores = np.empty(len(candidates))
     for i, (_, parameters, _) in enumerate(candidates):
@@ -14273,6 +14292,7 @@ def model_to_detail(m: SurrogateModel) -> SurrogateModelDetail:
         training_cities=report.training_cities if report else list(spec.city_ids),
         year=spec.year, years=list(spec.all_years), months=spec.months,
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
+        sampling_strategy=spec.sampling_strategy,
     )
 
 
@@ -14450,6 +14470,45 @@ def export_model_validation_csv(detail: SurrogateModelDetail) -> str:
                 "",
             ])
 
+    if report.context_domain_threshold is not None:
+        writer.writerow([
+            "domain_metadata",
+            *common_prefix,
+            "all",
+            f"sampling={detail.sampling_strategy}",
+            "context_domain",
+            len(report.context_domain_columns),
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            report.context_domain_threshold,
+            "",
+        ])
+    if report.material_domain_threshold is not None:
+        writer.writerow([
+            "domain_metadata",
+            *common_prefix,
+            "all",
+            f"sampling={detail.sampling_strategy}",
+            "material_domain",
+            len(report.material_domain_columns),
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            report.material_domain_threshold,
+            "",
+        ])
+
     return output.getvalue()
 
 
@@ -14597,7 +14656,8 @@ def _ranking_table(rows: list[RankingMetrics]) -> list[str]:
 
 
 def render_validation_report(*, name: str, model_id: str, dataset_id: str | None,
-                             report: ValidationReport, training: SurrogateTrainingCreate) -> str:
+                             report: ValidationReport, training: SurrogateTrainingCreate,
+                             sampling_strategy: str | None = None) -> str:
     uses = ", ".join(report.accepted_uses) or "none"
     years = ", ".join(str(y) for y in report.training_years) or "—"
     temporal = ("leave-one-year evaluated (part of acceptance)" if report.temporal_validation
@@ -14609,17 +14669,29 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
             f"`mlp_ensemble` ({training.mlp_ensemble_size} x MLP [{layers}], "
             "Gaussian spread + split-conformal calibration)"
         )
+    mat_domain_note = (
+        f"; material simplex radius {_f(report.material_domain_threshold, '.3f')} "
+        f"({len(report.material_domain_columns)} variables)"
+        if report.material_domain_threshold is not None
+        else ""
+    )
+    sampling_line = (
+        [f"- Dataset sampling strategy: `{sampling_strategy}`"]
+        if sampling_strategy
+        else []
+    )
     lines = [
         f"# Surrogate validation report – {name}", "",
         f"- Model: `{model_id}`  Dataset: `{dataset_id}`",
         f"- Regressor family: {regressor_note}",
+        *sampling_line,
         f"- Rows: {report.row_count}; training cities: {', '.join(report.training_cities)}",
         f"- Weather years: {years}; temporal validation: {temporal}",
         f"- Interval: quantiles {training.lower_quantile:g}–{training.upper_quantile:g} "
         f"(nominal coverage {report.nominal_interval_coverage:.0%})",
         f"- Acceptance basis: `{report.acceptance_basis}`; minimum in-domain share "
         f"{training.minimum_in_domain_share:g}; context radius {_f(report.context_domain_threshold, '.3f')} "
-        f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features)",
+        f"(q = {training.domain_quantile:g}, {len(report.context_domain_columns)} features){mat_domain_note}",
         f"- Aggregate rule: T_air >= {training.aggregate_minimum_air_temperature_c} C; "
         f"GHI >= {training.aggregate_minimum_solar_radiation_w_m2} W/m² "
         f"(mode `{training.aggregate_exposure_match_mode}`); factor "
@@ -14698,11 +14770,13 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.stats import qmc
 
+from app.schemas.optimization import DecisionVariable
 from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.optimization.variables import (
@@ -14746,9 +14820,8 @@ def _boundary_unit(u: np.ndarray, lower: float, upper: float, atom: float) -> np
     return u
 
 
-def _fixed_ir_emissivity_floor(spec: SurrogateDatasetCreate, var_names: set[str]) -> float:
-    """Minimum active IR emissivity imposed by fixed fields on ``spec.base_material``."""
-    base = spec.base_material
+def _fixed_ir_emissivity_floor(base: MaterialInput, var_names: set[str]) -> float:
+    """Minimum active IR emissivity imposed by fixed fields on ``base``."""
     floors: list[float] = []
     if "infrared_emissivity" not in var_names:
         if WINDOW not in var_names and OUTSIDE_WINDOW not in var_names:
@@ -14766,16 +14839,19 @@ def _fixed_ir_emissivity_floor(spec: SurrogateDatasetCreate, var_names: set[str]
     return max(floors) if floors else 0.0
 
 
-def _scale_sobol_simplex(unit: np.ndarray, spec: SurrogateDatasetCreate) -> np.ndarray:
-    """Map unit Sobol draws [0, 1]^d onto the coupled shortwave & longwave optical simplexes."""
-    names = list(spec.variable_names)
+def scale_optical_simplex_unit(
+    unit: np.ndarray,
+    variables: Sequence[DecisionVariable],
+    base_material: MaterialInput,
+) -> np.ndarray:
+    """Map unit Sobol draws [0, 1]^d onto coupled shortwave & longwave optical simplexes."""
+    names = [v.name for v in variables]
     idx = {name: i for i, name in enumerate(names)}
-    bounds = {v.name: (float(v.lower), float(v.upper)) for v in spec.variables}
+    bounds = {v.name: (float(v.lower), float(v.upper)) for v in variables}
     var_set = set(names)
 
-    # Start with standard marginal scaling for every variable; coupled groups overwrite below.
-    lower = np.asarray([v.lower for v in spec.variables], dtype=float)
-    upper = np.asarray([v.upper for v in spec.variables], dtype=float)
+    lower = np.asarray([v.lower for v in variables], dtype=float)
+    upper = np.asarray([v.upper for v in variables], dtype=float)
     points = qmc.scale(unit, lower, upper)
 
     # 1. Shortwave simplex: solar_reflectance + solar_transmittance <= 1.0
@@ -14793,13 +14869,13 @@ def _scale_sobol_simplex(unit: np.ndarray, spec: SurrogateDatasetCreate) -> np.n
         u_ts_unit = _boundary_unit(unit[:, i_ts], l_ts, u_ts, OPAQUE_SOLAR_BOUNDARY_ATOM)
         points[:, i_ts] = l_ts + u_ts_unit * (u_ts_eff - l_ts)
     elif has_rho:
-        fixed_ts = float(spec.base_material.solar_transmittance or 0.0)
+        fixed_ts = float(base_material.solar_transmittance or 0.0)
         i_rho = idx["solar_reflectance"]
         l_rho, u_rho = bounds["solar_reflectance"]
         u_rho_eff = max(l_rho, min(u_rho, 1.0 - fixed_ts - SIMPLX_SAFETY_EPS))
         points[:, i_rho] = l_rho + unit[:, i_rho] * (u_rho_eff - l_rho)
     elif has_tau_sol:
-        fixed_rho = float(spec.base_material.solar_reflectance)
+        fixed_rho = float(base_material.solar_reflectance)
         i_ts = idx["solar_transmittance"]
         l_ts, u_ts = bounds["solar_transmittance"]
         u_ts_eff = max(l_ts, min(u_ts, 1.0 - fixed_rho - SIMPLX_SAFETY_EPS))
@@ -14813,14 +14889,14 @@ def _scale_sobol_simplex(unit: np.ndarray, spec: SurrogateDatasetCreate) -> np.n
         i_tir = idx["infrared_transmittance"]
         l_tir, u_tir = bounds["infrared_transmittance"]
         eps_lower_floor = max(
-            [bounds[e][0] for e in active_eps] + [_fixed_ir_emissivity_floor(spec, var_set)]
+            [bounds[e][0] for e in active_eps] + [_fixed_ir_emissivity_floor(base_material, var_set)]
         )
         u_tir_eff = max(l_tir, min(u_tir, 1.0 - eps_lower_floor - SIMPLX_SAFETY_EPS))
         u_tir_unit = _boundary_unit(unit[:, i_tir], l_tir, u_tir_eff, OPAQUE_IR_BOUNDARY_ATOM)
         tau_ir = l_tir + u_tir_unit * (u_tir_eff - l_tir)
         points[:, i_tir] = tau_ir
     else:
-        tau_ir = np.full(len(unit), float(spec.base_material.infrared_transmittance or 0.0))
+        tau_ir = np.full(len(unit), float(base_material.infrared_transmittance or 0.0))
 
     for eps_name in active_eps:
         i_eps = idx[eps_name]
@@ -14829,6 +14905,10 @@ def _scale_sobol_simplex(unit: np.ndarray, spec: SurrogateDatasetCreate) -> np.n
         points[:, i_eps] = l_eps + unit[:, i_eps] * (u_eps_eff - l_eps)
 
     return points
+
+
+def _scale_sobol_simplex(unit: np.ndarray, spec: SurrogateDatasetCreate) -> np.ndarray:
+    return scale_optical_simplex_unit(unit, spec.variables, spec.base_material)
 
 
 def sample_materials(spec: SurrogateDatasetCreate) -> tuple[list[SampledMaterial], int]:

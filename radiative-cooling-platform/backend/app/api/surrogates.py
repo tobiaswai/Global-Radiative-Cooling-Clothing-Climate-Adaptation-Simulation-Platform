@@ -237,6 +237,7 @@ def get_model_report(model_id: str, session: Session = Depends(get_db)):
         name=model.name, model_id=model.id, dataset_id=model.dataset_id,
         report=ValidationReport.model_validate(model.report_json),
         training=SurrogateTrainingCreate.model_validate(model.training_spec_json),
+        sampling_strategy=(model.spec_json or {}).get("sampling_strategy", "sobol"),
     )
 
 

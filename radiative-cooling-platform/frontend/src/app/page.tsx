@@ -1191,7 +1191,11 @@ export default function HomePage() {
                     <h3 className="text-sm font-semibold text-cyan-300">
                       Global Surrogate Climate Atlas Prediction (
                       {atlasMaterial.summary?.surrogate_city_count ?? 0} cities
-                      in-domain)
+                      in-domain
+                      {(atlasMaterial.summary?.physics_required_city_count ?? 0) > 0
+                        ? ` · ${atlasMaterial.summary?.physics_required_city_count} physics-required`
+                        : ""}
+                      )
                     </h3>
                     <span className="font-mono text-xs text-slate-400">
                       {formatNumber(atlasResult.elapsed_ms, 1)} ms ·{" "}
@@ -1207,6 +1211,11 @@ export default function HomePage() {
                     </p>
                   ) : (
                     <>
+                      {atlasMaterial.message && (
+                        <p className="mt-3 rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                          {atlasMaterial.message}
+                        </p>
+                      )}
                       <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
                           <dt className="text-slate-500">Global mean skin cooling</dt>
@@ -1252,6 +1261,7 @@ export default function HomePage() {
                             <tr>
                               <th className="py-1.5 pr-2">City</th>
                               <th className="px-2 py-1.5">Annual Skin Cooling</th>
+                              <th className="px-2 py-1.5">Annual SET* Cooling</th>
                               <th className="px-2 py-1.5">Conformal Interval</th>
                               <th className="py-1.5 pl-2">Adaptation Rate</th>
                             </tr>
@@ -1269,6 +1279,11 @@ export default function HomePage() {
                                   {city.annual_mean_skin_cooling_c
                                     ? `${formatNumber(city.annual_mean_skin_cooling_c.value, 2)} °C`
                                     : city.source}
+                                </td>
+                                <td className="px-2 py-1.5 font-mono text-cyan-200">
+                                  {city.annual_mean_set_cooling_c
+                                    ? `${formatNumber(city.annual_mean_set_cooling_c.value, 2)} °C`
+                                    : "—"}
                                 </td>
                                 <td className="px-2 py-1.5 font-mono text-slate-400">
                                   {city.annual_mean_skin_cooling_c

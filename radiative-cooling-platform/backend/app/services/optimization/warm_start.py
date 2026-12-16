@@ -27,7 +27,8 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import is_anchored, predict_table, with_features
-from app.services.surrogate.screening import Accumulator, required_metrics
+from app.services.surrogate.sampling import scale_optical_simplex_unit
+from app.services.surrogate.screening import Accumulator, aggregate_city_triples, required_metrics
 
 MATCHED_FIELDS = ("local_start_hour", "duration_minutes", "output_interval_minutes",
                   "skin_threshold_c", "core_threshold_c")
@@ -79,8 +80,6 @@ def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[s
     missing = sorted(required_metrics(request) - set(targets))
     if missing:
         issues.append("objective/constraint metrics are not surrogate targets: " + ", ".join(missing))
-    if len(request.effective_city_ids) > 1 and request.city_aggregation == "worst_case":
-        issues.append("city_aggregation 'worst_case' requires physics search mode")
     return issues
 
 
@@ -129,7 +128,17 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
 
     exponent = int(math.log2(request.surrogate_candidate_count))
     unit = _engine(qmc.Sobol, len(names), request.seed or 0).random_base2(m=exponent)
-    points = qmc.scale(unit, space.lower, space.upper)
+    has_transmittance_simplex = any(
+        n in {"infrared_transmittance", "solar_transmittance"} for n in names
+    )
+    if has_transmittance_simplex:
+        points = np.clip(
+            scale_optical_simplex_unit(unit, request.variables, request.base_material),
+            space.lower,
+            space.upper,
+        )
+    else:
+        points = qmc.scale(unit, space.lower, space.upper)
     candidates = []
     for x in points:
         parameters = {n: float(v) for n, v in zip(names, x)}
@@ -152,7 +161,10 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
 
     anchored = is_anchored(bundle)
     anchor = anchor_material(spec) if anchored else None
-    accumulator = Accumulator(targets, len(candidates))
+    city_order = list(dict.fromkeys(s.city_id for s in samples if s.city_id))
+    multi_city = len(city_order) > 1
+    accumulator = None if multi_city else Accumulator(targets, len(candidates))
+    by_city = {cid: Accumulator(targets, len(candidates)) for cid in city_order} if multi_city else {}
     in_domain = out_of_domain = anchor_runs = 0
     for sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
@@ -164,7 +176,10 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
             continue
         in_domain += 1
         table = with_features(bundle, spec, material_table.assign(**values), quantities)
-        accumulator.add(sample.weight_days, predict_table(bundle, table))
+        if multi_city:
+            by_city[sample.city_id].add(sample.weight_days, predict_table(bundle, table))
+        else:
+            accumulator.add(sample.weight_days, predict_table(bundle, table))
     report.update(in_domain_samples=in_domain, out_of_domain_samples=out_of_domain,
                   anchor_simulations=anchor_runs)
     if in_domain == 0:
@@ -173,7 +188,11 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
         report["warnings"].append(f"{out_of_domain} sample day(s) outside the surrogate domain were "
                                   "ignored when ranking initial candidates")
 
-    predicted = accumulator.result()
+    if multi_city:
+        active_city_results = [by_city[cid].result() for cid in city_order if by_city[cid].weight > 0]
+        predicted = aggregate_city_triples(active_city_results, targets, mode=request.city_aggregation)
+    else:
+        predicted = accumulator.result()
     objective = ObjectiveFunction(request)  # reference only shifts the score; ranking is unchanged
     scores = np.empty(len(candidates))
     for i, (_, parameters, _) in enumerate(candidates):

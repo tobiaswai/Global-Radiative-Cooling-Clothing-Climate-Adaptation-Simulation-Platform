@@ -13354,6 +13354,15 @@
                 }
               ]
             },
+            "sampling_strategy": {
+              "default": "sobol",
+              "enum": [
+                "sobol",
+                "sobol_simplex"
+              ],
+              "title": "Sampling Strategy",
+              "type": "string"
+            },
             "stale": {
               "title": "Stale",
               "type": "boolean"
