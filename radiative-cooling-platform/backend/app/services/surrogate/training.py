@@ -48,7 +48,14 @@ from app.services.surrogate.anchors import (
     anchor_column,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
-from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
+from app.services.surrogate.domain import (
+    ContextDomain,
+    box_mask,
+    day_keys,
+    day_table,
+    fit_context_domain,
+    fit_material_domain,
+)
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
     MATERIAL_QUANTITIES,
@@ -640,6 +647,7 @@ class TrainingOutcome:
     feature_ranges: dict[str, tuple[float, float]]
     target_mode: str = "absolute"
     context_domain: ContextDomain | None = None
+    material_domain: ContextDomain | None = None
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -696,6 +704,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
 
     context_domain = fit_context_domain(day_table(frame, domain_columns), domain_columns,
                                         quantile=training.domain_quantile)
+    material_domain = fit_material_domain(frame, list(spec.variable_names))
     checks = acceptance_checks(splits, training)
     uses = accepted_uses(checks)
     report = ValidationReport(
@@ -719,6 +728,8 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         acceptance_basis=training.acceptance_basis,
         context_domain_columns=[] if context_domain is None else context_domain.columns,
         context_domain_threshold=None if context_domain is None else round(context_domain.threshold, 6),
+        material_domain_columns=[] if material_domain is None else material_domain.columns,
+        material_domain_threshold=None if material_domain is None else round(material_domain.threshold, 6),
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
@@ -729,6 +740,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         feature_ranges(frame, spec, training.target_mode, training.feature_set, targets),
         training.target_mode,
         context_domain,
+        material_domain,
     )
 
 
@@ -762,6 +774,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "feature_columns": outcome.feature_columns,
         "feature_ranges": outcome.feature_ranges,
         "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
+        "material_domain": None if outcome.material_domain is None else outcome.material_domain.to_dict(),
         "accepted_uses": list(outcome.report.accepted_uses),
         "training_cities": outcome.report.training_cities,
         "training_years": list(outcome.report.training_years),

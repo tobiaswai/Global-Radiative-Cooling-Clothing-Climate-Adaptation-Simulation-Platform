@@ -113,7 +113,10 @@ export default function ScreeningDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{detail.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {detail.request.city_ids.join(", ")} · {detail.request.year} · months {detail.request.months.join(", ")} ·{" "}
+                {detail.request.city_ids.join(", ")}
+                {detail.request.city_ids.length > 1 && ` (${detail.request.city_aggregation ?? "mean"})`} ·{" "}
+                {detail.request.cross_year ? `${detail.request.year}–${detail.request.year + 1}` : detail.request.year} ·{" "}
+                months {detail.request.months.join(", ")} ·{" "}
                 {detail.request.objective.sense} {OBJECTIVE_LABELS[detail.request.objective.metric]}
               </p>
             </div>
@@ -213,7 +216,10 @@ function Summary({ result }: { result: ScreeningResult }) {
         </div>
       ))}
       <p className="text-xs text-slate-500 md:col-span-2 lg:col-span-4">
-        target mode {result.target_mode} · ranking {result.ranking} · prediction {result.prediction_seconds.toFixed(2)} s ·
+        target mode {result.target_mode} · ranking {result.ranking} ·{" "}
+        {result.city_aggregation ? `city aggregation ${result.city_aggregation} · ` : ""}
+        {result.sampling_strategy ? `sampling ${result.sampling_strategy} · ` : ""}
+        prediction {result.prediction_seconds.toFixed(2)} s ·
         physics {result.physics_seconds.toFixed(1)} s · model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 12)}…
       </p>
     </section>
@@ -283,6 +289,41 @@ function Recommended({
           </div>
         ))}
       </dl>
+      {candidate.per_city_surrogate && Object.keys(candidate.per_city_surrogate).length > 1 && (
+        <details className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs">
+          <summary className="cursor-pointer font-semibold text-slate-300">
+            Per-city breakdown ({Object.keys(candidate.per_city_surrogate).length} cities ·{" "}
+            {result.city_aggregation ?? "mean"} rule)
+          </summary>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="border-b border-slate-800 text-slate-400">
+                <tr>
+                  <th className="px-2 py-1.5">City</th>
+                  {usedMetrics(result).map((m) => (
+                    <th key={m} className="px-2 py-1.5">
+                      {METRIC_LABELS[m]} (S / P)
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {Object.keys(candidate.per_city_surrogate).map((cid) => (
+                  <tr key={cid} className="border-b border-slate-900 font-mono">
+                    <td className="px-2 py-1.5 text-slate-300">{cid}</td>
+                    {usedMetrics(result).map((m) => (
+                      <td key={m} className="px-2 py-1.5 text-cyan-200">
+                        {formatNumber(candidate.per_city_surrogate?.[cid]?.[m], 3)} /{" "}
+                        {formatNumber(candidate.per_city_physics?.[cid]?.[m], 3)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </section>
   );
 }

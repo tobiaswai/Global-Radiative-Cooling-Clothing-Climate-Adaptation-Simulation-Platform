@@ -414,6 +414,16 @@
                 }
               ]
             },
+            "annual_mean_set_cooling_c": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "annual_mean_skin_cooling_c": {
               "anyOf": [
                 {
@@ -1132,6 +1142,17 @@
                 }
               ],
               "title": "Best City Id"
+            },
+            "mean_annual_set_cooling_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Annual Set Cooling C"
             },
             "mean_annual_skin_cooling_c": {
               "anyOf": [
@@ -3088,6 +3109,17 @@
               "title": "Average Core Improvement C",
               "type": "number"
             },
+            "average_set_improvement_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Average Set Improvement C"
+            },
             "average_skin_improvement_c": {
               "title": "Average Skin Improvement C",
               "type": "number"
@@ -4799,6 +4831,17 @@
               ],
               "title": "Annual Average Core Improvement C"
             },
+            "annual_average_set_improvement_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Annual Average Set Improvement C"
+            },
             "annual_average_skin_improvement_c": {
               "anyOf": [
                 {
@@ -5190,6 +5233,39 @@
                 }
               ],
               "title": "Sampled Day Count"
+            },
+            "set_improvement_p50_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Improvement P50 C"
+            },
+            "set_improvement_p90_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Improvement P90 C"
+            },
+            "set_improvement_p95_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Improvement P95 C"
             },
             "skin_improvement_p50_c": {
               "anyOf": [
@@ -6076,6 +6152,17 @@
         },
         "MaterialPrediction": {
           "properties": {
+            "material_distance": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material Distance"
+            },
             "message": {
               "anyOf": [
                 {
@@ -7086,6 +7173,17 @@
               ],
               "title": "Average Core Improvement C"
             },
+            "average_set_improvement_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Average Set Improvement C"
+            },
             "average_skin_improvement_c": {
               "anyOf": [
                 {
@@ -7415,6 +7513,11 @@
               "title": "Core Threshold C",
               "type": "number"
             },
+            "cross_year": {
+              "default": false,
+              "title": "Cross Year",
+              "type": "boolean"
+            },
             "duration_minutes": {
               "default": 120,
               "maximum": 480.0,
@@ -7569,7 +7672,7 @@
               "items": {
                 "$ref": "#/components/schemas/DecisionVariable"
               },
-              "maxItems": 6,
+              "maxItems": 8,
               "minItems": 1,
               "title": "Variables",
               "type": "array"
@@ -9845,6 +9948,40 @@
               "title": "Parameters",
               "type": "object"
             },
+            "per_city_physics": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "type": "number"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Per City Physics"
+            },
+            "per_city_surrogate": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "type": "number"
+                    },
+                    "type": "object"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Per City Surrogate"
+            },
             "physics": {
               "anyOf": [
                 {
@@ -9938,6 +10075,15 @@
               "title": "Audit Count",
               "type": "integer"
             },
+            "city_aggregation": {
+              "default": "mean",
+              "enum": [
+                "mean",
+                "worst_case"
+              ],
+              "title": "City Aggregation",
+              "type": "string"
+            },
             "city_ids": {
               "items": {
                 "type": "string"
@@ -9954,6 +10100,11 @@
               "maxItems": 6,
               "title": "Constraints",
               "type": "array"
+            },
+            "cross_year": {
+              "default": false,
+              "title": "Cross Year",
+              "type": "boolean"
             },
             "material_count": {
               "default": 1024,
@@ -10003,6 +10154,21 @@
               "minimum": 1.0,
               "title": "Sample Days Per Month",
               "type": "integer"
+            },
+            "sampling_strategy": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "sobol",
+                    "sobol_simplex"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sampling Strategy"
             },
             "seed": {
               "default": 0,
@@ -10381,6 +10547,15 @@
               "title": "Candidates",
               "type": "array"
             },
+            "city_aggregation": {
+              "default": "mean",
+              "enum": [
+                "mean",
+                "worst_case"
+              ],
+              "title": "City Aggregation",
+              "type": "string"
+            },
             "constraints": {
               "items": {
                 "$ref": "#/components/schemas/MetricConstraint"
@@ -10456,6 +10631,15 @@
             "sample_count": {
               "title": "Sample Count",
               "type": "integer"
+            },
+            "sampling_strategy": {
+              "default": "sobol",
+              "enum": [
+                "sobol",
+                "sobol_simplex"
+              ],
+              "title": "Sampling Strategy",
+              "type": "string"
             },
             "skipped_samples": {
               "items": {
@@ -12654,6 +12838,15 @@
               "title": "Sample Days Per Month",
               "type": "integer"
             },
+            "sampling_strategy": {
+              "default": "sobol",
+              "enum": [
+                "sobol",
+                "sobol_simplex"
+              ],
+              "title": "Sampling Strategy",
+              "type": "string"
+            },
             "seed": {
               "default": 0,
               "minimum": 0.0,
@@ -13576,6 +13769,17 @@
             "elapsed_ms": {
               "title": "Elapsed Ms",
               "type": "number"
+            },
+            "material_distance_threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material Distance Threshold"
             },
             "model_id": {
               "title": "Model Id",
@@ -14581,6 +14785,24 @@
               "default": "base",
               "title": "Feature Set",
               "type": "string"
+            },
+            "material_domain_columns": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Material Domain Columns",
+              "type": "array"
+            },
+            "material_domain_threshold": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Material Domain Threshold"
             },
             "nominal_interval_coverage": {
               "title": "Nominal Interval Coverage",
@@ -19317,6 +19539,20 @@
               "required": true,
               "schema": {
                 "title": "Atlas Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "schema": {
+                "default": "csv",
+                "enum": [
+                  "csv",
+                  "json"
+                ],
+                "title": "Format",
                 "type": "string"
               }
             }

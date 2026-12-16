@@ -1827,6 +1827,7 @@ class OpsStatusResponse(BaseModel):
 from __future__ import annotations
 
 import calendar
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -1912,6 +1913,39 @@ ObjectiveName = Literal[
 ]
 
 CityAggregation = Literal["mean", "worst_case"]
+MAX_OPTIMIZATION_VARIABLES = 8
+
+
+def resolve_season_year_months(
+    year: int,
+    months: Sequence[int],
+    cross_year: bool = False,
+) -> tuple[tuple[int, int], ...]:
+    """Map selected calendar months onto chronological (year, month) pairs.
+
+    When ``cross_year`` is False, all months are evaluated within ``year`` in
+    ascending calendar order. When ``cross_year`` is True, ``months`` must form
+    a single contiguous wrap-around span across December (12) and January (1),
+    evaluating the late-year tail in ``year`` and the early-year head in ``year + 1``.
+    """
+    unique_sorted = sorted(set(int(m) for m in months))
+    if not cross_year:
+        return tuple((year, m) for m in unique_sorted)
+    if 12 not in unique_sorted or 1 not in unique_sorted or len(unique_sorted) >= 12:
+        raise ValueError(
+            "cross_year requires a partial-year month selection containing both December (12) and January (1)"
+        )
+    if year >= 2100:
+        raise ValueError("cross_year requires year < 2100 so year + 1 stays within bounds")
+    unselected = [m for m in range(1, 13) if m not in unique_sorted]
+    if len(unselected) != (unselected[-1] - unselected[0] + 1):
+        raise ValueError(
+            "cross_year months must form a single contiguous wrap-around span across December and January"
+        )
+    split_start = unselected[-1] + 1
+    first_year_months = [m for m in unique_sorted if m >= split_start]
+    next_year_months = [m for m in unique_sorted if m < split_start]
+    return tuple([(year, m) for m in first_year_months] + [(year + 1, m) for m in next_year_months])
 
 OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
 LeaseState = Literal["none", "live", "expired"]
@@ -1994,6 +2028,8 @@ class OptimizationCreate(BaseModel):
     city_aggregation: CityAggregation = "mean"
     year: int = Field(default=2023, ge=1940, le=2100)
     months: list[int] = Field(default_factory=lambda: [8], min_length=1, max_length=12)
+    # Stage 30 (ADR 0030): optional contiguous cross-year wrap (e.g. Dec 2023 - Feb 2024).
+    cross_year: bool = False
     sample_days_per_month: int = Field(default=3, ge=1, le=31)
     local_start_hour: int = Field(default=12, ge=0, le=23)
     duration_minutes: int = Field(default=120, ge=30, le=480)
@@ -2007,7 +2043,7 @@ class OptimizationCreate(BaseModel):
     base_material: MaterialInput
     environment_assumptions: EnvironmentAssumptions = Field(default_factory=EnvironmentAssumptions)
 
-    variables: list[DecisionVariable] = Field(min_length=1, max_length=6)
+    variables: list[DecisionVariable] = Field(min_length=1, max_length=MAX_OPTIMIZATION_VARIABLES)
     objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
     constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
 
@@ -2048,6 +2084,8 @@ class OptimizationCreate(BaseModel):
         if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
             raise ValueError("months must be unique values between 1 and 12")
         self.months = sorted(self.months)
+        if self.cross_year:
+            resolve_season_year_months(self.year, self.months, True)
 
         names = [v.name for v in self.variables]
         if len(set(names)) != len(names):
@@ -2081,6 +2119,14 @@ class OptimizationCreate(BaseModel):
             return tuple(self.city_ids)
         return (self.city_id,)
 
+    @property
+    def year_months(self) -> tuple[tuple[int, int], ...]:
+        return resolve_season_year_months(self.year, self.months, self.cross_year)
+
+    @property
+    def spanned_years(self) -> tuple[int, ...]:
+        return (self.year, self.year + 1) if self.cross_year else (self.year,)
+
     @model_serializer(mode="wrap")
     def _omit_single_city_multi_fields(self, handler):
         data = handler(self)
@@ -2089,10 +2135,13 @@ class OptimizationCreate(BaseModel):
                 data.pop("city_ids", None)
                 if data.get("city_aggregation") == "mean":
                     data.pop("city_aggregation", None)
+            if not data.get("cross_year"):
+                data.pop("cross_year", None)
         return data
 
-    def samples_per_month(self, month: int) -> int:
-        return min(self.sample_days_per_month, calendar.monthrange(self.year, month)[1])
+    def samples_per_month(self, month: int, year: int | None = None) -> int:
+        target_year = self.year if year is None else year
+        return min(self.sample_days_per_month, calendar.monthrange(target_year, month)[1])
 
     @model_validator(mode="after")
     def check_initialization(self):
@@ -3420,10 +3469,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.optimization import (
     EMISSIVITY_BAND_VARIABLES,
+    CityAggregation,
     DecisionVariable,
     MetricConstraint,
     MetricName,
     OptimizationObjective,
+    resolve_season_year_months,
 )
 from app.schemas.simulation import MaterialInput, PersonInput
 
@@ -3445,6 +3496,10 @@ DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting"
 PointLoss = Literal["squared_error", "absolute_error"]
 POINT_LOSSES: tuple[str, ...] = ("squared_error", "absolute_error")
 DEFAULT_POINT_LOSS: PointLoss = "squared_error"
+# Stage 30 (ADR 0030): optical-simplex reparameterized Sobol sampling vs hypercube rejection Sobol.
+SamplingStrategy = Literal["sobol", "sobol_simplex"]
+SAMPLING_STRATEGIES: tuple[str, ...] = ("sobol", "sobol_simplex")
+DEFAULT_SAMPLING_STRATEGY: SamplingStrategy = "sobol"
 
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
@@ -3520,6 +3575,7 @@ class SurrogateDatasetCreate(BaseModel):
     variables: list[DecisionVariable] = Field(min_length=1, max_length=8)
     material_count: int = 512
     seed: int = Field(default=0, ge=0)
+    sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
 
     @model_validator(mode="before")
     @classmethod
@@ -3790,6 +3846,8 @@ class ValidationReport(BaseModel):
     acceptance_basis: str = "all"
     context_domain_columns: list[str] = Field(default_factory=list)
     context_domain_threshold: float | None = None
+    material_domain_columns: list[str] = Field(default_factory=list)
+    material_domain_threshold: float | None = None
     training_years: list[int] = Field(default_factory=list)
     temporal_validation: bool = False
 
@@ -3866,6 +3924,7 @@ class MaterialPrediction(BaseModel):
     surrogate: dict[str, TargetPrediction] | None = None
     physics: dict[str, float] | None = None
     message: str | None = None
+    material_distance: float | None = None
 
 
 class SurrogatePredictResponse(BaseModel):
@@ -3892,6 +3951,7 @@ class SurrogatePredictResponse(BaseModel):
     context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
     context_distance: float | None = None
     context_distance_threshold: float | None = None
+    material_distance_threshold: float | None = None
     temporal_status: TemporalStatus | None = None
 
 # --------------------------------------------------------------------------
@@ -3904,13 +3964,16 @@ class ScreeningCreate(BaseModel):
     name: str = Field(default="Surrogate screening", min_length=1, max_length=200)
     model_id: str
     city_ids: list[str] = Field(min_length=1, max_length=MAX_SCREENING_CITIES)
+    city_aggregation: CityAggregation = "mean"
     year: int = Field(default=2023, ge=1940, le=2100)
     months: list[int] = Field(default_factory=lambda: [7, 8], min_length=1, max_length=12)
+    cross_year: bool = False
     sample_days_per_month: int = Field(default=3, ge=1, le=10)
     # Optional narrower ranges; missing variables use the model's ranges.
     variables: list[DecisionVariable] | None = None
     material_count: int = 1024
     seed: int = Field(default=0, ge=0)
+    sampling_strategy: SamplingStrategy | None = None
     objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
     constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
     ranking: RankingRule = "pessimistic"
@@ -3927,6 +3990,8 @@ class ScreeningCreate(BaseModel):
         if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
             raise ValueError("months must be unique values between 1 and 12")
         self.months = sorted(self.months)
+        if self.cross_year:
+            resolve_season_year_months(self.year, self.months, True)
         n = self.material_count
         if n < MIN_SCREENING_MATERIALS or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
             raise ValueError(
@@ -3937,6 +4002,14 @@ class ScreeningCreate(BaseModel):
             if len(set(names)) != len(names):
                 raise ValueError("variables cannot contain duplicate names")
         return self
+
+    @property
+    def year_months(self) -> tuple[tuple[int, int], ...]:
+        return resolve_season_year_months(self.year, self.months, self.cross_year)
+
+    @property
+    def spanned_years(self) -> tuple[int, ...]:
+        return (self.year, self.year + 1) if self.cross_year else (self.year,)
 
 
 class ScreeningEstimate(BaseModel):
@@ -3961,6 +4034,8 @@ class ScreeningCandidate(BaseModel):
     physics_feasible: bool | None = None
     physics_rank: int | None = None
     inside_interval: dict[str, bool] | None = None
+    per_city_surrogate: dict[str, dict[str, float]] | None = None
+    per_city_physics: dict[str, dict[str, float]] | None = None
 
 
 class ScreeningTargetError(BaseModel):
@@ -4003,6 +4078,8 @@ class ScreeningResult(BaseModel):
     warnings: list[str]
     elapsed_seconds: float
     temporal_status: TemporalStatus | None = None
+    city_aggregation: CityAggregation = "mean"
+    sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
 
 
 class ScreeningResponse(BaseModel):

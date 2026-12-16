@@ -1,6 +1,6 @@
 # Platform Metric Definitions
 
-> **Scope**: Reference definitions for all quantitative metrics computed, persisted, exported, and validated by the Global Radiative Cooling Clothing Climate Adaptation Simulation Platform through **Stage 26** (`MODEL_VERSION = "0.11.0"`, `MODEL_PARAMETER_SET_VERSION = "6.0.0"`, API `v0.4.0`).
+> **Scope**: Reference definitions for all quantitative metrics computed, persisted, exported, and validated by the Global Radiative Cooling Clothing Climate Adaptation Simulation Platform through **Stage 30** (`MODEL_VERSION = "0.11.0"`, `MODEL_PARAMETER_SET_VERSION = "6.0.0"`, API `v0.4.0`, ADRs 0001–0030).
 >
 > Following the repository's metric-hygiene convention, each section specifies the **formula**, **unit**, **inputs & thresholds**, **integration / aggregation window**, **canonical implementation**, and **what the metric does NOT mean**.
 
@@ -55,6 +55,7 @@ Implemented in `app/services/thermal_comfort.py`, `app/services/simulation_compa
 ### 2.1 `set_temperature_c` (Standard Effective Temperature, `SET*`)
 - **Unit**: `°C` (post-processed at every `TimeSeriesPoint`, clamped to `[-40, 90] °C`).
 - **Formula**: Solves via Brent's root-finding method (`xtol = 1e-5 °C`) for the uniform temperature $T_{\text{SET*}}$ of an imaginary ASHRAE Standard 55 reference enclosure (`50%` RH, calm air $h_{c,s}(\text{met})$, activity-adapted standard clothing $I_{\text{cl},s}(\text{met})$, $\varepsilon = 0.95$, $A_r/A_D = 0.72$) in which a person at the **same** instantaneous $T_{\text{sk}}$ and `skin_wettedness` $w$ loses the **same** total heat flux from the skin ($Q_{\text{conv}} + Q_{\text{lw}} - Q_{\text{sol,abs}} + E_{\text{sk}}$) as in the actual outdoor radiative environment.
+- **Scenario & paired summaries (`ScenarioSummary` & `SimulationSummary`, Stage 29)**: `average_set_c`, `final_set_c`, and paired `average_set_improvement_c` (trapezoidal time-weighted mean of $\text{SET*}_{\text{control}}(t) - \text{SET*}_{\text{rc}}(t)$ over `[0, duration_minutes]`).
 - **Comparison metrics**: `rc_final_set_temperature_c` (`SET*` of RC garment at $t_N$) and `final_set_temperature_improvement_c` ($\text{SET*}_{\text{control}}(t_N) - \text{SET*}_{\text{rc}}(t_N)$).
 - **Not**: Air temperature or UTCI/WBGT; `SET*` maps a complex asymmetric shortwave/longwave/humidity exposure onto an equivalent indoor isothermal reference temperature.
 
@@ -104,8 +105,8 @@ Implemented in `app/services/climate_adaptation.py`, `app/services/climate_analy
   - **Formula**: $\text{beneficial\_weighted\_days} \times \frac{\text{duration\_minutes}}{60}$.
   - **Window**: `[local_start_hour, local_start_hour + duration_minutes]` per represented calendar day.
   - **Not**: Continuous 24-hour physical cooling duration, nor a safe physiological exposure duration limit.
-- **`annual_average_skin_improvement_c` / `annual_average_core_improvement_c`** (`°C` or `None`): `weight_days`-weighted mean of `average_skin_improvement_c` (or core) computed **over `exposure_eligible` samples** (`evaluated_weighted_days` denominator).
-- **`skin_improvement_p50_c` / `p90_c` / `p95_c` & `core_improvement_p50_c` / `p90_c` / `p95_c`** (`°C`): `weight_days`-weighted empirical percentiles (`climate_analytics.py::weighted_percentile`) over valid simulated samples.
+- **`annual_average_skin_improvement_c` / `annual_average_core_improvement_c` / `annual_average_set_improvement_c`** (`°C` or `None`, Stage 29): `weight_days`-weighted mean of `average_skin_improvement_c`, `average_core_improvement_c`, or `average_set_improvement_c` computed **over `exposure_eligible` samples** (`evaluated_weighted_days` denominator).
+- **`skin_improvement_p50_c` / `p90_c` / `p95_c`, `core_improvement_p50_c` / `p90_c` / `p95_c`, & `set_improvement_p50_c` / `p90_c` / `p95_c`** (`°C`, Stage 29): `weight_days`-weighted empirical percentiles (`climate_analytics.py::weighted_percentile`) over valid simulated samples.
 
 ### 3.4 Annual & Monthly Heat-Stress Outcome Summary (`HeatStressSummary`, ADR 0013)
 - **`control_skin_excess_degree_hours` / `rc_skin_excess_degree_hours` / `control_core_excess_degree_hours` / `rc_core_excess_degree_hours`** (`°C·h`):
@@ -148,6 +149,11 @@ Evaluated across prepared sample days with sample weights $w_s$:
 | `core_excess_degree_hours` | `°C·h` | Weighted mean per-exposure excess degree-hours above `core_threshold_c` |
 | `mean_skin_cooling_c` | `°C` | Weighted mean of trapezoidal $\overline{T_{\text{sk,control}} - T_{\text{sk,candidate}}}$ |
 | `mean_core_cooling_c` | `°C` | Weighted mean of trapezoidal $\overline{T_{\text{cr,control}} - T_{\text{cr,candidate}}}$ |
+| `mean_set_temperature_c` | `°C` | Weighted mean of trapezoidal $\overline{\text{SET*}_{\text{candidate}}}$ (Stage 28) |
+| `peak_set_temperature_c` | `°C` | $\max_s \text{SET*}_{\text{peak},s}$ (worst-case peak `SET*` across sample days, Stage 28/29) |
+| `mean_set_cooling_c` | `°C` | Weighted mean of trapezoidal $\overline{\text{SET*}_{\text{control}} - \text{SET*}_{\text{candidate}}}$ (Stage 28) |
+
+- **Multi-city aggregation (`city_aggregation = "mean" | "worst_case"`, Stages 28–30)**: Across `2–16` optimization cities or `2–20` screening cities, per-city metrics are first aggregated over each city's sample days (including contiguous cross-year Austral windows when `cross_year = True`), then combined across cities either by equal-city-weight arithmetic mean (`"mean"`, using $\max_c$ for `peak_*` metrics) or minimax worst-city guarantee (`"worst_case"`: $\min_c$ for `*_cooling_c`, $\max_c$ for temperature/dose/exceedance metrics).
 
 - **Note on degree-hours scaling**: In `EvaluationMetrics` (used by inverse design, surrogate training, and screening), `skin_excess_degree_hours` is the **weighted mean per daily exposure** (`°C·h / exposure`), whereas in `GlobalCityResultResponse.heat_stress` (§3.4) it is the **weighted sum across all calendar days in the period** (`°C·h / period`).
 
@@ -182,8 +188,9 @@ Evaluated across grouped validation splits (`grouped_kfold`, `leave_one_city`, `
 - **`interval_coverage`** (`-`, `[0, 1]`): Empirical fraction of held-out physics targets falling inside the split-conformalized interval $[\hat{y}_{\text{low}} - \delta_t,\ \hat{y}_{\text{high}} + \delta_t]$, where `conformal_margins[t]` ($\delta_t \ge 0$) calibrates nominal coverage $q_{\text{upper}} - q_{\text{lower}}$ (default `0.80`, minimum acceptance gate `minimum_interval_coverage = 0.75`).
 - **`mean_interval_width`**: Mean width $(\hat{y}_{\text{high}} + \delta_t) - (\hat{y}_{\text{low}} - \delta_t)$ in native target units.
 
-### 5.2 Applicability Domain & Temporal Validity Metrics (ADRs 0011, 0016, 0019)
-- **`within_domain`** (`bool`): `True` iff (a) all material and weather features lie within training box bounds expanded by `DOMAIN_TOLERANCE = 2%`, **and** (b) the joint weather/context Mahalanobis distance `context_distance <= context_distance_threshold` (calibrated at `domain_quantile = 0.95` of training days).
+### 5.2 Applicability Domain, Optical-Simplex Sampling & Temporal Validity Metrics (ADRs 0011, 0016, 0019, 0030)
+- **`sampling_strategy = "sobol" | "sobol_simplex"` (Stage 30, ADR 0030)**: `"sobol"` draws uniform points in the hypercube `[lower, upper]^d` with physical rejection filtering; `"sobol_simplex"` reparameterizes scrambled Sobol draws directly onto the coupled shortwave ($\rho_{\text{sol}} + \tau_{\text{sol}} \le 1$) and longwave ($\max_k \varepsilon_k + \tau_{\text{IR}} \le 1$) optical simplexes with deterministic opaque-face boundary strata ($\tau_{\text{IR}} = 0$, $\tau_{\text{sol}} = 0$), achieving `0%` rejection and uniform high-$\tau_{\text{IR}}$ NanoPE coverage across up to `8` decision variables.
+- **`within_domain`** (`bool`): `True` iff (a) all material and weather features lie within training box bounds, (b) the joint weather/anchor nearest-neighbor distance satisfies `context_distance <= context_distance_threshold` (calibrated at `domain_quantile = 0.95` across cities), **and** (c) for Stage 30+ models, the joint material-simplex nearest-neighbor distance satisfies `material_distance <= material_distance_threshold` (calibrated from leave-one-out `k=2` spacing across distinct training materials, flagging starved optical simplex corners with `"material_distance"` for authoritative physics ODE fallback).
 - **`in_domain_share`** (`-`, `[0, 1]`): Fraction of evaluated rows or weighted sample days satisfying `within_domain == True`.
 - **`temporal_status`**:
   - `"in_training"`: Query year is in `training_years`.
@@ -202,10 +209,10 @@ A trained surrogate is gated independently on generalization splits (`leave_one_
 - **Screening metrics (ADR 0015)**:
   - `surrogate_objective`: Ranked by `"point"` ($\hat{y}$) or `"pessimistic"` ($\hat{y}_{\text{upper}}$ when minimizing, $\hat{y}_{\text{lower}}$ when maximizing; feasibility checked against conservative conformal bounds).
   - Physics verification (`top_k` candidates + random `audit_count` candidates): `top_k_spearman` (rank correlation between surrogate and exact physics among verified top-$k$), `top1_confirmed` (`bool`: whether surrogate rank-1 is feasible and within `mae_threshold` of the best physics-verified candidate), and `ScreeningTargetError` (`mae`, `max_abs_error`, `interval_coverage`).
-- **Climate Atlas metrics (ADR 0018)**:
-  - Instantaneous multi-city query rollups per material: `annual_mean_skin_cooling_c` (`value`, `lower`, `upper`), `annual_mean_core_cooling_c`, `adaptation_rate_percent` (with `[adaptation_rate_lower_percent, adaptation_rate_upper_percent]` propagated from conformal cooling bounds against `minimum_skin_improvement_c`), and annualized `skin_excess_degree_hours_avoided`.
-  - Cities with `in_domain_share < minimum_in_domain_share` (default `0.80`) are flagged `source = "physics_required"` rather than extrapolated silently.
-  - Atlas-vs-Batch physics verification (`AtlasVerificationComparison`): compares Atlas predictions against a full physics `GlobalBatch` across cities, reporting `mae`, `bias`, `max_abs_error`, `interval_coverage`, and cross-city `spearman`.
+- **Climate Atlas metrics (ADRs 0018, 0029, 0030)**:
+  - Instantaneous multi-city query rollups per material (single-year or cross-year `start_month > end_month`): `annual_mean_skin_cooling_c` (`value`, `lower`, `upper`), `annual_mean_core_cooling_c`, `annual_mean_set_cooling_c` (`SET*` reduction rollup), `adaptation_rate_percent` (with `[adaptation_rate_lower_percent, adaptation_rate_upper_percent]` propagated from conformal cooling bounds against `minimum_skin_improvement_c`), and annualized `skin_excess_degree_hours_avoided`.
+  - Cities with `in_domain_share < minimum_in_domain_share` (default `0.80`) or materials exceeding `material_domain_threshold` (`"material_distance"`) are flagged `source = "physics_required"` rather than extrapolated silently.
+  - Atlas-vs-Batch physics verification (`AtlasVerificationComparison`): compares Atlas predictions against a full physics `GlobalBatch` across cities (including `annual_mean_set_cooling_c` vs `annual_average_set_improvement_c` whenever modelled), reporting `mae`, `bias`, `max_abs_error`, `interval_coverage`, and cross-city `spearman`.
 
 ---
 
@@ -225,3 +232,11 @@ Compares two distinct weather providers (`open_meteo_era5`, `nasa_power`, `open_
 - **`VariableAgreement`** (for $T_a$, RH, 10 m wind, GHI, DNI, DHI, cloud cover, soil temperature): sample count `n`, `mean_a`, `mean_b`, `bias_b_minus_a` ($\overline{B - A}$), `mae`, `rmse`, and `pearson_r`.
 - **`LagCorrelation` (`ghi_best_lag_hours`)**: Pearson correlation of GHI across integer hour shifts $\Delta h \in [-3, +3]$ to diagnose timestamp-convention offsets (instantaneous vs period-averaged irradiance).
 - **`SkyLongwaveCheck`**: Evaluates parameterized sky-emissivity rules (`brutsaert_cloud`, `swinbank`, `humidity_offset`, and Stage 26 `reanalysis_longwave` where $\sigma T_{\text{sky}}^4 \equiv L_{\downarrow}$) against NASA POWER / CERES satellite-assimilated downwelling longwave irradiance (`ALLSKY_SFC_LW_DWN`, `W/m²`), reporting `bias_w_m2`, `rmse_w_m2`, and `pearson_r`.
+
+### 6.3 Optional External Experimental / Thermal-Manikin CSV Calibration Metrics (ADRs 0029, 0030)
+Computed client-side in `frontend/src/lib/experimental-overlay.ts` across timestamp-aligned measured points $\{(t_k, y_{\text{exp},k})\}$ and piecewise-linearly interpolated simulated trajectories $y_{\text{sim}}(t_k)$, supporting both **absolute trajectories** ($T_{\text{sk}}, T_{\text{cr}}, \text{SET*}$) and **paired cooling-depression trajectories** ($\Delta T(t) = T_{\text{control}}(t) - T_{\text{rc}}(t)$):
+- **`mae` / `rmse` / `maxAbsError`** (`°C`): $\frac{1}{n}\sum_k |e_k|$, $\sqrt{\frac{1}{n}\sum_k e_k^2}$, and $\max_k |e_k|$ where $e_k = y_{\text{sim}}(t_k) - y_{\text{exp},k}$.
+- **`meanBias`** (`°C`): Systematic offset $\bar{e} = \frac{1}{n}\sum_k (y_{\text{sim}}(t_k) - y_{\text{exp},k})$.
+- **`biasCorrectedRmse`** (`°C`): Residual dynamic-shape RMSE after constant offset calibration $y_{\text{cal}}(t) = y_{\text{sim}}(t) - \bar{e}$.
+- **`pearsonR`** (`-`, `[-1, 1]`): Temporal correlation between measured and simulated trajectories when $n \ge 2$ and both series have non-zero variance.
+- **Not**: Automatic modification of internal Gagge physiological parameters; the platform's core physics engine requires zero proprietary experimental calibration data to operate.

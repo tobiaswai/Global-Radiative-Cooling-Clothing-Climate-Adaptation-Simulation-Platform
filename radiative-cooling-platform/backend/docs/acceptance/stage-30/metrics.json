@@ -1,0 +1,76 @@
+{
+  "stage": 30,
+  "adr": "0030-optical-simplex-sampling-material-domain-and-precision-closure",
+  "model_version": "0.11.0",
+  "overall_verdict": "PASS",
+  "gates": {
+    "AF0_hash_and_serialization_invariance": {
+      "passed": true,
+      "db_checked": true,
+      "stored_datasets": 14,
+      "stored_models": 25,
+      "stored_atlases": 12,
+      "hash_mismatches": 0,
+      "context_sha256_invariant_across_sampling_strategy": true,
+      "single_year_optimization_omits_cross_year": true
+    },
+    "AF1_optical_simplex_sampling_and_material_domain": {
+      "passed": true,
+      "draws": 128,
+      "sobol_valid_count": 30,
+      "sobol_rejected_count": 98,
+      "sobol_opaque_tau_ir_0_count": 0,
+      "sobol_nanope_tau_ir_ge_070_count": 0,
+      "simplex_valid_count": 128,
+      "simplex_rejected_count": 0,
+      "simplex_opaque_tau_ir_0_count": 25,
+      "simplex_nanope_tau_ir_ge_070_count": 18,
+      "nanope_physics_mean_set_cooling_c": -9.07068,
+      "sobol_raw_nanope_set_abs_error_c": 6.15335,
+      "simplex_nanope_set_abs_error_c": 3.05205,
+      "sobol_flagged_material_distance_and_fell_back_to_physics": true,
+      "simplex_nanope_within_domain": true
+    },
+    "AF2_eight_variable_and_cross_year_multicity_parity": {
+      "passed": true,
+      "max_optimization_variables": 8,
+      "optimization_cross_year_months": [
+        [
+          2023,
+          12
+        ],
+        [
+          2024,
+          1
+        ],
+        [
+          2024,
+          2
+        ]
+      ],
+      "screening_cross_year_months": [
+        [
+          2023,
+          12
+        ],
+        [
+          2024,
+          1
+        ]
+      ],
+      "screening_equal_city_mean_verified": true,
+      "screening_worst_case_city_verified": true
+    },
+    "AF3_atlas_verification_set_cooling_parity": {
+      "passed": true,
+      "compared_cities": 3,
+      "set_cooling_mae_c": 0.026667,
+      "set_cooling_interval_coverage": 1.0,
+      "set_cooling_spearman": 1.0
+    },
+    "AF4_openapi_contract_snapshot_sync": {
+      "passed": true,
+      "schema_count": 192
+    }
+  }
+}

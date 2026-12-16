@@ -1,4 +1,5 @@
 import type {
+  CityAggregationMode,
   DecisionVariable,
   MetricConstraint,
   MetricName,
@@ -24,6 +25,7 @@ export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
 export type RegressorType = "gradient_boosting" | "mlp_ensemble";
 export type PointLoss = "squared_error" | "absolute_error";
+export type SamplingStrategy = "sobol" | "sobol_simplex";
 export type ScreeningStatus =
   | "queued"
   | "running"
@@ -62,6 +64,7 @@ export type SurrogateDatasetCreate = {
   variables: DecisionVariable[];
   material_count: number;
   seed: number;
+  sampling_strategy?: SamplingStrategy;
 };
 
 export type SurrogateDatasetEstimate = {
@@ -232,6 +235,8 @@ export type ValidationReport = {
   acceptance_basis?: "all" | "in_domain";
   context_domain_columns?: string[];
   context_domain_threshold?: number | null;
+  material_domain_columns?: string[];
+  material_domain_threshold?: number | null;
 };
 
 export type SurrogateTrainingCreate = {
@@ -299,6 +304,7 @@ export type SurrogateModelContext = {
   variables: DecisionVariable[];
   material_count: number;
   seed: number;
+  sampling_strategy?: SamplingStrategy;
 };
 
 export type SurrogatePredictRequest = {
@@ -321,6 +327,7 @@ export type MaterialPrediction = {
   surrogate: Partial<Record<MetricName, TargetPrediction>> | null;
   physics: Partial<Record<MetricName, number>> | null;
   message: string | null;
+  material_distance?: number | null;
 };
 
 export type SurrogatePredictResponse = {
@@ -344,6 +351,7 @@ export type SurrogatePredictResponse = {
   context_simulations: number;
   context_distance: number | null;
   context_distance_threshold: number | null;
+  material_distance_threshold?: number | null;
   temporal_status: TemporalStatus | null;
 };
 
@@ -353,12 +361,15 @@ export type ScreeningCreate = {
   name: string;
   model_id: string;
   city_ids: string[];
+  city_aggregation?: CityAggregationMode;
   year: number;
   months: number[];
+  cross_year?: boolean;
   sample_days_per_month: number;
   variables: DecisionVariable[] | null;
   material_count: number;
   seed: number;
+  sampling_strategy?: SamplingStrategy | null;
   objective: { metric: ObjectiveName; sense: Sense };
   constraints: MetricConstraint[];
   ranking: RankingRule;
@@ -389,6 +400,8 @@ export type ScreeningCandidate = {
   physics_feasible: boolean | null;
   physics_rank: number | null;
   inside_interval: Record<string, boolean> | null;
+  per_city_surrogate?: Record<string, Record<string, number>> | null;
+  per_city_physics?: Record<string, Record<string, number>> | null;
 };
 
 export type ScreeningTargetError = {
@@ -434,6 +447,8 @@ export type ScreeningResult = {
   warnings: string[];
   elapsed_seconds: number;
   temporal_status: TemporalStatus | null;
+  city_aggregation?: CityAggregationMode;
+  sampling_strategy?: SamplingStrategy;
 };
 
 export type Screening = {

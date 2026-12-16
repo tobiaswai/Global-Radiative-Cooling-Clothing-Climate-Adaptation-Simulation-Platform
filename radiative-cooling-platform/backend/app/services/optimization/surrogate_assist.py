@@ -42,7 +42,12 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
-from app.services.surrogate.screening import MAX_AGGREGATED, Accumulator
+from app.services.surrogate.screening import (
+    COOLING_TARGETS,
+    MAX_AGGREGATED,
+    Accumulator,
+    aggregate_city_triples,
+)
 
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
 Tick = Callable[[], None]
@@ -154,39 +159,6 @@ class DayContext:
     weight: float
     values: dict[str, float]
     city_id: str = ""
-
-
-COOLING_TARGETS = frozenset({"mean_skin_cooling_c", "mean_core_cooling_c", "mean_set_cooling_c"})
-
-
-def aggregate_city_triples(
-    per_city: Sequence[dict[str, Triple]],
-    targets: Sequence[str],
-    mode: CityAggregation = "mean",
-) -> dict[str, Triple]:
-    """Combine per-city aggregated surrogate triples using the same rule as aggregate_city_metrics."""
-    if not per_city:
-        raise ValueError("aggregate_city_triples requires at least one city")
-    if len(per_city) == 1:
-        return dict(per_city[0])
-
-    out: dict[str, Triple] = {}
-    for target in targets:
-        stacked_point = np.vstack([c[target][0] for c in per_city])
-        stacked_lower = np.vstack([c[target][1] for c in per_city])
-        stacked_upper = np.vstack([c[target][2] for c in per_city])
-        if mode == "worst_case":
-            reducer = np.min if target in COOLING_TARGETS else np.max
-        elif target in MAX_AGGREGATED:
-            reducer = np.max
-        else:
-            reducer = np.mean
-        out[target] = (
-            reducer(stacked_point, axis=0),
-            reducer(stacked_lower, axis=0),
-            reducer(stacked_upper, axis=0),
-        )
-    return out
 
 
 class SurrogateMetricModel:

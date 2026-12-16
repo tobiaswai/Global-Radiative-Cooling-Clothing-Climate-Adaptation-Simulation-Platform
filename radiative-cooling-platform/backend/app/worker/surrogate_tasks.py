@@ -36,7 +36,7 @@ from app.services.surrogate.generation import (
 from app.services.surrogate.registry import load_bundle, save_bundle
 from app.services.surrogate.screening import ScreeningInputs, run_screening
 from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
-from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
+from app.services.surrogate.temporal import model_temporal, span_temporal_status, temporal_warning
 from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
@@ -387,8 +387,9 @@ def run_screening_task(self, screening_id: str) -> dict:
             ScreeningInputs(request=request, bundle=bundle, model_id=artifact[2]),
             progress=_ScreeningReporter(screening_id),
         ))
-        status = temporal_status(request.year, *temporal)
-        note = temporal_warning(status, request.year, temporal[0])
+        status = span_temporal_status(request.spanned_years, *temporal)
+        year_label = f"{request.year}–{request.year + 1}" if request.cross_year else request.year
+        note = temporal_warning(status, year_label, temporal[0])
         result = result.model_copy(update={
             "temporal_status": status,
             "warnings": [*result.warnings, *([note] if note else [])],

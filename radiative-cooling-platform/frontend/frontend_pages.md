@@ -362,6 +362,20 @@ export default function GaggeBenchmarkPage() {
                     core_temperature_c: p.reference_core_temperature_c,
                   })),
                 },
+                {
+                  key: "paired_delta",
+                  label: `Solver Difference Δ (Reference − Platform 2-Node)`,
+                  points: result.time_series.map((p) => ({
+                    minute: p.minute,
+                    skin_temperature_c: Number(
+                      (p.reference_skin_temperature_c - p.prototype_skin_temperature_c).toFixed(5),
+                    ),
+                    core_temperature_c: Number(
+                      (p.reference_core_temperature_c - p.prototype_core_temperature_c).toFixed(5),
+                    ),
+                  })),
+                  mode: "paired_delta",
+                },
               ]}
             />
 
@@ -6306,8 +6320,10 @@ import {
   validateAssist,
   withSearchMode,
 } from "@/lib/surrogate-assist";
-import type {
-  CityAggregationMode,
+import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
+import {
+  MAX_OPTIMIZATION_VARIABLES,
+  type CityAggregationMode,
   DecisionVariable,
   DecisionVariableName,
   DemandDirection,
@@ -6352,7 +6368,7 @@ const MONTHS = [
   "Nov",
   "Dec",
 ];
-const MAX_VARIABLES = 6;
+const MAX_VARIABLES = MAX_OPTIMIZATION_VARIABLES;
 
 function newVariable(name: DecisionVariableName): DecisionVariable {
   const { lower, upper } = VARIABLE_DEFAULTS[name];
@@ -6713,7 +6729,13 @@ function NewOptimizationContent() {
     const months = request.months.includes(month)
       ? request.months.filter((m) => m !== month)
       : [...request.months, month].sort((a, b) => a - b);
-    if (months.length > 0) update("months", months);
+    if (months.length > 0) {
+      setRequest((current) => ({
+        ...current,
+        months,
+        cross_year: current.cross_year && isValidCrossYearMonths(months) ? true : false,
+      }));
+    }
   }
 
   function setObjectiveMetric(metric: ObjectiveName) {
@@ -6980,6 +7002,20 @@ function NewOptimizationContent() {
               );
             })}
           </div>
+          {isValidCrossYearMonths(request.months) && request.year < 2100 && (
+            <label className="mt-4 flex items-center gap-3 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(request.cross_year)}
+                onChange={(e) => update("cross_year", e.target.checked)}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>
+                Contiguous cross-year Austral season ({request.year} late-year months →{" "}
+                {request.year + 1} early-year months; Stage 30)
+              </span>
+            </label>
+          )}
         </Section>
 
         <Section title="Decision variables">
@@ -9911,6 +9947,7 @@ import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { WeatherChart } from "@/components/charts/weather-chart";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
+import { buildPairedCoolingSeries } from "@/lib/experimental-overlay";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
 import { WeatherQualityPanel } from "@/components/simulation/weather-quality-panel";
@@ -10189,6 +10226,15 @@ export default function SimulationJobPage() {
                   label: `Control (${result.control.material_name})`,
                   points: result.control.time_series,
                 },
+                {
+                  key: "paired_delta",
+                  label: `Paired Cooling Δ (Control − RC: ${result.control.material_name} − ${result.radiative_cooling.material_name})`,
+                  points: buildPairedCoolingSeries(
+                    result.control.time_series,
+                    result.radiative_cooling.time_series,
+                  ),
+                  mode: "paired_delta",
+                },
               ]}
             />
 
@@ -10273,11 +10319,13 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import {
   compareSimulations,
   getSimulationComparisonExportUrl,
 } from "@/lib/api-client";
 import { memberLetter } from "@/lib/comparison-labels";
+import type { OverlayScenario } from "@/lib/experimental-overlay";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import {
   DEFAULT_CORE_THRESHOLD_C,
@@ -10364,6 +10412,57 @@ function SimulationCompareContent() {
     : [];
 
   const exportOptions = { baseline, skinThresholdC, coreThresholdC };
+
+  const overlayScenarios: OverlayScenario[] = useMemo(() => {
+    if (!data) return [];
+    const list: OverlayScenario[] = [];
+    data.members.forEach((member, j) => {
+      const tag = `${memberLetter(j)} ${member.city_name} · ${member.rc_material_name}`;
+      const absPoints = data.time_series.flatMap((pt) => {
+        const skin = pt.rc_skin_temperature_c[j];
+        const core = pt.rc_core_temperature_c[j];
+        if (skin == null || core == null) return [];
+        return [
+          {
+            minute: pt.minute,
+            skin_temperature_c: skin,
+            core_temperature_c: core,
+            set_temperature_c: pt.rc_set_temperature_c?.[j] ?? null,
+          },
+        ];
+      });
+      if (absPoints.length > 0) {
+        list.push({
+          key: `rc-${member.id}`,
+          label: `${tag} (RC Trajectory)`,
+          points: absPoints,
+          mode: "absolute",
+        });
+      }
+      const deltaPoints = data.time_series.flatMap((pt) => {
+        const dSkin = pt.skin_cooling_c[j];
+        const dCore = pt.core_cooling_c[j];
+        if (dSkin == null || dCore == null) return [];
+        return [
+          {
+            minute: pt.minute,
+            skin_temperature_c: dSkin,
+            core_temperature_c: dCore,
+            set_temperature_c: null,
+          },
+        ];
+      });
+      if (deltaPoints.length > 0) {
+        list.push({
+          key: `delta-${member.id}`,
+          label: `${tag} (Paired Cooling Δ = Control − RC)`,
+          points: deltaPoints,
+          mode: "paired_delta",
+        });
+      }
+    });
+    return list;
+  }, [data]);
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -10616,6 +10715,13 @@ function SimulationCompareContent() {
                 </table>
               )}
             </section>
+
+            {overlayScenarios.length > 0 && (
+              <ExperimentalOverlayPanel
+                defaultScenarioKey={overlayScenarios[0]?.key}
+                scenarios={overlayScenarios}
+              />
+            )}
           </>
         )}
       </div>
@@ -10639,6 +10745,7 @@ import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentInputFields } from "@/components/simulation/environment-input-fields";
 import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
+import { buildPairedCoolingSeries } from "@/lib/experimental-overlay";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
@@ -10884,6 +10991,15 @@ export default function NewSimulationPage() {
                   key: "control",
                   label: `Control (${result.control.material_name})`,
                   points: result.control.time_series,
+                },
+                {
+                  key: "paired_delta",
+                  label: `Paired Cooling Δ (Control − RC: ${result.control.material_name} − ${result.radiative_cooling.material_name})`,
+                  points: buildPairedCoolingSeries(
+                    result.control.time_series,
+                    result.radiative_cooling.time_series,
+                  ),
+                  mode: "paired_delta",
                 },
               ]}
             />
@@ -13039,10 +13155,15 @@ import {
   EMISSIVITY_BAND_VARIABLES,
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
-import { DATASET_MATERIAL_COUNTS } from "@/lib/surrogate-training";
+import {
+  DATASET_MATERIAL_COUNTS,
+  SAMPLING_STRATEGIES,
+  SAMPLING_STRATEGY_LABELS,
+} from "@/lib/surrogate-training";
 import type { DecisionVariable, DecisionVariableName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
+  SamplingStrategy,
   SurrogateDatasetCreate,
   SurrogateDatasetEstimate,
 } from "@/types/surrogate";
@@ -13586,6 +13707,15 @@ export default function NewSurrogateDatasetPage() {
                 label: n.toLocaleString(),
               }))}
               onChange={(v) => update("material_count", Number(v))}
+            />
+            <SelectField<SamplingStrategy>
+              label="Sampling strategy"
+              value={spec.sampling_strategy ?? "sobol"}
+              options={SAMPLING_STRATEGIES.map((s) => ({
+                value: s,
+                label: SAMPLING_STRATEGY_LABELS[s],
+              }))}
+              onChange={(v) => update("sampling_strategy", v)}
             />
             <NumberField
               label="Random seed"
@@ -14989,7 +15119,10 @@ export default function ScreeningDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{detail.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {detail.request.city_ids.join(", ")} · {detail.request.year} · months {detail.request.months.join(", ")} ·{" "}
+                {detail.request.city_ids.join(", ")}
+                {detail.request.city_ids.length > 1 && ` (${detail.request.city_aggregation ?? "mean"})`} ·{" "}
+                {detail.request.cross_year ? `${detail.request.year}–${detail.request.year + 1}` : detail.request.year} ·{" "}
+                months {detail.request.months.join(", ")} ·{" "}
                 {detail.request.objective.sense} {OBJECTIVE_LABELS[detail.request.objective.metric]}
               </p>
             </div>
@@ -15089,7 +15222,10 @@ function Summary({ result }: { result: ScreeningResult }) {
         </div>
       ))}
       <p className="text-xs text-slate-500 md:col-span-2 lg:col-span-4">
-        target mode {result.target_mode} · ranking {result.ranking} · prediction {result.prediction_seconds.toFixed(2)} s ·
+        target mode {result.target_mode} · ranking {result.ranking} ·{" "}
+        {result.city_aggregation ? `city aggregation ${result.city_aggregation} · ` : ""}
+        {result.sampling_strategy ? `sampling ${result.sampling_strategy} · ` : ""}
+        prediction {result.prediction_seconds.toFixed(2)} s ·
         physics {result.physics_seconds.toFixed(1)} s · model {result.model_version} · fingerprint {result.parameter_fingerprint.slice(0, 12)}…
       </p>
     </section>
@@ -15159,6 +15295,41 @@ function Recommended({
           </div>
         ))}
       </dl>
+      {candidate.per_city_surrogate && Object.keys(candidate.per_city_surrogate).length > 1 && (
+        <details className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-xs">
+          <summary className="cursor-pointer font-semibold text-slate-300">
+            Per-city breakdown ({Object.keys(candidate.per_city_surrogate).length} cities ·{" "}
+            {result.city_aggregation ?? "mean"} rule)
+          </summary>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="border-b border-slate-800 text-slate-400">
+                <tr>
+                  <th className="px-2 py-1.5">City</th>
+                  {usedMetrics(result).map((m) => (
+                    <th key={m} className="px-2 py-1.5">
+                      {METRIC_LABELS[m]} (S / P)
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {Object.keys(candidate.per_city_surrogate).map((cid) => (
+                  <tr key={cid} className="border-b border-slate-900 font-mono">
+                    <td className="px-2 py-1.5 text-slate-300">{cid}</td>
+                    {usedMetrics(result).map((m) => (
+                      <td key={m} className="px-2 py-1.5 text-cyan-200">
+                        {formatNumber(candidate.per_city_surrogate?.[cid]?.[m], 3)} /{" "}
+                        {formatNumber(candidate.per_city_physics?.[cid]?.[m], 3)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </section>
   );
 }
@@ -15291,13 +15462,32 @@ import { SelectField } from "@/components/forms/select-field";
 import {
   createScreening, estimateScreening, getCities, getSurrogateModel, listSurrogateModels,
 } from "@/lib/api-client";
-import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import {
+  CITY_AGGREGATION_LABELS,
+  METRIC_LABELS,
+  OBJECTIVE_LABELS,
+  VARIABLE_LABELS,
+} from "@/lib/optimization-labels";
 import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
+import { SAMPLING_STRATEGY_LABELS } from "@/lib/surrogate-training";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
-import type { DecisionVariable, MetricConstraint, MetricName, ObjectiveName, Sense } from "@/types/optimization";
+import type {
+  CityAggregationMode,
+  DecisionVariable,
+  MetricConstraint,
+  MetricName,
+  ObjectiveName,
+  Sense,
+} from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
-  RankingRule, ScreeningCreate, ScreeningEstimate, SurrogateModel, SurrogateModelDetail,
+  RankingRule,
+  SamplingStrategy,
+  ScreeningCreate,
+  ScreeningEstimate,
+  SurrogateModel,
+  SurrogateModelDetail,
 } from "@/types/surrogate";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -15308,12 +15498,15 @@ function defaultRequest(d: SurrogateModelDetail): ScreeningCreate {
     name: `${d.name} screening`,
     model_id: d.id,
     city_ids: d.training_cities.length ? d.training_cities.slice(0, 3) : ["dubai"],
+    city_aggregation: "mean",
     year: d.year,
     months: d.months.includes(7) ? [7] : [d.months[0]],
+    cross_year: false,
     sample_days_per_month: 3,
     variables: d.variables.map((v) => ({ ...v })),
     material_count: 1024,
     seed: 0,
+    sampling_strategy: null,
     objective: { metric, sense: defaultSense(metric) },
     constraints: [],
     ranking: "pessimistic",
@@ -15443,7 +15636,17 @@ function NewScreeningContent() {
     const months = request!.months.includes(month)
       ? request!.months.filter((m) => m !== month)
       : [...request!.months, month].sort((a, b) => a - b);
-    if (months.length > 0) update("months", months);
+    if (months.length > 0) {
+      setRequest((current) =>
+        current
+          ? {
+              ...current,
+              months,
+              cross_year: current.cross_year && isValidCrossYearMonths(months) ? true : false,
+            }
+          : current,
+      );
+    }
   }
 
   async function submit() {
@@ -15503,6 +15706,20 @@ function NewScreeningContent() {
               );
             })}
           </div>
+          {isValidCrossYearMonths(request.months) && request.year < 2100 && (
+            <label className="mt-4 flex items-center gap-3 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(request.cross_year)}
+                onChange={(e) => update("cross_year", e.target.checked)}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>
+                Contiguous cross-year Austral season ({request.year} late-year months →{" "}
+                {request.year + 1} early-year months; Stage 30)
+              </span>
+            </label>
+          )}
         </Section>
 
         <Section title={`Cities (${request.city_ids.length} selected, max 20)`}>
@@ -15521,6 +15738,19 @@ function NewScreeningContent() {
               );
             })}
           </div>
+          {request.city_ids.length > 1 && (
+            <div className="mt-5 max-w-md">
+              <SelectField<CityAggregationMode>
+                label="Multi-city aggregation rule"
+                value={request.city_aggregation ?? "mean"}
+                options={(Object.keys(CITY_AGGREGATION_LABELS) as CityAggregationMode[]).map(
+                  (mode) => ({ value: mode, label: CITY_AGGREGATION_LABELS[mode] }),
+                )}
+                hint="Equal-weight mean averages city scores equally; worst-case optimizes and verifies the hardest selected city."
+                onChange={(mode) => update("city_aggregation", mode)}
+              />
+            </div>
+          )}
         </Section>
 
         <Section title="Material space">
@@ -15528,6 +15758,21 @@ function NewScreeningContent() {
             <SelectField label="Materials (Sobol, power of two)" value={String(request.material_count)}
               options={MATERIAL_COUNT_OPTIONS.map((n) => ({ value: String(n), label: n.toLocaleString() }))}
               onChange={(v) => update("material_count", Number(v))} />
+            <SelectField<string>
+              label="Candidate sampling strategy"
+              value={request.sampling_strategy ?? "model_default"}
+              options={[
+                { value: "model_default", label: "Inherit model dataset default" },
+                { value: "sobol_simplex", label: SAMPLING_STRATEGY_LABELS.sobol_simplex },
+                { value: "sobol", label: SAMPLING_STRATEGY_LABELS.sobol },
+              ]}
+              onChange={(v) =>
+                update(
+                  "sampling_strategy",
+                  v === "model_default" ? null : (v as SamplingStrategy),
+                )
+              }
+            />
             <NumberField label="Seed" value={request.seed} min={0} onChange={(v) => update("seed", v)} />
           </div>
           <div className="mt-5 space-y-3">
@@ -18135,46 +18380,201 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
 ```tsx
 "use client";
 
-import {
-  useEffect,
-  useRef,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type * as GeoJSON from "geojson";
 import * as maplibregl from "maplibre-gl";
 
-import type {
-  GeoJsonFeatureCollection,
-} from "@/types/global-batch";
+import type { GeoJsonFeatureCollection } from "@/types/global-batch";
 
+export type GlobalMapMetric =
+  | "climate_adaptation_rate_percent"
+  | "annual_average_skin_improvement_c"
+  | "annual_average_set_improvement_c"
+  | "skin_excess_degree_hours_avoided"
+  | "effective_cooling_hours";
+
+export type GlobalMapMetricSpec = {
+  key: GlobalMapMetric;
+  shortLabel: string;
+  legendTitle: string;
+  unit: string;
+  radiusStops: [number, number, number, number];
+  colorStops: [number, string, number, string, number, string, number, string];
+  legendItems: { color: string; label: string }[];
+};
+
+export const GLOBAL_MAP_METRICS: readonly GlobalMapMetricSpec[] = [
+  {
+    key: "climate_adaptation_rate_percent",
+    shortLabel: "Adaptation rate (%)",
+    legendTitle: "Climate Adaptation Rate (%)",
+    unit: "%",
+    radiusStops: [0, 7, 100, 18],
+    colorStops: [0, "#ef4444", 40, "#f59e0b", 70, "#22d3ee", 100, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "No qualifying exposure" },
+      { color: "#ef4444", label: "0–39%" },
+      { color: "#f59e0b", label: "40–69%" },
+      { color: "#22d3ee", label: "70–99%" },
+      { color: "#10b981", label: "100%" },
+    ],
+  },
+  {
+    key: "annual_average_skin_improvement_c",
+    shortLabel: "Mean skin cooling (°C)",
+    legendTitle: "Annual Mean Skin Cooling (°C)",
+    unit: "°C",
+    radiusStops: [-0.2, 7, 1.2, 18],
+    colorStops: [-0.2, "#ef4444", 0.0, "#f59e0b", 0.4, "#22d3ee", 1.0, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "No qualifying exposure" },
+      { color: "#ef4444", label: "< 0.0 °C (net warming)" },
+      { color: "#f59e0b", label: "0.0–0.39 °C" },
+      { color: "#22d3ee", label: "0.40–0.99 °C" },
+      { color: "#10b981", label: "≥ 1.00 °C" },
+    ],
+  },
+  {
+    key: "annual_average_set_improvement_c",
+    shortLabel: "Mean SET* reduction (°C)",
+    legendTitle: "Annual Mean SET* Reduction (°C)",
+    unit: "°C",
+    radiusStops: [-0.5, 7, 2.5, 18],
+    colorStops: [-0.5, "#ef4444", 0.0, "#f59e0b", 1.0, "#22d3ee", 2.5, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "No qualifying exposure / N/A" },
+      { color: "#ef4444", label: "< 0.0 °C (net warming)" },
+      { color: "#f59e0b", label: "0.0–0.99 °C" },
+      { color: "#22d3ee", label: "1.00–2.49 °C" },
+      { color: "#10b981", label: "≥ 2.50 °C" },
+    ],
+  },
+  {
+    key: "skin_excess_degree_hours_avoided",
+    shortLabel: "Skin °C·h avoided",
+    legendTitle: "Skin Excess Degree-Hours Avoided (°C·h)",
+    unit: "°C·h",
+    radiusStops: [0, 7, 80, 18],
+    colorStops: [-5, "#ef4444", 0, "#f59e0b", 20, "#22d3ee", 60, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#ef4444", label: "< 0 °C·h" },
+      { color: "#f59e0b", label: "0–19 °C·h" },
+      { color: "#22d3ee", label: "20–59 °C·h" },
+      { color: "#10b981", label: "≥ 60 °C·h" },
+    ],
+  },
+  {
+    key: "effective_cooling_hours",
+    shortLabel: "Effective cooling hours (h)",
+    legendTitle: "Estimated Beneficial Exposure Hours (h)",
+    unit: "h",
+    radiusStops: [0, 7, 500, 18],
+    colorStops: [0, "#ef4444", 50, "#f59e0b", 200, "#22d3ee", 450, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#ef4444", label: "0–49 h" },
+      { color: "#f59e0b", label: "50–199 h" },
+      { color: "#22d3ee", label: "200–449 h" },
+      { color: "#10b981", label: "≥ 450 h" },
+    ],
+  },
+] as const;
+
+export function getGlobalMapMetricSpec(metric: GlobalMapMetric): GlobalMapMetricSpec {
+  return GLOBAL_MAP_METRICS.find((m) => m.key === metric) ?? GLOBAL_MAP_METRICS[0];
+}
+
+export function buildGlobalMapRadiusExpression(
+  spec: GlobalMapMetricSpec,
+): maplibregl.ExpressionSpecification {
+  const [v0, r0, v1, r1] = spec.radiusStops;
+  return [
+    "interpolate",
+    ["linear"],
+    ["max", v0, ["min", v1, ["coalesce", ["get", spec.key], v0]]],
+    v0,
+    r0,
+    v1,
+    r1,
+  ];
+}
+
+export function buildGlobalMapColorExpression(
+  spec: GlobalMapMetricSpec,
+): maplibregl.ExpressionSpecification {
+  const [s0, c0, s1, c1, s2, c2, s3, c3] = spec.colorStops;
+  return [
+    "case",
+    ["==", ["get", spec.key], null],
+    "#64748b",
+    [
+      "interpolate",
+      ["linear"],
+      ["max", s0, ["min", s3, ["to-number", ["get", spec.key], s0]]],
+      s0,
+      c0,
+      s1,
+      c1,
+      s2,
+      c2,
+      s3,
+      c3,
+    ],
+  ];
+}
 
 type Props = {
   data: GeoJsonFeatureCollection;
+  defaultMetric?: GlobalMapMetric;
 };
 
-
-const ADAPTATION_SOURCE_ID =
-  "adaptation";
-
-const ADAPTATION_LAYER_ID =
-  "adaptation-circles";
-
+const ADAPTATION_SOURCE_ID = "adaptation";
+const ADAPTATION_LAYER_ID = "adaptation-circles";
 
 export default function GlobalAdaptationMap({
   data,
+  defaultMetric = "climate_adaptation_rate_percent",
 }: Props) {
-  const containerRef =
-    useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const dataRef = useRef<GeoJsonFeatureCollection>(data);
+  const [metric, setMetric] = useState<GlobalMapMetric>(defaultMetric);
+  const metricRef = useRef<GlobalMapMetric>(metric);
 
-  const mapRef =
-    useRef<maplibregl.Map | null>(null);
+  const availableMetrics = useMemo(() => {
+    const hasSet = data.features.some(
+      (f) => f.properties?.annual_average_set_improvement_c != null,
+    );
+    return GLOBAL_MAP_METRICS.filter(
+      (m) => m.key !== "annual_average_set_improvement_c" || hasSet,
+    );
+  }, [data]);
 
-  /*
-   * The initialValue of useRef is only used during the first render.
-   * Subsequent data updates are synchronized in the useEffect below.
-   */
-  const dataRef =
-    useRef<GeoJsonFeatureCollection>(data);
+  const activeMetric: GlobalMapMetric = availableMetrics.some((m) => m.key === metric)
+    ? metric
+    : "climate_adaptation_rate_percent";
+  const activeSpec = getGlobalMapMetricSpec(activeMetric);
+
+  useEffect(() => {
+    metricRef.current = activeMetric;
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded() || !map.getLayer(ADAPTATION_LAYER_ID)) {
+      return;
+    }
+    const spec = getGlobalMapMetricSpec(activeMetric);
+    map.setPaintProperty(
+      ADAPTATION_LAYER_ID,
+      "circle-radius",
+      buildGlobalMapRadiusExpression(spec),
+    );
+    map.setPaintProperty(
+      ADAPTATION_LAYER_ID,
+      "circle-color",
+      buildGlobalMapColorExpression(spec),
+    );
+  }, [activeMetric]);
 
   useEffect(() => {
     if (!containerRef.current) {
@@ -18183,25 +18583,16 @@ export default function GlobalAdaptationMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-
       style: {
         version: 8,
-
         sources: {
           openstreetmap: {
             type: "raster",
-
-            tiles: [
-              "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            ],
-
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
             tileSize: 256,
-
-            attribution:
-              "© OpenStreetMap contributors",
+            attribution: "© OpenStreetMap contributors",
           },
         },
-
         layers: [
           {
             id: "openstreetmap",
@@ -18210,7 +18601,6 @@ export default function GlobalAdaptationMap({
           },
         ],
       },
-
       center: [20, 15],
       zoom: 1.2,
       minZoom: 1,
@@ -18228,347 +18618,117 @@ export default function GlobalAdaptationMap({
       "top-right",
     );
 
-    map.addControl(
-      new maplibregl.FullscreenControl(),
-      "top-right",
-    );
+    map.addControl(new maplibregl.FullscreenControl(), "top-right");
 
     map.on("load", () => {
-      /*
-       * The load callback may run asynchronously after updates, so read the
-       * latest GeoJSON from dataRef rather than the initial render closure.
-       */
-      map.addSource(
-        ADAPTATION_SOURCE_ID,
-        {
-          type: "geojson",
-
-          data:
-            dataRef.current as GeoJSON.FeatureCollection,
-        },
-      );
+      const initialSpec = getGlobalMapMetricSpec(metricRef.current);
+      map.addSource(ADAPTATION_SOURCE_ID, {
+        type: "geojson",
+        data: dataRef.current as GeoJSON.FeatureCollection,
+      });
 
       map.addLayer({
         id: ADAPTATION_LAYER_ID,
         type: "circle",
         source: ADAPTATION_SOURCE_ID,
-
         paint: {
-          /*
-           * The adaptation rate is null when there is no qualifying exposure.
-           * Coalesce treats null as 0 strictly for sizing the circle radius.
-           */
-          "circle-radius": [
-            "interpolate",
-            ["linear"],
-
-            [
-              "coalesce",
-
-              [
-                "get",
-                "climate_adaptation_rate_percent",
-              ],
-
-              0,
-            ],
-
-            0,
-            7,
-
-            100,
-            18,
-          ],
-
-          /*
-           * A null value means the city had no qualifying heat-exposure days;
-           * render those markers in neutral slate gray.
-           */
-          "circle-color": [
-            "case",
-
-            [
-              "==",
-
-              [
-                "get",
-                "climate_adaptation_rate_percent",
-              ],
-
-              null,
-            ],
-
-            "#64748b",
-
-            [
-              "interpolate",
-              ["linear"],
-
-              [
-                "get",
-                "climate_adaptation_rate_percent",
-              ],
-
-              0,
-              "#ef4444",
-
-              40,
-              "#f59e0b",
-
-              70,
-              "#22d3ee",
-
-              100,
-              "#10b981",
-            ],
-          ],
-
+          "circle-radius": buildGlobalMapRadiusExpression(initialSpec),
+          "circle-color": buildGlobalMapColorExpression(initialSpec),
           "circle-opacity": 0.85,
           "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 1,
         },
       });
 
-      map.on(
-        "click",
-        ADAPTATION_LAYER_ID,
-        (event) => {
-          const feature =
-            event.features?.[0];
+      map.on("click", ADAPTATION_LAYER_ID, (event) => {
+        const feature = event.features?.[0];
+        if (!feature || feature.geometry.type !== "Point") {
+          return;
+        }
 
-          if (
-            !feature ||
-            feature.geometry.type !== "Point"
-          ) {
-            return;
-          }
+        const properties = (feature.properties ?? {}) as Record<string, unknown>;
+        const coordinates = (feature.geometry as GeoJSON.Point).coordinates.slice() as [
+          number,
+          number,
+        ];
 
-          const properties =
-            (
-              feature.properties ?? {}
-            ) as Record<string, unknown>;
+        while (Math.abs(event.lngLat.lng - coordinates[0]) > 180) {
+          coordinates[0] += event.lngLat.lng > coordinates[0] ? 360 : -360;
+        }
 
-          const coordinates = (
-            feature.geometry as GeoJSON.Point
-          ).coordinates.slice() as [
-            number,
-            number,
-          ];
+        const adaptationRate = readNullableNumber(properties.climate_adaptation_rate_percent);
+        const exposureCoverage = readNullableNumber(properties.exposure_coverage_percent);
+        const averageSkinCooling = readNullableNumber(
+          properties.annual_average_skin_improvement_c,
+        );
+        const averageSetCooling = readNullableNumber(
+          properties.annual_average_set_improvement_c,
+        );
+        const skinDegreeHoursAvoided = readNullableNumber(
+          properties.skin_excess_degree_hours_avoided,
+        );
+        const maximumSkinCooling = readNullableNumber(properties.maximum_skin_improvement_c);
+        const effectiveCoolingHours = readNullableNumber(properties.effective_cooling_hours);
+        const sampledDayCount = readNullableNumber(properties.sampled_day_count);
+        const eligibleSampleCount = readNullableNumber(properties.eligible_sample_count);
 
-          /*
-           * When the map wraps across the antimeridian, shift the popup
-           * longitude so it opens on the world copy the user clicked.
-           */
-          while (
-            Math.abs(
-              event.lngLat.lng -
-                coordinates[0],
-            ) > 180
-          ) {
-            coordinates[0] +=
-              event.lngLat.lng >
-              coordinates[0]
-                ? 360
-                : -360;
-          }
+        const adaptationText =
+          adaptationRate === null ? "No qualifying exposure" : `${adaptationRate.toFixed(1)}%`;
+        const coverageText =
+          exposureCoverage === null ? "—" : `${exposureCoverage.toFixed(1)}%`;
+        const averageSkinText =
+          averageSkinCooling === null ? "—" : `${averageSkinCooling.toFixed(2)} °C`;
+        const averageSetText =
+          averageSetCooling === null ? "—" : `${averageSetCooling.toFixed(2)} °C`;
+        const degreeHoursText =
+          skinDegreeHoursAvoided === null
+            ? "—"
+            : `${skinDegreeHoursAvoided.toFixed(1)} °C·h`;
+        const maximumSkinText =
+          maximumSkinCooling === null ? "—" : `${maximumSkinCooling.toFixed(2)} °C`;
+        const effectiveCoolingHoursText =
+          effectiveCoolingHours === null ? "—" : `${effectiveCoolingHours.toFixed(1)} hours`;
+        const sampleCountText =
+          sampledDayCount === null ? "—" : `${eligibleSampleCount ?? 0} / ${sampledDayCount}`;
 
-          const adaptationRate =
-            readNullableNumber(
-              properties
-                .climate_adaptation_rate_percent,
-            );
+        const cityName = escapeHtml(readText(properties.city_name, "Unknown city"));
+        const country = escapeHtml(readText(properties.country, "Unknown country"));
 
-          const exposureCoverage =
-            readNullableNumber(
-              properties
-                .exposure_coverage_percent,
-            );
-
-          const averageSkinCooling =
-            readNullableNumber(
-              properties
-                .annual_average_skin_improvement_c,
-            );
-
-          const maximumSkinCooling =
-            readNullableNumber(
-              properties
-                .maximum_skin_improvement_c,
-            );
-
-          const effectiveCoolingHours =
-            readNullableNumber(
-              properties
-                .effective_cooling_hours,
-            );
-
-          const sampledDayCount =
-            readNullableNumber(
-              properties.sampled_day_count,
-            );
-
-          const eligibleSampleCount =
-            readNullableNumber(
-              properties.eligible_sample_count,
-            );
-
-          const adaptationText =
-            adaptationRate === null
-              ? "No qualifying exposure"
-              : `${adaptationRate.toFixed(1)}%`;
-
-          const coverageText =
-            exposureCoverage === null
-              ? "—"
-              : `${exposureCoverage.toFixed(1)}%`;
-
-          const averageSkinText =
-            averageSkinCooling === null
-              ? "—"
-              : `${averageSkinCooling.toFixed(
-                  2,
-                )} °C`;
-
-          const maximumSkinText =
-            maximumSkinCooling === null
-              ? "—"
-              : `${maximumSkinCooling.toFixed(
-                  2,
-                )} °C`;
-
-          const effectiveCoolingHoursText =
-            effectiveCoolingHours === null
-              ? "—"
-              : `${effectiveCoolingHours.toFixed(
-                  1,
-                )} hours`;
-
-          const sampleCountText =
-            sampledDayCount === null
-              ? "—"
-              : (
-                  `${eligibleSampleCount ?? 0}` +
-                  ` / ${sampledDayCount}`
-                );
-
-          const cityName = escapeHtml(
-            readText(
-              properties.city_name,
-              "Unknown city",
-            ),
-          );
-
-          const country = escapeHtml(
-            readText(
-              properties.country,
-              "Unknown country",
-            ),
-          );
-
-          new maplibregl.Popup({
-            closeButton: true,
-            closeOnClick: true,
-            maxWidth: "320px",
-          })
-            .setLngLat(coordinates)
-            .setHTML(`
-              <div
-                style="
-                  color:#0f172a;
-                  min-width:250px;
-                  line-height:1.5;
-                "
-              >
-                <strong
-                  style="
-                    display:block;
-                    font-size:16px;
-                    margin-bottom:2px;
-                  "
-                >
-                  ${cityName}
-                </strong>
-
-                <div
-                  style="
-                    color:#475569;
-                    font-size:13px;
-                  "
-                >
-                  ${country}
-                </div>
-
-                <hr
-                  style="
-                    border:0;
-                    border-top:1px solid #cbd5e1;
-                    margin:10px 0;
-                  "
-                />
-
-                <div>
-                  <strong>
-                    Exposure coverage:
-                  </strong>
-                  ${coverageText}
-                </div>
-
-                <div>
-                  <strong>
-                    Adaptation rate:
-                  </strong>
-                  ${adaptationText}
-                </div>
-
-                <div>
-                  <strong>
-                    Average skin cooling:
-                  </strong>
-                  ${averageSkinText}
-                </div>
-
-                <div>
-                  <strong>
-                    Maximum skin cooling:
-                  </strong>
-                  ${maximumSkinText}
-                </div>
-
-                <div>
-                  <strong>
-                    Effective cooling:
-                  </strong>
-                  ${effectiveCoolingHoursText}
-                </div>
-
-                <div>
-                  <strong>
-                    Eligible samples:
-                  </strong>
-                  ${sampleCountText}
-                </div>
+        new maplibregl.Popup({
+          closeButton: true,
+          closeOnClick: true,
+          maxWidth: "340px",
+        })
+          .setLngLat(coordinates)
+          .setHTML(`
+            <div style="color:#0f172a; min-width:255px; line-height:1.5;">
+              <strong style="display:block; font-size:16px; margin-bottom:2px;">
+                ${cityName}
+              </strong>
+              <div style="color:#475569; font-size:13px;">
+                ${country}
               </div>
-            `)
-            .addTo(map);
-        },
-      );
+              <hr style="border:0; border-top:1px solid #cbd5e1; margin:10px 0;" />
+              <div><strong>Exposure coverage:</strong> ${coverageText}</div>
+              <div><strong>Adaptation rate:</strong> ${adaptationText}</div>
+              <div><strong>Average skin cooling:</strong> ${averageSkinText}</div>
+              <div><strong>Average SET* reduction:</strong> ${averageSetText}</div>
+              <div><strong>Skin °C·h avoided:</strong> ${degreeHoursText}</div>
+              <div><strong>Maximum skin cooling:</strong> ${maximumSkinText}</div>
+              <div><strong>Effective cooling:</strong> ${effectiveCoolingHoursText}</div>
+              <div><strong>Eligible samples:</strong> ${sampleCountText}</div>
+            </div>
+          `)
+          .addTo(map);
+      });
 
-      map.on(
-        "mouseenter",
-        ADAPTATION_LAYER_ID,
-        () => {
-          map.getCanvas().style.cursor =
-            "pointer";
-        },
-      );
+      map.on("mouseenter", ADAPTATION_LAYER_ID, () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
 
-      map.on(
-        "mouseleave",
-        ADAPTATION_LAYER_ID,
-        () => {
-          map.getCanvas().style.cursor = "";
-        },
-      );
+      map.on("mouseleave", ADAPTATION_LAYER_ID, () => {
+        map.getCanvas().style.cursor = "";
+      });
     });
 
     return () => {
@@ -18577,179 +18737,110 @@ export default function GlobalAdaptationMap({
     };
   }, []);
 
-  /*
-   * React refs should not be mutated during render.
-   *
-   * Synchronize the latest data inside an effect and update the existing
-   * MapLibre GeoJSON source when loaded.
-   */
   useEffect(() => {
     dataRef.current = data;
-
     const map = mapRef.current;
-
-    if (
-      !map ||
-      !map.isStyleLoaded()
-    ) {
+    if (!map || !map.isStyleLoaded()) {
       return;
     }
-
-    /*
-     * getSource() returns the base Source union type, so narrow it
-     * explicitly to GeoJSONSource before calling setData().
-     */
-    const source =
-      map.getSource(
-        ADAPTATION_SOURCE_ID,
-      ) as
-        | maplibregl.GeoJSONSource
-        | undefined;
-
+    const source = map.getSource(ADAPTATION_SOURCE_ID) as
+      | maplibregl.GeoJSONSource
+      | undefined;
     if (!source) {
       return;
     }
-
-    source.setData(
-      data as GeoJSON.FeatureCollection,
-    );
+    source.setData(data as GeoJSON.FeatureCollection);
   }, [data]);
 
   return (
-    <div className="relative">
-      <div
-        ref={containerRef}
-        className="h-140 w-full overflow-hidden rounded-2xl"
-        aria-label="Global climate adaptation map"
-      />
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-slate-400">Map metric:</span>
+        {availableMetrics.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            aria-pressed={activeMetric === item.key}
+            onClick={() => setMetric(item.key)}
+            className={`rounded-lg border px-3 py-1.5 transition ${
+              activeMetric === item.key
+                ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                : "border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200"
+            }`}
+          >
+            {item.shortLabel}
+          </button>
+        ))}
+      </div>
 
-      <MapLegend />
-    </div>
-  );
-}
-
-
-function MapLegend() {
-  return (
-    <div className="pointer-events-none absolute bottom-4 left-4 z-10 rounded-lg bg-white/95 px-4 py-3 text-xs text-slate-900 shadow-lg">
-      <p className="mb-2 font-semibold">
-        Climate Adaptation Rate
-      </p>
-
-      <div className="space-y-1.5">
-        <LegendItem
-          color="#64748b"
-          label="No qualifying exposure"
+      <div className="relative">
+        <div
+          ref={containerRef}
+          className="h-140 w-full overflow-hidden rounded-2xl"
+          aria-label="Global climate adaptation map"
         />
-
-        <LegendItem
-          color="#ef4444"
-          label="0–39%"
-        />
-
-        <LegendItem
-          color="#f59e0b"
-          label="40–69%"
-        />
-
-        <LegendItem
-          color="#22d3ee"
-          label="70–99%"
-        />
-
-        <LegendItem
-          color="#10b981"
-          label="100%"
-        />
+        <MapLegend spec={activeSpec} />
       </div>
     </div>
   );
 }
 
+function MapLegend({ spec }: { spec: GlobalMapMetricSpec }) {
+  return (
+    <div className="pointer-events-none absolute bottom-4 left-4 z-10 rounded-lg bg-white/95 px-4 py-3 text-xs text-slate-900 shadow-lg">
+      <p className="mb-2 font-semibold">{spec.legendTitle}</p>
+      <div className="space-y-1.5">
+        {spec.legendItems.map((item) => (
+          <LegendItem key={item.label} color={item.color} label={item.label} />
+        ))}
+      </div>
+    </div>
+  );
+}
 
-function LegendItem({
-  color,
-  label,
-}: {
-  color: string;
-  label: string;
-}) {
+function LegendItem({ color, label }: { color: string; label: string }) {
   return (
     <div className="flex items-center gap-2">
       <span
         className="h-3 w-3 rounded-full border border-white shadow-sm"
-        style={{
-          backgroundColor: color,
-        }}
+        style={{ backgroundColor: color }}
       />
-
       <span>{label}</span>
     </div>
   );
 }
 
-
-function readNullableNumber(
-  value: unknown,
-): number | null {
-  if (
-    value === null ||
-    value === undefined ||
-    value === ""
-  ) {
+function readNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") {
     return null;
   }
-
   const numericValue = Number(value);
-
   if (!Number.isFinite(numericValue)) {
     return null;
   }
-
   return numericValue;
 }
 
-
-function readText(
-  value: unknown,
-  fallback: string,
-): string {
-  if (
-    typeof value !== "string" ||
-    value.trim() === ""
-  ) {
+function readText(value: unknown, fallback: string): string {
+  if (typeof value !== "string" || value.trim() === "") {
     return fallback;
   }
-
   return value;
 }
 
-
-/*
- * MapLibre Popup uses setHTML, so city and country strings coming from
- * the backend must be HTML-escaped before interpolation.
- */
-function escapeHtml(
-  value: string,
-): string {
-  return value.replace(
-    /[&<>"']/g,
-    (character) => {
-      const replacements: Record<
-        string,
-        string
-      > = {
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;",
-      };
-
-      return replacements[character];
-    },
-  );
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    const replacements: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;",
+    };
+    return replacements[character];
+  });
 }
+
 ```
 
 ### File: `frontend/src/components/global/batch-reliability-panel.tsx`

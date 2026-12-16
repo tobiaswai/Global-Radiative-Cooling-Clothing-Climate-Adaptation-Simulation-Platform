@@ -49,6 +49,16 @@ def export_screening_csv(detail: ScreeningDetail) -> str:
                 f"{metric}_inside_interval",
             ]
         )
+    city_ids = (
+        list(detail.request.city_ids)
+        if len(detail.request.city_ids) > 1
+        and result.objective.metric != "material_demand"
+        and any(c.per_city_surrogate is not None for c in candidates)
+        else []
+    )
+    obj_metric = result.objective.metric
+    for cid in city_ids:
+        header.extend([f"{cid}_{obj_metric}_surrogate", f"{cid}_{obj_metric}_physics"])
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -78,6 +88,10 @@ def export_screening_csv(detail: ScreeningDetail) -> str:
                     "" if inside is None else inside,
                 ]
             )
+        for cid in city_ids:
+            cs = None if cand.per_city_surrogate is None else cand.per_city_surrogate.get(cid, {}).get(obj_metric)
+            cp = None if cand.per_city_physics is None else cand.per_city_physics.get(cid, {}).get(obj_metric)
+            row.extend(["" if cs is None else cs, "" if cp is None else cp])
         writer.writerow(row)
 
     return output.getvalue()

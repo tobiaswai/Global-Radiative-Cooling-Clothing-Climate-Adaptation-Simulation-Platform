@@ -38,7 +38,7 @@ from app.services.surrogate.jobs import model_is_usable
 from app.services.optimization.warm_start import build_warm_start, compatibility_issues
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
-from app.services.surrogate.temporal import model_temporal, temporal_status, temporal_warning
+from app.services.surrogate.temporal import model_temporal, span_temporal_status, temporal_warning
 from app.services.optimization.surrogate_assist import build_assisted_search, physics_fallback_report
 
 logger = logging.getLogger(__name__)
@@ -255,7 +255,8 @@ def _surrogate_initialization(request: OptimizationCreate, evaluator, preparatio
         if issues:
             raise ValueError("; ".join(issues))
         warm = build_warm_start(request, evaluator, preparation.samples, bundle, model_id)
-        note = temporal_warning(temporal_status(request.year, years, validated), request.year, years)
+        year_label = f"{request.year}–{request.year + 1}" if request.cross_year else request.year
+        note = temporal_warning(span_temporal_status(request.spanned_years, years, validated), year_label, years)
         if note:
             warm.report["warnings"].append(note)
         return warm.population, warm.report
@@ -287,7 +288,8 @@ def _surrogate_search(request: OptimizationCreate, evaluator, preparation, repor
             request, evaluator, preparation.samples, bundle, model_id,
             tick=lambda: reporter(),
         )
-        note = temporal_warning(temporal_status(request.year, years, validated), request.year, years)
+        year_label = f"{request.year}–{request.year + 1}" if request.cross_year else request.year
+        note = temporal_warning(span_temporal_status(request.spanned_years, years, validated), year_label, years)
         if note:
             build.report.warnings.append(note)
         return build.search, build.report

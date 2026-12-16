@@ -43,8 +43,10 @@ import {
   validateAssist,
   withSearchMode,
 } from "@/lib/surrogate-assist";
-import type {
-  CityAggregationMode,
+import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
+import {
+  MAX_OPTIMIZATION_VARIABLES,
+  type CityAggregationMode,
   DecisionVariable,
   DecisionVariableName,
   DemandDirection,
@@ -89,7 +91,7 @@ const MONTHS = [
   "Nov",
   "Dec",
 ];
-const MAX_VARIABLES = 6;
+const MAX_VARIABLES = MAX_OPTIMIZATION_VARIABLES;
 
 function newVariable(name: DecisionVariableName): DecisionVariable {
   const { lower, upper } = VARIABLE_DEFAULTS[name];
@@ -450,7 +452,13 @@ function NewOptimizationContent() {
     const months = request.months.includes(month)
       ? request.months.filter((m) => m !== month)
       : [...request.months, month].sort((a, b) => a - b);
-    if (months.length > 0) update("months", months);
+    if (months.length > 0) {
+      setRequest((current) => ({
+        ...current,
+        months,
+        cross_year: current.cross_year && isValidCrossYearMonths(months) ? true : false,
+      }));
+    }
   }
 
   function setObjectiveMetric(metric: ObjectiveName) {
@@ -717,6 +725,20 @@ function NewOptimizationContent() {
               );
             })}
           </div>
+          {isValidCrossYearMonths(request.months) && request.year < 2100 && (
+            <label className="mt-4 flex items-center gap-3 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(request.cross_year)}
+                onChange={(e) => update("cross_year", e.target.checked)}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>
+                Contiguous cross-year Austral season ({request.year} late-year months →{" "}
+                {request.year + 1} early-year months; Stage 30)
+              </span>
+            </label>
+          )}
         </Section>
 
         <Section title="Decision variables">

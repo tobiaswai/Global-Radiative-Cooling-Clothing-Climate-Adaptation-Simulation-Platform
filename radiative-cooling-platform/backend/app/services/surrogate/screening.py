@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from app.schemas.optimization import DecisionVariable, MetricName
+from app.schemas.optimization import CityAggregation, DecisionVariable, MetricName
 from app.schemas.surrogate import (
     DEFAULT_MAE_THRESHOLDS,
     ScreeningCandidate,
@@ -50,6 +50,11 @@ MAX_AGGREGATED = frozenset({
     "peak_skin_temperature_c",
     "peak_core_temperature_c",
     "peak_set_temperature_c",
+})
+COOLING_TARGETS = frozenset({
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "mean_set_cooling_c",
 })
 AUDIT_WARNING_FACTOR = 1.5
 BOUND_TOLERANCE = 1e-9
@@ -101,19 +106,27 @@ def screening_window(spec: SurrogateDatasetCreate, request: ScreeningCreate, cit
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
         output_interval_minutes=spec.output_interval_minutes, person=spec.person,
         control_material=spec.control_material, environment_assumptions=spec.environment_assumptions,
+        year_months=request.year_months,
     )
 
 
 def _sampling_spec(spec: SurrogateDatasetCreate, request: ScreeningCreate, variables) -> SurrogateDatasetCreate:
-    return spec.model_copy(update={"variables": list(variables), "material_count": request.material_count,
-                                   "seed": request.seed})
+    effective_strategy = request.sampling_strategy or spec.sampling_strategy
+    return spec.model_copy(update={
+        "variables": list(variables),
+        "material_count": request.material_count,
+        "seed": request.seed,
+        "sampling_strategy": effective_strategy,
+    })
 
 
 def estimate_screening(request: ScreeningCreate, spec: SurrogateDatasetCreate, *, anchored: bool) -> ScreeningEstimate:
     variables = screening_variables(spec, request.variables)
     materials, rejected = sample_materials(_sampling_spec(spec, request, variables))
-    per_city = sum(min(request.sample_days_per_month, calendar.monthrange(request.year, m)[1])
-                   for m in request.months)
+    per_city = sum(
+        min(request.sample_days_per_month, calendar.monthrange(y, m)[1])
+        for y, m in request.year_months
+    )
     samples = per_city * len(request.city_ids)
     valid = len(materials)
     chosen = min(request.top_k, valid) + min(request.audit_count, max(0, valid - request.top_k)) + 1
@@ -158,6 +171,36 @@ class Accumulator:
             arr = v if m in MAX_AGGREGATED else v / self.weight
             out[m] = (arr[0], arr[1], arr[2])
         return out
+
+
+def aggregate_city_triples(
+    per_city: Sequence[dict[str, Triple]],
+    targets: Sequence[str],
+    mode: CityAggregation = "mean",
+) -> dict[str, Triple]:
+    """Combine per-city aggregated triples using equal-city-weight mean or worst_case (ADR 0029/0030)."""
+    if not per_city:
+        raise ValueError("aggregate_city_triples requires at least one city")
+    if len(per_city) == 1:
+        return dict(per_city[0])
+
+    out: dict[str, Triple] = {}
+    for target in targets:
+        stacked_point = np.vstack([c[target][0] for c in per_city])
+        stacked_lower = np.vstack([c[target][1] for c in per_city])
+        stacked_upper = np.vstack([c[target][2] for c in per_city])
+        if mode == "worst_case":
+            reducer = np.min if target in COOLING_TARGETS else np.max
+        elif target in MAX_AGGREGATED:
+            reducer = np.max
+        else:
+            reducer = np.mean
+        out[target] = (
+            reducer(stacked_point, axis=0),
+            reducer(stacked_lower, axis=0),
+            reducer(stacked_upper, axis=0),
+        )
+    return out
 
 
 @dataclass
@@ -291,7 +334,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         raise RuntimeError("every sample day lies outside the surrogate training domain")
 
     # 3. materials and prediction ------------------------------------------------
-    materials, rejected = sample_materials(_sampling_spec(spec, request, variables))
+    sampling_spec = _sampling_spec(spec, request, variables)
+    materials, rejected = sample_materials(sampling_spec)
     if not materials:
         raise RuntimeError("every sampled material is physically impossible")
     entries = [(m.index, m.parameters, m.material) for m in materials] + [(-1, base_parameters(spec), anchor)]
@@ -300,14 +344,30 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     material_table = pd.DataFrame([{"material_index": i, **p} for i, p, _ in entries])
     quantities = pd.DataFrame([{"material_index": i, **material_quantities(mat)} for i, _, mat in entries])
 
-    accumulator = Accumulator(targets, len(entries))
+    active_cities = list(dict.fromkeys(cid for cid, _, _ in contexts))
+    multi_city = len(active_cities) > 1
+    city_surrogate_results: dict[str, dict[str, Triple]] | None = None
     clock = perf_counter()
-    for k, (_, sample, values) in enumerate(contexts):
-        progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
-        table = with_features(bundle, spec, material_table.assign(**values), quantities)
-        accumulator.add(sample.weight_days, predict_table(bundle, table))
+    if not multi_city:
+        accumulator = Accumulator(targets, len(entries))
+        for k, (_, sample, values) in enumerate(contexts):
+            progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
+            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            accumulator.add(sample.weight_days, predict_table(bundle, table))
+        predicted = accumulator.result()
+    else:
+        by_city = {cid: Accumulator(targets, len(entries)) for cid in active_cities}
+        for k, (cid, sample, values) in enumerate(contexts):
+            progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
+            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            by_city[cid].add(sample.weight_days, predict_table(bundle, table))
+        city_surrogate_results = {cid: by_city[cid].result() for cid in active_cities}
+        predicted = aggregate_city_triples(
+            [city_surrogate_results[cid] for cid in active_cities],
+            targets,
+            mode=request.city_aggregation,
+        )
     prediction_seconds = perf_counter() - clock
-    predicted = accumulator.result()
 
     # 4. ranking -------------------------------------------------------------------
     parameters = [p for _, p, _ in entries]
@@ -325,6 +385,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
 
     # 5. physics verification --------------------------------------------------------
     physics: dict[str, np.ndarray] | None = None
+    city_physics_results: dict[str, dict[str, Triple]] | None = None
     physics_scores: Scores | None = None
     physics_rank: dict[int, int] = {}
     verification_runs = 0
@@ -333,17 +394,36 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     top1_confirmed: bool | None = None
     if request.physics_verify:
         clock = perf_counter()
-        physics_accumulator = Accumulator(METRICS, len(chosen))
-        for k, (_, sample, _) in enumerate(contexts):
-            progress(50 + round(45 * k / len(contexts)), "physics_verification")
-            arrays = {m: np.empty(len(chosen)) for m in METRICS}
-            for j, (position, _) in enumerate(chosen):
-                metrics = evaluate_material(sample, entries[position][2], spec)
-                for m in METRICS:
-                    arrays[m][j] = float(getattr(metrics, m))
-            physics_accumulator.add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
-            verification_runs += len(chosen)
-        physics = {m: v[0] for m, v in physics_accumulator.result().items()}
+        if not multi_city:
+            physics_accumulator = Accumulator(METRICS, len(chosen))
+            for k, (_, sample, _) in enumerate(contexts):
+                progress(50 + round(45 * k / len(contexts)), "physics_verification")
+                arrays = {m: np.empty(len(chosen)) for m in METRICS}
+                for j, (position, _) in enumerate(chosen):
+                    metrics = evaluate_material(sample, entries[position][2], spec)
+                    for m in METRICS:
+                        arrays[m][j] = float(getattr(metrics, m))
+                physics_accumulator.add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
+                verification_runs += len(chosen)
+            physics = {m: v[0] for m, v in physics_accumulator.result().items()}
+        else:
+            phys_by_city = {cid: Accumulator(METRICS, len(chosen)) for cid in active_cities}
+            for k, (cid, sample, _) in enumerate(contexts):
+                progress(50 + round(45 * k / len(contexts)), "physics_verification")
+                arrays = {m: np.empty(len(chosen)) for m in METRICS}
+                for j, (position, _) in enumerate(chosen):
+                    metrics = evaluate_material(sample, entries[position][2], spec)
+                    for m in METRICS:
+                        arrays[m][j] = float(getattr(metrics, m))
+                phys_by_city[cid].add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
+                verification_runs += len(chosen)
+            city_physics_results = {cid: phys_by_city[cid].result() for cid in active_cities}
+            combined_phys = aggregate_city_triples(
+                [city_physics_results[cid] for cid in active_cities],
+                METRICS,
+                mode=request.city_aggregation,
+            )
+            physics = {m: v[0] for m, v in combined_phys.items()}
         physics_seconds = perf_counter() - clock
 
         chosen_parameters = [entries[p][1] for p, _ in chosen]
@@ -370,6 +450,22 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
             t: bool(predicted[t][1][position] - 1e-9 <= phys[t] <= predicted[t][2][position] + 1e-9)
             for t in targets
         }
+        per_city_surr = (
+            None
+            if city_surrogate_results is None
+            else {
+                cid: {t: round(float(city_surrogate_results[cid][t][0][position]), 6) for t in targets}
+                for cid in active_cities
+            }
+        )
+        per_city_phys = (
+            None
+            if city_physics_results is None
+            else {
+                cid: {m: round(float(city_physics_results[cid][m][0][j]), 6) for m in METRICS}
+                for cid in active_cities
+            }
+        )
         candidates.append(ScreeningCandidate(
             material_index=entries[position][0], role=role,
             parameters={k: round(float(v), 6) for k, v in entries[position][1].items()},
@@ -381,6 +477,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
             physics_feasible=None if physics_scores is None else bool(physics_scores.feasible[j]),
             physics_rank=physics_rank.get(j),
             inside_interval=inside,
+            per_city_surrogate=per_city_surr,
+            per_city_physics=per_city_phys,
         ))
     recommended = next((c for c in candidates if c.physics_rank == 1), None)
     top_errors = _errors(targets, predicted, physics, chosen, "top")
@@ -421,4 +519,6 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         recommended=recommended, top_errors=top_errors, audit_errors=audit_errors,
         weather_payload_sha256=payloads, warnings=warnings,
         elapsed_seconds=round(perf_counter() - started, 3),
+        city_aggregation=request.city_aggregation,
+        sampling_strategy=sampling_spec.sampling_strategy,
     )

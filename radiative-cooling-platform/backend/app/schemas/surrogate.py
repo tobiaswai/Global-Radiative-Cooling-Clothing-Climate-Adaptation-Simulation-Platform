@@ -11,10 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.optimization import (
     EMISSIVITY_BAND_VARIABLES,
+    CityAggregation,
     DecisionVariable,
     MetricConstraint,
     MetricName,
     OptimizationObjective,
+    resolve_season_year_months,
 )
 from app.schemas.simulation import MaterialInput, PersonInput
 
@@ -36,6 +38,10 @@ DEFAULT_REGRESSOR_TYPE: RegressorType = "gradient_boosting"
 PointLoss = Literal["squared_error", "absolute_error"]
 POINT_LOSSES: tuple[str, ...] = ("squared_error", "absolute_error")
 DEFAULT_POINT_LOSS: PointLoss = "squared_error"
+# Stage 30 (ADR 0030): optical-simplex reparameterized Sobol sampling vs hypercube rejection Sobol.
+SamplingStrategy = Literal["sobol", "sobol_simplex"]
+SAMPLING_STRATEGIES: tuple[str, ...] = ("sobol", "sobol_simplex")
+DEFAULT_SAMPLING_STRATEGY: SamplingStrategy = "sobol"
 
 ScreeningStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 RankingRule = Literal["point", "pessimistic"]
@@ -111,6 +117,7 @@ class SurrogateDatasetCreate(BaseModel):
     variables: list[DecisionVariable] = Field(min_length=1, max_length=8)
     material_count: int = 512
     seed: int = Field(default=0, ge=0)
+    sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
 
     @model_validator(mode="before")
     @classmethod
@@ -381,6 +388,8 @@ class ValidationReport(BaseModel):
     acceptance_basis: str = "all"
     context_domain_columns: list[str] = Field(default_factory=list)
     context_domain_threshold: float | None = None
+    material_domain_columns: list[str] = Field(default_factory=list)
+    material_domain_threshold: float | None = None
     training_years: list[int] = Field(default_factory=list)
     temporal_validation: bool = False
 
@@ -457,6 +466,7 @@ class MaterialPrediction(BaseModel):
     surrogate: dict[str, TargetPrediction] | None = None
     physics: dict[str, float] | None = None
     message: str | None = None
+    material_distance: float | None = None
 
 
 class SurrogatePredictResponse(BaseModel):
@@ -483,6 +493,7 @@ class SurrogatePredictResponse(BaseModel):
     context_simulations: int = 0  # control + anchor simulations run for this request (0 when cached)
     context_distance: float | None = None
     context_distance_threshold: float | None = None
+    material_distance_threshold: float | None = None
     temporal_status: TemporalStatus | None = None
 
 # --------------------------------------------------------------------------
@@ -495,13 +506,16 @@ class ScreeningCreate(BaseModel):
     name: str = Field(default="Surrogate screening", min_length=1, max_length=200)
     model_id: str
     city_ids: list[str] = Field(min_length=1, max_length=MAX_SCREENING_CITIES)
+    city_aggregation: CityAggregation = "mean"
     year: int = Field(default=2023, ge=1940, le=2100)
     months: list[int] = Field(default_factory=lambda: [7, 8], min_length=1, max_length=12)
+    cross_year: bool = False
     sample_days_per_month: int = Field(default=3, ge=1, le=10)
     # Optional narrower ranges; missing variables use the model's ranges.
     variables: list[DecisionVariable] | None = None
     material_count: int = 1024
     seed: int = Field(default=0, ge=0)
+    sampling_strategy: SamplingStrategy | None = None
     objective: OptimizationObjective = Field(default_factory=OptimizationObjective)
     constraints: list[MetricConstraint] = Field(default_factory=list, max_length=6)
     ranking: RankingRule = "pessimistic"
@@ -518,6 +532,8 @@ class ScreeningCreate(BaseModel):
         if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
             raise ValueError("months must be unique values between 1 and 12")
         self.months = sorted(self.months)
+        if self.cross_year:
+            resolve_season_year_months(self.year, self.months, True)
         n = self.material_count
         if n < MIN_SCREENING_MATERIALS or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
             raise ValueError(
@@ -528,6 +544,14 @@ class ScreeningCreate(BaseModel):
             if len(set(names)) != len(names):
                 raise ValueError("variables cannot contain duplicate names")
         return self
+
+    @property
+    def year_months(self) -> tuple[tuple[int, int], ...]:
+        return resolve_season_year_months(self.year, self.months, self.cross_year)
+
+    @property
+    def spanned_years(self) -> tuple[int, ...]:
+        return (self.year, self.year + 1) if self.cross_year else (self.year,)
 
 
 class ScreeningEstimate(BaseModel):
@@ -552,6 +576,8 @@ class ScreeningCandidate(BaseModel):
     physics_feasible: bool | None = None
     physics_rank: int | None = None
     inside_interval: dict[str, bool] | None = None
+    per_city_surrogate: dict[str, dict[str, float]] | None = None
+    per_city_physics: dict[str, dict[str, float]] | None = None
 
 
 class ScreeningTargetError(BaseModel):
@@ -594,6 +620,8 @@ class ScreeningResult(BaseModel):
     warnings: list[str]
     elapsed_seconds: float
     temporal_status: TemporalStatus | None = None
+    city_aggregation: CityAggregation = "mean"
+    sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
 
 
 class ScreeningResponse(BaseModel):

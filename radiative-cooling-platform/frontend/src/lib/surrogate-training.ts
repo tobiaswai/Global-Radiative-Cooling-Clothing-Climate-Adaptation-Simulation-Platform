@@ -4,6 +4,7 @@ import type {
   FeatureSet,
   PointLoss,
   RegressorType,
+  SamplingStrategy,
   SurrogateDataset,
   SurrogateDatasetChunk,
   SurrogateTrainingCreate,
@@ -29,6 +30,18 @@ export const DEFAULT_POINT_LOSS: PointLoss = "squared_error";
 export const POINT_LOSS_LABELS: Record<PointLoss, string> = {
   squared_error: "L2 Squared Error (mean estimator)",
   absolute_error: "L1 Absolute Error (MAE-aligned estimator, Stage 27)",
+};
+
+export const SAMPLING_STRATEGIES: readonly SamplingStrategy[] = [
+  "sobol",
+  "sobol_simplex",
+] as const;
+export const DEFAULT_SAMPLING_STRATEGY: SamplingStrategy = "sobol";
+
+export const SAMPLING_STRATEGY_LABELS: Record<SamplingStrategy, string> = {
+  sobol_simplex:
+    "Optical-Simplex Sobol (0% rejection, full opaque + IR-transparent NanoPE coverage; Stage 30)",
+  sobol: "Standard Hypercube Sobol (rejection filter on impossible garments)",
 };
 
 export const DEFAULT_SURROGATE_TARGETS: readonly MetricName[] = [

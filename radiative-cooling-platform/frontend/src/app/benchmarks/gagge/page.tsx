@@ -288,6 +288,20 @@ export default function GaggeBenchmarkPage() {
                     core_temperature_c: p.reference_core_temperature_c,
                   })),
                 },
+                {
+                  key: "paired_delta",
+                  label: `Solver Difference Δ (Reference − Platform 2-Node)`,
+                  points: result.time_series.map((p) => ({
+                    minute: p.minute,
+                    skin_temperature_c: Number(
+                      (p.reference_skin_temperature_c - p.prototype_skin_temperature_c).toFixed(5),
+                    ),
+                    core_temperature_c: Number(
+                      (p.reference_core_temperature_c - p.prototype_core_temperature_c).toFixed(5),
+                    ),
+                  })),
+                  mode: "paired_delta",
+                },
               ]}
             />
 

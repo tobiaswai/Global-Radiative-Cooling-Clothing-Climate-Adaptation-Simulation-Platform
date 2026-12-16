@@ -27,10 +27,14 @@ from scipy.spatial import cKDTree
 DAY_KEYS: tuple[str, str] = ("city_id", "sample_date")
 DEFAULT_DOMAIN_QUANTILE = 0.95
 MIN_DOMAIN_DAYS = 8
+MIN_MATERIAL_DOMAIN_POINTS = 16
+DEFAULT_MATERIAL_DOMAIN_QUANTILE = 0.95
+MATERIAL_DOMAIN_MARGIN = 1.15
 BOX_TOLERANCE = 1e-9
 SCALE_FLOOR = 1e-12
 THRESHOLD_FLOOR = 1e-9
 BUNDLE_CACHE_KEY = "_context_domain"
+MATERIAL_BUNDLE_CACHE_KEY = "_material_domain"
 
 
 def box_mask(frame: pd.DataFrame, ranges: Mapping[str, tuple[float, float]]) -> np.ndarray:
@@ -153,4 +157,56 @@ def bundle_context_domain(bundle: dict) -> ContextDomain | None:
     if cached is None and bundle.get("context_domain"):
         cached = ContextDomain.from_dict(bundle["context_domain"])
         bundle[BUNDLE_CACHE_KEY] = cached
+    return cached
+
+
+def material_table(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    """One row per distinct training material (by material_index when available)."""
+    present = [c for c in columns if c in frame.columns]
+    if not present:
+        return pd.DataFrame()
+    if "material_index" in frame.columns:
+        return frame.drop_duplicates(subset=["material_index"])[present].reset_index(drop=True)
+    return frame[present].drop_duplicates().reset_index(drop=True)
+
+
+def fit_material_domain(
+    frame: pd.DataFrame,
+    columns: Sequence[str],
+    *,
+    quantile: float = DEFAULT_MATERIAL_DOMAIN_QUANTILE,
+    margin: float = MATERIAL_DOMAIN_MARGIN,
+) -> ContextDomain | None:
+    """Joint nearest-neighbour density gate over multidimensional material parameter space (ADR 0030).
+
+    Calibrated from leave-one-out k=2 nearest-neighbour distances across the training
+    materials so well-sampled simplex interiors and strata pass while starved optical
+    simplex corners (e.g. high-tau_IR NanoPE on a hypercube-sampled dataset) are flagged
+    for authoritative physics fallback.
+    """
+    usable = [c for c in columns if c in frame.columns and frame[c].notna().any()]
+    if len(usable) < 2:
+        return None
+    materials = material_table(frame, usable).dropna(subset=usable).reset_index(drop=True)
+    if len(materials) < MIN_MATERIAL_DOMAIN_POINTS:
+        return None
+    raw = materials[usable].to_numpy(dtype=float)
+    center = np.nanmedian(raw, axis=0)
+    q75, q25 = np.nanpercentile(raw, [75, 25], axis=0)
+    spread = q75 - q25
+    std = np.nanstd(raw, axis=0)
+    scale = np.where(spread > SCALE_FLOOR, spread, np.where(std > SCALE_FLOOR, std, 1.0))
+    points = _scaled(raw, center, scale)
+    distance, _ = cKDTree(points).query(points, k=2)
+    loo_nn = distance[:, 1]
+    threshold = max(float(np.quantile(loo_nn, quantile)) * float(margin), THRESHOLD_FLOOR)
+    return ContextDomain(usable, center, scale, points, threshold, quantile)
+
+
+def bundle_material_domain(bundle: dict) -> ContextDomain | None:
+    """Material-space joint domain of a bundle (Stage 30+); None for legacy bundles."""
+    cached = bundle.get(MATERIAL_BUNDLE_CACHE_KEY)
+    if cached is None and bundle.get("material_domain"):
+        cached = ContextDomain.from_dict(bundle["material_domain"])
+        bundle[MATERIAL_BUNDLE_CACHE_KEY] = cached
     return cached

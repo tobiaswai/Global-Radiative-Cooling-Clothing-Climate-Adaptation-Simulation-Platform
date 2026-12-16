@@ -27,10 +27,15 @@ import {
   EMISSIVITY_BAND_VARIABLES,
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
-import { DATASET_MATERIAL_COUNTS } from "@/lib/surrogate-training";
+import {
+  DATASET_MATERIAL_COUNTS,
+  SAMPLING_STRATEGIES,
+  SAMPLING_STRATEGY_LABELS,
+} from "@/lib/surrogate-training";
 import type { DecisionVariable, DecisionVariableName } from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
+  SamplingStrategy,
   SurrogateDatasetCreate,
   SurrogateDatasetEstimate,
 } from "@/types/surrogate";
@@ -574,6 +579,15 @@ export default function NewSurrogateDatasetPage() {
                 label: n.toLocaleString(),
               }))}
               onChange={(v) => update("material_count", Number(v))}
+            />
+            <SelectField<SamplingStrategy>
+              label="Sampling strategy"
+              value={spec.sampling_strategy ?? "sobol"}
+              options={SAMPLING_STRATEGIES.map((s) => ({
+                value: s,
+                label: SAMPLING_STRATEGY_LABELS[s],
+              }))}
+              onChange={(v) => update("sampling_strategy", v)}
             />
             <NumberField
               label="Random seed"

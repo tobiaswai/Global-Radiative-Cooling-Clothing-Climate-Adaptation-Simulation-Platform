@@ -287,6 +287,36 @@ export function inferContiguousMonthSpan(months: readonly number[]): {
 }
 
 /**
+ * Mirror of backend resolve_season_year_months validation for cross_year=true (Stage 30):
+ * requires a contiguous wrap-around seasonal subset containing both Dec (12) and Jan (1).
+ */
+export function isValidCrossYearMonths(months: readonly number[]): boolean {
+  const unique = [...new Set(months.filter((m) => m >= 1 && m <= 12))].sort((a, b) => a - b);
+  if (unique.length >= 12 || !unique.includes(12) || !unique.includes(1)) {
+    return false;
+  }
+  const unselected: number[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    if (!unique.includes(m)) unselected.push(m);
+  }
+  return (
+    unselected.length > 0 &&
+    unselected.length === unselected[unselected.length - 1] - unselected[0] + 1
+  );
+}
+
+/** Resolve the chronological first month of a single-year or cross-year seasonal request. */
+export function firstChronologicalMonth(
+  months: readonly number[],
+  crossYear?: boolean | null,
+): number {
+  if (crossYear && isValidCrossYearMonths(months)) {
+    return inferContiguousMonthSpan(months).startMonth;
+  }
+  return months[0] ?? 7;
+}
+
+/**
  * Mirror of backend app/services/optimization/variables.py::candidate_material.
  * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
  * and detaches library version ids so the resolved candidate validates cleanly.
@@ -338,7 +368,7 @@ export function optimizationToWeatherSimulationRequest(
 ): WeatherSimulationRequest | null {
   if (!detail.result) return null;
   const req = detail.request;
-  const month = req.months[0] ?? 7;
+  const month = firstChronologicalMonth(req.months, req.cross_year);
   const pad = (n: number) => String(n).padStart(2, "0");
   const startLocal = `${req.year}-${pad(month)}-15T${pad(req.local_start_hour)}:00`;
   const rcMaterial = applyOptimizationCandidateToMaterial(
@@ -402,7 +432,10 @@ export function screeningToWeatherSimulationRequest(
   if (!recommended) return null;
   const pad = (n: number) => String(n).padStart(2, "0");
   const cityId = screening.request.city_ids[0] ?? context.city_ids[0] ?? "dubai";
-  const month = screening.request.months[0] ?? context.months[0] ?? 7;
+  const month = firstChronologicalMonth(
+    screening.request.months.length > 0 ? screening.request.months : context.months,
+    screening.request.cross_year,
+  );
   const sampleDate = `${screening.request.year}-${pad(month)}-15`;
   return surrogateSweepToWeatherSimulationRequest(context, {
     cityId,
@@ -437,7 +470,7 @@ export function robustnessToWeatherSimulationRequest(
 
   const base = study.request.base;
   const pad = (n: number) => String(n).padStart(2, "0");
-  const month = base.months[0] ?? 7;
+  const month = firstChronologicalMonth(base.months, base.cross_year);
   const startLocal = `${base.year}-${pad(month)}-15T${pad(base.local_start_hour)}:00`;
   const rcMaterial = applyOptimizationCandidateToMaterial(
     base.base_material,

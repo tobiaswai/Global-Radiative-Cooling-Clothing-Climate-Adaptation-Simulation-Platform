@@ -6,12 +6,13 @@ import type { Data } from "plotly.js";
 
 import { triggerTextDownload } from "@/lib/client-export";
 import {
-  OVERLAY_CHANNEL_LABELS,
   type OverlayChannel,
+  type OverlayMode,
   type OverlayScenario,
   buildSyntheticChamberDemoCsv,
   evaluateExperimentalOverlay,
   experimentalCalibrationToCsv,
+  overlayChannelLabel,
   parseExperimentalCsv,
 } from "@/lib/experimental-overlay";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
@@ -39,11 +40,12 @@ export function ExperimentalOverlayPanel({
 
   const activeScenario =
     scenarios.find((s) => s.key === scenarioKey) ?? scenarios[0] ?? null;
+  const activeMode: OverlayMode = activeScenario?.mode ?? "absolute";
 
   const parsed = useMemo(() => {
     if (!csvText.trim()) return null;
-    return parseExperimentalCsv(csvText);
-  }, [csvText]);
+    return parseExperimentalCsv(csvText, activeMode);
+  }, [csvText, activeMode]);
 
   const effectiveChannel: OverlayChannel = useMemo(() => {
     if (!parsed || parsed.availableChannels.length === 0) return channel;
@@ -77,8 +79,12 @@ export function ExperimentalOverlayPanel({
 
   function handleLoadDemo() {
     if (!activeScenario) return;
-    setFileName("synthetic-chamber-template.csv");
-    setCsvText(buildSyntheticChamberDemoCsv(activeScenario.points));
+    setFileName(
+      activeMode === "paired_delta"
+        ? "synthetic-paired-cooling-template.csv"
+        : "synthetic-chamber-template.csv",
+    );
+    setCsvText(buildSyntheticChamberDemoCsv(activeScenario.points, 0.14, activeMode));
   }
 
   const chartData: Data[] = useMemo(() => {
@@ -208,13 +214,23 @@ export function ExperimentalOverlayPanel({
 
         <label className="block">
           <span className="mb-1.5 block text-xs text-slate-400">
-            CSV input (<span className="font-mono">minute,skin_temperature_c,core_temperature_c,set_temperature_c</span>)
+            CSV input (
+            <span className="font-mono">
+              {activeMode === "paired_delta"
+                ? "minute,delta_skin_temperature_c[,delta_core_temperature_c,delta_set_temperature_c] or control_*,rc_*"
+                : "minute,skin_temperature_c,core_temperature_c,set_temperature_c"}
+            </span>
+            )
           </span>
           <textarea
             rows={5}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
-            placeholder={"minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n30,34.05,36.96\n60,34.28,37.11\n120,34.42,37.25"}
+            placeholder={
+              activeMode === "paired_delta"
+                ? "minute,delta_skin_temperature_c,delta_core_temperature_c\n0,0.00,0.00\n30,0.34,0.05\n60,0.52,0.10\n120,0.64,0.16"
+                : "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n30,34.05,36.96\n60,34.28,37.11\n120,34.42,37.25"
+            }
             className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 outline-none focus:border-cyan-600"
           />
         </label>
@@ -246,7 +262,7 @@ export function ExperimentalOverlayPanel({
                       : "border-slate-700 text-slate-400"
                   }`}
                 >
-                  {OVERLAY_CHANNEL_LABELS[ch]}
+                  {overlayChannelLabel(ch, activeMode)}
                 </button>
               ))}
             </div>
@@ -266,7 +282,8 @@ export function ExperimentalOverlayPanel({
         {parsed && !parsed.error && !summary && (
           <p className="text-xs text-amber-300">
             No CSV timestamps overlap the simulated window ({activeScenario.points[0]?.minute ?? 0}–
-            {activeScenario.points.at(-1)?.minute ?? 0} min) for {OVERLAY_CHANNEL_LABELS[effectiveChannel]}.
+            {activeScenario.points.at(-1)?.minute ?? 0} min) for{" "}
+            {overlayChannelLabel(effectiveChannel, activeMode)}.
           </p>
         )}
 
@@ -302,7 +319,7 @@ export function ExperimentalOverlayPanel({
                   margin: { l: 65, r: 25, t: 20, b: 55 },
                   xaxis: { title: { text: "Exposure time (min)" }, gridcolor: "#1e293b" },
                   yaxis: {
-                    title: { text: OVERLAY_CHANNEL_LABELS[effectiveChannel] },
+                    title: { text: overlayChannelLabel(effectiveChannel, activeMode) },
                     gridcolor: "#1e293b",
                   },
                   legend: { orientation: "h", y: -0.24 },
@@ -328,7 +345,7 @@ export function ExperimentalOverlayPanel({
                 onClick={() =>
                   triggerTextDownload(
                     `calibration-${activeScenario.key}-${effectiveChannel}.csv`,
-                    experimentalCalibrationToCsv(activeScenario.label, summary),
+                    experimentalCalibrationToCsv(activeScenario.label, summary, activeMode),
                     "text/csv;charset=utf-8",
                   )
                 }

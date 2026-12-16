@@ -92,7 +92,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     corners = 2 ** n
     sensitivity = 2 * n
     city_count = len(request.effective_city_ids)
-    samples = city_count * sum(request.samples_per_month(m) for m in request.months)
+    samples = city_count * sum(request.samples_per_month(m, y) for y, m in request.year_months)
     context = samples if assisted else 0
     candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
@@ -102,7 +102,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
         requirement_map_evaluations=grid,
         sample_count=samples,
         thermal_simulation_budget=candidates * samples + samples + context,
-        weather_requests=city_count * len(request.months),
+        weather_requests=city_count * len(request.year_months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
         search_mode=request.search_mode,

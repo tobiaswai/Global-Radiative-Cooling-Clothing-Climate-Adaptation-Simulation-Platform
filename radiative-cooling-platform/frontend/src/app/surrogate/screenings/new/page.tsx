@@ -9,13 +9,32 @@ import { SelectField } from "@/components/forms/select-field";
 import {
   createScreening, estimateScreening, getCities, getSurrogateModel, listSurrogateModels,
 } from "@/lib/api-client";
-import { METRIC_LABELS, OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import {
+  CITY_AGGREGATION_LABELS,
+  METRIC_LABELS,
+  OBJECTIVE_LABELS,
+  VARIABLE_LABELS,
+} from "@/lib/optimization-labels";
 import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
+import { SAMPLING_STRATEGY_LABELS } from "@/lib/surrogate-training";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
-import type { DecisionVariable, MetricConstraint, MetricName, ObjectiveName, Sense } from "@/types/optimization";
+import type {
+  CityAggregationMode,
+  DecisionVariable,
+  MetricConstraint,
+  MetricName,
+  ObjectiveName,
+  Sense,
+} from "@/types/optimization";
 import type { City } from "@/types/simulation";
 import type {
-  RankingRule, ScreeningCreate, ScreeningEstimate, SurrogateModel, SurrogateModelDetail,
+  RankingRule,
+  SamplingStrategy,
+  ScreeningCreate,
+  ScreeningEstimate,
+  SurrogateModel,
+  SurrogateModelDetail,
 } from "@/types/surrogate";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -26,12 +45,15 @@ function defaultRequest(d: SurrogateModelDetail): ScreeningCreate {
     name: `${d.name} screening`,
     model_id: d.id,
     city_ids: d.training_cities.length ? d.training_cities.slice(0, 3) : ["dubai"],
+    city_aggregation: "mean",
     year: d.year,
     months: d.months.includes(7) ? [7] : [d.months[0]],
+    cross_year: false,
     sample_days_per_month: 3,
     variables: d.variables.map((v) => ({ ...v })),
     material_count: 1024,
     seed: 0,
+    sampling_strategy: null,
     objective: { metric, sense: defaultSense(metric) },
     constraints: [],
     ranking: "pessimistic",
@@ -161,7 +183,17 @@ function NewScreeningContent() {
     const months = request!.months.includes(month)
       ? request!.months.filter((m) => m !== month)
       : [...request!.months, month].sort((a, b) => a - b);
-    if (months.length > 0) update("months", months);
+    if (months.length > 0) {
+      setRequest((current) =>
+        current
+          ? {
+              ...current,
+              months,
+              cross_year: current.cross_year && isValidCrossYearMonths(months) ? true : false,
+            }
+          : current,
+      );
+    }
   }
 
   async function submit() {
@@ -221,6 +253,20 @@ function NewScreeningContent() {
               );
             })}
           </div>
+          {isValidCrossYearMonths(request.months) && request.year < 2100 && (
+            <label className="mt-4 flex items-center gap-3 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                checked={Boolean(request.cross_year)}
+                onChange={(e) => update("cross_year", e.target.checked)}
+                className="h-4 w-4 accent-cyan-400"
+              />
+              <span>
+                Contiguous cross-year Austral season ({request.year} late-year months →{" "}
+                {request.year + 1} early-year months; Stage 30)
+              </span>
+            </label>
+          )}
         </Section>
 
         <Section title={`Cities (${request.city_ids.length} selected, max 20)`}>
@@ -239,6 +285,19 @@ function NewScreeningContent() {
               );
             })}
           </div>
+          {request.city_ids.length > 1 && (
+            <div className="mt-5 max-w-md">
+              <SelectField<CityAggregationMode>
+                label="Multi-city aggregation rule"
+                value={request.city_aggregation ?? "mean"}
+                options={(Object.keys(CITY_AGGREGATION_LABELS) as CityAggregationMode[]).map(
+                  (mode) => ({ value: mode, label: CITY_AGGREGATION_LABELS[mode] }),
+                )}
+                hint="Equal-weight mean averages city scores equally; worst-case optimizes and verifies the hardest selected city."
+                onChange={(mode) => update("city_aggregation", mode)}
+              />
+            </div>
+          )}
         </Section>
 
         <Section title="Material space">
@@ -246,6 +305,21 @@ function NewScreeningContent() {
             <SelectField label="Materials (Sobol, power of two)" value={String(request.material_count)}
               options={MATERIAL_COUNT_OPTIONS.map((n) => ({ value: String(n), label: n.toLocaleString() }))}
               onChange={(v) => update("material_count", Number(v))} />
+            <SelectField<string>
+              label="Candidate sampling strategy"
+              value={request.sampling_strategy ?? "model_default"}
+              options={[
+                { value: "model_default", label: "Inherit model dataset default" },
+                { value: "sobol_simplex", label: SAMPLING_STRATEGY_LABELS.sobol_simplex },
+                { value: "sobol", label: SAMPLING_STRATEGY_LABELS.sobol },
+              ]}
+              onChange={(v) =>
+                update(
+                  "sampling_strategy",
+                  v === "model_default" ? null : (v as SamplingStrategy),
+                )
+              }
+            />
             <NumberField label="Seed" value={request.seed} min={0} onChange={(v) => update("seed", v)} />
           </div>
           <div className="mt-5 space-y-3">

@@ -26,6 +26,7 @@ export type MetricName =
   | "mean_set_cooling_c";
 
 export type CityAggregationMode = "mean" | "worst_case";
+export const MAX_OPTIMIZATION_VARIABLES = 8;
 
 export type ObjectiveName = MetricName | "material_demand";
 export type DemandDirection = "increasing" | "decreasing";
@@ -84,6 +85,7 @@ export type OptimizationCreate = {
   city_aggregation?: CityAggregationMode;
   year: number;
   months: number[];
+  cross_year?: boolean;
   sample_days_per_month: number;
   local_start_hour: number;
   duration_minutes: number;

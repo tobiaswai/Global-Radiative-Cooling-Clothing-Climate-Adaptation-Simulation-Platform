@@ -37,7 +37,7 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
-from app.services.surrogate.domain import box_mask, bundle_context_domain
+from app.services.surrogate.domain import ContextDomain, box_mask, bundle_context_domain, bundle_material_domain
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
@@ -50,6 +50,7 @@ PHYSICS_LIMIT_PER_REQUEST = 64
 DOMAIN_TOLERANCE = 1e-9
 CONTEXT_CACHE_SIZE = 64
 CONTEXT_DISTANCE = "context_distance"
+MATERIAL_DISTANCE = "material_distance"
 
 
 
@@ -211,10 +212,12 @@ class _Entry:
     message: str | None = None
     surrogate: dict[str, TargetPrediction] | None = None
     physics: dict[str, float] | None = None
+    material_distance: float | None = None
 
 
 def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatasetCreate,
-                     context_values: dict[str, float], ranges: dict) -> list[_Entry]:
+                     context_values: dict[str, float], ranges: dict,
+                     material_domain: ContextDomain | None = None) -> list[_Entry]:
     names = spec.variable_names
     base = {n: variable_value(spec.base_material, n) for n in names}
     entries: list[_Entry] = []
@@ -228,6 +231,11 @@ def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatas
                 entry.material = candidate_material(spec.base_material, entry.parameters)
                 entry.features = {**context_values, **entry.parameters}
                 entry.violations = domain_violations(entry.features, ranges)
+                if material_domain is not None:
+                    mat_dist = material_domain.distance_of(entry.parameters)
+                    entry.material_distance = round(mat_dist, 4)
+                    if mat_dist > material_domain.threshold:
+                        entry.violations.append(MATERIAL_DISTANCE)
             except ValueError as error:
                 entry.message = f"physically impossible garment: {_first_error(error)}"[:300]
         entries.append(entry)
@@ -266,6 +274,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
 
     domain = bundle_context_domain(bundle) if wants_surrogate else None
+    mat_domain = bundle_material_domain(bundle) if wants_surrogate else None
     context_distance = None if domain is None else domain.distance_of(context_values)
     context_outside = context_distance is not None and context_distance > domain.threshold
     if context_outside:
@@ -274,7 +283,13 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
             f"(limit {domain.threshold:.2f}); surrogate not trusted for this window"
         )
 
-    entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"])
+    entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"], mat_domain)
+    mat_outside_count = sum(1 for e in entries if MATERIAL_DISTANCE in e.violations)
+    if mat_outside_count and mat_domain is not None:
+        warnings.append(
+            f"{mat_outside_count} material(s) lie outside the training material simplex density "
+            f"(distance > {mat_domain.threshold:.2f}); authoritative physics fallback applied where available"
+        )
     if context_outside:
         for entry in entries:
             if entry.material is not None:
@@ -329,6 +344,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
             within_domain=entry.material is not None and not entry.violations,
             out_of_domain_features=entry.violations, source=source,
             surrogate=entry.surrogate, physics=entry.physics, message=message,
+            material_distance=entry.material_distance,
         ))
 
     return SurrogatePredictResponse(
@@ -344,6 +360,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
         context_distance=None if context_distance is None else round(context_distance, 4),
         context_distance_threshold=None if domain is None else round(domain.threshold, 4),
+        material_distance_threshold=None if mat_domain is None else round(mat_domain.threshold, 4),
         temporal_status=temporal_status_value,
     )
 

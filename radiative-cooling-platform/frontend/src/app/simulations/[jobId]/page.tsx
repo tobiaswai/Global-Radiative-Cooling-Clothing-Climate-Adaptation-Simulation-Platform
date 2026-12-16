@@ -12,6 +12,7 @@ import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { WeatherChart } from "@/components/charts/weather-chart";
 import { LeaseBadge } from "@/components/global/lease-badge";
 import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
+import { buildPairedCoolingSeries } from "@/lib/experimental-overlay";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
 import { WeatherQualityPanel } from "@/components/simulation/weather-quality-panel";
@@ -289,6 +290,15 @@ export default function SimulationJobPage() {
                   key: "control",
                   label: `Control (${result.control.material_name})`,
                   points: result.control.time_series,
+                },
+                {
+                  key: "paired_delta",
+                  label: `Paired Cooling Δ (Control − RC: ${result.control.material_name} − ${result.radiative_cooling.material_name})`,
+                  points: buildPairedCoolingSeries(
+                    result.control.time_series,
+                    result.radiative_cooling.time_series,
+                  ),
+                  mode: "paired_delta",
                 },
               ]}
             />

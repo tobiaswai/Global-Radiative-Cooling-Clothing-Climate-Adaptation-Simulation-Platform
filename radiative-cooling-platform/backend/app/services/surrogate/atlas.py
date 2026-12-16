@@ -33,16 +33,17 @@ from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate, TargetPrediction
 from app.services.climate_adaptation import is_exposure_eligible
 from app.services.exposure_statistics import time_weighted_mean
-from app.services.global_batch_export import heat_stress_of
+from app.services.global_batch_export import analytics_metric_of, heat_stress_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
 from app.services.optimization.variables import candidate_material
 from app.services.surrogate.anchors import anchor_material, base_parameters
+from app.services.surrogate.domain import bundle_material_domain
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.dataset_io import file_sha256
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
-from app.services.surrogate.inference import sample_domain_violations
+from app.services.surrogate.inference import MATERIAL_DISTANCE, sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.surrogate.temporal import IN_TRAINING, temporal_warning
@@ -55,6 +56,7 @@ BOUND_TOLERANCE = 1e-9
 SHARE_TOLERANCE = 1e-12
 
 METRIC_COOLING = "annual_mean_skin_cooling_c"
+METRIC_SET_COOLING = "annual_mean_set_cooling_c"
 METRIC_RATE = "adaptation_rate_percent"
 METRIC_DOSE = "skin_excess_degree_hours_avoided"
 VERIFY_METRICS: tuple[str, ...] = (METRIC_COOLING, METRIC_RATE, METRIC_DOSE)
@@ -344,6 +346,7 @@ def query_atlas(
 ) -> AtlasQueryResponse:
     started = perf_counter()
     spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+    mat_domain = bundle_material_domain(bundle)
     inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
     results: list[AtlasMaterialResult] = []
     rows = 0
@@ -355,15 +358,37 @@ def query_atlas(
                 label=item.label, parameters=rounded, valid=resolved.material is not None,
                 message=resolved.message, out_of_range_variables=resolved.out_of_range))
             continue
+        mat_sparse = (
+            mat_domain is not None
+            and mat_domain.distance_of(resolved.parameters) > mat_domain.threshold
+        )
         predictions: dict[str, Triple] = {}
         if len(inside):
             table = inside.assign(**resolved.parameters, material_index=0)
             quantities = pd.DataFrame([{"material_index": 0, **material_quantities(resolved.material)}])
             predictions = predict_table(bundle, with_features(bundle, spec, table, quantities))
             rows += len(table)
-        cities = summarize_cities(context, predictions, request=request, values_trusted=values_trusted)
-        results.append(AtlasMaterialResult(label=item.label, parameters=rounded, valid=True,
-                                           cities=cities, summary=material_summary(cities)))
+        cities = summarize_cities(
+            context,
+            predictions,
+            request=request,
+            values_trusted=values_trusted and not mat_sparse,
+        )
+        mat_message = (
+            "material lies in a sparse region of the training material simplex "
+            f"(distance > {mat_domain.threshold:.2f}); verify with physics"
+            if mat_sparse and mat_domain is not None
+            else None
+        )
+        results.append(AtlasMaterialResult(
+            label=item.label,
+            parameters=rounded,
+            valid=True,
+            message=mat_message,
+            out_of_range_variables=[MATERIAL_DISTANCE] if mat_sparse else [],
+            cities=cities,
+            summary=material_summary(cities),
+        ))
     rank_materials(results)
 
     warnings: list[str] = []
@@ -468,13 +493,20 @@ def _atlas_value(city: AtlasCityPrediction, metric: str) -> tuple[float, float, 
         if city.adaptation_rate_percent is None:
             return None
         return city.adaptation_rate_percent, city.adaptation_rate_lower_percent, city.adaptation_rate_upper_percent
-    value = city.annual_mean_skin_cooling_c if metric == METRIC_COOLING else city.skin_excess_degree_hours_avoided
+    if metric == METRIC_COOLING:
+        value = city.annual_mean_skin_cooling_c
+    elif metric == METRIC_SET_COOLING:
+        value = city.annual_mean_set_cooling_c
+    else:
+        value = city.skin_excess_degree_hours_avoided
     return None if value is None else (value.value, value.lower, value.upper)
 
 
 def _physics_value(result: Any, metric: str) -> float | None:
     if metric == METRIC_COOLING:
         value = result.annual_average_skin_improvement_c
+    elif metric == METRIC_SET_COOLING:
+        value = analytics_metric_of(result, "annual_average_set_improvement_c")
     elif metric == METRIC_RATE:
         value = result.climate_adaptation_rate_percent
     else:
@@ -494,12 +526,18 @@ def compare_with_batch(
     batch_status: str, minimum_share: float, cooling_threshold: float,
 ) -> AtlasVerificationComparison:
     physics = {r.city_id: r for r in city_results}
+    has_set_cooling = any(c.annual_mean_set_cooling_c is not None for c in material.cities)
+    active_metrics: tuple[str, ...] = (
+        (METRIC_COOLING, METRIC_SET_COOLING, METRIC_RATE, METRIC_DOSE)
+        if has_set_cooling
+        else VERIFY_METRICS
+    )
     rows: list[AtlasComparisonRow] = []
-    pairs: dict[str, list[tuple[float, float, bool]]] = {m: [] for m in VERIFY_METRICS}
+    pairs: dict[str, list[tuple[float, float, bool]]] = {m: [] for m in active_metrics}
 
     for city in material.cities:
         result = physics.get(city.city_id)
-        for metric in VERIFY_METRICS:
+        for metric in active_metrics:
             atlas = _atlas_value(city, metric)
             observed = None if result is None or result.status != "completed" else _physics_value(result, metric)
             reason = None
@@ -528,10 +566,14 @@ def compare_with_batch(
                 compared=True))
             pairs[metric].append((value, observed, inside))
 
-    limits = {METRIC_COOLING: VERIFY_MAE_FACTOR * cooling_threshold, METRIC_RATE: VERIFY_RATE_MAE_PP,
-              METRIC_DOSE: None}
+    limits = {
+        METRIC_COOLING: VERIFY_MAE_FACTOR * cooling_threshold,
+        METRIC_SET_COOLING: None,
+        METRIC_RATE: VERIFY_RATE_MAE_PP,
+        METRIC_DOSE: None,
+    }
     metrics: list[AtlasMetricSummary] = []
-    for metric in VERIFY_METRICS:
+    for metric in active_metrics:
         data = pairs[metric]
         limit = limits[metric]
         if not data:

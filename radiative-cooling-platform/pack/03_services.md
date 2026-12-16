@@ -8552,7 +8552,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     corners = 2 ** n
     sensitivity = 2 * n
     city_count = len(request.effective_city_ids)
-    samples = city_count * sum(request.samples_per_month(m) for m in request.months)
+    samples = city_count * sum(request.samples_per_month(m, y) for y, m in request.year_months)
     context = samples if assisted else 0
     candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
@@ -8562,7 +8562,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
         requirement_map_evaluations=grid,
         sample_count=samples,
         thermal_simulation_budget=candidates * samples + samples + context,
-        weather_requests=city_count * len(request.months),
+        weather_requests=city_count * len(request.year_months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
         search_mode=request.search_mode,
@@ -9065,7 +9065,12 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
-from app.services.surrogate.screening import MAX_AGGREGATED, Accumulator
+from app.services.surrogate.screening import (
+    COOLING_TARGETS,
+    MAX_AGGREGATED,
+    Accumulator,
+    aggregate_city_triples,
+)
 
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
 Tick = Callable[[], None]
@@ -9177,39 +9182,6 @@ class DayContext:
     weight: float
     values: dict[str, float]
     city_id: str = ""
-
-
-COOLING_TARGETS = frozenset({"mean_skin_cooling_c", "mean_core_cooling_c", "mean_set_cooling_c"})
-
-
-def aggregate_city_triples(
-    per_city: Sequence[dict[str, Triple]],
-    targets: Sequence[str],
-    mode: CityAggregation = "mean",
-) -> dict[str, Triple]:
-    """Combine per-city aggregated surrogate triples using the same rule as aggregate_city_metrics."""
-    if not per_city:
-        raise ValueError("aggregate_city_triples requires at least one city")
-    if len(per_city) == 1:
-        return dict(per_city[0])
-
-    out: dict[str, Triple] = {}
-    for target in targets:
-        stacked_point = np.vstack([c[target][0] for c in per_city])
-        stacked_lower = np.vstack([c[target][1] for c in per_city])
-        stacked_upper = np.vstack([c[target][2] for c in per_city])
-        if mode == "worst_case":
-            reducer = np.min if target in COOLING_TARGETS else np.max
-        elif target in MAX_AGGREGATED:
-            reducer = np.max
-        else:
-            reducer = np.mean
-        out[target] = (
-            reducer(stacked_point, axis=0),
-            reducer(stacked_lower, axis=0),
-            reducer(stacked_upper, axis=0),
-        )
-    return out
 
 
 class SurrogateMetricModel:
@@ -12424,16 +12396,17 @@ from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate, TargetPrediction
 from app.services.climate_adaptation import is_exposure_eligible
 from app.services.exposure_statistics import time_weighted_mean
-from app.services.global_batch_export import heat_stress_of
+from app.services.global_batch_export import analytics_metric_of, heat_stress_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
 from app.services.optimization.variables import candidate_material
 from app.services.surrogate.anchors import anchor_material, base_parameters
+from app.services.surrogate.domain import bundle_material_domain
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.dataset_io import file_sha256
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
-from app.services.surrogate.inference import sample_domain_violations
+from app.services.surrogate.inference import MATERIAL_DISTANCE, sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.weather_interpolation import WeatherInterpolator
 from app.services.surrogate.temporal import IN_TRAINING, temporal_warning
@@ -12446,6 +12419,7 @@ BOUND_TOLERANCE = 1e-9
 SHARE_TOLERANCE = 1e-12
 
 METRIC_COOLING = "annual_mean_skin_cooling_c"
+METRIC_SET_COOLING = "annual_mean_set_cooling_c"
 METRIC_RATE = "adaptation_rate_percent"
 METRIC_DOSE = "skin_excess_degree_hours_avoided"
 VERIFY_METRICS: tuple[str, ...] = (METRIC_COOLING, METRIC_RATE, METRIC_DOSE)
@@ -12735,6 +12709,7 @@ def query_atlas(
 ) -> AtlasQueryResponse:
     started = perf_counter()
     spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+    mat_domain = bundle_material_domain(bundle)
     inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
     results: list[AtlasMaterialResult] = []
     rows = 0
@@ -12746,15 +12721,37 @@ def query_atlas(
                 label=item.label, parameters=rounded, valid=resolved.material is not None,
                 message=resolved.message, out_of_range_variables=resolved.out_of_range))
             continue
+        mat_sparse = (
+            mat_domain is not None
+            and mat_domain.distance_of(resolved.parameters) > mat_domain.threshold
+        )
         predictions: dict[str, Triple] = {}
         if len(inside):
             table = inside.assign(**resolved.parameters, material_index=0)
             quantities = pd.DataFrame([{"material_index": 0, **material_quantities(resolved.material)}])
             predictions = predict_table(bundle, with_features(bundle, spec, table, quantities))
             rows += len(table)
-        cities = summarize_cities(context, predictions, request=request, values_trusted=values_trusted)
-        results.append(AtlasMaterialResult(label=item.label, parameters=rounded, valid=True,
-                                           cities=cities, summary=material_summary(cities)))
+        cities = summarize_cities(
+            context,
+            predictions,
+            request=request,
+            values_trusted=values_trusted and not mat_sparse,
+        )
+        mat_message = (
+            "material lies in a sparse region of the training material simplex "
+            f"(distance > {mat_domain.threshold:.2f}); verify with physics"
+            if mat_sparse and mat_domain is not None
+            else None
+        )
+        results.append(AtlasMaterialResult(
+            label=item.label,
+            parameters=rounded,
+            valid=True,
+            message=mat_message,
+            out_of_range_variables=[MATERIAL_DISTANCE] if mat_sparse else [],
+            cities=cities,
+            summary=material_summary(cities),
+        ))
     rank_materials(results)
 
     warnings: list[str] = []
@@ -12859,13 +12856,20 @@ def _atlas_value(city: AtlasCityPrediction, metric: str) -> tuple[float, float, 
         if city.adaptation_rate_percent is None:
             return None
         return city.adaptation_rate_percent, city.adaptation_rate_lower_percent, city.adaptation_rate_upper_percent
-    value = city.annual_mean_skin_cooling_c if metric == METRIC_COOLING else city.skin_excess_degree_hours_avoided
+    if metric == METRIC_COOLING:
+        value = city.annual_mean_skin_cooling_c
+    elif metric == METRIC_SET_COOLING:
+        value = city.annual_mean_set_cooling_c
+    else:
+        value = city.skin_excess_degree_hours_avoided
     return None if value is None else (value.value, value.lower, value.upper)
 
 
 def _physics_value(result: Any, metric: str) -> float | None:
     if metric == METRIC_COOLING:
         value = result.annual_average_skin_improvement_c
+    elif metric == METRIC_SET_COOLING:
+        value = analytics_metric_of(result, "annual_average_set_improvement_c")
     elif metric == METRIC_RATE:
         value = result.climate_adaptation_rate_percent
     else:
@@ -12885,12 +12889,18 @@ def compare_with_batch(
     batch_status: str, minimum_share: float, cooling_threshold: float,
 ) -> AtlasVerificationComparison:
     physics = {r.city_id: r for r in city_results}
+    has_set_cooling = any(c.annual_mean_set_cooling_c is not None for c in material.cities)
+    active_metrics: tuple[str, ...] = (
+        (METRIC_COOLING, METRIC_SET_COOLING, METRIC_RATE, METRIC_DOSE)
+        if has_set_cooling
+        else VERIFY_METRICS
+    )
     rows: list[AtlasComparisonRow] = []
-    pairs: dict[str, list[tuple[float, float, bool]]] = {m: [] for m in VERIFY_METRICS}
+    pairs: dict[str, list[tuple[float, float, bool]]] = {m: [] for m in active_metrics}
 
     for city in material.cities:
         result = physics.get(city.city_id)
-        for metric in VERIFY_METRICS:
+        for metric in active_metrics:
             atlas = _atlas_value(city, metric)
             observed = None if result is None or result.status != "completed" else _physics_value(result, metric)
             reason = None
@@ -12919,10 +12929,14 @@ def compare_with_batch(
                 compared=True))
             pairs[metric].append((value, observed, inside))
 
-    limits = {METRIC_COOLING: VERIFY_MAE_FACTOR * cooling_threshold, METRIC_RATE: VERIFY_RATE_MAE_PP,
-              METRIC_DOSE: None}
+    limits = {
+        METRIC_COOLING: VERIFY_MAE_FACTOR * cooling_threshold,
+        METRIC_SET_COOLING: None,
+        METRIC_RATE: VERIFY_RATE_MAE_PP,
+        METRIC_DOSE: None,
+    }
     metrics: list[AtlasMetricSummary] = []
-    for metric in VERIFY_METRICS:
+    for metric in active_metrics:
         data = pairs[metric]
         limit = limits[metric]
         if not data:
@@ -13143,10 +13157,14 @@ from scipy.spatial import cKDTree
 DAY_KEYS: tuple[str, str] = ("city_id", "sample_date")
 DEFAULT_DOMAIN_QUANTILE = 0.95
 MIN_DOMAIN_DAYS = 8
+MIN_MATERIAL_DOMAIN_POINTS = 16
+DEFAULT_MATERIAL_DOMAIN_QUANTILE = 0.95
+MATERIAL_DOMAIN_MARGIN = 1.15
 BOX_TOLERANCE = 1e-9
 SCALE_FLOOR = 1e-12
 THRESHOLD_FLOOR = 1e-9
 BUNDLE_CACHE_KEY = "_context_domain"
+MATERIAL_BUNDLE_CACHE_KEY = "_material_domain"
 
 
 def box_mask(frame: pd.DataFrame, ranges: Mapping[str, tuple[float, float]]) -> np.ndarray:
@@ -13269,6 +13287,58 @@ def bundle_context_domain(bundle: dict) -> ContextDomain | None:
     if cached is None and bundle.get("context_domain"):
         cached = ContextDomain.from_dict(bundle["context_domain"])
         bundle[BUNDLE_CACHE_KEY] = cached
+    return cached
+
+
+def material_table(frame: pd.DataFrame, columns: Sequence[str]) -> pd.DataFrame:
+    """One row per distinct training material (by material_index when available)."""
+    present = [c for c in columns if c in frame.columns]
+    if not present:
+        return pd.DataFrame()
+    if "material_index" in frame.columns:
+        return frame.drop_duplicates(subset=["material_index"])[present].reset_index(drop=True)
+    return frame[present].drop_duplicates().reset_index(drop=True)
+
+
+def fit_material_domain(
+    frame: pd.DataFrame,
+    columns: Sequence[str],
+    *,
+    quantile: float = DEFAULT_MATERIAL_DOMAIN_QUANTILE,
+    margin: float = MATERIAL_DOMAIN_MARGIN,
+) -> ContextDomain | None:
+    """Joint nearest-neighbour density gate over multidimensional material parameter space (ADR 0030).
+
+    Calibrated from leave-one-out k=2 nearest-neighbour distances across the training
+    materials so well-sampled simplex interiors and strata pass while starved optical
+    simplex corners (e.g. high-tau_IR NanoPE on a hypercube-sampled dataset) are flagged
+    for authoritative physics fallback.
+    """
+    usable = [c for c in columns if c in frame.columns and frame[c].notna().any()]
+    if len(usable) < 2:
+        return None
+    materials = material_table(frame, usable).dropna(subset=usable).reset_index(drop=True)
+    if len(materials) < MIN_MATERIAL_DOMAIN_POINTS:
+        return None
+    raw = materials[usable].to_numpy(dtype=float)
+    center = np.nanmedian(raw, axis=0)
+    q75, q25 = np.nanpercentile(raw, [75, 25], axis=0)
+    spread = q75 - q25
+    std = np.nanstd(raw, axis=0)
+    scale = np.where(spread > SCALE_FLOOR, spread, np.where(std > SCALE_FLOOR, std, 1.0))
+    points = _scaled(raw, center, scale)
+    distance, _ = cKDTree(points).query(points, k=2)
+    loo_nn = distance[:, 1]
+    threshold = max(float(np.quantile(loo_nn, quantile)) * float(margin), THRESHOLD_FLOOR)
+    return ContextDomain(usable, center, scale, points, threshold, quantile)
+
+
+def bundle_material_domain(bundle: dict) -> ContextDomain | None:
+    """Material-space joint domain of a bundle (Stage 30+); None for legacy bundles."""
+    cached = bundle.get(MATERIAL_BUNDLE_CACHE_KEY)
+    if cached is None and bundle.get("material_domain"):
+        cached = ContextDomain.from_dict(bundle["material_domain"])
+        bundle[MATERIAL_BUNDLE_CACHE_KEY] = cached
     return cached
 ```
 
@@ -13714,7 +13784,7 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import evaluate_material
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
-from app.services.surrogate.domain import box_mask, bundle_context_domain
+from app.services.surrogate.domain import ContextDomain, box_mask, bundle_context_domain, bundle_material_domain
 from app.services.two_node import MODEL_VERSION, simulate_material_with_interpolator
 from app.services.weather import get_historical_weather
 from app.services.weather_interpolation import WeatherInterpolator
@@ -13727,6 +13797,7 @@ PHYSICS_LIMIT_PER_REQUEST = 64
 DOMAIN_TOLERANCE = 1e-9
 CONTEXT_CACHE_SIZE = 64
 CONTEXT_DISTANCE = "context_distance"
+MATERIAL_DISTANCE = "material_distance"
 
 
 
@@ -13888,10 +13959,12 @@ class _Entry:
     message: str | None = None
     surrogate: dict[str, TargetPrediction] | None = None
     physics: dict[str, float] | None = None
+    material_distance: float | None = None
 
 
 def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatasetCreate,
-                     context_values: dict[str, float], ranges: dict) -> list[_Entry]:
+                     context_values: dict[str, float], ranges: dict,
+                     material_domain: ContextDomain | None = None) -> list[_Entry]:
     names = spec.variable_names
     base = {n: variable_value(spec.base_material, n) for n in names}
     entries: list[_Entry] = []
@@ -13905,6 +13978,11 @@ def _prepare_entries(raw_materials: list[dict[str, float]], spec: SurrogateDatas
                 entry.material = candidate_material(spec.base_material, entry.parameters)
                 entry.features = {**context_values, **entry.parameters}
                 entry.violations = domain_violations(entry.features, ranges)
+                if material_domain is not None:
+                    mat_dist = material_domain.distance_of(entry.parameters)
+                    entry.material_distance = round(mat_dist, 4)
+                    if mat_dist > material_domain.threshold:
+                        entry.violations.append(MATERIAL_DISTANCE)
             except ValueError as error:
                 entry.message = f"physically impossible garment: {_first_error(error)}"[:300]
         entries.append(entry)
@@ -13943,6 +14021,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     context_values = {**context.weather_values, **(context.anchors or {})} if anchored else context.weather_values
 
     domain = bundle_context_domain(bundle) if wants_surrogate else None
+    mat_domain = bundle_material_domain(bundle) if wants_surrogate else None
     context_distance = None if domain is None else domain.distance_of(context_values)
     context_outside = context_distance is not None and context_distance > domain.threshold
     if context_outside:
@@ -13951,7 +14030,13 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
             f"(limit {domain.threshold:.2f}); surrogate not trusted for this window"
         )
 
-    entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"])
+    entries = _prepare_entries(request.materials, spec, context_values, bundle["feature_ranges"], mat_domain)
+    mat_outside_count = sum(1 for e in entries if MATERIAL_DISTANCE in e.violations)
+    if mat_outside_count and mat_domain is not None:
+        warnings.append(
+            f"{mat_outside_count} material(s) lie outside the training material simplex density "
+            f"(distance > {mat_domain.threshold:.2f}); authoritative physics fallback applied where available"
+        )
     if context_outside:
         for entry in entries:
             if entry.material is not None:
@@ -14006,6 +14091,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
             within_domain=entry.material is not None and not entry.violations,
             out_of_domain_features=entry.violations, source=source,
             surrogate=entry.surrogate, physics=entry.physics, message=message,
+            material_distance=entry.material_distance,
         ))
 
     return SurrogatePredictResponse(
@@ -14021,6 +14107,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         target_mode=bundle_target_mode(bundle), context_simulations=context_runs,
         context_distance=None if context_distance is None else round(context_distance, 4),
         context_distance_threshold=None if domain is None else round(domain.threshold, 4),
+        material_distance_threshold=None if mat_domain is None else round(mat_domain.threshold, 4),
         temporal_status=temporal_status_value,
     )
 
@@ -14606,7 +14693,7 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
 
 ### File: `backend/app/services/surrogate/sampling.py`
 ```python
-"""Scrambled Sobol sampling of material variables (ADR 0011)."""
+"""Scrambled Sobol sampling of material variables (ADR 0011; optical simplex ADR 0030)."""
 
 from __future__ import annotations
 
@@ -14618,9 +14705,24 @@ from scipy.stats import qmc
 
 from app.schemas.simulation import MaterialInput
 from app.schemas.surrogate import SurrogateDatasetCreate
-from app.services.optimization.variables import candidate_material
+from app.services.optimization.variables import (
+    OUTSIDE_WINDOW,
+    WINDOW,
+    candidate_material,
+    variable_value,
+)
 
 PARAMETER_DECIMALS = 6
+SIMPLX_SAFETY_EPS = 1e-6
+OPAQUE_IR_BOUNDARY_ATOM = 0.20
+OPAQUE_SOLAR_BOUNDARY_ATOM = 0.15
+
+IR_EMISSIVITY_VARIABLES: tuple[str, ...] = (
+    "infrared_emissivity",
+    WINDOW,
+    OUTSIDE_WINDOW,
+    "infrared_emissivity_ground_facing",
+)
 
 
 @dataclass(frozen=True)
@@ -14637,6 +14739,98 @@ def _sobol(dimension: int, seed: int) -> qmc.Sobol:
         return qmc.Sobol(d=dimension, scramble=True, seed=seed)
 
 
+def _boundary_unit(u: np.ndarray, lower: float, upper: float, atom: float) -> np.ndarray:
+    """Deterministic piecewise-linear map pinning `atom` share of Sobol draws to `lower == 0`."""
+    if lower == 0.0 and upper > 0.0 and 0.0 < atom < 1.0:
+        return np.maximum(0.0, (u - atom) / (1.0 - atom))
+    return u
+
+
+def _fixed_ir_emissivity_floor(spec: SurrogateDatasetCreate, var_names: set[str]) -> float:
+    """Minimum active IR emissivity imposed by fixed fields on ``spec.base_material``."""
+    base = spec.base_material
+    floors: list[float] = []
+    if "infrared_emissivity" not in var_names:
+        if WINDOW not in var_names and OUTSIDE_WINDOW not in var_names:
+            floors.append(float(base.infrared_emissivity))
+        else:
+            if WINDOW not in var_names:
+                floors.append(float(variable_value(base, WINDOW)))
+            if OUTSIDE_WINDOW not in var_names:
+                floors.append(float(variable_value(base, OUTSIDE_WINDOW)))
+    if (
+        base.infrared_emissivity_ground_facing is not None
+        and "infrared_emissivity_ground_facing" not in var_names
+    ):
+        floors.append(float(base.infrared_emissivity_ground_facing))
+    return max(floors) if floors else 0.0
+
+
+def _scale_sobol_simplex(unit: np.ndarray, spec: SurrogateDatasetCreate) -> np.ndarray:
+    """Map unit Sobol draws [0, 1]^d onto the coupled shortwave & longwave optical simplexes."""
+    names = list(spec.variable_names)
+    idx = {name: i for i, name in enumerate(names)}
+    bounds = {v.name: (float(v.lower), float(v.upper)) for v in spec.variables}
+    var_set = set(names)
+
+    # Start with standard marginal scaling for every variable; coupled groups overwrite below.
+    lower = np.asarray([v.lower for v in spec.variables], dtype=float)
+    upper = np.asarray([v.upper for v in spec.variables], dtype=float)
+    points = qmc.scale(unit, lower, upper)
+
+    # 1. Shortwave simplex: solar_reflectance + solar_transmittance <= 1.0
+    has_rho = "solar_reflectance" in idx
+    has_tau_sol = "solar_transmittance" in idx
+    if has_rho and has_tau_sol:
+        i_rho, i_ts = idx["solar_reflectance"], idx["solar_transmittance"]
+        l_rho, u_rho = bounds["solar_reflectance"]
+        l_ts, u_ts = bounds["solar_transmittance"]
+        u_rho_eff = max(l_rho, min(u_rho, 1.0 - l_ts - SIMPLX_SAFETY_EPS))
+        rho = l_rho + unit[:, i_rho] * (u_rho_eff - l_rho)
+        points[:, i_rho] = rho
+
+        u_ts_eff = np.maximum(l_ts, np.minimum(u_ts, 1.0 - rho - SIMPLX_SAFETY_EPS))
+        u_ts_unit = _boundary_unit(unit[:, i_ts], l_ts, u_ts, OPAQUE_SOLAR_BOUNDARY_ATOM)
+        points[:, i_ts] = l_ts + u_ts_unit * (u_ts_eff - l_ts)
+    elif has_rho:
+        fixed_ts = float(spec.base_material.solar_transmittance or 0.0)
+        i_rho = idx["solar_reflectance"]
+        l_rho, u_rho = bounds["solar_reflectance"]
+        u_rho_eff = max(l_rho, min(u_rho, 1.0 - fixed_ts - SIMPLX_SAFETY_EPS))
+        points[:, i_rho] = l_rho + unit[:, i_rho] * (u_rho_eff - l_rho)
+    elif has_tau_sol:
+        fixed_rho = float(spec.base_material.solar_reflectance)
+        i_ts = idx["solar_transmittance"]
+        l_ts, u_ts = bounds["solar_transmittance"]
+        u_ts_eff = max(l_ts, min(u_ts, 1.0 - fixed_rho - SIMPLX_SAFETY_EPS))
+        u_ts_unit = _boundary_unit(unit[:, i_ts], l_ts, u_ts_eff, OPAQUE_SOLAR_BOUNDARY_ATOM)
+        points[:, i_ts] = l_ts + u_ts_unit * (u_ts_eff - l_ts)
+
+    # 2. Longwave simplex: max(active IR emissivities) + infrared_transmittance <= 1.0
+    active_eps = [name for name in IR_EMISSIVITY_VARIABLES if name in idx]
+    has_tau_ir = "infrared_transmittance" in idx
+    if has_tau_ir:
+        i_tir = idx["infrared_transmittance"]
+        l_tir, u_tir = bounds["infrared_transmittance"]
+        eps_lower_floor = max(
+            [bounds[e][0] for e in active_eps] + [_fixed_ir_emissivity_floor(spec, var_set)]
+        )
+        u_tir_eff = max(l_tir, min(u_tir, 1.0 - eps_lower_floor - SIMPLX_SAFETY_EPS))
+        u_tir_unit = _boundary_unit(unit[:, i_tir], l_tir, u_tir_eff, OPAQUE_IR_BOUNDARY_ATOM)
+        tau_ir = l_tir + u_tir_unit * (u_tir_eff - l_tir)
+        points[:, i_tir] = tau_ir
+    else:
+        tau_ir = np.full(len(unit), float(spec.base_material.infrared_transmittance or 0.0))
+
+    for eps_name in active_eps:
+        i_eps = idx[eps_name]
+        l_eps, u_eps = bounds[eps_name]
+        u_eps_eff = np.maximum(l_eps, np.minimum(u_eps, 1.0 - tau_ir - SIMPLX_SAFETY_EPS))
+        points[:, i_eps] = l_eps + unit[:, i_eps] * (u_eps_eff - l_eps)
+
+    return points
+
+
 def sample_materials(spec: SurrogateDatasetCreate) -> tuple[list[SampledMaterial], int]:
     """(valid materials, rejected count). Deterministic for a given spec."""
     names = spec.variable_names
@@ -14644,7 +14838,10 @@ def sample_materials(spec: SurrogateDatasetCreate) -> tuple[list[SampledMaterial
     upper = np.asarray([v.upper for v in spec.variables], dtype=float)
 
     unit = _sobol(len(names), spec.seed).random_base2(m=int(math.log2(spec.material_count)))
-    points = qmc.scale(unit, lower, upper)
+    if getattr(spec, "sampling_strategy", "sobol") == "sobol_simplex":
+        points = _scale_sobol_simplex(unit, spec)
+    else:
+        points = qmc.scale(unit, lower, upper)
 
     valid: list[SampledMaterial] = []
     rejected = 0
@@ -14657,6 +14854,7 @@ def sample_materials(spec: SurrogateDatasetCreate) -> tuple[list[SampledMaterial
             continue
         valid.append(SampledMaterial(index=index, parameters=parameters, material=material))
     return valid, rejected
+
 ```
 
 ### File: `backend/app/services/surrogate/screening.py`
@@ -14687,7 +14885,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from app.schemas.optimization import DecisionVariable, MetricName
+from app.schemas.optimization import CityAggregation, DecisionVariable, MetricName
 from app.schemas.surrogate import (
     DEFAULT_MAE_THRESHOLDS,
     ScreeningCandidate,
@@ -14713,6 +14911,11 @@ MAX_AGGREGATED = frozenset({
     "peak_skin_temperature_c",
     "peak_core_temperature_c",
     "peak_set_temperature_c",
+})
+COOLING_TARGETS = frozenset({
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "mean_set_cooling_c",
 })
 AUDIT_WARNING_FACTOR = 1.5
 BOUND_TOLERANCE = 1e-9
@@ -14764,19 +14967,27 @@ def screening_window(spec: SurrogateDatasetCreate, request: ScreeningCreate, cit
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
         output_interval_minutes=spec.output_interval_minutes, person=spec.person,
         control_material=spec.control_material, environment_assumptions=spec.environment_assumptions,
+        year_months=request.year_months,
     )
 
 
 def _sampling_spec(spec: SurrogateDatasetCreate, request: ScreeningCreate, variables) -> SurrogateDatasetCreate:
-    return spec.model_copy(update={"variables": list(variables), "material_count": request.material_count,
-                                   "seed": request.seed})
+    effective_strategy = request.sampling_strategy or spec.sampling_strategy
+    return spec.model_copy(update={
+        "variables": list(variables),
+        "material_count": request.material_count,
+        "seed": request.seed,
+        "sampling_strategy": effective_strategy,
+    })
 
 
 def estimate_screening(request: ScreeningCreate, spec: SurrogateDatasetCreate, *, anchored: bool) -> ScreeningEstimate:
     variables = screening_variables(spec, request.variables)
     materials, rejected = sample_materials(_sampling_spec(spec, request, variables))
-    per_city = sum(min(request.sample_days_per_month, calendar.monthrange(request.year, m)[1])
-                   for m in request.months)
+    per_city = sum(
+        min(request.sample_days_per_month, calendar.monthrange(y, m)[1])
+        for y, m in request.year_months
+    )
     samples = per_city * len(request.city_ids)
     valid = len(materials)
     chosen = min(request.top_k, valid) + min(request.audit_count, max(0, valid - request.top_k)) + 1
@@ -14821,6 +15032,36 @@ class Accumulator:
             arr = v if m in MAX_AGGREGATED else v / self.weight
             out[m] = (arr[0], arr[1], arr[2])
         return out
+
+
+def aggregate_city_triples(
+    per_city: Sequence[dict[str, Triple]],
+    targets: Sequence[str],
+    mode: CityAggregation = "mean",
+) -> dict[str, Triple]:
+    """Combine per-city aggregated triples using equal-city-weight mean or worst_case (ADR 0029/0030)."""
+    if not per_city:
+        raise ValueError("aggregate_city_triples requires at least one city")
+    if len(per_city) == 1:
+        return dict(per_city[0])
+
+    out: dict[str, Triple] = {}
+    for target in targets:
+        stacked_point = np.vstack([c[target][0] for c in per_city])
+        stacked_lower = np.vstack([c[target][1] for c in per_city])
+        stacked_upper = np.vstack([c[target][2] for c in per_city])
+        if mode == "worst_case":
+            reducer = np.min if target in COOLING_TARGETS else np.max
+        elif target in MAX_AGGREGATED:
+            reducer = np.max
+        else:
+            reducer = np.mean
+        out[target] = (
+            reducer(stacked_point, axis=0),
+            reducer(stacked_lower, axis=0),
+            reducer(stacked_upper, axis=0),
+        )
+    return out
 
 
 @dataclass
@@ -14954,7 +15195,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         raise RuntimeError("every sample day lies outside the surrogate training domain")
 
     # 3. materials and prediction ------------------------------------------------
-    materials, rejected = sample_materials(_sampling_spec(spec, request, variables))
+    sampling_spec = _sampling_spec(spec, request, variables)
+    materials, rejected = sample_materials(sampling_spec)
     if not materials:
         raise RuntimeError("every sampled material is physically impossible")
     entries = [(m.index, m.parameters, m.material) for m in materials] + [(-1, base_parameters(spec), anchor)]
@@ -14963,14 +15205,30 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     material_table = pd.DataFrame([{"material_index": i, **p} for i, p, _ in entries])
     quantities = pd.DataFrame([{"material_index": i, **material_quantities(mat)} for i, _, mat in entries])
 
-    accumulator = Accumulator(targets, len(entries))
+    active_cities = list(dict.fromkeys(cid for cid, _, _ in contexts))
+    multi_city = len(active_cities) > 1
+    city_surrogate_results: dict[str, dict[str, Triple]] | None = None
     clock = perf_counter()
-    for k, (_, sample, values) in enumerate(contexts):
-        progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
-        table = with_features(bundle, spec, material_table.assign(**values), quantities)
-        accumulator.add(sample.weight_days, predict_table(bundle, table))
+    if not multi_city:
+        accumulator = Accumulator(targets, len(entries))
+        for k, (_, sample, values) in enumerate(contexts):
+            progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
+            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            accumulator.add(sample.weight_days, predict_table(bundle, table))
+        predicted = accumulator.result()
+    else:
+        by_city = {cid: Accumulator(targets, len(entries)) for cid in active_cities}
+        for k, (cid, sample, values) in enumerate(contexts):
+            progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
+            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            by_city[cid].add(sample.weight_days, predict_table(bundle, table))
+        city_surrogate_results = {cid: by_city[cid].result() for cid in active_cities}
+        predicted = aggregate_city_triples(
+            [city_surrogate_results[cid] for cid in active_cities],
+            targets,
+            mode=request.city_aggregation,
+        )
     prediction_seconds = perf_counter() - clock
-    predicted = accumulator.result()
 
     # 4. ranking -------------------------------------------------------------------
     parameters = [p for _, p, _ in entries]
@@ -14988,6 +15246,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
 
     # 5. physics verification --------------------------------------------------------
     physics: dict[str, np.ndarray] | None = None
+    city_physics_results: dict[str, dict[str, Triple]] | None = None
     physics_scores: Scores | None = None
     physics_rank: dict[int, int] = {}
     verification_runs = 0
@@ -14996,17 +15255,36 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     top1_confirmed: bool | None = None
     if request.physics_verify:
         clock = perf_counter()
-        physics_accumulator = Accumulator(METRICS, len(chosen))
-        for k, (_, sample, _) in enumerate(contexts):
-            progress(50 + round(45 * k / len(contexts)), "physics_verification")
-            arrays = {m: np.empty(len(chosen)) for m in METRICS}
-            for j, (position, _) in enumerate(chosen):
-                metrics = evaluate_material(sample, entries[position][2], spec)
-                for m in METRICS:
-                    arrays[m][j] = float(getattr(metrics, m))
-            physics_accumulator.add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
-            verification_runs += len(chosen)
-        physics = {m: v[0] for m, v in physics_accumulator.result().items()}
+        if not multi_city:
+            physics_accumulator = Accumulator(METRICS, len(chosen))
+            for k, (_, sample, _) in enumerate(contexts):
+                progress(50 + round(45 * k / len(contexts)), "physics_verification")
+                arrays = {m: np.empty(len(chosen)) for m in METRICS}
+                for j, (position, _) in enumerate(chosen):
+                    metrics = evaluate_material(sample, entries[position][2], spec)
+                    for m in METRICS:
+                        arrays[m][j] = float(getattr(metrics, m))
+                physics_accumulator.add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
+                verification_runs += len(chosen)
+            physics = {m: v[0] for m, v in physics_accumulator.result().items()}
+        else:
+            phys_by_city = {cid: Accumulator(METRICS, len(chosen)) for cid in active_cities}
+            for k, (cid, sample, _) in enumerate(contexts):
+                progress(50 + round(45 * k / len(contexts)), "physics_verification")
+                arrays = {m: np.empty(len(chosen)) for m in METRICS}
+                for j, (position, _) in enumerate(chosen):
+                    metrics = evaluate_material(sample, entries[position][2], spec)
+                    for m in METRICS:
+                        arrays[m][j] = float(getattr(metrics, m))
+                phys_by_city[cid].add(sample.weight_days, {m: (a, a, a) for m, a in arrays.items()})
+                verification_runs += len(chosen)
+            city_physics_results = {cid: phys_by_city[cid].result() for cid in active_cities}
+            combined_phys = aggregate_city_triples(
+                [city_physics_results[cid] for cid in active_cities],
+                METRICS,
+                mode=request.city_aggregation,
+            )
+            physics = {m: v[0] for m, v in combined_phys.items()}
         physics_seconds = perf_counter() - clock
 
         chosen_parameters = [entries[p][1] for p, _ in chosen]
@@ -15033,6 +15311,22 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
             t: bool(predicted[t][1][position] - 1e-9 <= phys[t] <= predicted[t][2][position] + 1e-9)
             for t in targets
         }
+        per_city_surr = (
+            None
+            if city_surrogate_results is None
+            else {
+                cid: {t: round(float(city_surrogate_results[cid][t][0][position]), 6) for t in targets}
+                for cid in active_cities
+            }
+        )
+        per_city_phys = (
+            None
+            if city_physics_results is None
+            else {
+                cid: {m: round(float(city_physics_results[cid][m][0][j]), 6) for m in METRICS}
+                for cid in active_cities
+            }
+        )
         candidates.append(ScreeningCandidate(
             material_index=entries[position][0], role=role,
             parameters={k: round(float(v), 6) for k, v in entries[position][1].items()},
@@ -15044,6 +15338,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
             physics_feasible=None if physics_scores is None else bool(physics_scores.feasible[j]),
             physics_rank=physics_rank.get(j),
             inside_interval=inside,
+            per_city_surrogate=per_city_surr,
+            per_city_physics=per_city_phys,
         ))
     recommended = next((c for c in candidates if c.physics_rank == 1), None)
     top_errors = _errors(targets, predicted, physics, chosen, "top")
@@ -15084,6 +15380,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         recommended=recommended, top_errors=top_errors, audit_errors=audit_errors,
         weather_payload_sha256=payloads, warnings=warnings,
         elapsed_seconds=round(perf_counter() - started, 3),
+        city_aggregation=request.city_aggregation,
+        sampling_strategy=sampling_spec.sampling_strategy,
     )
 ```
 
@@ -15140,6 +15438,16 @@ def export_screening_csv(detail: ScreeningDetail) -> str:
                 f"{metric}_inside_interval",
             ]
         )
+    city_ids = (
+        list(detail.request.city_ids)
+        if len(detail.request.city_ids) > 1
+        and result.objective.metric != "material_demand"
+        and any(c.per_city_surrogate is not None for c in candidates)
+        else []
+    )
+    obj_metric = result.objective.metric
+    for cid in city_ids:
+        header.extend([f"{cid}_{obj_metric}_surrogate", f"{cid}_{obj_metric}_physics"])
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -15169,6 +15477,10 @@ def export_screening_csv(detail: ScreeningDetail) -> str:
                     "" if inside is None else inside,
                 ]
             )
+        for cid in city_ids:
+            cs = None if cand.per_city_surrogate is None else cand.per_city_surrogate.get(cid, {}).get(obj_metric)
+            cp = None if cand.per_city_physics is None else cand.per_city_physics.get(cid, {}).get(obj_metric)
+            row.extend(["" if cs is None else cs, "" if cp is None else cp])
         writer.writerow(row)
 
     return output.getvalue()
@@ -15297,7 +15609,14 @@ from app.services.surrogate.anchors import (
     anchor_column,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
-from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
+from app.services.surrogate.domain import (
+    ContextDomain,
+    box_mask,
+    day_keys,
+    day_table,
+    fit_context_domain,
+    fit_material_domain,
+)
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
     MATERIAL_QUANTITIES,
@@ -15889,6 +16208,7 @@ class TrainingOutcome:
     feature_ranges: dict[str, tuple[float, float]]
     target_mode: str = "absolute"
     context_domain: ContextDomain | None = None
+    material_domain: ContextDomain | None = None
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -15945,6 +16265,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
 
     context_domain = fit_context_domain(day_table(frame, domain_columns), domain_columns,
                                         quantile=training.domain_quantile)
+    material_domain = fit_material_domain(frame, list(spec.variable_names))
     checks = acceptance_checks(splits, training)
     uses = accepted_uses(checks)
     report = ValidationReport(
@@ -15968,6 +16289,8 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         acceptance_basis=training.acceptance_basis,
         context_domain_columns=[] if context_domain is None else context_domain.columns,
         context_domain_threshold=None if context_domain is None else round(context_domain.threshold, 6),
+        material_domain_columns=[] if material_domain is None else material_domain.columns,
+        material_domain_threshold=None if material_domain is None else round(material_domain.threshold, 6),
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
@@ -15978,6 +16301,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         feature_ranges(frame, spec, training.target_mode, training.feature_set, targets),
         training.target_mode,
         context_domain,
+        material_domain,
     )
 
 
@@ -16011,6 +16335,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "feature_columns": outcome.feature_columns,
         "feature_ranges": outcome.feature_ranges,
         "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
+        "material_domain": None if outcome.material_domain is None else outcome.material_domain.to_dict(),
         "accepted_uses": list(outcome.report.accepted_uses),
         "training_cities": outcome.report.training_cities,
         "training_years": list(outcome.report.training_years),

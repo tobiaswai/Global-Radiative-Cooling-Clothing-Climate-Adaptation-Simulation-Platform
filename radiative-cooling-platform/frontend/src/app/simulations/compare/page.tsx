@@ -8,11 +8,13 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import {
   compareSimulations,
   getSimulationComparisonExportUrl,
 } from "@/lib/api-client";
 import { memberLetter } from "@/lib/comparison-labels";
+import type { OverlayScenario } from "@/lib/experimental-overlay";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
 import {
   DEFAULT_CORE_THRESHOLD_C,
@@ -99,6 +101,57 @@ function SimulationCompareContent() {
     : [];
 
   const exportOptions = { baseline, skinThresholdC, coreThresholdC };
+
+  const overlayScenarios: OverlayScenario[] = useMemo(() => {
+    if (!data) return [];
+    const list: OverlayScenario[] = [];
+    data.members.forEach((member, j) => {
+      const tag = `${memberLetter(j)} ${member.city_name} · ${member.rc_material_name}`;
+      const absPoints = data.time_series.flatMap((pt) => {
+        const skin = pt.rc_skin_temperature_c[j];
+        const core = pt.rc_core_temperature_c[j];
+        if (skin == null || core == null) return [];
+        return [
+          {
+            minute: pt.minute,
+            skin_temperature_c: skin,
+            core_temperature_c: core,
+            set_temperature_c: pt.rc_set_temperature_c?.[j] ?? null,
+          },
+        ];
+      });
+      if (absPoints.length > 0) {
+        list.push({
+          key: `rc-${member.id}`,
+          label: `${tag} (RC Trajectory)`,
+          points: absPoints,
+          mode: "absolute",
+        });
+      }
+      const deltaPoints = data.time_series.flatMap((pt) => {
+        const dSkin = pt.skin_cooling_c[j];
+        const dCore = pt.core_cooling_c[j];
+        if (dSkin == null || dCore == null) return [];
+        return [
+          {
+            minute: pt.minute,
+            skin_temperature_c: dSkin,
+            core_temperature_c: dCore,
+            set_temperature_c: null,
+          },
+        ];
+      });
+      if (deltaPoints.length > 0) {
+        list.push({
+          key: `delta-${member.id}`,
+          label: `${tag} (Paired Cooling Δ = Control − RC)`,
+          points: deltaPoints,
+          mode: "paired_delta",
+        });
+      }
+    });
+    return list;
+  }, [data]);
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -351,6 +404,13 @@ function SimulationCompareContent() {
                 </table>
               )}
             </section>
+
+            {overlayScenarios.length > 0 && (
+              <ExperimentalOverlayPanel
+                defaultScenarioKey={overlayScenarios[0]?.key}
+                scenarios={overlayScenarios}
+              />
+            )}
           </>
         )}
       </div>

@@ -96,7 +96,7 @@ frontend/public/window.svg
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run"
@@ -3241,12 +3241,13 @@ import type { Data } from "plotly.js";
 
 import { triggerTextDownload } from "@/lib/client-export";
 import {
-  OVERLAY_CHANNEL_LABELS,
   type OverlayChannel,
+  type OverlayMode,
   type OverlayScenario,
   buildSyntheticChamberDemoCsv,
   evaluateExperimentalOverlay,
   experimentalCalibrationToCsv,
+  overlayChannelLabel,
   parseExperimentalCsv,
 } from "@/lib/experimental-overlay";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
@@ -3274,11 +3275,12 @@ export function ExperimentalOverlayPanel({
 
   const activeScenario =
     scenarios.find((s) => s.key === scenarioKey) ?? scenarios[0] ?? null;
+  const activeMode: OverlayMode = activeScenario?.mode ?? "absolute";
 
   const parsed = useMemo(() => {
     if (!csvText.trim()) return null;
-    return parseExperimentalCsv(csvText);
-  }, [csvText]);
+    return parseExperimentalCsv(csvText, activeMode);
+  }, [csvText, activeMode]);
 
   const effectiveChannel: OverlayChannel = useMemo(() => {
     if (!parsed || parsed.availableChannels.length === 0) return channel;
@@ -3312,8 +3314,12 @@ export function ExperimentalOverlayPanel({
 
   function handleLoadDemo() {
     if (!activeScenario) return;
-    setFileName("synthetic-chamber-template.csv");
-    setCsvText(buildSyntheticChamberDemoCsv(activeScenario.points));
+    setFileName(
+      activeMode === "paired_delta"
+        ? "synthetic-paired-cooling-template.csv"
+        : "synthetic-chamber-template.csv",
+    );
+    setCsvText(buildSyntheticChamberDemoCsv(activeScenario.points, 0.14, activeMode));
   }
 
   const chartData: Data[] = useMemo(() => {
@@ -3443,13 +3449,23 @@ export function ExperimentalOverlayPanel({
 
         <label className="block">
           <span className="mb-1.5 block text-xs text-slate-400">
-            CSV input (<span className="font-mono">minute,skin_temperature_c,core_temperature_c,set_temperature_c</span>)
+            CSV input (
+            <span className="font-mono">
+              {activeMode === "paired_delta"
+                ? "minute,delta_skin_temperature_c[,delta_core_temperature_c,delta_set_temperature_c] or control_*,rc_*"
+                : "minute,skin_temperature_c,core_temperature_c,set_temperature_c"}
+            </span>
+            )
           </span>
           <textarea
             rows={5}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
-            placeholder={"minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n30,34.05,36.96\n60,34.28,37.11\n120,34.42,37.25"}
+            placeholder={
+              activeMode === "paired_delta"
+                ? "minute,delta_skin_temperature_c,delta_core_temperature_c\n0,0.00,0.00\n30,0.34,0.05\n60,0.52,0.10\n120,0.64,0.16"
+                : "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n30,34.05,36.96\n60,34.28,37.11\n120,34.42,37.25"
+            }
             className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 outline-none focus:border-cyan-600"
           />
         </label>
@@ -3481,7 +3497,7 @@ export function ExperimentalOverlayPanel({
                       : "border-slate-700 text-slate-400"
                   }`}
                 >
-                  {OVERLAY_CHANNEL_LABELS[ch]}
+                  {overlayChannelLabel(ch, activeMode)}
                 </button>
               ))}
             </div>
@@ -3501,7 +3517,8 @@ export function ExperimentalOverlayPanel({
         {parsed && !parsed.error && !summary && (
           <p className="text-xs text-amber-300">
             No CSV timestamps overlap the simulated window ({activeScenario.points[0]?.minute ?? 0}–
-            {activeScenario.points.at(-1)?.minute ?? 0} min) for {OVERLAY_CHANNEL_LABELS[effectiveChannel]}.
+            {activeScenario.points.at(-1)?.minute ?? 0} min) for{" "}
+            {overlayChannelLabel(effectiveChannel, activeMode)}.
           </p>
         )}
 
@@ -3537,7 +3554,7 @@ export function ExperimentalOverlayPanel({
                   margin: { l: 65, r: 25, t: 20, b: 55 },
                   xaxis: { title: { text: "Exposure time (min)" }, gridcolor: "#1e293b" },
                   yaxis: {
-                    title: { text: OVERLAY_CHANNEL_LABELS[effectiveChannel] },
+                    title: { text: overlayChannelLabel(effectiveChannel, activeMode) },
                     gridcolor: "#1e293b",
                   },
                   legend: { orientation: "h", y: -0.24 },
@@ -3563,7 +3580,7 @@ export function ExperimentalOverlayPanel({
                 onClick={() =>
                   triggerTextDownload(
                     `calibration-${activeScenario.key}-${effectiveChannel}.csv`,
-                    experimentalCalibrationToCsv(activeScenario.label, summary),
+                    experimentalCalibrationToCsv(activeScenario.label, summary, activeMode),
                     "text/csv;charset=utf-8",
                   )
                 }
@@ -7652,12 +7669,13 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
 ### File: `frontend/src/lib/experimental-overlay.ts`
 ```typescript
 /**
- * Stage 29 (ADR 0029): Optional External Experimental / Thermal-Manikin CSV
- * Time-Series Overlay & Bias Calibration Evaluator (sysetm_requirement.md §6).
+ * Stage 29–30 (ADR 0029, ADR 0030): Optional External Experimental / Thermal-Manikin CSV
+ * Time-Series Overlay, Paired Cooling-Depression (ΔT = Control − RC) Alignment, &
+ * Constant Bias-Offset Calibration Evaluator (sysetm_requirement.md §6).
  *
  * Pure client-side mathematics: requires zero proprietary data to operate, while
- * allowing labs with thermal-manikin or climate-chamber CSV logs to quantify
- * MAE, RMSE, Mean Bias (Sim - Exp), and constant bias-offset calibration curves.
+ * allowing labs with thermal-manikin, climate-chamber, or outdoor paired garment
+ * CSV logs to quantify MAE, RMSE, Mean Bias (Sim - Exp), and bias-calibrated curves.
  */
 
 export type OverlayChannel =
@@ -7665,11 +7683,28 @@ export type OverlayChannel =
   | "core_temperature_c"
   | "set_temperature_c";
 
+export type OverlayMode = "absolute" | "paired_delta";
+
 export const OVERLAY_CHANNEL_LABELS: Record<OverlayChannel, string> = {
   skin_temperature_c: "Mean Skin Temperature T_sk (°C)",
   core_temperature_c: "Core Temperature T_cr (°C)",
   set_temperature_c: "Standard Effective Temperature SET* (°C)",
 };
+
+export const PAIRED_DELTA_CHANNEL_LABELS: Record<OverlayChannel, string> = {
+  skin_temperature_c: "Paired Skin Cooling ΔT_sk = T_ctrl − T_rc (°C)",
+  core_temperature_c: "Paired Core Cooling ΔT_cr = T_ctrl − T_rc (°C)",
+  set_temperature_c: "Paired SET* Reduction ΔSET* = SET*_ctrl − SET*_rc (°C)",
+};
+
+export function overlayChannelLabel(
+  channel: OverlayChannel,
+  mode: OverlayMode = "absolute",
+): string {
+  return mode === "paired_delta"
+    ? PAIRED_DELTA_CHANNEL_LABELS[channel]
+    : OVERLAY_CHANNEL_LABELS[channel];
+}
 
 export type OverlaySimPoint = {
   minute: number;
@@ -7682,6 +7717,7 @@ export type OverlayScenario = {
   key: string;
   label: string;
   points: OverlaySimPoint[];
+  mode?: OverlayMode;
 };
 
 export type ExperimentalPoint = {
@@ -7721,7 +7757,7 @@ export type ChannelCalibrationSummary = {
   pairs: CalibrationPair[];
 };
 
-const HEADER_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
+const ABSOLUTE_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
   minute: ["minute", "minutes", "time_min", "time_minutes", "t_min", "time"],
   skin_temperature_c: [
     "skin_temperature_c",
@@ -7750,6 +7786,50 @@ const HEADER_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
   ],
 };
 
+const DELTA_ALIASES: Record<OverlayChannel, readonly string[]> = {
+  skin_temperature_c: [
+    "delta_skin_temperature_c",
+    "delta_t_sk_c",
+    "delta_t_sk",
+    "delta_skin_c",
+    "skin_cooling_c",
+    "skin_temperature_improvement_c",
+  ],
+  core_temperature_c: [
+    "delta_core_temperature_c",
+    "delta_t_cr_c",
+    "delta_t_cr",
+    "delta_core_c",
+    "core_cooling_c",
+    "core_temperature_improvement_c",
+  ],
+  set_temperature_c: [
+    "delta_set_temperature_c",
+    "delta_set_c",
+    "delta_set_star_c",
+    "set_cooling_c",
+    "set_temperature_improvement_c",
+  ],
+};
+
+const PAIRED_TWO_GARMENT_ALIASES: Record<
+  OverlayChannel,
+  { control: readonly string[]; rc: readonly string[] }
+> = {
+  skin_temperature_c: {
+    control: ["control_skin_temperature_c", "t_sk_control_c", "ctrl_skin_c", "t_sk_ctrl_c"],
+    rc: ["rc_skin_temperature_c", "t_sk_rc_c", "rc_skin_c"],
+  },
+  core_temperature_c: {
+    control: ["control_core_temperature_c", "t_cr_control_c", "ctrl_core_c", "t_cr_ctrl_c"],
+    rc: ["rc_core_temperature_c", "t_cr_rc_c", "rc_core_c"],
+  },
+  set_temperature_c: {
+    control: ["control_set_temperature_c", "set_control_c", "ctrl_set_c"],
+    rc: ["rc_set_temperature_c", "set_rc_c", "rc_set_c"],
+  },
+};
+
 function detectDelimiter(headerLine: string): string {
   if (headerLine.includes("\t")) return "\t";
   if (headerLine.includes(";") && !headerLine.includes(",")) return ";";
@@ -7768,7 +7848,40 @@ function parseOptionalNumber(raw: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResult {
+/**
+ * Compute paired cooling-depression trajectories ΔT(t) = T_control(t) - T_rc(t)
+ * across skin, core, and SET* channels on the control timeline (Stage 30, ADR 0030).
+ */
+export function buildPairedCoolingSeries(
+  controlPoints: readonly OverlaySimPoint[],
+  rcPoints: readonly OverlaySimPoint[],
+): OverlaySimPoint[] {
+  if (controlPoints.length === 0 || rcPoints.length === 0) return [];
+  const out: OverlaySimPoint[] = [];
+  for (const ctrl of controlPoints) {
+    const rcSkin = interpolateSimSeries(rcPoints, ctrl.minute, "skin_temperature_c");
+    const rcCore = interpolateSimSeries(rcPoints, ctrl.minute, "core_temperature_c");
+    if (rcSkin === null || rcCore === null) continue;
+    const ctrlSet =
+      typeof ctrl.set_temperature_c === "number" && Number.isFinite(ctrl.set_temperature_c)
+        ? ctrl.set_temperature_c
+        : null;
+    const rcSet = interpolateSimSeries(rcPoints, ctrl.minute, "set_temperature_c");
+    out.push({
+      minute: ctrl.minute,
+      skin_temperature_c: Number((ctrl.skin_temperature_c - rcSkin).toFixed(5)),
+      core_temperature_c: Number((ctrl.core_temperature_c - rcCore).toFixed(5)),
+      set_temperature_c:
+        ctrlSet !== null && rcSet !== null ? Number((ctrlSet - rcSet).toFixed(5)) : null,
+    });
+  }
+  return out;
+}
+
+export function parseExperimentalCsv(
+  csvText: string,
+  mode: OverlayMode = "absolute",
+): ParseExperimentalCsvResult {
   const lines = csvText
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
@@ -7790,27 +7903,69 @@ export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResul
   const findColumn = (aliases: readonly string[]): number =>
     headers.findIndex((h) => aliases.includes(h));
 
-  const minuteCol = findColumn(HEADER_ALIASES.minute);
-  const skinCol = findColumn(HEADER_ALIASES.skin_temperature_c);
-  const coreCol = findColumn(HEADER_ALIASES.core_temperature_c);
-  const setCol = findColumn(HEADER_ALIASES.set_temperature_c);
-
+  const minuteCol = findColumn(ABSOLUTE_ALIASES.minute);
   if (minuteCol < 0) {
     return {
       rows: [],
       availableChannels: [],
       warnings: [],
-      error:
-        "Missing time column. Expected a header named 'minute' (or 'time_min').",
+      error: "Missing time column. Expected a header named 'minute' (or 'time_min').",
     };
   }
-  if (skinCol < 0 && coreCol < 0 && setCol < 0) {
+
+  const channels: OverlayChannel[] = [
+    "skin_temperature_c",
+    "core_temperature_c",
+    "set_temperature_c",
+  ];
+
+  type ChannelResolver = (cells: string[]) => number | null;
+  const resolvers: Record<OverlayChannel, ChannelResolver | null> = {
+    skin_temperature_c: null,
+    core_temperature_c: null,
+    set_temperature_c: null,
+  };
+
+  for (const ch of channels) {
+    const deltaCol = findColumn(DELTA_ALIASES[ch]);
+    const absCol = findColumn(ABSOLUTE_ALIASES[ch]);
+    const ctrlCol = findColumn(PAIRED_TWO_GARMENT_ALIASES[ch].control);
+    const rcCol = findColumn(PAIRED_TWO_GARMENT_ALIASES[ch].rc);
+
+    if (mode === "paired_delta") {
+      if (deltaCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[deltaCol]);
+      } else if (ctrlCol >= 0 && rcCol >= 0) {
+        resolvers[ch] = (cells) => {
+          const cVal = parseOptionalNumber(cells[ctrlCol]);
+          const rVal = parseOptionalNumber(cells[rcCol]);
+          return cVal !== null && rVal !== null ? Number((cVal - rVal).toFixed(5)) : null;
+        };
+      } else if (absCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[absCol]);
+      }
+    } else {
+      if (absCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[absCol]);
+      } else if (deltaCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[deltaCol]);
+      }
+    }
+  }
+
+  if (
+    !resolvers.skin_temperature_c &&
+    !resolvers.core_temperature_c &&
+    !resolvers.set_temperature_c
+  ) {
     return {
       rows: [],
       availableChannels: [],
       warnings: [],
       error:
-        "Missing measured temperature column. Include at least one of 'skin_temperature_c', 'core_temperature_c', or 'set_temperature_c'.",
+        mode === "paired_delta"
+          ? "Missing paired cooling column. Include 'delta_skin_temperature_c' (or 'skin_cooling_c' / 'control_skin_temperature_c,rc_skin_temperature_c')."
+          : "Missing measured temperature column. Include at least one of 'skin_temperature_c', 'core_temperature_c', or 'set_temperature_c'.",
     };
   }
 
@@ -7825,9 +7980,9 @@ export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResul
       skippedRows += 1;
       continue;
     }
-    const skin = skinCol >= 0 ? parseOptionalNumber(cells[skinCol]) : null;
-    const core = coreCol >= 0 ? parseOptionalNumber(cells[coreCol]) : null;
-    const setVal = setCol >= 0 ? parseOptionalNumber(cells[setCol]) : null;
+    const skin = resolvers.skin_temperature_c ? resolvers.skin_temperature_c(cells) : null;
+    const core = resolvers.core_temperature_c ? resolvers.core_temperature_c(cells) : null;
+    const setVal = resolvers.set_temperature_c ? resolvers.set_temperature_c(cells) : null;
     if (skin === null && core === null && setVal === null) {
       skippedRows += 1;
       continue;
@@ -7983,15 +8138,17 @@ export function evaluateExperimentalOverlay(
 
 /**
  * Build a deterministic synthetic thermal-manikin / climate-chamber CSV template
- * from the active simulated trajectory so users can inspect the overlay and
- * constant-offset calibration workflow without requiring proprietary lab logs.
+ * from the active simulated trajectory (absolute or paired ΔT = Control − RC).
  */
 export function buildSyntheticChamberDemoCsv(
   simPoints: readonly OverlaySimPoint[],
   skinBiasOffsetC = 0.14,
+  mode: OverlayMode = "absolute",
 ): string {
   if (simPoints.length === 0) {
-    return "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n60,34.15,37.12\n";
+    return mode === "paired_delta"
+      ? "minute,delta_skin_temperature_c,delta_core_temperature_c\n0,0.00,0.00\n60,0.45,0.08\n"
+      : "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n60,34.15,37.12\n";
   }
   const hasSet = simPoints.every((p) => typeof p.set_temperature_c === "number");
   const sampleCount = Math.min(9, simPoints.length);
@@ -8002,21 +8159,29 @@ export function buildSyntheticChamberDemoCsv(
   );
   const uniqueIndices = [...new Set(indices)];
 
-  const header = hasSet
-    ? "minute,skin_temperature_c,core_temperature_c,set_temperature_c"
-    : "minute,skin_temperature_c,core_temperature_c";
-  const lines = [
-    "# Synthetic thermal-manikin / climate-chamber illustration template (replace with measured lab CSV)",
-    header,
-  ];
+  const header =
+    mode === "paired_delta"
+      ? hasSet
+        ? "minute,delta_skin_temperature_c,delta_core_temperature_c,delta_set_temperature_c"
+        : "minute,delta_skin_temperature_c,delta_core_temperature_c"
+      : hasSet
+        ? "minute,skin_temperature_c,core_temperature_c,set_temperature_c"
+        : "minute,skin_temperature_c,core_temperature_c";
 
+  const comment =
+    mode === "paired_delta"
+      ? "# Synthetic paired cooling-depression template ΔT(t) = T_control(t) - T_rc(t) (replace with measured lab CSV)"
+      : "# Synthetic thermal-manikin / climate-chamber illustration template (replace with measured lab CSV)";
+  const lines = [comment, header];
+
+  const offset = mode === "paired_delta" ? skinBiasOffsetC * 0.5 : skinBiasOffsetC;
   uniqueIndices.forEach((idx, j) => {
     const p = simPoints[idx];
-    const ripple = ((j % 3) - 1) * 0.04;
-    const expSkin = (p.skin_temperature_c - skinBiasOffsetC + ripple).toFixed(3);
-    const expCore = (p.core_temperature_c - skinBiasOffsetC * 0.35 + ripple * 0.3).toFixed(3);
+    const ripple = ((j % 3) - 1) * (mode === "paired_delta" ? 0.025 : 0.04);
+    const expSkin = (p.skin_temperature_c - offset + ripple).toFixed(3);
+    const expCore = (p.core_temperature_c - offset * 0.35 + ripple * 0.3).toFixed(3);
     if (hasSet && typeof p.set_temperature_c === "number") {
-      const expSet = (p.set_temperature_c - skinBiasOffsetC * 1.1 + ripple).toFixed(3);
+      const expSet = (p.set_temperature_c - offset * 1.1 + ripple).toFixed(3);
       lines.push(`${p.minute},${expSkin},${expCore},${expSet}`);
     } else {
       lines.push(`${p.minute},${expSkin},${expCore}`);
@@ -8029,9 +8194,11 @@ export function buildSyntheticChamberDemoCsv(
 export function experimentalCalibrationToCsv(
   scenarioLabel: string,
   summary: ChannelCalibrationSummary,
+  mode: OverlayMode = "absolute",
 ): string {
   const lines = [
     `# Scenario: ${scenarioLabel}`,
+    `# Mode: ${mode}`,
     `# Channel: ${summary.channel}`,
     `# Matched_Points: ${summary.count}`,
     `# MAE_C: ${summary.mae}`,
@@ -8785,6 +8952,36 @@ export function inferContiguousMonthSpan(months: readonly number[]): {
 }
 
 /**
+ * Mirror of backend resolve_season_year_months validation for cross_year=true (Stage 30):
+ * requires a contiguous wrap-around seasonal subset containing both Dec (12) and Jan (1).
+ */
+export function isValidCrossYearMonths(months: readonly number[]): boolean {
+  const unique = [...new Set(months.filter((m) => m >= 1 && m <= 12))].sort((a, b) => a - b);
+  if (unique.length >= 12 || !unique.includes(12) || !unique.includes(1)) {
+    return false;
+  }
+  const unselected: number[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    if (!unique.includes(m)) unselected.push(m);
+  }
+  return (
+    unselected.length > 0 &&
+    unselected.length === unselected[unselected.length - 1] - unselected[0] + 1
+  );
+}
+
+/** Resolve the chronological first month of a single-year or cross-year seasonal request. */
+export function firstChronologicalMonth(
+  months: readonly number[],
+  crossYear?: boolean | null,
+): number {
+  if (crossYear && isValidCrossYearMonths(months)) {
+    return inferContiguousMonthSpan(months).startMonth;
+  }
+  return months[0] ?? 7;
+}
+
+/**
  * Mirror of backend app/services/optimization/variables.py::candidate_material.
  * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
  * and detaches library version ids so the resolved candidate validates cleanly.
@@ -8836,7 +9033,7 @@ export function optimizationToWeatherSimulationRequest(
 ): WeatherSimulationRequest | null {
   if (!detail.result) return null;
   const req = detail.request;
-  const month = req.months[0] ?? 7;
+  const month = firstChronologicalMonth(req.months, req.cross_year);
   const pad = (n: number) => String(n).padStart(2, "0");
   const startLocal = `${req.year}-${pad(month)}-15T${pad(req.local_start_hour)}:00`;
   const rcMaterial = applyOptimizationCandidateToMaterial(
@@ -8900,7 +9097,10 @@ export function screeningToWeatherSimulationRequest(
   if (!recommended) return null;
   const pad = (n: number) => String(n).padStart(2, "0");
   const cityId = screening.request.city_ids[0] ?? context.city_ids[0] ?? "dubai";
-  const month = screening.request.months[0] ?? context.months[0] ?? 7;
+  const month = firstChronologicalMonth(
+    screening.request.months.length > 0 ? screening.request.months : context.months,
+    screening.request.cross_year,
+  );
   const sampleDate = `${screening.request.year}-${pad(month)}-15`;
   return surrogateSweepToWeatherSimulationRequest(context, {
     cityId,
@@ -8935,7 +9135,7 @@ export function robustnessToWeatherSimulationRequest(
 
   const base = study.request.base;
   const pad = (n: number) => String(n).padStart(2, "0");
-  const month = base.months[0] ?? 7;
+  const month = firstChronologicalMonth(base.months, base.cross_year);
   const startLocal = `${base.year}-${pad(month)}-15T${pad(base.local_start_hour)}:00`;
   const rcMaterial = applyOptimizationCandidateToMaterial(
     base.base_material,
@@ -9381,6 +9581,7 @@ import type {
   FeatureSet,
   PointLoss,
   RegressorType,
+  SamplingStrategy,
   SurrogateDataset,
   SurrogateDatasetChunk,
   SurrogateTrainingCreate,
@@ -9406,6 +9607,18 @@ export const DEFAULT_POINT_LOSS: PointLoss = "squared_error";
 export const POINT_LOSS_LABELS: Record<PointLoss, string> = {
   squared_error: "L2 Squared Error (mean estimator)",
   absolute_error: "L1 Absolute Error (MAE-aligned estimator, Stage 27)",
+};
+
+export const SAMPLING_STRATEGIES: readonly SamplingStrategy[] = [
+  "sobol",
+  "sobol_simplex",
+] as const;
+export const DEFAULT_SAMPLING_STRATEGY: SamplingStrategy = "sobol";
+
+export const SAMPLING_STRATEGY_LABELS: Record<SamplingStrategy, string> = {
+  sobol_simplex:
+    "Optical-Simplex Sobol (0% rejection, full opaque + IR-transparent NanoPE coverage; Stage 30)",
+  sobol: "Standard Hypercube Sobol (rejection filter on impossible garments)",
 };
 
 export const DEFAULT_SURROGATE_TARGETS: readonly MetricName[] = [
@@ -11862,6 +12075,7 @@ export type MetricName =
   | "mean_set_cooling_c";
 
 export type CityAggregationMode = "mean" | "worst_case";
+export const MAX_OPTIMIZATION_VARIABLES = 8;
 
 export type ObjectiveName = MetricName | "material_demand";
 export type DemandDirection = "increasing" | "decreasing";
@@ -11920,6 +12134,7 @@ export type OptimizationCreate = {
   city_aggregation?: CityAggregationMode;
   year: number;
   months: number[];
+  cross_year?: boolean;
   sample_days_per_month: number;
   local_start_hour: number;
   duration_minutes: number;
@@ -12651,6 +12866,7 @@ export type ModelParameterManifest = ModelMetadata & {
 ### File: `frontend/src/types/surrogate.ts`
 ```typescript
 import type {
+  CityAggregationMode,
   DecisionVariable,
   MetricConstraint,
   MetricName,
@@ -12676,6 +12892,7 @@ export type FeatureSet = "base" | "physics_informed" | "regime_informed";
 export type TargetMode = "absolute" | "anchored_residual";
 export type RegressorType = "gradient_boosting" | "mlp_ensemble";
 export type PointLoss = "squared_error" | "absolute_error";
+export type SamplingStrategy = "sobol" | "sobol_simplex";
 export type ScreeningStatus =
   | "queued"
   | "running"
@@ -12714,6 +12931,7 @@ export type SurrogateDatasetCreate = {
   variables: DecisionVariable[];
   material_count: number;
   seed: number;
+  sampling_strategy?: SamplingStrategy;
 };
 
 export type SurrogateDatasetEstimate = {
@@ -12884,6 +13102,8 @@ export type ValidationReport = {
   acceptance_basis?: "all" | "in_domain";
   context_domain_columns?: string[];
   context_domain_threshold?: number | null;
+  material_domain_columns?: string[];
+  material_domain_threshold?: number | null;
 };
 
 export type SurrogateTrainingCreate = {
@@ -12951,6 +13171,7 @@ export type SurrogateModelContext = {
   variables: DecisionVariable[];
   material_count: number;
   seed: number;
+  sampling_strategy?: SamplingStrategy;
 };
 
 export type SurrogatePredictRequest = {
@@ -12973,6 +13194,7 @@ export type MaterialPrediction = {
   surrogate: Partial<Record<MetricName, TargetPrediction>> | null;
   physics: Partial<Record<MetricName, number>> | null;
   message: string | null;
+  material_distance?: number | null;
 };
 
 export type SurrogatePredictResponse = {
@@ -12996,6 +13218,7 @@ export type SurrogatePredictResponse = {
   context_simulations: number;
   context_distance: number | null;
   context_distance_threshold: number | null;
+  material_distance_threshold?: number | null;
   temporal_status: TemporalStatus | null;
 };
 
@@ -13005,12 +13228,15 @@ export type ScreeningCreate = {
   name: string;
   model_id: string;
   city_ids: string[];
+  city_aggregation?: CityAggregationMode;
   year: number;
   months: number[];
+  cross_year?: boolean;
   sample_days_per_month: number;
   variables: DecisionVariable[] | null;
   material_count: number;
   seed: number;
+  sampling_strategy?: SamplingStrategy | null;
   objective: { metric: ObjectiveName; sense: Sense };
   constraints: MetricConstraint[];
   ranking: RankingRule;
@@ -13041,6 +13267,8 @@ export type ScreeningCandidate = {
   physics_feasible: boolean | null;
   physics_rank: number | null;
   inside_interval: Record<string, boolean> | null;
+  per_city_surrogate?: Record<string, Record<string, number>> | null;
+  per_city_physics?: Record<string, Record<string, number>> | null;
 };
 
 export type ScreeningTargetError = {
@@ -13086,6 +13314,8 @@ export type ScreeningResult = {
   warnings: string[];
   elapsed_seconds: number;
   temporal_status: TemporalStatus | null;
+  city_aggregation?: CityAggregationMode;
+  sampling_strategy?: SamplingStrategy;
 };
 
 export type Screening = {

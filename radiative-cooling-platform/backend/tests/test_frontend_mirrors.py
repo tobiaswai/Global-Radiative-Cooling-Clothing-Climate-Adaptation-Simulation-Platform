@@ -354,3 +354,29 @@ def test_stage29_peak_set_batch_comparison_and_2d_sweep_limits_are_mirrored():
     assert fallback_res and (1 + int(fallback_res.group(1)) ** 2) <= PHYSICS_LIMIT_PER_REQUEST
 
 
+@pytest.mark.unit
+def test_stage30_sampling_strategies_max_variables_and_paired_overlay_are_mirrored():
+    """Stage 30 (ADR 0030): sampling_strategy constants, 8-variable optimization limit, and paired delta overlay."""
+    from app.schemas.optimization import MAX_OPTIMIZATION_VARIABLES
+    from app.schemas.surrogate import DEFAULT_SAMPLING_STRATEGY, SAMPLING_STRATEGIES
+
+    assert MAX_OPTIMIZATION_VARIABLES == 8
+    train_text = _read("surrogate-training.ts")
+    strat_block = re.search(r"SAMPLING_STRATEGIES[^=]*=\s*\[(.*?)\]", train_text, flags=re.S)
+    assert strat_block, "SAMPLING_STRATEGIES not found in surrogate-training.ts"
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', strat_block.group(1))) == SAMPLING_STRATEGIES
+
+    default_strat = re.search(r'DEFAULT_SAMPLING_STRATEGY[^=]*=\s*"([a-z0-9_]+)"', train_text)
+    assert default_strat and default_strat.group(1) == DEFAULT_SAMPLING_STRATEGY
+
+    opt_types_path = FRONTEND.parent / "types" / "optimization.ts"
+    opt_types_text = opt_types_path.read_text(encoding="utf-8")
+    max_vars = re.search(r"export const MAX_OPTIMIZATION_VARIABLES = (\d+)", opt_types_text)
+    assert max_vars and int(max_vars.group(1)) == MAX_OPTIMIZATION_VARIABLES
+
+    overlay_text = _read("experimental-overlay.ts")
+    assert '"paired_delta"' in overlay_text
+    assert "buildPairedCoolingSeries" in overlay_text
+
+
+

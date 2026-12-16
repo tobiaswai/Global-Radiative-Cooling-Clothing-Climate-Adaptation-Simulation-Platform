@@ -1,10 +1,11 @@
 /**
- * Stage 29 (ADR 0029): Optional External Experimental / Thermal-Manikin CSV
- * Time-Series Overlay & Bias Calibration Evaluator (sysetm_requirement.md §6).
+ * Stage 29–30 (ADR 0029, ADR 0030): Optional External Experimental / Thermal-Manikin CSV
+ * Time-Series Overlay, Paired Cooling-Depression (ΔT = Control − RC) Alignment, &
+ * Constant Bias-Offset Calibration Evaluator (sysetm_requirement.md §6).
  *
  * Pure client-side mathematics: requires zero proprietary data to operate, while
- * allowing labs with thermal-manikin or climate-chamber CSV logs to quantify
- * MAE, RMSE, Mean Bias (Sim - Exp), and constant bias-offset calibration curves.
+ * allowing labs with thermal-manikin, climate-chamber, or outdoor paired garment
+ * CSV logs to quantify MAE, RMSE, Mean Bias (Sim - Exp), and bias-calibrated curves.
  */
 
 export type OverlayChannel =
@@ -12,11 +13,28 @@ export type OverlayChannel =
   | "core_temperature_c"
   | "set_temperature_c";
 
+export type OverlayMode = "absolute" | "paired_delta";
+
 export const OVERLAY_CHANNEL_LABELS: Record<OverlayChannel, string> = {
   skin_temperature_c: "Mean Skin Temperature T_sk (°C)",
   core_temperature_c: "Core Temperature T_cr (°C)",
   set_temperature_c: "Standard Effective Temperature SET* (°C)",
 };
+
+export const PAIRED_DELTA_CHANNEL_LABELS: Record<OverlayChannel, string> = {
+  skin_temperature_c: "Paired Skin Cooling ΔT_sk = T_ctrl − T_rc (°C)",
+  core_temperature_c: "Paired Core Cooling ΔT_cr = T_ctrl − T_rc (°C)",
+  set_temperature_c: "Paired SET* Reduction ΔSET* = SET*_ctrl − SET*_rc (°C)",
+};
+
+export function overlayChannelLabel(
+  channel: OverlayChannel,
+  mode: OverlayMode = "absolute",
+): string {
+  return mode === "paired_delta"
+    ? PAIRED_DELTA_CHANNEL_LABELS[channel]
+    : OVERLAY_CHANNEL_LABELS[channel];
+}
 
 export type OverlaySimPoint = {
   minute: number;
@@ -29,6 +47,7 @@ export type OverlayScenario = {
   key: string;
   label: string;
   points: OverlaySimPoint[];
+  mode?: OverlayMode;
 };
 
 export type ExperimentalPoint = {
@@ -68,7 +87,7 @@ export type ChannelCalibrationSummary = {
   pairs: CalibrationPair[];
 };
 
-const HEADER_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
+const ABSOLUTE_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
   minute: ["minute", "minutes", "time_min", "time_minutes", "t_min", "time"],
   skin_temperature_c: [
     "skin_temperature_c",
@@ -97,6 +116,50 @@ const HEADER_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
   ],
 };
 
+const DELTA_ALIASES: Record<OverlayChannel, readonly string[]> = {
+  skin_temperature_c: [
+    "delta_skin_temperature_c",
+    "delta_t_sk_c",
+    "delta_t_sk",
+    "delta_skin_c",
+    "skin_cooling_c",
+    "skin_temperature_improvement_c",
+  ],
+  core_temperature_c: [
+    "delta_core_temperature_c",
+    "delta_t_cr_c",
+    "delta_t_cr",
+    "delta_core_c",
+    "core_cooling_c",
+    "core_temperature_improvement_c",
+  ],
+  set_temperature_c: [
+    "delta_set_temperature_c",
+    "delta_set_c",
+    "delta_set_star_c",
+    "set_cooling_c",
+    "set_temperature_improvement_c",
+  ],
+};
+
+const PAIRED_TWO_GARMENT_ALIASES: Record<
+  OverlayChannel,
+  { control: readonly string[]; rc: readonly string[] }
+> = {
+  skin_temperature_c: {
+    control: ["control_skin_temperature_c", "t_sk_control_c", "ctrl_skin_c", "t_sk_ctrl_c"],
+    rc: ["rc_skin_temperature_c", "t_sk_rc_c", "rc_skin_c"],
+  },
+  core_temperature_c: {
+    control: ["control_core_temperature_c", "t_cr_control_c", "ctrl_core_c", "t_cr_ctrl_c"],
+    rc: ["rc_core_temperature_c", "t_cr_rc_c", "rc_core_c"],
+  },
+  set_temperature_c: {
+    control: ["control_set_temperature_c", "set_control_c", "ctrl_set_c"],
+    rc: ["rc_set_temperature_c", "set_rc_c", "rc_set_c"],
+  },
+};
+
 function detectDelimiter(headerLine: string): string {
   if (headerLine.includes("\t")) return "\t";
   if (headerLine.includes(";") && !headerLine.includes(",")) return ";";
@@ -115,7 +178,40 @@ function parseOptionalNumber(raw: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResult {
+/**
+ * Compute paired cooling-depression trajectories ΔT(t) = T_control(t) - T_rc(t)
+ * across skin, core, and SET* channels on the control timeline (Stage 30, ADR 0030).
+ */
+export function buildPairedCoolingSeries(
+  controlPoints: readonly OverlaySimPoint[],
+  rcPoints: readonly OverlaySimPoint[],
+): OverlaySimPoint[] {
+  if (controlPoints.length === 0 || rcPoints.length === 0) return [];
+  const out: OverlaySimPoint[] = [];
+  for (const ctrl of controlPoints) {
+    const rcSkin = interpolateSimSeries(rcPoints, ctrl.minute, "skin_temperature_c");
+    const rcCore = interpolateSimSeries(rcPoints, ctrl.minute, "core_temperature_c");
+    if (rcSkin === null || rcCore === null) continue;
+    const ctrlSet =
+      typeof ctrl.set_temperature_c === "number" && Number.isFinite(ctrl.set_temperature_c)
+        ? ctrl.set_temperature_c
+        : null;
+    const rcSet = interpolateSimSeries(rcPoints, ctrl.minute, "set_temperature_c");
+    out.push({
+      minute: ctrl.minute,
+      skin_temperature_c: Number((ctrl.skin_temperature_c - rcSkin).toFixed(5)),
+      core_temperature_c: Number((ctrl.core_temperature_c - rcCore).toFixed(5)),
+      set_temperature_c:
+        ctrlSet !== null && rcSet !== null ? Number((ctrlSet - rcSet).toFixed(5)) : null,
+    });
+  }
+  return out;
+}
+
+export function parseExperimentalCsv(
+  csvText: string,
+  mode: OverlayMode = "absolute",
+): ParseExperimentalCsvResult {
   const lines = csvText
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
@@ -137,27 +233,69 @@ export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResul
   const findColumn = (aliases: readonly string[]): number =>
     headers.findIndex((h) => aliases.includes(h));
 
-  const minuteCol = findColumn(HEADER_ALIASES.minute);
-  const skinCol = findColumn(HEADER_ALIASES.skin_temperature_c);
-  const coreCol = findColumn(HEADER_ALIASES.core_temperature_c);
-  const setCol = findColumn(HEADER_ALIASES.set_temperature_c);
-
+  const minuteCol = findColumn(ABSOLUTE_ALIASES.minute);
   if (minuteCol < 0) {
     return {
       rows: [],
       availableChannels: [],
       warnings: [],
-      error:
-        "Missing time column. Expected a header named 'minute' (or 'time_min').",
+      error: "Missing time column. Expected a header named 'minute' (or 'time_min').",
     };
   }
-  if (skinCol < 0 && coreCol < 0 && setCol < 0) {
+
+  const channels: OverlayChannel[] = [
+    "skin_temperature_c",
+    "core_temperature_c",
+    "set_temperature_c",
+  ];
+
+  type ChannelResolver = (cells: string[]) => number | null;
+  const resolvers: Record<OverlayChannel, ChannelResolver | null> = {
+    skin_temperature_c: null,
+    core_temperature_c: null,
+    set_temperature_c: null,
+  };
+
+  for (const ch of channels) {
+    const deltaCol = findColumn(DELTA_ALIASES[ch]);
+    const absCol = findColumn(ABSOLUTE_ALIASES[ch]);
+    const ctrlCol = findColumn(PAIRED_TWO_GARMENT_ALIASES[ch].control);
+    const rcCol = findColumn(PAIRED_TWO_GARMENT_ALIASES[ch].rc);
+
+    if (mode === "paired_delta") {
+      if (deltaCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[deltaCol]);
+      } else if (ctrlCol >= 0 && rcCol >= 0) {
+        resolvers[ch] = (cells) => {
+          const cVal = parseOptionalNumber(cells[ctrlCol]);
+          const rVal = parseOptionalNumber(cells[rcCol]);
+          return cVal !== null && rVal !== null ? Number((cVal - rVal).toFixed(5)) : null;
+        };
+      } else if (absCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[absCol]);
+      }
+    } else {
+      if (absCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[absCol]);
+      } else if (deltaCol >= 0) {
+        resolvers[ch] = (cells) => parseOptionalNumber(cells[deltaCol]);
+      }
+    }
+  }
+
+  if (
+    !resolvers.skin_temperature_c &&
+    !resolvers.core_temperature_c &&
+    !resolvers.set_temperature_c
+  ) {
     return {
       rows: [],
       availableChannels: [],
       warnings: [],
       error:
-        "Missing measured temperature column. Include at least one of 'skin_temperature_c', 'core_temperature_c', or 'set_temperature_c'.",
+        mode === "paired_delta"
+          ? "Missing paired cooling column. Include 'delta_skin_temperature_c' (or 'skin_cooling_c' / 'control_skin_temperature_c,rc_skin_temperature_c')."
+          : "Missing measured temperature column. Include at least one of 'skin_temperature_c', 'core_temperature_c', or 'set_temperature_c'.",
     };
   }
 
@@ -172,9 +310,9 @@ export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResul
       skippedRows += 1;
       continue;
     }
-    const skin = skinCol >= 0 ? parseOptionalNumber(cells[skinCol]) : null;
-    const core = coreCol >= 0 ? parseOptionalNumber(cells[coreCol]) : null;
-    const setVal = setCol >= 0 ? parseOptionalNumber(cells[setCol]) : null;
+    const skin = resolvers.skin_temperature_c ? resolvers.skin_temperature_c(cells) : null;
+    const core = resolvers.core_temperature_c ? resolvers.core_temperature_c(cells) : null;
+    const setVal = resolvers.set_temperature_c ? resolvers.set_temperature_c(cells) : null;
     if (skin === null && core === null && setVal === null) {
       skippedRows += 1;
       continue;
@@ -330,15 +468,17 @@ export function evaluateExperimentalOverlay(
 
 /**
  * Build a deterministic synthetic thermal-manikin / climate-chamber CSV template
- * from the active simulated trajectory so users can inspect the overlay and
- * constant-offset calibration workflow without requiring proprietary lab logs.
+ * from the active simulated trajectory (absolute or paired ΔT = Control − RC).
  */
 export function buildSyntheticChamberDemoCsv(
   simPoints: readonly OverlaySimPoint[],
   skinBiasOffsetC = 0.14,
+  mode: OverlayMode = "absolute",
 ): string {
   if (simPoints.length === 0) {
-    return "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n60,34.15,37.12\n";
+    return mode === "paired_delta"
+      ? "minute,delta_skin_temperature_c,delta_core_temperature_c\n0,0.00,0.00\n60,0.45,0.08\n"
+      : "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n60,34.15,37.12\n";
   }
   const hasSet = simPoints.every((p) => typeof p.set_temperature_c === "number");
   const sampleCount = Math.min(9, simPoints.length);
@@ -349,21 +489,29 @@ export function buildSyntheticChamberDemoCsv(
   );
   const uniqueIndices = [...new Set(indices)];
 
-  const header = hasSet
-    ? "minute,skin_temperature_c,core_temperature_c,set_temperature_c"
-    : "minute,skin_temperature_c,core_temperature_c";
-  const lines = [
-    "# Synthetic thermal-manikin / climate-chamber illustration template (replace with measured lab CSV)",
-    header,
-  ];
+  const header =
+    mode === "paired_delta"
+      ? hasSet
+        ? "minute,delta_skin_temperature_c,delta_core_temperature_c,delta_set_temperature_c"
+        : "minute,delta_skin_temperature_c,delta_core_temperature_c"
+      : hasSet
+        ? "minute,skin_temperature_c,core_temperature_c,set_temperature_c"
+        : "minute,skin_temperature_c,core_temperature_c";
 
+  const comment =
+    mode === "paired_delta"
+      ? "# Synthetic paired cooling-depression template ΔT(t) = T_control(t) - T_rc(t) (replace with measured lab CSV)"
+      : "# Synthetic thermal-manikin / climate-chamber illustration template (replace with measured lab CSV)";
+  const lines = [comment, header];
+
+  const offset = mode === "paired_delta" ? skinBiasOffsetC * 0.5 : skinBiasOffsetC;
   uniqueIndices.forEach((idx, j) => {
     const p = simPoints[idx];
-    const ripple = ((j % 3) - 1) * 0.04;
-    const expSkin = (p.skin_temperature_c - skinBiasOffsetC + ripple).toFixed(3);
-    const expCore = (p.core_temperature_c - skinBiasOffsetC * 0.35 + ripple * 0.3).toFixed(3);
+    const ripple = ((j % 3) - 1) * (mode === "paired_delta" ? 0.025 : 0.04);
+    const expSkin = (p.skin_temperature_c - offset + ripple).toFixed(3);
+    const expCore = (p.core_temperature_c - offset * 0.35 + ripple * 0.3).toFixed(3);
     if (hasSet && typeof p.set_temperature_c === "number") {
-      const expSet = (p.set_temperature_c - skinBiasOffsetC * 1.1 + ripple).toFixed(3);
+      const expSet = (p.set_temperature_c - offset * 1.1 + ripple).toFixed(3);
       lines.push(`${p.minute},${expSkin},${expCore},${expSet}`);
     } else {
       lines.push(`${p.minute},${expSkin},${expCore}`);
@@ -376,9 +524,11 @@ export function buildSyntheticChamberDemoCsv(
 export function experimentalCalibrationToCsv(
   scenarioLabel: string,
   summary: ChannelCalibrationSummary,
+  mode: OverlayMode = "absolute",
 ): string {
   const lines = [
     `# Scenario: ${scenarioLabel}`,
+    `# Mode: ${mode}`,
     `# Channel: ${summary.channel}`,
     `# Matched_Points: ${summary.count}`,
     `# MAE_C: ${summary.mae}`,
