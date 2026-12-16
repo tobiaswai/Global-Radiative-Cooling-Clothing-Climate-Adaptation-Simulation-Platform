@@ -13,7 +13,9 @@ import {
   createOptimization,
   estimateOptimization,
   getCities,
+  getRobustnessStudy,
   getSurrogateModelContext,
+  getVariantPresets,
   listSurrogateModels,
 } from "@/lib/api-client";
 import {
@@ -46,6 +48,7 @@ import {
 import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
 import {
   MAX_OPTIMIZATION_VARIABLES,
+  type AssumptionVariant,
   type CityAggregationMode,
   DecisionVariable,
   DecisionVariableName,
@@ -222,15 +225,25 @@ export default function NewOptimizationPage() {
 
 function NewOptimizationContent() {
   const router = useRouter();
-  const canonicalCase = useSearchParams().get("case");
+  const searchParams = useSearchParams();
+  const canonicalCase = searchParams.get("case");
+  const fromRobustnessId = searchParams.get("from_robustness");
+  const robustMinmaxFlag = searchParams.get("robust_minmax");
   const initialCase = canonicalCase
     ? applyOptimizationCanonicalCase(initialRequest, canonicalCase)
     : null;
   const [request, setRequest] = useState<OptimizationCreate>(
     () => initialCase?.request ?? initialRequest,
   );
-  const prefillBanner = initialCase?.banner ?? "";
+  const [handoffBanner, setHandoffBanner] = useState("");
+  const prefillBanner = handoffBanner || (initialCase?.banner ?? "");
   const [cities, setCities] = useState<City[]>([]);
+  const [variantPresets, setVariantPresets] = useState<AssumptionVariant[]>([]);
+  const [defaultVariantKeys, setDefaultVariantKeys] = useState<string[]>([
+    "reference",
+    "shaded",
+    "windy",
+  ]);
   const [estimate, setEstimate] = useState<{
     key: string;
     data: OptimizationEstimate | null;
@@ -257,6 +270,57 @@ function NewOptimizationContent() {
       disposed = true;
     };
   }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    getVariantPresets()
+      .then((catalog) => {
+        if (disposed) return;
+        setVariantPresets(catalog.presets);
+        if (catalog.default_keys.length >= 2) {
+          setDefaultVariantKeys(catalog.default_keys.slice(0, 6));
+        }
+      })
+      .catch(() => {
+        // Optional preset catalog
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fromRobustnessId) return;
+    let disposed = false;
+    getRobustnessStudy(fromRobustnessId)
+      .then((study) => {
+        if (disposed) return;
+        const variants = study.request.variants.slice(0, 6);
+        const enableRobust = robustMinmaxFlag === "1" && variants.length >= 2;
+        setRequest({
+          ...initialRequest,
+          ...study.request.base,
+          name: `${study.name} (min-max robust)`.slice(0, 200),
+          search_mode: "physics",
+          initialization: "latinhypercube",
+          assumption_variants: enableRobust ? variants : undefined,
+          assumption_aggregation: enableRobust ? "worst_case" : undefined,
+        });
+        setHandoffBanner(
+          `Closed-loop handoff from Robustness Study "${study.name}" (${variants.length} assumption variants, worst-case min-max objective).`,
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to prefill from robustness study",
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [fromRobustnessId, robustMinmaxFlag]);
 
   useEffect(() => {
     let disposed = false;
@@ -299,6 +363,8 @@ function NewOptimizationContent() {
   }, [request, requestKey]);
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const robustVariants = request.assumption_variants ?? null;
+  const robustEnabled = Boolean(robustVariants && robustVariants.length >= 2);
   const assisted = searchModeOf(request) === "surrogate_assisted";
   const assistProblem = assisted ? validateAssist(assistOf(request)) : null;
   const activeCityIds =
@@ -351,6 +417,9 @@ function NewOptimizationContent() {
 
   function setInitialization(initialization: InitializationStrategy) {
     setRequest((current) => {
+      if (current.assumption_variants && current.assumption_variants.length >= 2) {
+        return { ...current, initialization: "latinhypercube" };
+      }
       if (initialization === "surrogate" && searchModeOf(current) === "surrogate_assisted") {
         return current;
       }
@@ -366,7 +435,70 @@ function NewOptimizationContent() {
   }
 
   function setSearchMode(searchMode: SearchMode) {
-    setRequest((current) => withSearchMode(current, searchMode, surrogates[0]?.id ?? null));
+    setRequest((current) => {
+      if (current.assumption_variants && current.assumption_variants.length >= 2) {
+        return { ...current, search_mode: "physics", initialization: "latinhypercube" };
+      }
+      return withSearchMode(current, searchMode, surrogates[0]?.id ?? null);
+    });
+  }
+
+  function toggleRobustMode(enabled: boolean) {
+    setRequest((current) => {
+      if (!enabled) {
+        const next = { ...current };
+        delete next.assumption_variants;
+        delete next.assumption_aggregation;
+        return next;
+      }
+      const chosen = variantPresets.filter((p) => defaultVariantKeys.includes(p.key)).slice(0, 6);
+      const fallback: AssumptionVariant[] =
+        chosen.length >= 2
+          ? chosen
+          : [
+              {
+                key: "reference",
+                label: "Reference assumptions",
+                environment_overrides: {},
+                person_overrides: {},
+              },
+              {
+                key: "shaded",
+                label: "Shaded pedestrian (SVF 0.5)",
+                environment_overrides: { sky_view_factor: 0.5 },
+                person_overrides: {},
+              },
+            ];
+      return {
+        ...current,
+        search_mode: "physics",
+        initialization: "latinhypercube",
+        assumption_variants: fallback,
+        assumption_aggregation: current.assumption_aggregation ?? "worst_case",
+      };
+    });
+  }
+
+  function toggleVariantPreset(preset: AssumptionVariant) {
+    setRequest((current) => {
+      const existing = current.assumption_variants ?? [];
+      const has = existing.some((v) => v.key === preset.key);
+      if (has) {
+        if (existing.length <= 2) return current;
+        return {
+          ...current,
+          assumption_variants: existing.filter((v) => v.key !== preset.key),
+        };
+      }
+      if (existing.length >= 6) return current;
+      return {
+        ...current,
+        search_mode: "physics",
+        initialization: "latinhypercube",
+        assumption_variants: [...existing, preset],
+        assumption_aggregation: current.assumption_aggregation ?? "worst_case",
+      };
+    });
   }
 
   /** Copy the surrogate's fixed context so the warm start is valid (ADR 0015). */
@@ -1033,11 +1165,83 @@ function NewOptimizationContent() {
           )}
         </Section>
 
+        <Section title="Robust across assumptions (Stage 33)">
+          <div className="space-y-4">
+            <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-200">
+              <input
+                type="checkbox"
+                checked={robustEnabled}
+                onChange={(e) => toggleRobustMode(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-cyan-400"
+              />
+              <span>
+                <span className="font-medium">
+                  Enable joint min-max / mean robust inverse design across environmental &amp; activity variants (2–6 variants)
+                </span>
+                <span className="mt-1 block text-xs text-slate-400">
+                  Evaluates every candidate garment across multiple assumption variants inside a single differential-evolution run (forces direct physics search + Latin hypercube initialization).
+                </span>
+              </span>
+            </label>
+
+            {robustEnabled && robustVariants && (
+              <div className="space-y-4 rounded-xl border border-violet-900/60 bg-violet-950/20 p-4">
+                <div className="max-w-md">
+                  <SelectField<CityAggregationMode>
+                    label="Assumption aggregation rule"
+                    value={request.assumption_aggregation ?? "worst_case"}
+                    options={[
+                      {
+                        value: "worst_case",
+                        label: "Worst-case across variants (Min-Max robust)",
+                      },
+                      {
+                        value: "mean",
+                        label: "Equal-weight mean across variants",
+                      },
+                    ]}
+                    onChange={(mode) => update("assumption_aggregation", mode)}
+                  />
+                </div>
+                <div>
+                  <p className="mb-2 text-xs text-slate-300">
+                    Selected variants ({robustVariants.length} / 6, minimum 2):
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(variantPresets.length > 0 ? variantPresets : robustVariants).map((preset) => {
+                      const selected = robustVariants.some((v) => v.key === preset.key);
+                      return (
+                        <button
+                          key={preset.key}
+                          type="button"
+                          onClick={() => toggleVariantPreset(preset)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs ${
+                            selected
+                              ? "border-violet-400 bg-violet-950 text-violet-200"
+                              : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
+                          }`}
+                        >
+                          {preset.label} ({preset.key})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </Section>
+
         <Section title="Search strategy">
+          {robustEnabled && (
+            <p className="mb-3 rounded-lg border border-violet-900 bg-violet-950/30 px-3 py-2 text-xs text-violet-200">
+              Joint assumption-robust search is active: direct physics search and Latin hypercube initialization are locked because surrogate models are bound to a single fixed environmental/person context.
+            </p>
+          )}
           <SearchModeFields
             request={request}
             surrogates={surrogates}
-            disabled={submitting}
+            disabled={submitting || robustEnabled}
             onModeChange={setSearchMode}
             onModelChange={(id) => update("surrogate_model_id", id)}
             onAssistChange={(spec) => update("surrogate_assist", spec)}

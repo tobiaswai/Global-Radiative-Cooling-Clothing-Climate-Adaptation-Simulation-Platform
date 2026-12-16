@@ -1,0 +1,153 @@
+{
+  "stage": 33,
+  "adr": "0033-multiyear-climatology-series-minmax-robust-optimization-and-calibrated-aggregate-intervals",
+  "model_version": "0.11.0",
+  "overall_verdict": "PASS",
+  "gates": {
+    "BG0_postgresql_and_trajectory_invariance": {
+      "passed": true,
+      "completed_datasets": 15,
+      "completed_models": 26,
+      "completed_atlases": 13,
+      "checked_checkpoints": 3237,
+      "dataset_hash_mismatches": 0,
+      "checkpoint_hash_mismatches": 0,
+      "schema_hash_mismatches": 0,
+      "trajectory_mismatches": 0
+    },
+    "BG1_multi_year_series_climatology": {
+      "passed": true,
+      "cities": [
+        "dubai",
+        "guangzhou",
+        "london"
+      ],
+      "years": [
+        2019,
+        2021,
+        2023
+      ],
+      "max_mean_error_vs_numpy": 0.0,
+      "max_std_ddof1_error_vs_numpy": 0.0,
+      "max_ols_slope_error_vs_numpy": 3.987254970638787e-12,
+      "dubai_skin_cooling_mean_c": 2.1079,
+      "dubai_skin_cooling_std_c": 0.344518,
+      "dubai_skin_cooling_trend_c_per_yr": 0.05235
+    },
+    "BG2_minmax_robust_optimization": {
+      "passed": true,
+      "robust_best_parameters": {
+        "solar_reflectance": 0.95,
+        "infrared_emissivity": 0.2,
+        "clothing_insulation_clo": 0.2
+      },
+      "outdoor_only_best_parameters": {
+        "solar_reflectance": 0.95,
+        "infrared_emissivity": 0.2,
+        "clothing_insulation_clo": 0.2
+      },
+      "indoor_only_best_parameters": {
+        "solar_reflectance": 0.15,
+        "infrared_emissivity": 0.2,
+        "clothing_insulation_clo": 0.95
+      },
+      "worst_case_set_discomfort_dh": {
+        "robust_minmax_design": 6.84925,
+        "outdoor_only_design": 6.84925,
+        "indoor_only_design": 32.501358
+      },
+      "per_variant_set_discomfort_dh": {
+        "robust_minmax_design": {
+          "outdoor_sun": 6.84925,
+          "indoor_ac": 1.184008
+        },
+        "outdoor_only_design": {
+          "outdoor_sun": 6.84925,
+          "indoor_ac": 1.184008
+        },
+        "indoor_only_design": {
+          "outdoor_sun": 32.501358,
+          "indoor_ac": 0.0
+        }
+      }
+    },
+    "BG3_aggregate_conformal_interval_calibration": {
+      "passed": true,
+      "s31_m9_a4_byte_identical": true,
+      "s33_model_id": "cd19009a-26d3-46b4-9dae-37c146d72a9d",
+      "s33_atlas_id": "e0980060-1664-47ae-91dc-d789d4fd2056",
+      "accepted_uses": [
+        "prediction",
+        "ranking",
+        "aggregate"
+      ],
+      "point_parity_with_s31_a4": true,
+      "calibrations": [
+        {
+          "target": "mean_skin_cooling_c",
+          "basis": "eligible",
+          "calibration_split": "leave_one_city",
+          "unit_count": 1856,
+          "nominal_coverage": 0.9,
+          "raw_coverage": 0.995151,
+          "calibrated_coverage": 0.90194,
+          "raw_mean_width": 0.179712,
+          "calibrated_mean_width": 0.100786,
+          "margin": -0.039671
+        },
+        {
+          "target": "mean_core_cooling_c",
+          "basis": "eligible",
+          "calibration_split": "leave_one_city",
+          "unit_count": 1856,
+          "nominal_coverage": 0.9,
+          "raw_coverage": 0.991379,
+          "calibrated_coverage": 0.906789,
+          "raw_mean_width": 0.091495,
+          "calibrated_mean_width": 0.055768,
+          "margin": -0.018245
+        },
+        {
+          "target": "skin_excess_degree_hours",
+          "basis": "all",
+          "calibration_split": "leave_one_city",
+          "unit_count": 2688,
+          "nominal_coverage": 0.9,
+          "raw_coverage": 1.0,
+          "calibrated_coverage": 0.895833,
+          "raw_mean_width": 0.263611,
+          "calibrated_mean_width": 0.109769,
+          "margin": -0.076773
+        },
+        {
+          "target": "peak_core_temperature_c",
+          "basis": "all",
+          "calibration_split": "leave_one_city",
+          "unit_count": 2688,
+          "nominal_coverage": 0.9,
+          "raw_coverage": 0.907738,
+          "calibrated_coverage": 0.903274,
+          "raw_mean_width": 0.182554,
+          "calibrated_mean_width": 0.179133,
+          "margin": -0.001832
+        },
+        {
+          "target": "mean_set_cooling_c",
+          "basis": "eligible",
+          "calibration_split": "leave_one_city",
+          "unit_count": 1856,
+          "nominal_coverage": 0.9,
+          "raw_coverage": 0.987608,
+          "calibrated_coverage": 0.918642,
+          "raw_mean_width": 0.445885,
+          "calibrated_mean_width": 0.275174,
+          "margin": -0.089905
+        }
+      ]
+    },
+    "BG4_openapi_contract_parity": {
+      "passed": true,
+      "schema_count": 204
+    }
+  }
+}

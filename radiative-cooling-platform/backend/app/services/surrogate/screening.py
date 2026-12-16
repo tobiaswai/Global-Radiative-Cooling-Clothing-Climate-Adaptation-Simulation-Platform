@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import calendar
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from time import perf_counter
 from types import SimpleNamespace
@@ -169,6 +169,27 @@ class Accumulator:
             arr = v if m in MAX_AGGREGATED else v / self.weight
             out[m] = (arr[0], arr[1], arr[2])
         return out
+
+
+def apply_aggregate_margins(
+    triples: dict[str, Triple],
+    margins: Mapping[str, float] | None,
+) -> dict[str, Triple]:
+    """Apply Stage 33 aggregate split-conformal margins to per-city aggregated triples."""
+    if not margins:
+        return triples
+    out: dict[str, Triple] = {}
+    for target, (point, lower, upper) in triples.items():
+        if target in margins:
+            m = float(margins[target])
+            out[target] = (
+                point,
+                np.minimum(lower - m, point),
+                np.maximum(upper + m, point),
+            )
+        else:
+            out[target] = (point, lower, upper)
+    return out
 
 
 def aggregate_city_triples(
@@ -344,6 +365,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
 
     active_cities = list(dict.fromkeys(cid for cid, _, _ in contexts))
     multi_city = len(active_cities) > 1
+    aggregate_margins = {k: float(v) for k, v in (bundle.get("aggregate_margins") or {}).items()}
+    interval_calibrated = bool(aggregate_margins)
     city_surrogate_results: dict[str, dict[str, Triple]] | None = None
     clock = perf_counter()
     if not multi_city:
@@ -352,14 +375,17 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
             table = with_features(bundle, spec, material_table.assign(**values), quantities)
             accumulator.add(sample.weight_days, predict_table(bundle, table))
-        predicted = accumulator.result()
+        predicted = apply_aggregate_margins(accumulator.result(), aggregate_margins)
     else:
         by_city = {cid: Accumulator(targets, len(entries)) for cid in active_cities}
         for k, (cid, sample, values) in enumerate(contexts):
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
             table = with_features(bundle, spec, material_table.assign(**values), quantities)
             by_city[cid].add(sample.weight_days, predict_table(bundle, table))
-        city_surrogate_results = {cid: by_city[cid].result() for cid in active_cities}
+        city_surrogate_results = {
+            cid: apply_aggregate_margins(by_city[cid].result(), aggregate_margins)
+            for cid in active_cities
+        }
         predicted = aggregate_city_triples(
             [city_surrogate_results[cid] for cid in active_cities],
             targets,
@@ -500,8 +526,9 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         warnings.append("the surrogate's rank-1 material is not the physics best within the top-k")
     if not request.physics_verify:
         warnings.append("no physics verification: results are surrogate-only and must not be reported")
-    warnings.append("aggregated intervals are weighted means (max for peak metrics) of per-sample "
-                    "intervals; they are not calibrated intervals of the aggregate")
+    if not interval_calibrated:
+        warnings.append("aggregated intervals are weighted means (max for peak metrics) of per-sample "
+                        "intervals; they are not calibrated intervals of the aggregate")
 
     return ScreeningResult(
         model_id=inputs.model_id, model_version=bundle["model_version"],
@@ -519,4 +546,5 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         elapsed_seconds=round(perf_counter() - started, 3),
         city_aggregation=request.city_aggregation,
         sampling_strategy=sampling_spec.sampling_strategy,
+        interval_calibrated=interval_calibrated,
     )

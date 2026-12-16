@@ -4,9 +4,11 @@
 ```text
 backend/app/schemas/__init__.py
 backend/app/schemas/activity.py
+backend/app/schemas/assumption_variant.py
 backend/app/schemas/atlas.py
 backend/app/schemas/environment.py
 backend/app/schemas/global_batch.py
+backend/app/schemas/global_batch_series.py
 backend/app/schemas/job.py
 backend/app/schemas/material.py
 backend/app/schemas/ops.py
@@ -257,6 +259,56 @@ SCHEDULE_TEMPLATES: dict[str, ScheduleTemplate] = {
 
 ```
 
+### File: `backend/app/schemas/assumption_variant.py`
+```python
+"""Shared assumption-variant override model for robustness studies and min-max robust optimization (Stage 17/33, ADR 0017/0033)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field, ValidationError
+
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.simulation import PersonInput
+
+VARIANT_KEY_PATTERN = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
+RESERVED_KEYS = frozenset({"baseline"})
+
+
+class AssumptionVariant(BaseModel):
+    key: str = Field(min_length=1, max_length=40, pattern=VARIANT_KEY_PATTERN)
+    label: str = Field(min_length=1, max_length=120)
+    environment_overrides: dict[str, Any] = Field(default_factory=dict)
+    person_overrides: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def is_reference(self) -> bool:
+        return not self.environment_overrides and not self.person_overrides
+
+
+def resolve_variant_context(
+    base_environment: EnvironmentAssumptions,
+    base_person: PersonInput,
+    variant: AssumptionVariant,
+) -> tuple[EnvironmentAssumptions, PersonInput]:
+    """Return validated (EnvironmentAssumptions, PersonInput) with variant overrides applied."""
+    unknown_person = sorted(set(variant.person_overrides) - set(PersonInput.model_fields))
+    if unknown_person:
+        raise ValueError(f"variant {variant.key}: unknown person fields {unknown_person}")
+    try:
+        environment = EnvironmentAssumptions(
+            **{**base_environment.model_dump(), **variant.environment_overrides}
+        )
+        person = PersonInput(**{**base_person.model_dump(), **variant.person_overrides})
+        return environment, person
+    except ValidationError as error:
+        first = error.errors()[0]
+        location = ".".join(str(part) for part in first["loc"])
+        raise ValueError(f"variant {variant.key}: {location}: {first['msg']}") from error
+
+```
+
 ### File: `backend/app/schemas/atlas.py`
 ```python
 """Surrogate climate atlas (Stage 18, ADR 0018)."""
@@ -485,6 +537,7 @@ class AtlasQueryResponse(BaseModel):
     warnings: list[str]
     temporal_status: TemporalStatus = "in_training"
     training_years: list[int] = Field(default_factory=list)
+    interval_calibrated: bool = False
 
 
 class AtlasVerificationCreate(BaseModel):
@@ -1064,6 +1117,12 @@ class GlobalBatchCreate(BaseModel):
         ge=-10.0,
         le=45.0,
     )
+    # Stage 33 (ADR 0033): optional multi-year series grouping identifier; omitted when None.
+    series_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+    )
     
     person: PersonInput
     control_material: MaterialInput
@@ -1080,6 +1139,8 @@ class GlobalBatchCreate(BaseModel):
                 data.pop("comfort_band_lower_set_c", None)
             if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
                 data.pop("comfort_band_upper_set_c", None)
+            if data.get("series_id") is None:
+                data.pop("series_id", None)
         return data
 
     @model_validator(mode="after")
@@ -1387,6 +1448,8 @@ class GlobalBatchResponse(BaseModel):
     lease_expires_at: datetime | None = None
     last_heartbeat_at: datetime | None = None
     cancel_requested_at: datetime | None = None
+    # Stage 33 (ADR 0033): populated when batch belongs to a multi-year climatology series.
+    series_id: str | None = None
 class GlobalBatchDetail(GlobalBatchResponse):
     request: GlobalBatchCreate
     city_results: list[GlobalCityResultResponse]
@@ -1516,6 +1579,118 @@ class BatchComparisonResponse(BaseModel):
     rank_agreement: list[RankAgreement]
     request_differences: list[RequestDifference]
     warnings: list[str]
+```
+
+### File: `backend/app/schemas/global_batch_series.py`
+```python
+"""Multi-year global climate adaptation series schemas (Stage 33, ADR 0033)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.global_batch import GlobalBatchCreate, GlobalBatchStatus
+
+MIN_SERIES_YEARS = 2
+MAX_SERIES_YEARS = 10
+
+SERIES_METRIC_KEYS: tuple[str, ...] = (
+    "annual_average_skin_improvement_c",
+    "annual_average_set_improvement_c",
+    "climate_adaptation_rate_percent",
+    "skin_excess_degree_hours_avoided",
+    "net_comfort_benefit_degree_hours",
+    "overcooling_degree_hours",
+)
+
+
+class GlobalBatchSeriesCreate(BaseModel):
+    name: str = Field(
+        default="Multi-year climate adaptation series",
+        min_length=1,
+        max_length=200,
+    )
+    base: GlobalBatchCreate
+    years: list[int] = Field(min_length=MIN_SERIES_YEARS, max_length=MAX_SERIES_YEARS)
+
+    @model_validator(mode="after")
+    def validate_series(self) -> "GlobalBatchSeriesCreate":
+        cleaned = [int(y) for y in self.years]
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("years cannot contain duplicate calendar years")
+        for y in cleaned:
+            if y < 1940 or y > 2100:
+                raise ValueError(f"year {y} must be between 1940 and 2100")
+        cleaned.sort()
+        if self.base.start_month > self.base.end_month and cleaned[-1] >= 2100:
+            raise ValueError("cross-year seasonal span requires all years < 2100")
+        self.years = cleaned
+        return self
+
+
+class MetricClimatology(BaseModel):
+    metric: str
+    n_years: int
+    mean: float | None = None
+    std: float | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    trend_per_year: float | None = None
+    values_by_year: dict[str, float | None] = Field(default_factory=dict)
+
+
+class SeriesCityClimatology(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    latitude: float
+    longitude: float
+    completed_years: list[int]
+    missing_years: list[int]
+    metrics: dict[str, MetricClimatology]
+
+
+class GlobalBatchSeriesMember(BaseModel):
+    batch_id: str
+    year: int
+    name: str
+    status: GlobalBatchStatus
+    progress: int
+    completed_city_count: int
+    total_city_count: int
+    created_at: datetime
+    completed_at: datetime | None = None
+
+
+class GlobalBatchSeriesSummaryItem(BaseModel):
+    series_id: str
+    name: str
+    years: list[int]
+    batch_count: int
+    completed_batch_count: int
+    status: GlobalBatchStatus
+    created_at: datetime
+
+
+class GlobalBatchSeriesListResponse(BaseModel):
+    items: list[GlobalBatchSeriesSummaryItem]
+    total: int
+
+
+class GlobalBatchSeriesDetail(BaseModel):
+    series_id: str
+    name: str
+    years: list[int]
+    status: GlobalBatchStatus
+    progress: int
+    completed_years: list[int]
+    missing_years: list[int]
+    batches: list[GlobalBatchSeriesMember]
+    cities: list[SeriesCityClimatology]
+    warnings: list[str] = Field(default_factory=list)
+
 ```
 
 ### File: `backend/app/schemas/job.py`
@@ -2094,6 +2269,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
+from app.schemas.assumption_variant import (
+    RESERVED_KEYS,
+    AssumptionVariant,
+    resolve_variant_context,
+)
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import MaterialInput, PersonInput, validate_schedule_duration
 
@@ -2393,6 +2573,13 @@ class OptimizationCreate(BaseModel):
     surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
     search_mode: SearchMode = "physics"
     surrogate_assist: SurrogateAssistSpec = Field(default_factory=SurrogateAssistSpec)
+    # Stage 33 (ADR 0033): optional min-max / mean robust optimization across environmental/activity assumption variants.
+    assumption_variants: list[AssumptionVariant] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=6,
+    )
+    assumption_aggregation: CityAggregation = "worst_case"
     
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
@@ -2428,6 +2615,21 @@ class OptimizationCreate(BaseModel):
         if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
             raise ValueError("comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c")
         validate_schedule_duration(self.person, self.duration_minutes)
+
+        if self.assumption_variants:
+            keys = [v.key for v in self.assumption_variants]
+            if len(set(keys)) != len(keys):
+                raise ValueError("assumption_variants keys must be unique")
+            reserved = sorted(set(keys) & RESERVED_KEYS)
+            if reserved:
+                raise ValueError(f"assumption_variants keys {reserved} are reserved")
+            for variant in self.assumption_variants:
+                _, v_person = resolve_variant_context(
+                    self.environment_assumptions,
+                    self.person,
+                    variant,
+                )
+                validate_schedule_duration(v_person, self.duration_minutes)
 
         spec = self.requirement_map
         if spec is not None:
@@ -2468,6 +2670,9 @@ class OptimizationCreate(BaseModel):
                 data.pop("comfort_band_lower_set_c", None)
             if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
                 data.pop("comfort_band_upper_set_c", None)
+            if not data.get("assumption_variants"):
+                data.pop("assumption_variants", None)
+                data.pop("assumption_aggregation", None)
         return data
 
     def samples_per_month(self, month: int, year: int | None = None) -> int:
@@ -2486,6 +2691,12 @@ class OptimizationCreate(BaseModel):
         if self.search_mode == "surrogate_assisted" and self.initialization != "latinhypercube":
             raise ValueError("search_mode 'surrogate_assisted' already uses the surrogate; "
                              "keep initialization 'latinhypercube'")
+        if self.assumption_variants:
+            if self.search_mode != "physics" or self.initialization != "latinhypercube":
+                raise ValueError(
+                    "assumption_variants robust optimization requires search_mode='physics' and "
+                    "initialization='latinhypercube' (surrogate models are bound to a single fixed context)"
+                )
         return self
 
 
@@ -2541,6 +2752,8 @@ class CandidateEvaluation(BaseModel):
     material_demand: float | None = None
     # Stage 28 (ADR 0028): per-city EvaluationMetrics breakdown for multi-city optimizations.
     per_city_metrics: dict[str, EvaluationMetrics] | None = None
+    # Stage 33 (ADR 0033): per-variant EvaluationMetrics breakdown for assumption-robust optimizations.
+    per_variant_metrics: dict[str, EvaluationMetrics] | None = None
 
 
 class GenerationRecord(BaseModel):
@@ -2667,6 +2880,8 @@ class OptimizationResult(BaseModel):
     # so Pydantic silently dropped it (ADR 0015 report never reached clients).
     initialization: dict | None = None
     search: SurrogateSearchReport | None = None
+    # Stage 33 (ADR 0033): per-variant breakdown at the best candidate when assumption_variants is used.
+    variant_breakdown: dict[str, EvaluationMetrics] | None = None
 
 class OptimizationJobResponse(BaseModel):
     id: str
@@ -2849,9 +3064,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.schemas.activity import ACTIVITY_PRESETS
-from app.schemas.environment import ENVIRONMENT_PRESETS, LEGACY_PRESET, EnvironmentAssumptions
+from app.schemas.assumption_variant import (
+    RESERVED_KEYS,
+    VARIANT_KEY_PATTERN,
+    AssumptionVariant,
+    resolve_variant_context,
+)
+from app.schemas.environment import ENVIRONMENT_PRESETS, LEGACY_PRESET
 from app.schemas.optimization import DemandDirection, EvaluationMetrics, OptimizationCreate
-from app.schemas.simulation import PersonInput
 
 RobustnessStatus = Literal[
     "running", "cancelling", "finalizing", "completed", "partial_completed", "failed", "cancelled",
@@ -2861,32 +3081,19 @@ RobustBasis = Literal["feasible_everywhere", "least_violation"]
 
 MIN_VARIANTS = 2
 MAX_VARIANTS = 8
-VARIANT_KEY_PATTERN = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
-RESERVED_KEYS = frozenset({"baseline"})  # design key used by the cross-evaluation
-
-
-class AssumptionVariant(BaseModel):
-    key: str = Field(min_length=1, max_length=40, pattern=VARIANT_KEY_PATTERN)
-    label: str = Field(min_length=1, max_length=120)
-    environment_overrides: dict[str, Any] = Field(default_factory=dict)
-    person_overrides: dict[str, Any] = Field(default_factory=dict)
-
-    @property
-    def is_reference(self) -> bool:
-        return not self.environment_overrides and not self.person_overrides
 
 
 def apply_variant(base: OptimizationCreate, variant: AssumptionVariant) -> OptimizationCreate:
     """Validated child request. Raises ValueError for unknown or invalid overrides."""
-    unknown = sorted(set(variant.person_overrides) - set(PersonInput.model_fields))
-    if unknown:
-        raise ValueError(f"variant {variant.key}: unknown person fields {unknown}")
+    environment, person = resolve_variant_context(
+        base.environment_assumptions,
+        base.person,
+        variant,
+    )
     try:
-        environment = EnvironmentAssumptions(
-            **{**base.environment_assumptions.model_dump(), **variant.environment_overrides}
-        )
-        person = PersonInput(**{**base.person.model_dump(), **variant.person_overrides})
         payload = base.model_dump(mode="json")
+        payload.pop("assumption_variants", None)
+        payload.pop("assumption_aggregation", None)
         payload.update(
             name=f"{base.name} [{variant.key}]"[:200],
             environment_assumptions=environment.model_dump(mode="json"),
@@ -4192,7 +4399,16 @@ class SurrogateTrainingCreate(BaseModel):
     aggregate_minimum_air_temperature_c: float | None = Field(default=30.0, ge=-50.0, le=70.0)
     aggregate_minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
     aggregate_exposure_match_mode: Literal["all", "any"] = "all"
-    
+    # Stage 33 (ADR 0033): aggregate-level split-conformal interval calibration; omitted when True.
+    calibrate_aggregate_intervals: bool = True
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_training_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("calibrate_aggregate_intervals") is True:
+            data.pop("calibrate_aggregate_intervals", None)
+        return data
+
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
         if len(set(self.targets)) != len(self.targets):
@@ -4237,6 +4453,21 @@ class AggregateMetrics(BaseModel):
     bias: float
     max_abs_error: float
     physics_spread: float | None = None
+
+
+class AggregateIntervalCalibration(BaseModel):
+    """Stage 33 (ADR 0033): city-year-material split-conformal interval calibration summary."""
+
+    target: str
+    basis: Literal["eligible", "all"]
+    calibration_split: str
+    unit_count: int
+    nominal_coverage: float
+    raw_coverage: float
+    calibrated_coverage: float
+    raw_mean_width: float
+    calibrated_mean_width: float
+    margin: float
 
 
 class RegimeError(BaseModel):
@@ -4309,6 +4540,8 @@ class ValidationReport(BaseModel):
     material_domain_threshold: float | None = None
     training_years: list[int] = Field(default_factory=list)
     temporal_validation: bool = False
+    # Stage 33 (ADR 0033): aggregate-level split-conformal interval calibrations.
+    aggregate_interval_calibrations: list[AggregateIntervalCalibration] = Field(default_factory=list)
 
 
 class SurrogateModelResponse(BaseModel):
@@ -4540,6 +4773,7 @@ class ScreeningResult(BaseModel):
     temporal_status: TemporalStatus | None = None
     city_aggregation: CityAggregation = "mean"
     sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
+    interval_calibrated: bool = False
 
 
 class ScreeningResponse(BaseModel):

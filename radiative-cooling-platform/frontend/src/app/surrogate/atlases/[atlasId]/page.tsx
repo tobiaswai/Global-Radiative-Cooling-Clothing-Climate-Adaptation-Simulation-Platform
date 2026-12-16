@@ -310,6 +310,11 @@ export default function AtlasDetailPage() {
                 {result.values_trusted ? "values trusted (aggregate use)" : "values indicative (ranking only)"}
               </span>
               <TemporalBadge status={result.temporal_status} />
+              {result.interval_calibrated && (
+                <span className="rounded-full bg-emerald-950 px-2.5 py-1 text-emerald-300">
+                  calibrated aggregate intervals
+                </span>
+              )}
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                 {result.prediction_rows.toLocaleString()} surrogate rows

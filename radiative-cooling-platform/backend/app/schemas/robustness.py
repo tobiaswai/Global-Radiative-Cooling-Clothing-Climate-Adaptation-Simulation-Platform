@@ -15,9 +15,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.schemas.activity import ACTIVITY_PRESETS
-from app.schemas.environment import ENVIRONMENT_PRESETS, LEGACY_PRESET, EnvironmentAssumptions
+from app.schemas.assumption_variant import (
+    RESERVED_KEYS,
+    VARIANT_KEY_PATTERN,
+    AssumptionVariant,
+    resolve_variant_context,
+)
+from app.schemas.environment import ENVIRONMENT_PRESETS, LEGACY_PRESET
 from app.schemas.optimization import DemandDirection, EvaluationMetrics, OptimizationCreate
-from app.schemas.simulation import PersonInput
 
 RobustnessStatus = Literal[
     "running", "cancelling", "finalizing", "completed", "partial_completed", "failed", "cancelled",
@@ -27,32 +32,19 @@ RobustBasis = Literal["feasible_everywhere", "least_violation"]
 
 MIN_VARIANTS = 2
 MAX_VARIANTS = 8
-VARIANT_KEY_PATTERN = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"
-RESERVED_KEYS = frozenset({"baseline"})  # design key used by the cross-evaluation
-
-
-class AssumptionVariant(BaseModel):
-    key: str = Field(min_length=1, max_length=40, pattern=VARIANT_KEY_PATTERN)
-    label: str = Field(min_length=1, max_length=120)
-    environment_overrides: dict[str, Any] = Field(default_factory=dict)
-    person_overrides: dict[str, Any] = Field(default_factory=dict)
-
-    @property
-    def is_reference(self) -> bool:
-        return not self.environment_overrides and not self.person_overrides
 
 
 def apply_variant(base: OptimizationCreate, variant: AssumptionVariant) -> OptimizationCreate:
     """Validated child request. Raises ValueError for unknown or invalid overrides."""
-    unknown = sorted(set(variant.person_overrides) - set(PersonInput.model_fields))
-    if unknown:
-        raise ValueError(f"variant {variant.key}: unknown person fields {unknown}")
+    environment, person = resolve_variant_context(
+        base.environment_assumptions,
+        base.person,
+        variant,
+    )
     try:
-        environment = EnvironmentAssumptions(
-            **{**base.environment_assumptions.model_dump(), **variant.environment_overrides}
-        )
-        person = PersonInput(**{**base.person.model_dump(), **variant.person_overrides})
         payload = base.model_dump(mode="json")
+        payload.pop("assumption_variants", None)
+        payload.pop("assumption_aggregation", None)
         payload.update(
             name=f"{base.name} [{variant.key}]"[:200],
             environment_assumptions=environment.model_dump(mode="json"),

@@ -99,7 +99,12 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     corners = 2 ** n
     sensitivity = 2 * n
     city_count = len(request.effective_city_ids)
-    samples = city_count * sum(request.samples_per_month(m, y) for y, m in request.year_months)
+    variant_count = len(request.assumption_variants) if request.assumption_variants else 1
+    samples = (
+        variant_count
+        * city_count
+        * sum(request.samples_per_month(m, y) for y, m in request.year_months)
+    )
     context = samples if assisted else 0
     candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
@@ -109,7 +114,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
         requirement_map_evaluations=grid,
         sample_count=samples,
         thermal_simulation_budget=candidates * samples + samples + context,
-        weather_requests=city_count * len(request.year_months),
+        weather_requests=variant_count * city_count * len(request.year_months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
         search_mode=request.search_mode,
@@ -128,6 +133,7 @@ def candidate_from(
     request: OptimizationCreate,
     *,
     per_city_metrics: dict[str, EvaluationMetrics] | None = None,
+    per_variant_metrics: dict[str, EvaluationMetrics] | None = None,
 ) -> CandidateEvaluation:
     rounded = {k: round(float(v), 6) for k, v in parameters.items()}
     demand = round(material_demand(parameters, request), 6)
@@ -145,6 +151,7 @@ def candidate_from(
         constraint_excess=constraint_excess(metrics, request.constraints),
         material_demand=demand,
         per_city_metrics=per_city_metrics,
+        per_variant_metrics=per_variant_metrics,
     )
 
 
@@ -159,6 +166,7 @@ def evaluate_candidate(
         metrics,
         request,
         per_city_metrics=evaluator.per_city_metrics(parameters) if metrics is not None else None,
+        per_variant_metrics=evaluator.per_variant_metrics(parameters) if metrics is not None else None,
     )
 
 
@@ -186,10 +194,18 @@ def rank_points(
 
 def best_evaluated(evaluator: MaterialEvaluator, request: OptimizationCreate) -> CandidateEvaluation | None:
     chosen = rank_points(evaluator.cached_points(), request)
-    if chosen is not None and chosen.metrics is not None and chosen.per_city_metrics is None:
-        per_city = evaluator.per_city_metrics(chosen.parameters)
-        if per_city is not None:
-            chosen = chosen.model_copy(update={"per_city_metrics": per_city})
+    if chosen is not None and chosen.metrics is not None:
+        updates: dict = {}
+        if chosen.per_city_metrics is None:
+            per_city = evaluator.per_city_metrics(chosen.parameters)
+            if per_city is not None:
+                updates["per_city_metrics"] = per_city
+        if chosen.per_variant_metrics is None:
+            per_variant = evaluator.per_variant_metrics(chosen.parameters)
+            if per_variant is not None:
+                updates["per_variant_metrics"] = per_variant
+        if updates:
+            chosen = chosen.model_copy(update=updates)
     return chosen
 
 
@@ -563,4 +579,5 @@ def execute_optimization(
         objective_scale=objective.scale,
         initialization=initialization,
         search=search_report,
+        variant_breakdown=best.per_variant_metrics,
     )

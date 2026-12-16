@@ -208,6 +208,7 @@ def batch_to_response(batch: GlobalBatchJob) -> GlobalBatchResponse:
         lease_expires_at=getattr(batch, "lease_expires_at", None),
         last_heartbeat_at=getattr(batch, "last_heartbeat_at", None),
         cancel_requested_at=getattr(batch, "cancel_requested_at", None),
+        series_id=(getattr(batch, "request_json", None) or {}).get("series_id"),
     )
 
 

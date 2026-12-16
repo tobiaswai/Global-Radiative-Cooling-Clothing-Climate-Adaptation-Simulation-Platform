@@ -12,6 +12,9 @@ import type {
   GlobalCity,
   CityCheckpointList,
   GlobalBatchListResponse,
+  GlobalBatchSeriesCreate,
+  GlobalBatchSeriesDetail,
+  GlobalBatchSeriesListResponse,
 } from "@/types/global-batch";
 import type {
   Material,
@@ -651,6 +654,55 @@ export async function retryFailedGlobalBatchCities(
 
 export function getGlobalBatchExportUrl(batchId: string): string {
   return `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`;
+}
+
+export async function createGlobalBatchSeries(
+  request: GlobalBatchSeriesCreate,
+): Promise<GlobalBatchSeriesDetail> {
+  return postJson<GlobalBatchSeriesDetail>(
+    "/api/v1/global-batches/series",
+    request,
+    "Unable to create multi-year global batch series",
+  );
+}
+
+export async function listGlobalBatchSeries(
+  limit = 20,
+  offset = 0,
+): Promise<GlobalBatchSeriesListResponse> {
+  const parameters = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return getJson<GlobalBatchSeriesListResponse>(
+    `/api/v1/global-batches/series?${parameters.toString()}`,
+    "Unable to load multi-year batch series",
+  );
+}
+
+export async function getGlobalBatchSeries(
+  seriesId: string,
+): Promise<GlobalBatchSeriesDetail> {
+  return getJson<GlobalBatchSeriesDetail>(
+    `/api/v1/global-batches/series/${encodeURIComponent(seriesId)}`,
+    "Unable to load multi-year batch series detail",
+  );
+}
+
+export async function getGlobalBatchSeriesGeoJson(
+  seriesId: string,
+): Promise<GeoJsonFeatureCollection> {
+  return getJson<GeoJsonFeatureCollection>(
+    `/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/geojson`,
+    "Unable to load multi-year series map data",
+  );
+}
+
+export function getGlobalBatchSeriesExportUrl(
+  seriesId: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`;
 }
 
 export async function compareWithGagge(

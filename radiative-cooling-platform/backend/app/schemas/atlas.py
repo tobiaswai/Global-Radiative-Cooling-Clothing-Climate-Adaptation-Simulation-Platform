@@ -224,6 +224,7 @@ class AtlasQueryResponse(BaseModel):
     warnings: list[str]
     temporal_status: TemporalStatus = "in_training"
     training_years: list[int] = Field(default_factory=list)
+    interval_calibrated: bool = False
 
 
 class AtlasVerificationCreate(BaseModel):

@@ -81,6 +81,12 @@ export default function GlobalBatchListPage() {
               </span>
             )}
             <Link
+              href="/global-analysis/series"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Multi-Year Series
+            </Link>
+            <Link
               href="/global-analysis"
               className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
             >
@@ -126,6 +132,16 @@ export default function GlobalBatchListPage() {
                     >
                       {batch.id.slice(0, 8)}
                     </Link>
+                    {batch.series_id && (
+                      <p className="mt-1 text-xs">
+                        <Link
+                          href={`/global-analysis/series/${batch.series_id}`}
+                          className="text-violet-300 hover:underline"
+                        >
+                          series {batch.series_id.slice(0, 8)}
+                        </Link>
+                      </p>
+                    )}
                     {batch.cancel_requested_at && (
                       <p className="mt-1 text-xs text-amber-300">cancel requested</p>
                     )}

@@ -7,6 +7,8 @@ frontend/src/app/global-analysis/[batchId]/page.tsx
 frontend/src/app/global-analysis/batches/page.tsx
 frontend/src/app/global-analysis/compare/page.tsx
 frontend/src/app/global-analysis/page.tsx
+frontend/src/app/global-analysis/series/[seriesId]/page.tsx
+frontend/src/app/global-analysis/series/page.tsx
 frontend/src/app/globals.css
 frontend/src/app/layout.tsx
 frontend/src/app/materials/[materialId]/page.tsx
@@ -901,6 +903,18 @@ export default function GlobalBatchPage() {
             <h1 className="mt-2 text-3xl font-bold">{batch.request.name}</h1>
             <p className="mt-3 text-sm text-slate-400">
               Batch ID: <span className="font-mono text-slate-300">{batch.id}</span>
+              {batch.series_id && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Link
+                    href={`/global-analysis/series/${batch.series_id}`}
+                    className="text-cyan-300 hover:underline"
+                  >
+                    Multi-Year Series ({batch.series_id.slice(0, 8)}) →
+                  </Link>
+                </>
+              )}
             </p>
             <p className="mt-1 text-sm text-slate-500">Created {formatDateTime(batch.created_at)}</p>
           </div>
@@ -1919,6 +1933,12 @@ export default function GlobalBatchListPage() {
               </span>
             )}
             <Link
+              href="/global-analysis/series"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Multi-Year Series
+            </Link>
+            <Link
               href="/global-analysis"
               className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950"
             >
@@ -1964,6 +1984,16 @@ export default function GlobalBatchListPage() {
                     >
                       {batch.id.slice(0, 8)}
                     </Link>
+                    {batch.series_id && (
+                      <p className="mt-1 text-xs">
+                        <Link
+                          href={`/global-analysis/series/${batch.series_id}`}
+                          className="text-violet-300 hover:underline"
+                        >
+                          series {batch.series_id.slice(0, 8)}
+                        </Link>
+                      </p>
+                    )}
                     {batch.cancel_requested_at && (
                       <p className="mt-1 text-xs text-amber-300">cancel requested</p>
                     )}
@@ -2274,6 +2304,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createGlobalBatch,
+  createGlobalBatchSeries,
   estimateGlobalBatch,
   getGlobalBatch,
   getGlobalCities,
@@ -2282,6 +2313,11 @@ import {
   getScreening,
   getSurrogateModelContext,
 } from "@/lib/api-client";
+import {
+  CANDIDATE_SERIES_YEARS,
+  toggleSeriesYear,
+  validateSeriesYears,
+} from "@/lib/global-batch-series";
 
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
@@ -2458,6 +2494,9 @@ function GlobalAnalysisForm() {
     error,
     setError,
   ] = useState("");
+
+  const [analysisMode, setAnalysisMode] = useState<"single" | "series">("single");
+  const [seriesYears, setSeriesYears] = useState<number[]>([2021, 2022, 2023]);
 
   useEffect(() => {
     let disposed = false;
@@ -2800,21 +2839,44 @@ function GlobalAnalysisForm() {
       return;
     }
 
+    if (analysisMode === "series") {
+      const seriesErr = validateSeriesYears(
+        seriesYears,
+        request.start_month,
+        request.end_month,
+      );
+      if (seriesErr) {
+        setError(seriesErr);
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
       setError("");
 
-      const batch =
-        await createGlobalBatch(request);
+      if (analysisMode === "series") {
+        const series = await createGlobalBatchSeries({
+          name: request.name,
+          base: request,
+          years: seriesYears,
+        });
+        router.push(`/global-analysis/series/${series.series_id}`);
+      } else {
+        const batch =
+          await createGlobalBatch(request);
 
-      router.push(
-        `/global-analysis/${batch.id}`,
-      );
+        router.push(
+          `/global-analysis/${batch.id}`,
+        );
+      }
     } catch (caughtError) {
       setError(
         getErrorMessage(
           caughtError,
-          "Unable to create the analysis batch.",
+          analysisMode === "series"
+            ? "Unable to create the multi-year analysis series."
+            : "Unable to create the analysis batch.",
         ),
       );
     } finally {
@@ -2843,12 +2905,20 @@ function GlobalAnalysisForm() {
               heatwave event analysis.
             </p>
           </div>
-          <Link
-            href="/global-analysis/batches"
-            className="text-sm text-cyan-300 hover:underline"
-          >
-            View previous batches →
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            <Link
+              href="/global-analysis/series"
+              className="text-sm text-cyan-300 hover:underline"
+            >
+              Multi-year series →
+            </Link>
+            <Link
+              href="/global-analysis/batches"
+              className="text-sm text-cyan-300 hover:underline"
+            >
+              View previous batches →
+            </Link>
+          </div>
         </header>
 
         {error && (
@@ -2892,9 +2962,84 @@ function GlobalAnalysisForm() {
         )}
 
         <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="text-xl font-semibold">
-            General Settings
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-semibold">
+              General Settings
+            </h2>
+            <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("single")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  analysisMode === "single"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Single Year Batch
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("series")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  analysisMode === "series"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Multi-Year Climatology Series (2–10 yrs)
+              </button>
+            </div>
+          </div>
+
+          {analysisMode === "series" && (
+            <div className="mt-4 rounded-xl border border-cyan-900/70 bg-cyan-950/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-cyan-200">
+                  Climatology Calendar Years ({seriesYears.length} selected, 2–10 required; Stage 33):
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSeriesYears([2021, 2022, 2023])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    3-Year (2021–2023)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSeriesYears([2019, 2020, 2021, 2022, 2023])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    5-Year (2019–2023)
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {CANDIDATE_SERIES_YEARS.map((yr) => {
+                  const active = seriesYears.includes(yr);
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setSeriesYears((curr) => toggleSeriesYear(curr, yr))}
+                      className={`rounded-lg border px-3 py-1 font-mono text-xs ${
+                        active
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
+                      }`}
+                    >
+                      {yr}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                Submits {seriesYears.length} linked annual batches and computes multi-year mean,
+                sample standard deviation (ddof = 1), min–max range, and OLS annual trend per city.
+              </p>
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
             <span className="text-slate-400">Seasonal window presets:</span>
@@ -2952,6 +3097,7 @@ function GlobalAnalysisForm() {
               value={request.year}
               min={1940}
               max={2100}
+              disabled={analysisMode === "series"}
               onChange={(year) =>
                 setRequest((current) => ({
                   ...current,
@@ -3820,7 +3966,9 @@ function GlobalAnalysisForm() {
           >
             {submitting
               ? "Submitting Analysis..."
-              : "Start Global Analysis"}
+              : analysisMode === "series"
+                ? `Start Multi-Year Series (${seriesYears.length} yrs)`
+                : "Start Global Analysis"}
           </button>
         </div>
       </div>
@@ -4099,6 +4247,568 @@ function getErrorMessage(
     ? error.message
     : fallback;
 }
+```
+
+### File: `frontend/src/app/global-analysis/series/[seriesId]/page.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import type { Data } from "plotly.js";
+
+import {
+  getGlobalBatchSeries,
+  getGlobalBatchSeriesExportUrl,
+  getGlobalBatchSeriesGeoJson,
+} from "@/lib/api-client";
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
+import {
+  SERIES_METRIC_LABELS,
+  SERIES_METRIC_UNITS,
+} from "@/lib/global-batch-series";
+import {
+  SERIES_METRIC_KEYS,
+  type GeoJsonFeatureCollection,
+  type GlobalBatchSeriesDetail,
+  type SeriesMetricKey,
+} from "@/types/global-batch";
+
+const GlobalAdaptationMap = dynamic(
+  () => import("@/components/global-adaptation-map"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[32rem] items-center justify-center rounded-2xl bg-slate-950 text-slate-400">
+        Loading multi-year climatology map…
+      </div>
+    ),
+  },
+);
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+export default function GlobalBatchSeriesDetailPage() {
+  const { seriesId } = useParams<{ seriesId: string }>();
+  const [detail, setDetail] = useState<GlobalBatchSeriesDetail | null>(null);
+  const [geoJson, setGeoJson] = useState<GeoJsonFeatureCollection | null>(null);
+  const [metric, setMetric] = useState<SeriesMetricKey>("annual_average_skin_improvement_c");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+
+    async function load() {
+      try {
+        const next = await getGlobalBatchSeries(seriesId);
+        if (disposed) return;
+        setDetail(next);
+        setError("");
+        if (next.completed_years.length > 0) {
+          getGlobalBatchSeriesGeoJson(seriesId)
+            .then((geo) => {
+              if (!disposed) setGeoJson(geo);
+            })
+            .catch(() => {
+              // Optional map overlay
+            });
+        }
+        if (!isTerminalBatchStatus(next.status)) {
+          timer = window.setTimeout(load, 4000);
+        }
+      } catch (caught) {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to load multi-year series.",
+          );
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [seriesId]);
+
+  const chartTraces = useMemo<Data[]>(() => {
+    if (!detail || detail.cities.length === 0) return [];
+    const citiesWithMetric = detail.cities.filter(
+      (c) => c.metrics[metric]?.mean != null,
+    );
+    if (citiesWithMetric.length === 0) return [];
+
+    return [
+      {
+        type: "bar",
+        name: "Multi-year mean ± std",
+        x: citiesWithMetric.map((c) => c.city_name),
+        y: citiesWithMetric.map((c) => c.metrics[metric]?.mean ?? 0),
+        error_y: {
+          type: "data",
+          array: citiesWithMetric.map((c) => c.metrics[metric]?.std ?? 0),
+          visible: true,
+          color: "#94a3b8",
+        },
+        marker: { color: "#22d3ee" },
+      },
+      {
+        type: "scatter",
+        mode: "markers",
+        name: "Multi-year maximum",
+        x: citiesWithMetric.map((c) => c.city_name),
+        y: citiesWithMetric.map((c) => c.metrics[metric]?.maximum ?? null),
+        marker: { color: "#34d399", size: 8, symbol: "triangle-up" },
+      },
+      {
+        type: "scatter",
+        mode: "markers",
+        name: "Multi-year minimum",
+        x: citiesWithMetric.map((c) => c.city_name),
+        y: citiesWithMetric.map((c) => c.metrics[metric]?.minimum ?? null),
+        marker: { color: "#fbbf24", size: 8, symbol: "triangle-down" },
+      },
+    ];
+  }, [detail, metric]);
+
+  if (!detail) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        <div className="mx-auto max-w-7xl">
+          {error ? (
+            <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+              {error}
+            </div>
+          ) : (
+            <p className="text-slate-400">Loading multi-year climatology series…</p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const unit = SERIES_METRIC_UNITS[metric];
+  const label = SERIES_METRIC_LABELS[metric];
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-[95rem] space-y-8 px-6 py-10">
+        <nav className="flex items-center gap-2 text-sm text-slate-400">
+          <Link href="/global-analysis" className="hover:text-white">
+            Global Analysis
+          </Link>
+          <span>/</span>
+          <Link href="/global-analysis/series" className="hover:text-white">
+            Multi-Year Series
+          </Link>
+          <span>/</span>
+          <span className="text-slate-200">{detail.name}</span>
+        </nav>
+
+        <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div>
+            <p className="text-xs uppercase tracking-wide text-cyan-400">
+              Multi-Year Climate Adaptation Climatology (Stage 33)
+            </p>
+            <h1 className="mt-2 text-3xl font-bold">{detail.name}</h1>
+            <p className="mt-2 text-sm text-slate-400">
+              Series ID: <span className="font-mono text-slate-300">{detail.series_id}</span> · Years:{" "}
+              <span className="font-mono text-slate-200">{detail.years.join(", ")}</span> · Status:{" "}
+              <span className="font-semibold text-cyan-300">{detail.status}</span> ({detail.progress}%)
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {detail.batches.length >= 2 && (
+              <Link
+                href={`/global-analysis/compare?ids=${detail.batches
+                  .slice(0, 6)
+                  .map((b) => b.batch_id)
+                  .join(",")}`}
+                className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800"
+              >
+                Compare Child Years
+              </Link>
+            )}
+            <a
+              href={getGlobalBatchSeriesExportUrl(detail.series_id, "csv")}
+              className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              Export Climatology CSV
+            </a>
+            <a
+              href={getGlobalBatchSeriesExportUrl(detail.series_id, "json")}
+              className="rounded-lg border border-cyan-700 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-950"
+            >
+              Export JSON
+            </a>
+          </div>
+        </header>
+
+        {detail.warnings.length > 0 && (
+          <section className="rounded-2xl border border-amber-800 bg-amber-950/30 p-5 text-sm text-amber-200">
+            <ul className="list-inside list-disc space-y-1">
+              {detail.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">Member Year Batches</h2>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-left text-sm">
+              <thead className="border-b border-slate-700 text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">Calendar Year</th>
+                  <th className="px-3 py-2">Batch</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">Progress</th>
+                  <th className="px-3 py-2">Cities Completed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.batches.map((b) => (
+                  <tr key={b.batch_id} className="border-b border-slate-800">
+                    <td className="px-3 py-2 font-mono font-semibold text-cyan-300">{b.year}</td>
+                    <td className="px-3 py-2">
+                      <Link
+                        href={`/global-analysis/${b.batch_id}`}
+                        className="font-mono text-slate-200 hover:text-cyan-300 hover:underline"
+                      >
+                        {b.batch_id.slice(0, 8)}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2">{b.status.replace("_", " ")}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-3">
+                        <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full bg-cyan-400"
+                            style={{ width: `${b.progress}%` }}
+                          />
+                        </div>
+                        <span className="text-xs text-slate-400">{b.progress}%</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-slate-300">
+                      {b.completed_city_count} / {b.total_city_count}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {geoJson && geoJson.features.length > 0 && (
+          <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <h2 className="mb-4 text-xl font-semibold">
+              Multi-Year Climatology Mean Map ({detail.completed_years.join(", ")})
+            </h2>
+            <GlobalAdaptationMap data={geoJson} />
+          </section>
+        )}
+
+        <section className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-semibold">
+                Interannual Variability &amp; OLS Linear Trend — {label} ({unit})
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Sample standard deviation uses Bessel correction (ddof = 1 when n ≥ 2); trend is
+                ordinary least-squares slope per calendar year.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {SERIES_METRIC_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setMetric(key)}
+                  className={`rounded-lg border px-3 py-1.5 ${
+                    metric === key
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-400 hover:border-slate-500"
+                  }`}
+                >
+                  {SERIES_METRIC_LABELS[key]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {chartTraces.length > 0 && (
+            <div className="h-80 w-full rounded-xl border border-slate-800 bg-slate-950 p-2">
+              <Plot
+                data={chartTraces}
+                layout={{
+                  autosize: true,
+                  paper_bgcolor: "rgba(0,0,0,0)",
+                  plot_bgcolor: "rgba(0,0,0,0)",
+                  font: { color: "#cbd5e1", size: 11 },
+                  margin: { l: 55, r: 20, t: 20, b: 60 },
+                  yaxis: { title: { text: `${label} (${unit})` }, gridcolor: "#1e293b" },
+                  xaxis: { gridcolor: "#1e293b" },
+                  legend: { orientation: "h", y: 1.12 },
+                }}
+                config={{ displayModeBar: false, responsive: true }}
+                style={{ width: "100%", height: "100%" }}
+              />
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[64rem] text-left text-sm">
+              <thead className="border-b border-slate-700 text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">City</th>
+                  <th className="px-3 py-2">Years (n)</th>
+                  <th className="px-3 py-2">Mean ({unit})</th>
+                  <th className="px-3 py-2">Std ({unit})</th>
+                  <th className="px-3 py-2">Min .. Max</th>
+                  <th className="px-3 py-2">Trend ({unit}/yr)</th>
+                  {detail.years.map((y) => (
+                    <th key={y} className="px-3 py-2 font-mono">
+                      {y}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {detail.cities.map((city) => {
+                  const stat = city.metrics[metric];
+                  return (
+                    <tr key={city.city_id} className="border-b border-slate-800">
+                      <td className="px-3 py-2">
+                        <span className="font-medium text-slate-200">{city.city_name}</span>
+                        <span className="ml-2 text-xs text-slate-500">{city.country}</span>
+                      </td>
+                      <td className="px-3 py-2 font-mono">{stat?.n_years ?? 0}</td>
+                      <td className="px-3 py-2 font-mono font-semibold text-cyan-300">
+                        {formatNumber(stat?.mean ?? null, 3)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-300">
+                        {formatNumber(stat?.std ?? null, 3)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs text-slate-300">
+                        {stat?.minimum != null && stat?.maximum != null
+                          ? `${formatNumber(stat.minimum, 3)} .. ${formatNumber(stat.maximum, 3)}`
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-200">
+                        {formatSignedNumber(stat?.trend_per_year ?? null, 4)}
+                      </td>
+                      {detail.years.map((y) => (
+                        <td key={y} className="px-3 py-2 font-mono text-xs text-slate-400">
+                          {formatNumber(stat?.values_by_year?.[String(y)] ?? null, 3)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+```
+
+### File: `frontend/src/app/global-analysis/series/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { listGlobalBatchSeries } from "@/lib/api-client";
+import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
+import { formatRelativeTime } from "@/lib/relative-time";
+import type { GlobalBatchSeriesSummaryItem } from "@/types/global-batch";
+
+const PAGE_SIZE = 20;
+const REFRESH_MS = 10000;
+
+export default function GlobalBatchSeriesListPage() {
+  const [items, setItems] = useState<GlobalBatchSeriesSummaryItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+
+    async function load() {
+      try {
+        const response = await listGlobalBatchSeries(PAGE_SIZE, offset);
+        if (disposed) return;
+        setItems(response.items);
+        setTotal(response.total);
+        setError("");
+        if (response.items.some((s) => !isTerminalBatchStatus(s.status))) {
+          timer = window.setTimeout(load, REFRESH_MS);
+        }
+      } catch (caught) {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to load multi-year series.",
+          );
+        }
+      } finally {
+        if (!disposed) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [offset]);
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm text-cyan-400">Global Analysis · Stage 33</p>
+            <h1 className="mt-2 text-3xl font-bold">Multi-Year Climatology Series</h1>
+            <p className="mt-2 max-w-3xl text-sm text-slate-400">
+              Grouped multi-year global adaptation batches reporting interannual mean, standard
+              deviation, min–max range, and OLS annual trend across cities.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/global-analysis/batches"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Single-Year Batches
+            </Link>
+            <Link
+              href="/global-analysis"
+              className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              New Analysis / Series
+            </Link>
+          </div>
+        </header>
+
+        {error && (
+          <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
+
+        <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-5 py-4">Series</th>
+                <th className="px-5 py-4">Name</th>
+                <th className="px-5 py-4">Years</th>
+                <th className="px-5 py-4">Status</th>
+                <th className="px-5 py-4">Completed Batches</th>
+                <th className="px-5 py-4">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((series) => (
+                <tr key={series.series_id} className="border-t border-slate-800 bg-slate-950">
+                  <td className="px-5 py-4">
+                    <Link
+                      href={`/global-analysis/series/${series.series_id}`}
+                      className="font-mono text-cyan-300 hover:underline"
+                    >
+                      {series.series_id.slice(0, 8)}
+                    </Link>
+                  </td>
+                  <td className="px-5 py-4 text-slate-200">{series.name}</td>
+                  <td className="px-5 py-4 font-mono text-xs text-slate-300">
+                    {series.years.join(", ")}
+                  </td>
+                  <td className="px-5 py-4">
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-medium ${statusClass(series.status)}`}
+                    >
+                      {series.status.replace("_", " ")}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-slate-300">
+                    {series.completed_batch_count} / {series.batch_count}
+                  </td>
+                  <td className="px-5 py-4 text-slate-400">
+                    {formatRelativeTime(series.created_at)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {loading && <div className="p-10 text-center text-slate-400">Loading…</div>}
+          {!loading && items.length === 0 && (
+            <div className="p-10 text-center text-slate-400">
+              No multi-year climatology series yet. Switch to &quot;Multi-Year Climatology Series&quot; on
+              the Global Analysis form to launch one.
+            </div>
+          )}
+        </section>
+
+        <div className="mt-6 flex items-center justify-between text-sm text-slate-400">
+          <span>
+            {total === 0 ? "0" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)}`} of {total}
+          </span>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              className="rounded-lg border border-slate-700 px-4 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={offset + PAGE_SIZE >= total}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+              className="rounded-lg border border-slate-700 px-4 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case "completed":
+      return "bg-emerald-950 text-emerald-300";
+    case "partial_completed":
+      return "bg-amber-950 text-amber-300";
+    case "running":
+      return "bg-cyan-950 text-cyan-300";
+    case "failed":
+      return "bg-red-950 text-red-300";
+    default:
+      return "bg-slate-800 text-slate-300";
+  }
+}
+
 ```
 
 ### File: `frontend/src/app/globals.css`
@@ -5827,6 +6537,12 @@ export default function OptimizationDetailPage() {
                 {job.request.variables.length} variable(s) · objective:{" "}
                 {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
                 {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
+                {job.request.assumption_variants && job.request.assumption_variants.length > 1 && (
+                  <>
+                    {" "}· {job.request.assumption_variants.length} assumption variants (
+                    {job.request.assumption_aggregation ?? "worst_case"})
+                  </>
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -5936,6 +6652,17 @@ export default function OptimizationDetailPage() {
           Object.keys(result.best.per_city_metrics).length > 1 && (
             <PerCityMetricsTable
               perCity={result.best.per_city_metrics}
+              request={job.request}
+            />
+          )}
+        {(result?.variant_breakdown ?? result?.best.per_variant_metrics) &&
+          Object.keys(
+            (result?.variant_breakdown ?? result?.best.per_variant_metrics)!,
+          ).length > 1 && (
+            <PerVariantMetricsTable
+              perVariant={
+                (result?.variant_breakdown ?? result?.best.per_variant_metrics)!
+              }
               request={job.request}
             />
           )}
@@ -6225,6 +6952,70 @@ function PerCityMetricsTable({
   );
 }
 
+function PerVariantMetricsTable({
+  perVariant,
+  request,
+}: {
+  perVariant: Record<string, EvaluationMetrics>;
+  request: OptimizationCreate;
+}) {
+  const variantKeys = Object.keys(perVariant);
+  const labelByKey = new Map(
+    (request.assumption_variants ?? []).map((v) => [v.key, v.label]),
+  );
+  const metricNames = Object.keys(METRIC_LABELS) as MetricName[];
+  const highlighted = new Set<string>([
+    request.objective.metric,
+    ...request.constraints.map((c) => c.metric),
+  ]);
+
+  return (
+    <section className="overflow-x-auto rounded-2xl border border-violet-900/60 bg-slate-900 p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xl font-semibold">
+          Best Candidate — Per-Assumption Variant Breakdown (Stage 33)
+        </h2>
+        <span className="text-xs text-violet-300">
+          Assumption aggregation: {request.assumption_aggregation ?? "worst_case"} across{" "}
+          {variantKeys.length} variants
+        </span>
+      </div>
+      <table className="mt-4 w-full min-w-[48rem] text-left text-sm">
+        <thead className="border-b border-slate-700 text-slate-400">
+          <tr>
+            <th className="px-3 py-2">Metric</th>
+            {variantKeys.map((vkey) => (
+              <th key={vkey} className="px-3 py-2">
+                <span className="block font-medium text-slate-200">
+                  {labelByKey.get(vkey) ?? vkey}
+                </span>
+                <span className="font-mono text-xs text-slate-500">{vkey}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {metricNames.map((name) => (
+            <tr
+              key={name}
+              className={`border-b border-slate-800 ${
+                highlighted.has(name) ? "bg-violet-950/30" : ""
+              }`}
+            >
+              <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
+              {variantKeys.map((vkey) => (
+                <td key={vkey} className="px-3 py-2 font-mono">
+                  {formatNumber(perVariant[vkey]?.[name], 3)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function SensitivityTable({
   result,
   request,
@@ -6381,7 +7172,9 @@ import {
   createOptimization,
   estimateOptimization,
   getCities,
+  getRobustnessStudy,
   getSurrogateModelContext,
+  getVariantPresets,
   listSurrogateModels,
 } from "@/lib/api-client";
 import {
@@ -6414,6 +7207,7 @@ import {
 import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
 import {
   MAX_OPTIMIZATION_VARIABLES,
+  type AssumptionVariant,
   type CityAggregationMode,
   DecisionVariable,
   DecisionVariableName,
@@ -6590,15 +7384,25 @@ export default function NewOptimizationPage() {
 
 function NewOptimizationContent() {
   const router = useRouter();
-  const canonicalCase = useSearchParams().get("case");
+  const searchParams = useSearchParams();
+  const canonicalCase = searchParams.get("case");
+  const fromRobustnessId = searchParams.get("from_robustness");
+  const robustMinmaxFlag = searchParams.get("robust_minmax");
   const initialCase = canonicalCase
     ? applyOptimizationCanonicalCase(initialRequest, canonicalCase)
     : null;
   const [request, setRequest] = useState<OptimizationCreate>(
     () => initialCase?.request ?? initialRequest,
   );
-  const prefillBanner = initialCase?.banner ?? "";
+  const [handoffBanner, setHandoffBanner] = useState("");
+  const prefillBanner = handoffBanner || (initialCase?.banner ?? "");
   const [cities, setCities] = useState<City[]>([]);
+  const [variantPresets, setVariantPresets] = useState<AssumptionVariant[]>([]);
+  const [defaultVariantKeys, setDefaultVariantKeys] = useState<string[]>([
+    "reference",
+    "shaded",
+    "windy",
+  ]);
   const [estimate, setEstimate] = useState<{
     key: string;
     data: OptimizationEstimate | null;
@@ -6625,6 +7429,57 @@ function NewOptimizationContent() {
       disposed = true;
     };
   }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    getVariantPresets()
+      .then((catalog) => {
+        if (disposed) return;
+        setVariantPresets(catalog.presets);
+        if (catalog.default_keys.length >= 2) {
+          setDefaultVariantKeys(catalog.default_keys.slice(0, 6));
+        }
+      })
+      .catch(() => {
+        // Optional preset catalog
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!fromRobustnessId) return;
+    let disposed = false;
+    getRobustnessStudy(fromRobustnessId)
+      .then((study) => {
+        if (disposed) return;
+        const variants = study.request.variants.slice(0, 6);
+        const enableRobust = robustMinmaxFlag === "1" && variants.length >= 2;
+        setRequest({
+          ...initialRequest,
+          ...study.request.base,
+          name: `${study.name} (min-max robust)`.slice(0, 200),
+          search_mode: "physics",
+          initialization: "latinhypercube",
+          assumption_variants: enableRobust ? variants : undefined,
+          assumption_aggregation: enableRobust ? "worst_case" : undefined,
+        });
+        setHandoffBanner(
+          `Closed-loop handoff from Robustness Study "${study.name}" (${variants.length} assumption variants, worst-case min-max objective).`,
+        );
+      })
+      .catch((caught: unknown) => {
+        if (!disposed) {
+          setError(
+            caught instanceof Error ? caught.message : "Unable to prefill from robustness study",
+          );
+        }
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [fromRobustnessId, robustMinmaxFlag]);
 
   useEffect(() => {
     let disposed = false;
@@ -6667,6 +7522,8 @@ function NewOptimizationContent() {
   }, [request, requestKey]);
 
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
+  const robustVariants = request.assumption_variants ?? null;
+  const robustEnabled = Boolean(robustVariants && robustVariants.length >= 2);
   const assisted = searchModeOf(request) === "surrogate_assisted";
   const assistProblem = assisted ? validateAssist(assistOf(request)) : null;
   const activeCityIds =
@@ -6719,6 +7576,9 @@ function NewOptimizationContent() {
 
   function setInitialization(initialization: InitializationStrategy) {
     setRequest((current) => {
+      if (current.assumption_variants && current.assumption_variants.length >= 2) {
+        return { ...current, initialization: "latinhypercube" };
+      }
       if (initialization === "surrogate" && searchModeOf(current) === "surrogate_assisted") {
         return current;
       }
@@ -6734,7 +7594,70 @@ function NewOptimizationContent() {
   }
 
   function setSearchMode(searchMode: SearchMode) {
-    setRequest((current) => withSearchMode(current, searchMode, surrogates[0]?.id ?? null));
+    setRequest((current) => {
+      if (current.assumption_variants && current.assumption_variants.length >= 2) {
+        return { ...current, search_mode: "physics", initialization: "latinhypercube" };
+      }
+      return withSearchMode(current, searchMode, surrogates[0]?.id ?? null);
+    });
+  }
+
+  function toggleRobustMode(enabled: boolean) {
+    setRequest((current) => {
+      if (!enabled) {
+        const next = { ...current };
+        delete next.assumption_variants;
+        delete next.assumption_aggregation;
+        return next;
+      }
+      const chosen = variantPresets.filter((p) => defaultVariantKeys.includes(p.key)).slice(0, 6);
+      const fallback: AssumptionVariant[] =
+        chosen.length >= 2
+          ? chosen
+          : [
+              {
+                key: "reference",
+                label: "Reference assumptions",
+                environment_overrides: {},
+                person_overrides: {},
+              },
+              {
+                key: "shaded",
+                label: "Shaded pedestrian (SVF 0.5)",
+                environment_overrides: { sky_view_factor: 0.5 },
+                person_overrides: {},
+              },
+            ];
+      return {
+        ...current,
+        search_mode: "physics",
+        initialization: "latinhypercube",
+        assumption_variants: fallback,
+        assumption_aggregation: current.assumption_aggregation ?? "worst_case",
+      };
+    });
+  }
+
+  function toggleVariantPreset(preset: AssumptionVariant) {
+    setRequest((current) => {
+      const existing = current.assumption_variants ?? [];
+      const has = existing.some((v) => v.key === preset.key);
+      if (has) {
+        if (existing.length <= 2) return current;
+        return {
+          ...current,
+          assumption_variants: existing.filter((v) => v.key !== preset.key),
+        };
+      }
+      if (existing.length >= 6) return current;
+      return {
+        ...current,
+        search_mode: "physics",
+        initialization: "latinhypercube",
+        assumption_variants: [...existing, preset],
+        assumption_aggregation: current.assumption_aggregation ?? "worst_case",
+      };
+    });
   }
 
   /** Copy the surrogate's fixed context so the warm start is valid (ADR 0015). */
@@ -7401,11 +8324,83 @@ function NewOptimizationContent() {
           )}
         </Section>
 
+        <Section title="Robust across assumptions (Stage 33)">
+          <div className="space-y-4">
+            <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-200">
+              <input
+                type="checkbox"
+                checked={robustEnabled}
+                onChange={(e) => toggleRobustMode(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-cyan-400"
+              />
+              <span>
+                <span className="font-medium">
+                  Enable joint min-max / mean robust inverse design across environmental &amp; activity variants (2–6 variants)
+                </span>
+                <span className="mt-1 block text-xs text-slate-400">
+                  Evaluates every candidate garment across multiple assumption variants inside a single differential-evolution run (forces direct physics search + Latin hypercube initialization).
+                </span>
+              </span>
+            </label>
+
+            {robustEnabled && robustVariants && (
+              <div className="space-y-4 rounded-xl border border-violet-900/60 bg-violet-950/20 p-4">
+                <div className="max-w-md">
+                  <SelectField<CityAggregationMode>
+                    label="Assumption aggregation rule"
+                    value={request.assumption_aggregation ?? "worst_case"}
+                    options={[
+                      {
+                        value: "worst_case",
+                        label: "Worst-case across variants (Min-Max robust)",
+                      },
+                      {
+                        value: "mean",
+                        label: "Equal-weight mean across variants",
+                      },
+                    ]}
+                    onChange={(mode) => update("assumption_aggregation", mode)}
+                  />
+                </div>
+                <div>
+                  <p className="mb-2 text-xs text-slate-300">
+                    Selected variants ({robustVariants.length} / 6, minimum 2):
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(variantPresets.length > 0 ? variantPresets : robustVariants).map((preset) => {
+                      const selected = robustVariants.some((v) => v.key === preset.key);
+                      return (
+                        <button
+                          key={preset.key}
+                          type="button"
+                          onClick={() => toggleVariantPreset(preset)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs ${
+                            selected
+                              ? "border-violet-400 bg-violet-950 text-violet-200"
+                              : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
+                          }`}
+                        >
+                          {preset.label} ({preset.key})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </Section>
+
         <Section title="Search strategy">
+          {robustEnabled && (
+            <p className="mb-3 rounded-lg border border-violet-900 bg-violet-950/30 px-3 py-2 text-xs text-violet-200">
+              Joint assumption-robust search is active: direct physics search and Latin hypercube initialization are locked because surrogate models are bound to a single fixed environmental/person context.
+            </p>
+          )}
           <SearchModeFields
             request={request}
             surrogates={surrogates}
-            disabled={submitting}
+            disabled={submitting || robustEnabled}
             onModeChange={setSearchMode}
             onModelChange={(id) => update("surrogate_model_id", id)}
             onAssistChange={(spec) => update("surrogate_assist", spec)}
@@ -9272,6 +10267,12 @@ export default function RobustnessDetailPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link
+                href={`/optimizations/new?from_robustness=${encodeURIComponent(detail.id)}&robust_minmax=1`}
+                className="rounded-lg border border-violet-700 bg-violet-950/40 px-4 py-2 text-sm text-violet-200 hover:bg-violet-900/50"
+              >
+                Run min-max robust design →
+              </Link>
               {result && (
                 <>
                   <Link
@@ -12735,6 +13736,11 @@ export default function AtlasDetailPage() {
                 {result.values_trusted ? "values trusted (aggregate use)" : "values indicative (ranking only)"}
               </span>
               <TemporalBadge status={result.temporal_status} />
+              {result.interval_calibrated && (
+                <span className="rounded-full bg-emerald-950 px-2.5 py-1 text-emerald-300">
+                  calibrated aggregate intervals
+                </span>
+              )}
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">target: {result.target_mode}</span>
               <span className="rounded-full bg-slate-800 px-2.5 py-1 text-slate-300">
                 {result.prediction_rows.toLocaleString()} surrogate rows
@@ -14112,6 +15118,7 @@ import { useEffect, useState } from "react";
 import { UseBadges } from "@/components/surrogate/use-badges";
 import {
   AcceptanceTable,
+  AggregateCalibrationTable,
   AggregateTable,
   MetricsTable,
   PerDayVsAggregate,
@@ -14285,6 +15292,19 @@ export default function SurrogateModelPage() {
               </div>
               <PerDayVsAggregate splits={splits} target={focus} />
             </section>
+
+            {(report.aggregate_interval_calibrations?.length ?? 0) > 0 && (
+              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+                <h2 className="text-xl font-semibold">
+                  Aggregate interval calibration (split-conformal, Stage 33)
+                </h2>
+                <p className="mb-4 mt-1 text-xs text-slate-400">
+                  Signed split-conformal quantile/ensemble margins calibrated on out-of-fold
+                  city × year × material aggregates (two-half honest city cross-calibration).
+                </p>
+                <AggregateCalibrationTable rows={report.aggregate_interval_calibrations!} />
+              </section>
+            )}
 
             <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
@@ -15457,7 +16477,14 @@ function Summary({ result }: { result: ScreeningResult }) {
   ];
   return (
     <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <div className="md:col-span-2 lg:col-span-4"><TemporalBadge status={result.temporal_status} /></div>
+      <div className="flex flex-wrap items-center gap-2 md:col-span-2 lg:col-span-4">
+        <TemporalBadge status={result.temporal_status} />
+        {result.interval_calibrated && (
+          <span className="rounded-full bg-emerald-950 px-2.5 py-1 text-xs text-emerald-300">
+            calibrated aggregate intervals
+          </span>
+        )}
+      </div>
       {cards.map(([label, value]) => (
         <div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">{label}</p>
@@ -20440,6 +21467,7 @@ import { METRIC_LABELS } from "@/lib/optimization-labels";
 import type { MetricName } from "@/types/optimization";
 import type {
   AcceptanceCheck,
+  AggregateIntervalCalibration,
   AggregateMetrics,
   RankingMetrics,
   RegimeError,
@@ -20538,6 +21566,49 @@ export function AggregateTable({ rows }: { rows: AggregateMetrics[] }) {
           <td className={MONO}>{formatSignedNumber(row.bias, 4)}</td>
           <td className={MONO}>{formatNumber(row.max_abs_error, 4)}</td>
           <td className={MONO}>{formatNumber(row.physics_spread, 4)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export function AggregateCalibrationTable({
+  rows,
+}: {
+  rows: AggregateIntervalCalibration[];
+}) {
+  return (
+    <Table
+      minWidth="min-w-[60rem]"
+      head={[
+        "Target",
+        "Basis",
+        "Split",
+        "Units",
+        "Nominal",
+        "Raw coverage",
+        "Calibrated coverage",
+        "Raw width",
+        "Calibrated width",
+        "Signed CQR margin",
+      ]}
+    >
+      {rows.map((row) => (
+        <tr key={row.target} className={ROW}>
+          <td className={CELL}>{targetLabel(row.target)}</td>
+          <td className={CELL}>
+            {row.basis === "eligible" ? "exposure-eligible" : "all"}
+          </td>
+          <td className={MONO}>{row.calibration_split}</td>
+          <td className={MONO}>{row.unit_count}</td>
+          <td className={MONO}>{formatNumber(row.nominal_coverage, 3)}</td>
+          <td className={MONO}>{formatNumber(row.raw_coverage, 3)}</td>
+          <td className={`${MONO} text-emerald-300`}>
+            {formatNumber(row.calibrated_coverage, 3)}
+          </td>
+          <td className={MONO}>{formatNumber(row.raw_mean_width, 4)}</td>
+          <td className={MONO}>{formatNumber(row.calibrated_mean_width, 4)}</td>
+          <td className={MONO}>{formatSignedNumber(row.margin, 4)}</td>
         </tr>
       ))}
     </Table>

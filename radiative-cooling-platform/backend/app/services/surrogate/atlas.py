@@ -224,7 +224,12 @@ def _weighted_mean(weights: np.ndarray, values: np.ndarray) -> float | None:
     return None if total <= 0 else float(np.dot(weights, values) / total)
 
 
-def _triple(weights: np.ndarray, frame: pd.DataFrame, target: str) -> TargetPrediction | None:
+def _triple(
+    weights: np.ndarray,
+    frame: pd.DataFrame,
+    target: str,
+    margin: float | None = None,
+) -> TargetPrediction | None:
     if f"p:{target}" not in frame.columns:
         return None
     point = _weighted_mean(weights, frame[f"p:{target}"].to_numpy(dtype=float))
@@ -232,13 +237,22 @@ def _triple(weights: np.ndarray, frame: pd.DataFrame, target: str) -> TargetPred
         return None
     lower = _weighted_mean(weights, frame[f"lo:{target}"].to_numpy(dtype=float))
     upper = _weighted_mean(weights, frame[f"hi:{target}"].to_numpy(dtype=float))
+    if margin is not None:
+        lower = min(lower - margin, point)
+        upper = max(upper + margin, point)
     return TargetPrediction(value=round(point, 6), lower=round(lower, 6), upper=round(upper, 6))
 
 
 def summarize_cities(
-    context: pd.DataFrame, predictions: dict[str, Triple], *, request: AtlasCreate, values_trusted: bool,
+    context: pd.DataFrame,
+    predictions: dict[str, Triple],
+    *,
+    request: AtlasCreate,
+    values_trusted: bool,
+    aggregate_margins: dict[str, float] | None = None,
 ) -> list[AtlasCityPrediction]:
     """Global-batch aggregation per city. ``predictions`` are aligned with the in-domain rows of ``context``."""
+    margins = aggregate_margins or {}
     inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
     for target, (point, lower, upper) in predictions.items():
         if len(point) != len(inside):
@@ -259,9 +273,24 @@ def summarize_cities(
         eligible = rows[rows["exposure_eligible"].to_numpy(dtype=bool)]
         eligible_weights = eligible["weight_days"].to_numpy(dtype=float)
 
-        cooling = _triple(eligible_weights, eligible, COOLING)
-        core = _triple(eligible_weights, eligible, CORE)
-        set_cooling = _triple(eligible_weights, eligible, SET_COOLING)
+        cooling = _triple(
+            eligible_weights,
+            eligible,
+            COOLING,
+            float(margins[COOLING]) if COOLING in margins else None,
+        )
+        core = _triple(
+            eligible_weights,
+            eligible,
+            CORE,
+            float(margins[CORE]) if CORE in margins else None,
+        )
+        set_cooling = _triple(
+            eligible_weights,
+            eligible,
+            SET_COOLING,
+            float(margins[SET_COOLING]) if SET_COOLING in margins else None,
+        )
         rates: list[float | None] = [None, None, None]
         if cooling is not None:
             denominator = float(eligible_weights.sum())
@@ -278,11 +307,21 @@ def summarize_cities(
             scale = total / covered
             extrapolated = share < 1.0 - SHARE_TOLERANCE
 
-            def avoided(column: str) -> float:
-                return round(float(np.dot(weights, control - rows[column].to_numpy(dtype=float))) * scale, 4)
+            def avoided_raw(column: str) -> float:
+                return float(np.dot(weights, control - rows[column].to_numpy(dtype=float))) * scale
 
-            dose = TargetPrediction(value=avoided(f"p:{DOSE}"), lower=avoided(f"hi:{DOSE}"),
-                                    upper=avoided(f"lo:{DOSE}"))
+            val_dose = avoided_raw(f"p:{DOSE}")
+            lo_dose = avoided_raw(f"hi:{DOSE}")
+            hi_dose = avoided_raw(f"lo:{DOSE}")
+            if DOSE in margins:
+                scaled_m = total * float(margins[DOSE])
+                lo_dose = min(lo_dose - scaled_m, val_dose)
+                hi_dose = max(hi_dose + scaled_m, val_dose)
+            dose = TargetPrediction(
+                value=round(val_dose, 4),
+                lower=round(lo_dose, 4),
+                upper=round(hi_dose, 4),
+            )
 
         trusted = values_trusted and share >= request.minimum_in_domain_share - SHARE_TOLERANCE
         out.append(AtlasCityPrediction(
@@ -347,6 +386,8 @@ def query_atlas(
     started = perf_counter()
     spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
     mat_domain = bundle_material_domain(bundle)
+    aggregate_margins = {k: float(v) for k, v in (bundle.get("aggregate_margins") or {}).items()}
+    interval_calibrated = bool(aggregate_margins)
     inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
     results: list[AtlasMaterialResult] = []
     rows = 0
@@ -373,6 +414,7 @@ def query_atlas(
             predictions,
             request=request,
             values_trusted=values_trusted and not mat_sparse,
+            aggregate_margins=aggregate_margins,
         )
         mat_message = (
             "material lies in a sparse region of the training material simplex "
@@ -415,7 +457,8 @@ def query_atlas(
         warnings.append("in-domain share below the minimum, run physics for: " + ", ".join(physics_required))
     if any(c.degree_hours_extrapolated for r in results for c in r.cities):
         warnings.append("degree-hours avoided are scaled from in-domain days to all days where coverage < 100 %")
-    warnings.append("aggregated intervals are weighted means of per-day intervals; they are not calibrated")
+    if not interval_calibrated:
+        warnings.append("aggregated intervals are weighted means of per-day intervals; they are not calibrated")
 
     return AtlasQueryResponse(
         atlas_id=atlas_id, model_id=model_id, target_mode=bundle_target_mode(bundle),
@@ -423,6 +466,7 @@ def query_atlas(
         minimum_in_domain_share=request.minimum_in_domain_share, materials=results,
         prediction_rows=rows, elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
         temporal_status=temporal_status, training_years=list(training_years),
+        interval_calibrated=interval_calibrated,
     )
 
 

@@ -51,6 +51,7 @@ frontend/src/lib/environment-assumptions.ts
 frontend/src/lib/experimental-overlay.ts
 frontend/src/lib/format.ts
 frontend/src/lib/global-batch-progress.ts
+frontend/src/lib/global-batch-series.ts
 frontend/src/lib/optimization-assist.ts
 frontend/src/lib/optimization-labels.ts
 frontend/src/lib/planck.ts
@@ -5477,6 +5478,9 @@ import type {
   GlobalCity,
   CityCheckpointList,
   GlobalBatchListResponse,
+  GlobalBatchSeriesCreate,
+  GlobalBatchSeriesDetail,
+  GlobalBatchSeriesListResponse,
 } from "@/types/global-batch";
 import type {
   Material,
@@ -6116,6 +6120,55 @@ export async function retryFailedGlobalBatchCities(
 
 export function getGlobalBatchExportUrl(batchId: string): string {
   return `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`;
+}
+
+export async function createGlobalBatchSeries(
+  request: GlobalBatchSeriesCreate,
+): Promise<GlobalBatchSeriesDetail> {
+  return postJson<GlobalBatchSeriesDetail>(
+    "/api/v1/global-batches/series",
+    request,
+    "Unable to create multi-year global batch series",
+  );
+}
+
+export async function listGlobalBatchSeries(
+  limit = 20,
+  offset = 0,
+): Promise<GlobalBatchSeriesListResponse> {
+  const parameters = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return getJson<GlobalBatchSeriesListResponse>(
+    `/api/v1/global-batches/series?${parameters.toString()}`,
+    "Unable to load multi-year batch series",
+  );
+}
+
+export async function getGlobalBatchSeries(
+  seriesId: string,
+): Promise<GlobalBatchSeriesDetail> {
+  return getJson<GlobalBatchSeriesDetail>(
+    `/api/v1/global-batches/series/${encodeURIComponent(seriesId)}`,
+    "Unable to load multi-year batch series detail",
+  );
+}
+
+export async function getGlobalBatchSeriesGeoJson(
+  seriesId: string,
+): Promise<GeoJsonFeatureCollection> {
+  return getJson<GeoJsonFeatureCollection>(
+    `/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/geojson`,
+    "Unable to load multi-year series map data",
+  );
+}
+
+export function getGlobalBatchSeriesExportUrl(
+  seriesId: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`;
 }
 
 export async function compareWithGagge(
@@ -8942,6 +8995,69 @@ export function progressRequiresDetailReload(
 }
 ```
 
+### File: `frontend/src/lib/global-batch-series.ts`
+```typescript
+import {
+  MAX_SERIES_YEARS,
+  MIN_SERIES_YEARS,
+  type SeriesMetricKey,
+} from "@/types/global-batch";
+
+export const CANDIDATE_SERIES_YEARS = [
+  2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025,
+] as const;
+
+export const SERIES_METRIC_LABELS: Record<SeriesMetricKey, string> = {
+  annual_average_skin_improvement_c: "Mean Skin Cooling",
+  annual_average_set_improvement_c: "Mean SET* Cooling",
+  climate_adaptation_rate_percent: "Climate Adaptation Rate",
+  skin_excess_degree_hours_avoided: "Skin Excess Degree-Hours Avoided",
+  net_comfort_benefit_degree_hours: "Net SET* Comfort Benefit",
+  overcooling_degree_hours: "Cold Overcooling Penalty",
+};
+
+export const SERIES_METRIC_UNITS: Record<SeriesMetricKey, string> = {
+  annual_average_skin_improvement_c: "°C",
+  annual_average_set_improvement_c: "°C",
+  climate_adaptation_rate_percent: "%",
+  skin_excess_degree_hours_avoided: "°C·h",
+  net_comfort_benefit_degree_hours: "°C·h",
+  overcooling_degree_hours: "°C·h",
+};
+
+export function toggleSeriesYear(years: number[], year: number): number[] {
+  const exists = years.includes(year);
+  if (exists) {
+    return years.filter((y) => y !== year);
+  }
+  return [...years, year].sort((a, b) => a - b);
+}
+
+export function validateSeriesYears(
+  years: number[],
+  startMonth: number,
+  endMonth: number,
+): string | null {
+  const unique = Array.from(new Set(years)).sort((a, b) => a - b);
+  if (unique.length !== years.length) {
+    return "Series years cannot contain duplicate calendar years.";
+  }
+  if (unique.length < MIN_SERIES_YEARS || unique.length > MAX_SERIES_YEARS) {
+    return `Select between ${MIN_SERIES_YEARS} and ${MAX_SERIES_YEARS} distinct calendar years.`;
+  }
+  for (const y of unique) {
+    if (!Number.isInteger(y) || y < 1940 || y > 2100) {
+      return `Year ${y} must be between 1940 and 2100.`;
+    }
+  }
+  if (startMonth > endMonth && unique[unique.length - 1] >= 2100) {
+    return "Cross-year seasonal span requires all years < 2100.";
+  }
+  return null;
+}
+
+```
+
 ### File: `frontend/src/lib/optimization-assist.ts`
 ```typescript
 import type { SurrogateAssistSpec } from "@/types/optimization";
@@ -11606,6 +11722,7 @@ export type AtlasQueryResponse = {
   warnings: string[];
   temporal_status: TemporalStatus;
   training_years: number[];
+  interval_calibrated?: boolean;
 };
 
 export type AtlasComparisonRow = {
@@ -11956,6 +12073,7 @@ export type GlobalBatchCreate = {
   core_threshold_c: number;
   comfort_band_lower_set_c?: number;
   comfort_band_upper_set_c?: number;
+  series_id?: string | null;
 
   person: PersonInput;
   control_material: MaterialInput;
@@ -12295,6 +12413,7 @@ export type GlobalBatch = {
   lease_expires_at?: string | null;
   last_heartbeat_at?: string | null;
   cancel_requested_at?: string | null;
+  series_id?: string | null;
 };
 
 export type GlobalCityProgress = {
@@ -12537,6 +12656,89 @@ export type GeoJsonFeatureCollection = {
 
     properties: GeoJsonFeatureProperties;
   }>;
+};
+
+// Stage 33 (ADR 0033): Multi-year global climate adaptation series & climatology.
+export const MIN_SERIES_YEARS = 2;
+export const MAX_SERIES_YEARS = 10;
+
+export const SERIES_METRIC_KEYS = [
+  "annual_average_skin_improvement_c",
+  "annual_average_set_improvement_c",
+  "climate_adaptation_rate_percent",
+  "skin_excess_degree_hours_avoided",
+  "net_comfort_benefit_degree_hours",
+  "overcooling_degree_hours",
+] as const;
+
+export type SeriesMetricKey = (typeof SERIES_METRIC_KEYS)[number];
+
+export type GlobalBatchSeriesCreate = {
+  name: string;
+  base: GlobalBatchCreate;
+  years: number[];
+};
+
+export type MetricClimatology = {
+  metric: string;
+  n_years: number;
+  mean: number | null;
+  std: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  trend_per_year: number | null;
+  values_by_year: Record<string, number | null>;
+};
+
+export type SeriesCityClimatology = {
+  city_id: string;
+  city_name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  completed_years: number[];
+  missing_years: number[];
+  metrics: Record<string, MetricClimatology>;
+};
+
+export type GlobalBatchSeriesMember = {
+  batch_id: string;
+  year: number;
+  name: string;
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_city_count: number;
+  total_city_count: number;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type GlobalBatchSeriesSummaryItem = {
+  series_id: string;
+  name: string;
+  years: number[];
+  batch_count: number;
+  completed_batch_count: number;
+  status: GlobalBatchStatus;
+  created_at: string;
+};
+
+export type GlobalBatchSeriesListResponse = {
+  items: GlobalBatchSeriesSummaryItem[];
+  total: number;
+};
+
+export type GlobalBatchSeriesDetail = {
+  series_id: string;
+  name: string;
+  years: number[];
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_years: number[];
+  missing_years: number[];
+  batches: GlobalBatchSeriesMember[];
+  cities: SeriesCityClimatology[];
+  warnings: string[];
 };
 ```
 
@@ -12838,6 +13040,13 @@ export type MetricName =
 export type CityAggregationMode = "mean" | "worst_case";
 export const MAX_OPTIMIZATION_VARIABLES = 8;
 
+export type AssumptionVariant = {
+  key: string;
+  label: string;
+  environment_overrides: Record<string, unknown>;
+  person_overrides: Record<string, unknown>;
+};
+
 export type ObjectiveName = MetricName | "material_demand";
 export type DemandDirection = "increasing" | "decreasing";
 export type ObjectiveTrend = "improves" | "worsens" | "flat" | "mixed";
@@ -12924,6 +13133,8 @@ export type OptimizationCreate = {
   surrogate_init_fraction: number;
   search_mode?: SearchMode;
   surrogate_assist?: SurrogateAssistSpec;
+  assumption_variants?: AssumptionVariant[] | null;
+  assumption_aggregation?: CityAggregationMode;
 };
 
 export type OptimizationEstimate = {
@@ -12952,6 +13163,7 @@ export type CandidateEvaluation = {
   constraint_excess: Record<string, number>;
   material_demand: number | null;
   per_city_metrics?: Record<string, EvaluationMetrics> | null;
+  per_variant_metrics?: Record<string, EvaluationMetrics> | null;
 };
 
 export type GenerationRecord = {
@@ -13079,6 +13291,7 @@ export type OptimizationResult = {
   objective_scale?: number | null;
   initialization?: InitializationReport | null;
   search?: SurrogateSearchReport | null;
+  variant_breakdown?: Record<string, EvaluationMetrics> | null;
 };
 
 export type OptimizationStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
@@ -13122,17 +13335,17 @@ export type OptimizationJobList = { items: OptimizationJob[]; total: number; lim
 
 ### File: `frontend/src/types/robustness.ts`
 ```typescript
-import type { DemandDirection, EvaluationMetrics, OptimizationCreate } from "@/types/optimization";
+import type {
+  AssumptionVariant,
+  DemandDirection,
+  EvaluationMetrics,
+  OptimizationCreate,
+} from "@/types/optimization";
+
+export type { AssumptionVariant };
 
 export type RobustnessStatus =
   | "running" | "cancelling" | "finalizing" | "completed" | "partial_completed" | "failed" | "cancelled";
-
-export type AssumptionVariant = {
-  key: string;
-  label: string;
-  environment_overrides: Record<string, unknown>;
-  person_overrides: Record<string, unknown>;
-};
 
 export type VariantPresetCatalog = { presets: AssumptionVariant[]; default_keys: string[] };
 
@@ -13869,6 +14082,19 @@ export type AggregateMetrics = {
   physics_spread: number | null;
 };
 
+export type AggregateIntervalCalibration = {
+  target: string;
+  basis: "eligible" | "all";
+  calibration_split: string;
+  unit_count: number;
+  nominal_coverage: number;
+  raw_coverage: number;
+  calibrated_coverage: number;
+  raw_mean_width: number;
+  calibrated_mean_width: number;
+  margin: number;
+};
+
 export type RegimeError = {
   target: string;
   feature: string;
@@ -13918,6 +14144,7 @@ export type ValidationReport = {
   context_domain_threshold?: number | null;
   material_domain_columns?: string[];
   material_domain_threshold?: number | null;
+  aggregate_interval_calibrations?: AggregateIntervalCalibration[];
 };
 
 export type SurrogateTrainingCreate = {
@@ -13941,6 +14168,7 @@ export type SurrogateTrainingCreate = {
   acceptance_basis?: "all" | "in_domain";
   minimum_in_domain_share?: number;
   domain_quantile?: number;
+  calibrate_aggregate_intervals?: boolean;
 } & AggregateRuleFields;
 
 export type SurrogateModelDetail = SurrogateModel & {
@@ -13954,6 +14182,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     point_loss?: PointLoss;
     mlp_hidden_layers?: number[];
     mlp_ensemble_size?: number;
+    calibrate_aggregate_intervals?: boolean;
   } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];
@@ -14133,6 +14362,7 @@ export type ScreeningResult = {
   temporal_status: TemporalStatus | null;
   city_aggregation?: CityAggregationMode;
   sampling_strategy?: SamplingStrategy;
+  interval_calibrated?: boolean;
 };
 
 export type Screening = {

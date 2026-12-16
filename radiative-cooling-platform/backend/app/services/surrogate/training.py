@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
 
 import numpy as np
@@ -30,6 +30,7 @@ from app.schemas.surrogate import (
     DEFAULT_MAE_THRESHOLDS,
     MODEL_USES,
     AcceptanceCheck,
+    AggregateIntervalCalibration,
     RankingMetrics,
     SplitReport,
     SurrogateDatasetCreate,
@@ -37,7 +38,12 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
-from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
+from app.services.surrogate.aggregate import (
+    MIN_AGGREGATE_UNITS,
+    aggregate_metrics,
+    calibrate_aggregate_intervals_oof,
+    error_breakdown,
+)
 from app.services.surrogate.anchors import (
     ALL_ANCHOR_COLUMNS,
     ANCHOR_COLUMNS,
@@ -75,6 +81,12 @@ CALIBRATION_FRACTION = 0.25
 MIN_CALIBRATION_GROUPS = 3
 MIN_RANKING_MATERIALS = 8
 LBFGS_MAX_ROWS = 5_000
+PREFERRED_CALIBRATION_SPLITS: tuple[str, ...] = (
+    "leave_one_city",
+    "leave_one_year",
+    "leave_one_season",
+    "grouped_kfold",
+)
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
@@ -485,11 +497,16 @@ def fold_domain_mask(train: pd.DataFrame, test: pd.DataFrame, columns: list[str]
     return mask
 
 
-def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
-                   training: SurrogateTrainingCreate, split: str,
-                   offsets: dict[str, np.ndarray] | None = None,
-                   domain_columns: list[str] | None = None) -> SplitReport | None:
-    """Metrics on the absolute metric (anchor added back); domain-aware for acceptance splits."""
+def _cross_validate_with_oof(
+    frame: pd.DataFrame,
+    features: np.ndarray,
+    targets: list[str],
+    training: SurrogateTrainingCreate,
+    split: str,
+    offsets: dict[str, np.ndarray] | None = None,
+    domain_columns: list[str] | None = None,
+) -> tuple[SplitReport, dict[str, np.ndarray], np.ndarray] | None:
+    """Metrics on the absolute metric (anchor added back); returns out-of-fold triples for aggregate calibration."""
     groups = _groups(frame, split)
     folds = _folds(groups, split)
     if not folds:
@@ -534,17 +551,32 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
                 target_metrics(t, observed[t][in_domain], *(a[in_domain] for a in out_of_fold[t]))
                 for t in targets
             ]
+    basis_mask = (
+        in_domain
+        if (split in ACCEPTANCE_SPLITS and training.acceptance_basis == "in_domain")
+        else np.ones(len(frame), dtype=bool)
+    )
     if split in ACCEPTANCE_SPLITS:
-        rank_mask = in_domain if training.acceptance_basis == "in_domain" else np.ones(len(frame), dtype=bool)
-        keys = day_keys(frame)[rank_mask]
+        keys = day_keys(frame)[basis_mask]
         points = {t: out_of_fold[t][0] for t in targets}
         report["ranking"] = [
             r for t in targets
-            if (r := ranking_metrics(t, keys, observed[t][rank_mask], points[t][rank_mask])) is not None
+            if (r := ranking_metrics(t, keys, observed[t][basis_mask], points[t][basis_mask])) is not None
         ]
-        report["aggregate"] = aggregate_metrics(frame, targets, observed, points, rank_mask, training)
-        report["error_breakdown"] = error_breakdown(frame, targets, observed, points, rank_mask)
-    return SplitReport(**report)
+        report["aggregate"] = aggregate_metrics(frame, targets, observed, points, basis_mask, training)
+        report["error_breakdown"] = error_breakdown(frame, targets, observed, points, basis_mask)
+    return SplitReport(**report), out_of_fold, basis_mask
+
+
+def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
+                   training: SurrogateTrainingCreate, split: str,
+                   offsets: dict[str, np.ndarray] | None = None,
+                   domain_columns: list[str] | None = None) -> SplitReport | None:
+    """Metrics on the absolute metric (anchor added back); domain-aware for acceptance splits."""
+    result = _cross_validate_with_oof(
+        frame, features, targets, training, split, offsets, domain_columns
+    )
+    return None if result is None else result[0]
 
 
 def _mae_threshold(training: SurrogateTrainingCreate, target: str) -> float:
@@ -652,6 +684,7 @@ class TrainingOutcome:
     target_mode: str = "absolute"
     context_domain: ContextDomain | None = None
     material_domain: ContextDomain | None = None
+    aggregate_margins: dict[str, float] = field(default_factory=dict)
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -690,10 +723,36 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     features = frame[columns].to_numpy(dtype=float)
     offsets = target_offsets(frame, targets, training.target_mode)
 
-    splits = [
-        report for split in effective_validation_splits(frame, training.validation_splits)
-        if (report := cross_validate(frame, features, targets, training, split, offsets, domain_columns)) is not None
-    ]
+    splits: list[SplitReport] = []
+    oof_by_split: dict[str, tuple[dict[str, np.ndarray], np.ndarray]] = {}
+    for split in effective_validation_splits(frame, training.validation_splits):
+        cv_res = _cross_validate_with_oof(
+            frame, features, targets, training, split, offsets, domain_columns
+        )
+        if cv_res is not None:
+            split_report, oof_triples, basis_mask = cv_res
+            splits.append(split_report)
+            oof_by_split[split] = (oof_triples, basis_mask)
+
+    agg_calibrations: list[AggregateIntervalCalibration] = []
+    agg_margins: dict[str, float] = {}
+    if training.calibrate_aggregate_intervals and oof_by_split:
+        cal_split = next(
+            (s for s in PREFERRED_CALIBRATION_SPLITS if s in oof_by_split),
+            next(iter(oof_by_split)),
+        )
+        cal_oof, cal_mask = oof_by_split[cal_split]
+        observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
+        agg_calibrations, agg_margins = calibrate_aggregate_intervals_oof(
+            frame,
+            targets,
+            observed,
+            cal_oof,
+            cal_mask,
+            training,
+            calibration_split=cal_split,
+            nominal_coverage=training.nominal_coverage,
+        )
 
     groups = calibration_groups(frame)
     estimators = {
@@ -736,6 +795,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         material_domain_threshold=None if material_domain is None else round(material_domain.threshold, 6),
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
+        aggregate_interval_calibrations=agg_calibrations,
     )
     return TrainingOutcome(
         report,
@@ -745,6 +805,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         training.target_mode,
         context_domain,
         material_domain,
+        agg_margins,
     )
 
 
@@ -780,6 +841,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
         "material_domain": None if outcome.material_domain is None else outcome.material_domain.to_dict(),
         "accepted_uses": list(outcome.report.accepted_uses),
+        "aggregate_margins": dict(outcome.aggregate_margins),
         "training_cities": outcome.report.training_cities,
         "training_years": list(outcome.report.training_years),
         "context_sha256": context_sha256(spec),

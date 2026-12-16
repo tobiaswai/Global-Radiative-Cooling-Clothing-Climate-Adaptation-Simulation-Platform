@@ -422,5 +422,45 @@ def test_stage32_activity_schedule_and_metrics_are_mirrored():
     assert fe_max == set(MAX_AGGREGATED_METRICS)
 
 
+@pytest.mark.unit
+def test_stage33_series_metrics_bounds_and_calibration_fields_are_mirrored():
+    """Stage 33 (ADR 0033): multi-year series metrics/bounds, assumption_variants, and aggregate calibration types."""
+    from app.schemas.global_batch_series import (
+        MAX_SERIES_YEARS,
+        MIN_SERIES_YEARS,
+        SERIES_METRIC_KEYS,
+    )
+
+    gb_types_path = FRONTEND.parent / "types" / "global-batch.ts"
+    opt_types_path = FRONTEND.parent / "types" / "optimization.ts"
+    surr_types_path = FRONTEND.parent / "types" / "surrogate.ts"
+    atlas_types_path = FRONTEND.parent / "types" / "atlas.ts"
+    if not gb_types_path.exists():
+        pytest.skip("frontend sources not available")
+
+    gb_text = gb_types_path.read_text(encoding="utf-8")
+    min_yr = re.search(r"export const MIN_SERIES_YEARS = (\d+)", gb_text)
+    max_yr = re.search(r"export const MAX_SERIES_YEARS = (\d+)", gb_text)
+    assert min_yr and int(min_yr.group(1)) == MIN_SERIES_YEARS
+    assert max_yr and int(max_yr.group(1)) == MAX_SERIES_YEARS
+
+    keys_block = re.search(r"export const SERIES_METRIC_KEYS\s*=\s*\[(.*?)\]", gb_text, flags=re.S)
+    assert keys_block, "SERIES_METRIC_KEYS missing in types/global-batch.ts"
+    assert tuple(re.findall(r'"([a-z0-9_]+)"', keys_block.group(1))) == SERIES_METRIC_KEYS
+
+    opt_text = opt_types_path.read_text(encoding="utf-8")
+    assert "assumption_variants" in opt_text
+    assert "per_variant_metrics" in opt_text
+    assert "variant_breakdown" in opt_text
+
+    surr_text = surr_types_path.read_text(encoding="utf-8")
+    assert "AggregateIntervalCalibration" in surr_text
+    assert "aggregate_interval_calibrations" in surr_text
+    assert "interval_calibrated" in surr_text
+
+    atlas_text = atlas_types_path.read_text(encoding="utf-8")
+    assert "interval_calibrated" in atlas_text
+
+
 
 

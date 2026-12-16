@@ -153,6 +153,26 @@ def export_model_validation_csv(detail: SurrogateModelDetail) -> str:
                 "",
             ])
 
+    for cal in report.aggregate_interval_calibrations:
+        writer.writerow([
+            "aggregate_calibration",
+            *common_prefix,
+            cal.calibration_split,
+            f"aggregate_{cal.basis}",
+            cal.target,
+            cal.unit_count,
+            "",
+            cal.margin,
+            cal.raw_coverage,
+            cal.calibrated_coverage,
+            cal.calibrated_mean_width,
+            "",
+            "",
+            "",
+            cal.nominal_coverage,
+            "",
+        ])
+
     if report.context_domain_threshold is not None:
         writer.writerow([
             "domain_metadata",

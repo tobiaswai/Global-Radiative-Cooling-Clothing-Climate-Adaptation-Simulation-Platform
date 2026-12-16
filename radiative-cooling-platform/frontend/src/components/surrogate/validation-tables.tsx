@@ -5,6 +5,7 @@ import { METRIC_LABELS } from "@/lib/optimization-labels";
 import type { MetricName } from "@/types/optimization";
 import type {
   AcceptanceCheck,
+  AggregateIntervalCalibration,
   AggregateMetrics,
   RankingMetrics,
   RegimeError,
@@ -103,6 +104,49 @@ export function AggregateTable({ rows }: { rows: AggregateMetrics[] }) {
           <td className={MONO}>{formatSignedNumber(row.bias, 4)}</td>
           <td className={MONO}>{formatNumber(row.max_abs_error, 4)}</td>
           <td className={MONO}>{formatNumber(row.physics_spread, 4)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export function AggregateCalibrationTable({
+  rows,
+}: {
+  rows: AggregateIntervalCalibration[];
+}) {
+  return (
+    <Table
+      minWidth="min-w-[60rem]"
+      head={[
+        "Target",
+        "Basis",
+        "Split",
+        "Units",
+        "Nominal",
+        "Raw coverage",
+        "Calibrated coverage",
+        "Raw width",
+        "Calibrated width",
+        "Signed CQR margin",
+      ]}
+    >
+      {rows.map((row) => (
+        <tr key={row.target} className={ROW}>
+          <td className={CELL}>{targetLabel(row.target)}</td>
+          <td className={CELL}>
+            {row.basis === "eligible" ? "exposure-eligible" : "all"}
+          </td>
+          <td className={MONO}>{row.calibration_split}</td>
+          <td className={MONO}>{row.unit_count}</td>
+          <td className={MONO}>{formatNumber(row.nominal_coverage, 3)}</td>
+          <td className={MONO}>{formatNumber(row.raw_coverage, 3)}</td>
+          <td className={`${MONO} text-emerald-300`}>
+            {formatNumber(row.calibrated_coverage, 3)}
+          </td>
+          <td className={MONO}>{formatNumber(row.raw_mean_width, 4)}</td>
+          <td className={MONO}>{formatNumber(row.calibrated_mean_width, 4)}</td>
+          <td className={MONO}>{formatSignedNumber(row.margin, 4)}</td>
         </tr>
       ))}
     </Table>

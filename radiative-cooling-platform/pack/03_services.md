@@ -16,6 +16,7 @@ backend/app/services/exposure_statistics.py
 backend/app/services/gagge_benchmark.py
 backend/app/services/gagge_reference.py
 backend/app/services/global_batch_export.py
+backend/app/services/global_batch_series.py
 backend/app/services/global_batch_service.py
 backend/app/services/ground_surface.py
 backend/app/services/heat_stress.py
@@ -390,7 +391,7 @@ from app.services.stored_requests import load_stored_request
 MIN_BATCHES = 2
 MAX_BATCHES = 6
 MIN_RANK_CITIES = 3
-REQUEST_DIFF_EXCLUDED = frozenset({"name", "city_ids", "execution_profile", "resume_from_checkpoint"})
+REQUEST_DIFF_EXCLUDED = frozenset({"name", "city_ids", "execution_profile", "resume_from_checkpoint", "series_id"})
 
 
 def _stress(field: str) -> Callable[[Any], float | None]:
@@ -633,6 +634,7 @@ REQUEST_HASH_EXCLUDED_FIELDS = frozenset(
         "resume_from_checkpoint",
         "comfort_band_lower_set_c",
         "comfort_band_upper_set_c",
+        "series_id",
     }
 )
 
@@ -4606,6 +4608,361 @@ def stored_environment(request: dict[str, Any]) -> dict[str, Any]:
     return preset_assumptions(LEGACY_PRESET).model_dump(mode="json")
 ```
 
+### File: `backend/app/services/global_batch_series.py`
+```python
+"""Multi-year global climate adaptation series aggregation and export (Stage 33, ADR 0033)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+
+from app.schemas.global_batch import GlobalBatchStatus
+from app.schemas.global_batch_series import (
+    SERIES_METRIC_KEYS,
+    GlobalBatchSeriesDetail,
+    GlobalBatchSeriesMember,
+    GlobalBatchSeriesSummaryItem,
+    MetricClimatology,
+    SeriesCityClimatology,
+)
+from app.services.global_batch_export import (
+    analytics_metric_of,
+    get_attribute,
+    heat_stress_of,
+    two_sided_comfort_of,
+)
+
+ACTIVE_STATUSES = frozenset({"queued", "running", "cancelling"})
+USABLE_BATCH_STATUSES = frozenset({"completed", "partial_completed"})
+_YEAR_SUFFIX_RE = re.compile(r"\s*\[\d{4}\]\s*$")
+
+
+def _extract_city_metric(result: Any, metric: str) -> float | None:
+    val: Any = None
+    if metric == "annual_average_skin_improvement_c":
+        val = get_attribute(result, "annual_average_skin_improvement_c")
+    elif metric == "annual_average_set_improvement_c":
+        val = analytics_metric_of(result, "annual_average_set_improvement_c")
+    elif metric == "climate_adaptation_rate_percent":
+        val = get_attribute(result, "climate_adaptation_rate_percent")
+    elif metric == "skin_excess_degree_hours_avoided":
+        val = heat_stress_of(result).get("skin_excess_degree_hours_avoided")
+    elif metric in ("net_comfort_benefit_degree_hours", "overcooling_degree_hours"):
+        val = two_sided_comfort_of(result).get(metric)
+    else:
+        val = analytics_metric_of(result, metric)
+
+    if val is None:
+        return None
+    f = float(val)
+    return f if math.isfinite(f) else None
+
+
+def ols_slope_per_year(years: Sequence[int], values: Sequence[float]) -> float | None:
+    """Ordinary least squares linear trend per calendar year (None when < 2 points or zero year span)."""
+    if len(years) < 2 or len(years) != len(values):
+        return None
+    x = np.asarray(years, dtype=float)
+    y = np.asarray(values, dtype=float)
+    dx = x - float(np.mean(x))
+    denom = float(np.dot(dx, dx))
+    if denom <= 0.0:
+        return None
+    slope = float(np.dot(dx, y - float(np.mean(y))) / denom)
+    return round(slope, 6)
+
+
+def compute_metric_climatology(
+    metric: str,
+    values_by_year: Mapping[int, float | None],
+    all_years: Sequence[int],
+) -> MetricClimatology:
+    ordered_pairs = [
+        (int(y), float(values_by_year[y]))
+        for y in all_years
+        if values_by_year.get(y) is not None
+    ]
+    str_map = {
+        str(int(y)): (None if values_by_year.get(y) is None else round(float(values_by_year[y]), 6))
+        for y in all_years
+    }
+    n = len(ordered_pairs)
+    if n == 0:
+        return MetricClimatology(metric=metric, n_years=0, values_by_year=str_map)
+
+    ys = [p[0] for p in ordered_pairs]
+    vs = np.asarray([p[1] for p in ordered_pairs], dtype=float)
+    mean_val = round(float(np.mean(vs)), 6)
+    min_val = round(float(np.min(vs)), 6)
+    max_val = round(float(np.max(vs)), 6)
+    std_val = round(float(np.std(vs, ddof=1)), 6) if n >= 2 else None
+    trend_val = ols_slope_per_year(ys, vs.tolist()) if n >= 2 else None
+
+    return MetricClimatology(
+        metric=metric,
+        n_years=n,
+        mean=mean_val,
+        std=std_val,
+        minimum=min_val,
+        maximum=max_val,
+        trend_per_year=trend_val,
+        values_by_year=str_map,
+    )
+
+
+def derive_series_status(statuses: Sequence[str]) -> GlobalBatchStatus:
+    if not statuses:
+        return "failed"
+    status_set = set(statuses)
+    if "cancelling" in status_set:
+        return "cancelling"
+    if "running" in status_set:
+        return "running"
+    if "queued" in status_set:
+        return "queued" if status_set == {"queued"} else "running"
+    if status_set == {"completed"}:
+        return "completed"
+    if status_set & USABLE_BATCH_STATUSES:
+        return "partial_completed"
+    if status_set == {"cancelled"}:
+        return "cancelled"
+    return "failed"
+
+
+def infer_series_name(batches: Sequence[Any]) -> str:
+    for b in batches:
+        raw_name = str((get_attribute(b, "request_json", {}) or {}).get("name") or "")
+        if raw_name:
+            stripped = _YEAR_SUFFIX_RE.sub("", raw_name).strip()
+            if stripped:
+                return stripped
+    return "Multi-year climate adaptation series"
+
+
+def summarize_series_item(series_id: str, batches: Sequence[Any]) -> GlobalBatchSeriesSummaryItem:
+    sorted_batches = sorted(
+        batches,
+        key=lambda b: int((get_attribute(b, "request_json", {}) or {}).get("year", 0)),
+    )
+    years = [int((get_attribute(b, "request_json", {}) or {}).get("year", 0)) for b in sorted_batches]
+    statuses = [str(get_attribute(b, "status", "failed")) for b in sorted_batches]
+    created_dates = [get_attribute(b, "created_at") for b in sorted_batches if get_attribute(b, "created_at") is not None]
+    return GlobalBatchSeriesSummaryItem(
+        series_id=series_id,
+        name=infer_series_name(sorted_batches),
+        years=years,
+        batch_count=len(sorted_batches),
+        completed_batch_count=sum(s == "completed" for s in statuses),
+        status=derive_series_status(statuses),
+        created_at=min(created_dates),
+    )
+
+
+def build_series_detail(
+    series_id: str,
+    batches: Sequence[Any],
+    *,
+    series_name: str | None = None,
+) -> GlobalBatchSeriesDetail:
+    if not batches:
+        raise ValueError(f"No batches found for series_id '{series_id}'")
+
+    sorted_batches = sorted(
+        batches,
+        key=lambda b: int((get_attribute(b, "request_json", {}) or {}).get("year", 0)),
+    )
+    all_years = [int((get_attribute(b, "request_json", {}) or {}).get("year", 0)) for b in sorted_batches]
+    statuses = [str(get_attribute(b, "status", "failed")) for b in sorted_batches]
+    overall_status = derive_series_status(statuses)
+    overall_progress = round(
+        sum(int(get_attribute(b, "progress", 0)) for b in sorted_batches) / max(1, len(sorted_batches))
+    )
+
+    members: list[GlobalBatchSeriesMember] = []
+    usable_years: list[int] = []
+    city_meta: dict[str, tuple[str, str, float, float]] = {}
+    city_year_results: dict[str, dict[int, Any]] = {}
+
+    for b, yr in zip(sorted_batches, all_years, strict=True):
+        req_json = get_attribute(b, "request_json", {}) or {}
+        b_status = str(get_attribute(b, "status", "failed"))
+        members.append(
+            GlobalBatchSeriesMember(
+                batch_id=str(get_attribute(b, "id")),
+                year=yr,
+                name=str(req_json.get("name") or f"Batch [{yr}]"),
+                status=b_status,  # type: ignore[arg-type]
+                progress=int(get_attribute(b, "progress", 0)),
+                completed_city_count=int(get_attribute(b, "completed_city_count", 0)),
+                total_city_count=int(get_attribute(b, "total_city_count", 0)),
+                created_at=get_attribute(b, "created_at"),
+                completed_at=get_attribute(b, "completed_at"),
+            )
+        )
+        if b_status in USABLE_BATCH_STATUSES:
+            usable_years.append(yr)
+
+        for cr in get_attribute(b, "city_results", []) or []:
+            cid = str(get_attribute(cr, "city_id"))
+            if cid not in city_meta:
+                city_meta[cid] = (
+                    str(get_attribute(cr, "city_name", cid)),
+                    str(get_attribute(cr, "country", "")),
+                    float(get_attribute(cr, "latitude", 0.0)),
+                    float(get_attribute(cr, "longitude", 0.0)),
+                )
+            if b_status in USABLE_BATCH_STATUSES and get_attribute(cr, "status") == "completed":
+                city_year_results.setdefault(cid, {})[yr] = cr
+
+    missing_years = [y for y in all_years if y not in usable_years]
+    warnings: list[str] = []
+    if overall_status in ACTIVE_STATUSES:
+        warnings.append("Series is still running; climatology reflects completed child years so far.")
+    if missing_years and overall_status not in ACTIVE_STATUSES:
+        warnings.append("Unfinished or failed child years excluded from climatology: " + ", ".join(map(str, missing_years)))
+
+    cities_out: list[SeriesCityClimatology] = []
+    for cid in sorted(city_meta.keys()):
+        c_name, country, lat, lon = city_meta[cid]
+        yr_map = city_year_results.get(cid, {})
+        comp_yrs = sorted(yr_map.keys())
+        miss_yrs = [y for y in all_years if y not in yr_map]
+        metrics_dict: dict[str, MetricClimatology] = {}
+        for m_key in SERIES_METRIC_KEYS:
+            vals = {y: _extract_city_metric(yr_map[y], m_key) if y in yr_map else None for y in all_years}
+            metrics_dict[m_key] = compute_metric_climatology(m_key, vals, all_years)
+
+        cities_out.append(
+            SeriesCityClimatology(
+                city_id=cid,
+                city_name=c_name,
+                country=country,
+                latitude=lat,
+                longitude=lon,
+                completed_years=comp_yrs,
+                missing_years=miss_yrs,
+                metrics=metrics_dict,
+            )
+        )
+
+    return GlobalBatchSeriesDetail(
+        series_id=series_id,
+        name=series_name or infer_series_name(sorted_batches),
+        years=all_years,
+        status=overall_status,
+        progress=overall_progress,
+        completed_years=usable_years,
+        missing_years=missing_years,
+        batches=members,
+        cities=cities_out,
+        warnings=warnings,
+    )
+
+
+def build_series_geojson(detail: GlobalBatchSeriesDetail) -> dict[str, Any]:
+    """GeoJSON FeatureCollection of multi-year city climatology means compatible with GlobalAdaptationMap."""
+    features = []
+    for city in detail.cities:
+        m = city.metrics
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [city.longitude, city.latitude],
+                },
+                "properties": {
+                    "city_id": city.city_id,
+                    "city_name": city.city_name,
+                    "country": city.country,
+                    "status": "completed" if city.completed_years else "queued",
+                    "climate_adaptation_rate_percent": m["climate_adaptation_rate_percent"].mean,
+                    "exposure_coverage_percent": None,
+                    "annual_average_skin_improvement_c": m["annual_average_skin_improvement_c"].mean,
+                    "annual_average_core_improvement_c": None,
+                    "annual_average_set_improvement_c": m["annual_average_set_improvement_c"].mean,
+                    "maximum_skin_improvement_c": None,
+                    "effective_cooling_hours": None,
+                    "sampled_day_count": len(city.completed_years),
+                    "eligible_sample_count": len(city.completed_years),
+                    "skin_excess_degree_hours_avoided": m["skin_excess_degree_hours_avoided"].mean,
+                    "net_comfort_benefit_degree_hours": m["net_comfort_benefit_degree_hours"].mean,
+                    "overcooling_degree_hours": m["overcooling_degree_hours"].mean,
+                },
+            }
+        )
+    return {
+        "type": "FeatureCollection",
+        "metadata": {
+            "series_id": detail.series_id,
+            "name": detail.name,
+            "status": detail.status,
+            "years": detail.years,
+            "completed_years": detail.completed_years,
+        },
+        "features": features,
+    }
+
+
+def export_series_csv(detail: GlobalBatchSeriesDetail) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    year_cols = [f"value_{y}" for y in detail.years]
+    writer.writerow(
+        [
+            "series_id",
+            "city_id",
+            "city_name",
+            "country",
+            "latitude",
+            "longitude",
+            "metric",
+            "n_years",
+            "mean",
+            "std",
+            "minimum",
+            "maximum",
+            "trend_per_year",
+            *year_cols,
+        ]
+    )
+    for city in detail.cities:
+        for metric_key in SERIES_METRIC_KEYS:
+            mc = city.metrics[metric_key]
+            writer.writerow(
+                [
+                    detail.series_id,
+                    city.city_id,
+                    city.city_name,
+                    city.country,
+                    city.latitude,
+                    city.longitude,
+                    mc.metric,
+                    mc.n_years,
+                    mc.mean,
+                    mc.std,
+                    mc.minimum,
+                    mc.maximum,
+                    mc.trend_per_year,
+                    *[mc.values_by_year.get(str(y)) for y in detail.years],
+                ]
+            )
+    return output.getvalue()
+
+
+def export_series_json(detail: GlobalBatchSeriesDetail) -> str:
+    return json.dumps(detail.model_dump(mode="json"), indent=2, ensure_ascii=False)
+
+```
+
 ### File: `backend/app/services/global_batch_service.py`
 ```python
 from datetime import datetime, timezone
@@ -4818,6 +5175,7 @@ def batch_to_response(batch: GlobalBatchJob) -> GlobalBatchResponse:
         lease_expires_at=getattr(batch, "lease_expires_at", None),
         last_heartbeat_at=getattr(batch, "last_heartbeat_at", None),
         cancel_requested_at=getattr(batch, "cancel_requested_at", None),
+        series_id=(getattr(batch, "request_json", None) or {}).get("series_id"),
     )
 
 
@@ -7146,6 +7504,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from app.core.cities import get_city
+from app.schemas.assumption_variant import AssumptionVariant, resolve_variant_context
 from app.schemas.optimization import EvaluationMetrics, OptimizationCreate
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import MaterialInput, PersonInput, ScenarioResult
@@ -7169,6 +7528,8 @@ class PreparedSample:
     interpolator: WeatherInterpolator
     control: ScenarioResult
     city_id: str = ""
+    variant_key: str = ""
+    person: PersonInput | None = None
 
 
 @dataclass
@@ -7208,64 +7569,101 @@ async def prepare_samples(
         tuple(getattr(request, "year_months", ()) or ())
         or tuple((request.year, m) for m in request.months)
     )
+    variants: tuple[AssumptionVariant | None, ...] = tuple(
+        getattr(request, "assumption_variants", None) or (None,)
+    )
     multi_city = len(city_ids) > 1
-    total_chunks = max(1, len(city_ids) * len(window_year_months))
+    multi_variant = variants != (None,)
+    total_chunks = max(1, len(variants) * len(city_ids) * len(window_year_months))
     report = PreparationReport(samples=[])
     chunk_index = 0
 
-    for cid in city_ids:
-        city = get_city(cid)
-        for month_year, month in window_year_months:
-            if progress:
-                label = (
-                    f"preparing_{cid}_{month_year}-{month:02d}"
-                    if multi_city
-                    else f"preparing_{month_year}-{month:02d}"
-                )
-                progress(1 + round(18 * chunk_index / total_chunks), label)
-            chunk_index += 1
-
-            month_start = datetime(month_year, month, 1)
-            prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
-                hours=request.local_start_hour, minutes=request.duration_minutes
+    for variant in variants:
+        if variant is not None:
+            v_assumptions, v_person = resolve_variant_context(
+                request.environment_assumptions,
+                request.person,
+                variant,
             )
-            month_weather = await get_historical_weather_range(
-                city=city, start_time_local=month_start, end_time_local=prefetch_end,
-                padding_hours=1, require_window_coverage=False,
-                **weather_request_options(request.environment_assumptions),
-            )
-            sha_key = f"{cid}-{month:02d}" if multi_city else f"{month:02d}"
-            report.weather_payload_sha256[sha_key] = month_weather.source.payload_sha256
+            v_key = variant.key
+        else:
+            v_assumptions = request.environment_assumptions
+            v_person = request.person
+            v_key = ""
 
-            days_in_month = (get_next_month_start(year=month_year, month=month) - month_start).days
-            for day, weight in build_weighted_sample_days(
-                days_in_month=days_in_month, sample_count=request.sample_days_per_month
-            ):
-                start = datetime(month_year, month, day, request.local_start_hour)
-                try:
-                    sliced = slice_weather_time_series(
-                        weather=month_weather, start_time_local=start,
-                        duration_minutes=request.duration_minutes, padding_hours=1,
-                    )
-                    interpolator = WeatherInterpolator.from_series(
-                        sliced, assumptions=request.environment_assumptions
-                    )
-                    control = simulate_material_with_interpolator(
-                        request.duration_minutes, request.output_interval_minutes,
-                        interpolator, request.person, request.control_material,
-                    )
-                except WeatherDataError as error:
-                    skipped_entry = {
-                        "sample_date_local": start.isoformat(),
-                        "reason_code": error.code,
-                        "message": str(error)[:500],
-                    }
+        for cid in city_ids:
+            city = get_city(cid)
+            for month_year, month in window_year_months:
+                if progress:
+                    parts = ["preparing"]
+                    if multi_variant:
+                        parts.append(v_key)
                     if multi_city:
-                        skipped_entry["city_id"] = cid
-                    report.skipped.append(skipped_entry)
-                    continue
+                        parts.append(cid)
+                    parts.append(f"{month_year}-{month:02d}")
+                    progress(1 + round(18 * chunk_index / total_chunks), "_".join(parts))
+                chunk_index += 1
 
-                report.samples.append(PreparedSample(start, weight, interpolator, control, city_id=cid))
+                month_start = datetime(month_year, month, 1)
+                prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
+                    hours=request.local_start_hour, minutes=request.duration_minutes
+                )
+                month_weather = await get_historical_weather_range(
+                    city=city, start_time_local=month_start, end_time_local=prefetch_end,
+                    padding_hours=1, require_window_coverage=False,
+                    **weather_request_options(v_assumptions),
+                )
+                if multi_variant and multi_city:
+                    sha_key = f"{v_key}:{cid}-{month:02d}"
+                elif multi_variant:
+                    sha_key = f"{v_key}-{month:02d}"
+                elif multi_city:
+                    sha_key = f"{cid}-{month:02d}"
+                else:
+                    sha_key = f"{month:02d}"
+                report.weather_payload_sha256[sha_key] = month_weather.source.payload_sha256
+
+                days_in_month = (get_next_month_start(year=month_year, month=month) - month_start).days
+                for day, weight in build_weighted_sample_days(
+                    days_in_month=days_in_month, sample_count=request.sample_days_per_month
+                ):
+                    start = datetime(month_year, month, day, request.local_start_hour)
+                    try:
+                        sliced = slice_weather_time_series(
+                            weather=month_weather, start_time_local=start,
+                            duration_minutes=request.duration_minutes, padding_hours=1,
+                        )
+                        interpolator = WeatherInterpolator.from_series(
+                            sliced, assumptions=v_assumptions
+                        )
+                        control = simulate_material_with_interpolator(
+                            request.duration_minutes, request.output_interval_minutes,
+                            interpolator, v_person, request.control_material,
+                        )
+                    except WeatherDataError as error:
+                        skipped_entry = {
+                            "sample_date_local": start.isoformat(),
+                            "reason_code": error.code,
+                            "message": str(error)[:500],
+                        }
+                        if multi_city:
+                            skipped_entry["city_id"] = cid
+                        if multi_variant:
+                            skipped_entry["variant_key"] = v_key
+                        report.skipped.append(skipped_entry)
+                        continue
+
+                    report.samples.append(
+                        PreparedSample(
+                            start,
+                            weight,
+                            interpolator,
+                            control,
+                            city_id=cid,
+                            variant_key=v_key,
+                            person=v_person if multi_variant else None,
+                        )
+                    )
 
     if require_samples and not report.samples:
         raise RuntimeError("No usable sample day: every sample failed weather validation")
@@ -7293,6 +7691,7 @@ class MaterialEvaluator:
         self.simulation_count = 0
         self._cache: dict[tuple[float, ...], EvaluationMetrics | None] = {}
         self._city_cache: dict[tuple[float, ...], dict[str, EvaluationMetrics] | None] = {}
+        self._variant_cache: dict[tuple[float, ...], dict[str, EvaluationMetrics] | None] = {}
 
     # --- vector <-> parameters -------------------------------------------
     def key(self, x: Sequence[float]) -> tuple[float, ...]:
@@ -7328,43 +7727,81 @@ class MaterialEvaluator:
         request = self.request
         city_ids = request.effective_city_ids
         multi_city = len(city_ids) > 1
+        variants = request.assumption_variants or []
+        multi_variant = len(variants) > 0
         pairs = []
         by_city_pairs: dict[str, list] = {cid: [] for cid in city_ids}
+        by_variant_city_pairs: dict[str, dict[str, list]] = (
+            {v.key: {cid: [] for cid in city_ids} for v in variants}
+            if multi_variant
+            else {}
+        )
 
         for sample in self.samples:
+            sample_person = sample.person or request.person
             candidate = simulate_material_with_interpolator(
                 request.duration_minutes, request.output_interval_minutes,
-                sample.interpolator, request.person, material,
+                sample.interpolator, sample_person, material,
             )
             pair = (sample.weight_days, sample.control, candidate)
             pairs.append(pair)
-            if multi_city:
-                cid = sample.city_id or request.city_id
+            cid = sample.city_id or request.city_id
+            if multi_variant:
+                v_key = sample.variant_key or variants[0].key
+                by_variant_city_pairs.setdefault(v_key, {}).setdefault(cid, []).append(pair)
+            elif multi_city:
                 by_city_pairs.setdefault(cid, []).append(pair)
 
-        if multi_city:
-            per_city = {
-                cid: compute_metrics(
-                    c_pairs,
-                    skin_threshold_c=request.skin_threshold_c,
-                    core_threshold_c=request.core_threshold_c,
-                    comfort_band_lower_set_c=request.comfort_band_lower_set_c,
-                    comfort_band_upper_set_c=request.comfort_band_upper_set_c,
-                )
-                for cid, c_pairs in by_city_pairs.items()
-                if c_pairs
-            }
-            metrics = aggregate_city_metrics(per_city, mode=request.city_aggregation)
-            self._city_cache[key] = per_city
-        else:
-            metrics = compute_metrics(
-                pairs,
+        def _score_pairs(p_list: list) -> EvaluationMetrics:
+            return compute_metrics(
+                p_list,
                 skin_threshold_c=request.skin_threshold_c,
                 core_threshold_c=request.core_threshold_c,
                 comfort_band_lower_set_c=request.comfort_band_lower_set_c,
                 comfort_band_upper_set_c=request.comfort_band_upper_set_c,
             )
+
+        if multi_variant:
+            per_variant: dict[str, EvaluationMetrics] = {}
+            per_city_across_variants: dict[str, dict[str, EvaluationMetrics]] = {cid: {} for cid in city_ids}
+            for v in variants:
+                vc_map = {
+                    cid: _score_pairs(c_pairs)
+                    for cid, c_pairs in by_variant_city_pairs.get(v.key, {}).items()
+                    if c_pairs
+                }
+                if vc_map:
+                    per_variant[v.key] = (
+                        aggregate_city_metrics(vc_map, mode=request.city_aggregation)
+                        if len(vc_map) > 1
+                        else next(iter(vc_map.values()))
+                    )
+                    for cid, m_val in vc_map.items():
+                        per_city_across_variants.setdefault(cid, {})[v.key] = m_val
+
+            metrics = aggregate_city_metrics(per_variant, mode=request.assumption_aggregation)
+            self._variant_cache[key] = per_variant
+            if multi_city:
+                self._city_cache[key] = {
+                    cid: aggregate_city_metrics(v_map, mode=request.assumption_aggregation)
+                    for cid, v_map in per_city_across_variants.items()
+                    if v_map
+                }
+            else:
+                self._city_cache[key] = None
+        elif multi_city:
+            per_city = {
+                cid: _score_pairs(c_pairs)
+                for cid, c_pairs in by_city_pairs.items()
+                if c_pairs
+            }
+            metrics = aggregate_city_metrics(per_city, mode=request.city_aggregation)
+            self._city_cache[key] = per_city
+            self._variant_cache[key] = None
+        else:
+            metrics = _score_pairs(pairs)
             self._city_cache[key] = None
+            self._variant_cache[key] = None
 
         self._cache[key] = metrics
         self.evaluation_count += 1
@@ -7378,6 +7815,10 @@ class MaterialEvaluator:
     def per_city_metrics(self, parameters: dict[str, float]) -> dict[str, EvaluationMetrics] | None:
         key = self.key(self.vector(parameters))
         return self._city_cache.get(key)
+
+    def per_variant_metrics(self, parameters: dict[str, float]) -> dict[str, EvaluationMetrics] | None:
+        key = self.key(self.vector(parameters))
+        return self._variant_cache.get(key)
 
     def cached_points(self) -> list[tuple[dict[str, float], EvaluationMetrics]]:
         """Every successfully evaluated point (parameters rounded to the cache key)."""
@@ -9004,7 +9445,12 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     corners = 2 ** n
     sensitivity = 2 * n
     city_count = len(request.effective_city_ids)
-    samples = city_count * sum(request.samples_per_month(m, y) for y, m in request.year_months)
+    variant_count = len(request.assumption_variants) if request.assumption_variants else 1
+    samples = (
+        variant_count
+        * city_count
+        * sum(request.samples_per_month(m, y) for y, m in request.year_months)
+    )
     context = samples if assisted else 0
     candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
@@ -9014,7 +9460,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
         requirement_map_evaluations=grid,
         sample_count=samples,
         thermal_simulation_budget=candidates * samples + samples + context,
-        weather_requests=city_count * len(request.year_months),
+        weather_requests=variant_count * city_count * len(request.year_months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
         search_mode=request.search_mode,
@@ -9033,6 +9479,7 @@ def candidate_from(
     request: OptimizationCreate,
     *,
     per_city_metrics: dict[str, EvaluationMetrics] | None = None,
+    per_variant_metrics: dict[str, EvaluationMetrics] | None = None,
 ) -> CandidateEvaluation:
     rounded = {k: round(float(v), 6) for k, v in parameters.items()}
     demand = round(material_demand(parameters, request), 6)
@@ -9050,6 +9497,7 @@ def candidate_from(
         constraint_excess=constraint_excess(metrics, request.constraints),
         material_demand=demand,
         per_city_metrics=per_city_metrics,
+        per_variant_metrics=per_variant_metrics,
     )
 
 
@@ -9064,6 +9512,7 @@ def evaluate_candidate(
         metrics,
         request,
         per_city_metrics=evaluator.per_city_metrics(parameters) if metrics is not None else None,
+        per_variant_metrics=evaluator.per_variant_metrics(parameters) if metrics is not None else None,
     )
 
 
@@ -9091,10 +9540,18 @@ def rank_points(
 
 def best_evaluated(evaluator: MaterialEvaluator, request: OptimizationCreate) -> CandidateEvaluation | None:
     chosen = rank_points(evaluator.cached_points(), request)
-    if chosen is not None and chosen.metrics is not None and chosen.per_city_metrics is None:
-        per_city = evaluator.per_city_metrics(chosen.parameters)
-        if per_city is not None:
-            chosen = chosen.model_copy(update={"per_city_metrics": per_city})
+    if chosen is not None and chosen.metrics is not None:
+        updates: dict = {}
+        if chosen.per_city_metrics is None:
+            per_city = evaluator.per_city_metrics(chosen.parameters)
+            if per_city is not None:
+                updates["per_city_metrics"] = per_city
+        if chosen.per_variant_metrics is None:
+            per_variant = evaluator.per_variant_metrics(chosen.parameters)
+            if per_variant is not None:
+                updates["per_variant_metrics"] = per_variant
+        if updates:
+            chosen = chosen.model_copy(update=updates)
     return chosen
 
 
@@ -9468,6 +9925,7 @@ def execute_optimization(
         objective_scale=objective.scale,
         initialization=initialization,
         search=search_report,
+        variant_breakdown=best.per_variant_metrics,
     )
 ```
 
@@ -12649,6 +13107,7 @@ def load_stored_request(model: type[ModelT], payload: dict[str, Any] | None) -> 
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -12657,7 +13116,7 @@ import numpy as np
 import pandas as pd
 
 from app.schemas.optimization import MAX_AGGREGATED_METRICS
-from app.schemas.surrogate import AggregateMetrics, RegimeError
+from app.schemas.surrogate import AggregateIntervalCalibration, AggregateMetrics, RegimeError
 
 MAX_AGGREGATED = MAX_AGGREGATED_METRICS
 ELIGIBLE_BASIS_TARGETS = frozenset({
@@ -12711,6 +13170,165 @@ def _aggregate(units: np.ndarray, weights: np.ndarray, y: np.ndarray, p: np.ndar
     table = table.assign(wy=table["w"] * table["y"], wp=table["w"] * table["p"])
     sums = table.groupby("unit")[["w", "wy", "wp"]].sum()
     return pd.DataFrame({"y": sums["wy"] / sums["w"], "p": sums["wp"] / sums["w"]})
+
+
+def _aggregate_triples(
+    units: np.ndarray,
+    cities: np.ndarray,
+    weights: np.ndarray,
+    y: np.ndarray,
+    p: np.ndarray,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    target: str,
+) -> pd.DataFrame:
+    table = pd.DataFrame({
+        "unit": units,
+        "city": cities,
+        "w": weights,
+        "y": y,
+        "p": p,
+        "lo": lo,
+        "hi": hi,
+    })
+    sizes = table.groupby("unit")["y"].transform("size")
+    table = table[sizes >= MIN_UNIT_DAYS]
+    if table.empty:
+        return table
+    city_by_unit = table.groupby("unit")["city"].first()
+    if target in MAX_AGGREGATED:
+        agg = table.groupby("unit")[["y", "p", "lo", "hi"]].max()
+        agg["city"] = city_by_unit
+        return agg
+    table = table.assign(
+        wy=table["w"] * table["y"],
+        wp=table["w"] * table["p"],
+        wlo=table["w"] * table["lo"],
+        whi=table["w"] * table["hi"],
+    )
+    sums = table.groupby("unit")[["w", "wy", "wp", "wlo", "whi"]].sum()
+    return pd.DataFrame({
+        "y": sums["wy"] / sums["w"],
+        "p": sums["wp"] / sums["w"],
+        "lo": sums["wlo"] / sums["w"],
+        "hi": sums["whi"] / sums["w"],
+        "city": city_by_unit,
+    })
+
+
+def _signed_conformal_margin(y: np.ndarray, lower: np.ndarray, upper: np.ndarray, alpha: float) -> float:
+    """Signed split-conformal quantile/ensemble margin (Romano et al., 2019)."""
+    scores = np.maximum(lower - y, y - upper)
+    n = len(scores)
+    level = min(1.0, np.ceil((n + 1) * (1.0 - alpha)) / n)
+    return float(np.quantile(scores, level, method="higher"))
+
+
+def _balanced_two_half_mask(unit_ids: Sequence[str], cities: Sequence[str]) -> np.ndarray:
+    distinct_cities = sorted(set(cities))
+    if len(distinct_cities) >= 2:
+        ranked_cities = sorted(
+            distinct_cities,
+            key=lambda cid: (hashlib.sha256(cid.encode("utf-8")).hexdigest(), cid),
+        )
+        half_a_cities = {cid for idx, cid in enumerate(ranked_cities) if idx % 2 == 0}
+        mask = np.asarray([cid in half_a_cities for cid in cities], dtype=bool)
+        if int(mask.sum()) >= 2 and int((~mask).sum()) >= 2:
+            return mask
+    ranked_units = sorted(
+        set(unit_ids),
+        key=lambda uid: (hashlib.sha256(uid.encode("utf-8")).hexdigest(), uid),
+    )
+    half_a_units = {uid for idx, uid in enumerate(ranked_units) if idx % 2 == 0}
+    return np.asarray([uid in half_a_units for uid in unit_ids], dtype=bool)
+
+
+def calibrate_aggregate_intervals_oof(
+    frame: pd.DataFrame,
+    targets: Sequence[str],
+    observed: Mapping[str, np.ndarray],
+    oof_triples: Mapping[str, np.ndarray],
+    mask: np.ndarray,
+    options: Any,
+    *,
+    calibration_split: str,
+    nominal_coverage: float,
+) -> tuple[list[AggregateIntervalCalibration], dict[str, float]]:
+    """Calibrate city-year-material aggregate intervals from out-of-fold predictions (Stage 33, ADR 0033)."""
+    units = aggregation_units(frame)
+    cities = frame["city_id"].astype(str).to_numpy()
+    weights = frame["weight_days"].to_numpy(dtype=float)
+    eligible = exposure_mask(
+        frame,
+        options.aggregate_minimum_air_temperature_c,
+        options.aggregate_minimum_solar_radiation_w_m2,
+        options.aggregate_exposure_match_mode,
+    )
+    alpha = 1.0 - float(nominal_coverage)
+    calibrations: list[AggregateIntervalCalibration] = []
+    margins: dict[str, float] = {}
+    for target in targets:
+        if target not in oof_triples:
+            continue
+        y = np.asarray(observed[target], dtype=float)
+        triple = np.asarray(oof_triples[target], dtype=float)
+        p, lo, hi = triple[0], triple[1], triple[2]
+        rows = mask & np.isfinite(y) & np.isfinite(p) & np.isfinite(lo) & np.isfinite(hi)
+        cooling = is_cooling_target(target)
+        if cooling:
+            rows &= eligible
+        if not rows.any():
+            continue
+        grouped = _aggregate_triples(
+            units[rows], cities[rows], weights[rows], y[rows], p[rows], lo[rows], hi[rows], target
+        )
+        if len(grouped) < MIN_AGGREGATE_UNITS:
+            continue
+
+        y_agg = grouped["y"].to_numpy(dtype=float)
+        p_agg = grouped["p"].to_numpy(dtype=float)
+        lo_agg = grouped["lo"].to_numpy(dtype=float)
+        hi_agg = grouped["hi"].to_numpy(dtype=float)
+
+        raw_cov = float(np.mean((y_agg >= lo_agg - 1e-12) & (y_agg <= hi_agg + 1e-12)))
+        raw_width = float(np.mean(hi_agg - lo_agg))
+        full_margin = _signed_conformal_margin(y_agg, lo_agg, hi_agg, alpha)
+
+        half_a = _balanced_two_half_mask(
+            grouped.index.astype(str).tolist(),
+            grouped["city"].astype(str).tolist(),
+        )
+        half_b = ~half_a
+        if int(half_a.sum()) >= 2 and int(half_b.sum()) >= 2:
+            m_a = _signed_conformal_margin(y_agg[half_a], lo_agg[half_a], hi_agg[half_a], alpha)
+            m_b = _signed_conformal_margin(y_agg[half_b], lo_agg[half_b], hi_agg[half_b], alpha)
+            lo_cal = np.empty_like(lo_agg)
+            hi_cal = np.empty_like(hi_agg)
+            lo_cal[half_b] = np.minimum(lo_agg[half_b] - m_a, p_agg[half_b])
+            hi_cal[half_b] = np.maximum(hi_agg[half_b] + m_a, p_agg[half_b])
+            lo_cal[half_a] = np.minimum(lo_agg[half_a] - m_b, p_agg[half_a])
+            hi_cal[half_a] = np.maximum(hi_agg[half_a] + m_b, p_agg[half_a])
+        else:
+            lo_cal = np.minimum(lo_agg - full_margin, p_agg)
+            hi_cal = np.maximum(hi_agg + full_margin, p_agg)
+
+        cal_cov = float(np.mean((y_agg >= lo_cal - 1e-12) & (y_agg <= hi_cal + 1e-12)))
+        cal_width = float(np.mean(hi_cal - lo_cal))
+        rounded_margin = round(full_margin, ROUND)
+        margins[target] = rounded_margin
+        calibrations.append(AggregateIntervalCalibration(
+            target=target,
+            basis="eligible" if cooling else "all",
+            calibration_split=calibration_split,
+            unit_count=int(len(grouped)),
+            nominal_coverage=round(float(nominal_coverage), ROUND),
+            raw_coverage=round(raw_cov, ROUND),
+            calibrated_coverage=round(cal_cov, ROUND),
+            raw_mean_width=round(raw_width, ROUND),
+            calibrated_mean_width=round(cal_width, ROUND),
+            margin=rounded_margin,
+        ))
+    return calibrations, margins
 
 
 def aggregate_metrics(frame: pd.DataFrame, targets: Sequence[str], observed: Mapping[str, np.ndarray],
@@ -13150,7 +13768,12 @@ def _weighted_mean(weights: np.ndarray, values: np.ndarray) -> float | None:
     return None if total <= 0 else float(np.dot(weights, values) / total)
 
 
-def _triple(weights: np.ndarray, frame: pd.DataFrame, target: str) -> TargetPrediction | None:
+def _triple(
+    weights: np.ndarray,
+    frame: pd.DataFrame,
+    target: str,
+    margin: float | None = None,
+) -> TargetPrediction | None:
     if f"p:{target}" not in frame.columns:
         return None
     point = _weighted_mean(weights, frame[f"p:{target}"].to_numpy(dtype=float))
@@ -13158,13 +13781,22 @@ def _triple(weights: np.ndarray, frame: pd.DataFrame, target: str) -> TargetPred
         return None
     lower = _weighted_mean(weights, frame[f"lo:{target}"].to_numpy(dtype=float))
     upper = _weighted_mean(weights, frame[f"hi:{target}"].to_numpy(dtype=float))
+    if margin is not None:
+        lower = min(lower - margin, point)
+        upper = max(upper + margin, point)
     return TargetPrediction(value=round(point, 6), lower=round(lower, 6), upper=round(upper, 6))
 
 
 def summarize_cities(
-    context: pd.DataFrame, predictions: dict[str, Triple], *, request: AtlasCreate, values_trusted: bool,
+    context: pd.DataFrame,
+    predictions: dict[str, Triple],
+    *,
+    request: AtlasCreate,
+    values_trusted: bool,
+    aggregate_margins: dict[str, float] | None = None,
 ) -> list[AtlasCityPrediction]:
     """Global-batch aggregation per city. ``predictions`` are aligned with the in-domain rows of ``context``."""
+    margins = aggregate_margins or {}
     inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
     for target, (point, lower, upper) in predictions.items():
         if len(point) != len(inside):
@@ -13185,9 +13817,24 @@ def summarize_cities(
         eligible = rows[rows["exposure_eligible"].to_numpy(dtype=bool)]
         eligible_weights = eligible["weight_days"].to_numpy(dtype=float)
 
-        cooling = _triple(eligible_weights, eligible, COOLING)
-        core = _triple(eligible_weights, eligible, CORE)
-        set_cooling = _triple(eligible_weights, eligible, SET_COOLING)
+        cooling = _triple(
+            eligible_weights,
+            eligible,
+            COOLING,
+            float(margins[COOLING]) if COOLING in margins else None,
+        )
+        core = _triple(
+            eligible_weights,
+            eligible,
+            CORE,
+            float(margins[CORE]) if CORE in margins else None,
+        )
+        set_cooling = _triple(
+            eligible_weights,
+            eligible,
+            SET_COOLING,
+            float(margins[SET_COOLING]) if SET_COOLING in margins else None,
+        )
         rates: list[float | None] = [None, None, None]
         if cooling is not None:
             denominator = float(eligible_weights.sum())
@@ -13204,11 +13851,21 @@ def summarize_cities(
             scale = total / covered
             extrapolated = share < 1.0 - SHARE_TOLERANCE
 
-            def avoided(column: str) -> float:
-                return round(float(np.dot(weights, control - rows[column].to_numpy(dtype=float))) * scale, 4)
+            def avoided_raw(column: str) -> float:
+                return float(np.dot(weights, control - rows[column].to_numpy(dtype=float))) * scale
 
-            dose = TargetPrediction(value=avoided(f"p:{DOSE}"), lower=avoided(f"hi:{DOSE}"),
-                                    upper=avoided(f"lo:{DOSE}"))
+            val_dose = avoided_raw(f"p:{DOSE}")
+            lo_dose = avoided_raw(f"hi:{DOSE}")
+            hi_dose = avoided_raw(f"lo:{DOSE}")
+            if DOSE in margins:
+                scaled_m = total * float(margins[DOSE])
+                lo_dose = min(lo_dose - scaled_m, val_dose)
+                hi_dose = max(hi_dose + scaled_m, val_dose)
+            dose = TargetPrediction(
+                value=round(val_dose, 4),
+                lower=round(lo_dose, 4),
+                upper=round(hi_dose, 4),
+            )
 
         trusted = values_trusted and share >= request.minimum_in_domain_share - SHARE_TOLERANCE
         out.append(AtlasCityPrediction(
@@ -13273,6 +13930,8 @@ def query_atlas(
     started = perf_counter()
     spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
     mat_domain = bundle_material_domain(bundle)
+    aggregate_margins = {k: float(v) for k, v in (bundle.get("aggregate_margins") or {}).items()}
+    interval_calibrated = bool(aggregate_margins)
     inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
     results: list[AtlasMaterialResult] = []
     rows = 0
@@ -13299,6 +13958,7 @@ def query_atlas(
             predictions,
             request=request,
             values_trusted=values_trusted and not mat_sparse,
+            aggregate_margins=aggregate_margins,
         )
         mat_message = (
             "material lies in a sparse region of the training material simplex "
@@ -13341,7 +14001,8 @@ def query_atlas(
         warnings.append("in-domain share below the minimum, run physics for: " + ", ".join(physics_required))
     if any(c.degree_hours_extrapolated for r in results for c in r.cities):
         warnings.append("degree-hours avoided are scaled from in-domain days to all days where coverage < 100 %")
-    warnings.append("aggregated intervals are weighted means of per-day intervals; they are not calibrated")
+    if not interval_calibrated:
+        warnings.append("aggregated intervals are weighted means of per-day intervals; they are not calibrated")
 
     return AtlasQueryResponse(
         atlas_id=atlas_id, model_id=model_id, target_mode=bundle_target_mode(bundle),
@@ -13349,6 +14010,7 @@ def query_atlas(
         minimum_in_domain_share=request.minimum_in_domain_share, materials=results,
         prediction_rows=rows, elapsed_ms=round((perf_counter() - started) * 1000.0, 2), warnings=warnings,
         temporal_status=temporal_status, training_years=list(training_years),
+        interval_calibrated=interval_calibrated,
     )
 
 
@@ -15018,6 +15680,26 @@ def export_model_validation_csv(detail: SurrogateModelDetail) -> str:
                 "",
             ])
 
+    for cal in report.aggregate_interval_calibrations:
+        writer.writerow([
+            "aggregate_calibration",
+            *common_prefix,
+            cal.calibration_split,
+            f"aggregate_{cal.basis}",
+            cal.target,
+            cal.unit_count,
+            "",
+            cal.margin,
+            cal.raw_coverage,
+            cal.calibrated_coverage,
+            cal.calibrated_mean_width,
+            "",
+            "",
+            "",
+            cal.nominal_coverage,
+            "",
+        ])
+
     if report.context_domain_threshold is not None:
         writer.writerow([
             "domain_metadata",
@@ -15262,6 +15944,22 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
     if not report.acceptance:
         lines.append("| — | — | no acceptance split could be evaluated | | | | | | | | | NO |")
 
+    if report.aggregate_interval_calibrations:
+        lines += [
+            "",
+            "## Aggregate interval calibration",
+            "",
+            "| target | basis | split | units | nominal | raw coverage | calibrated coverage | "
+            "raw width | calibrated width | CQR margin |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for cal in report.aggregate_interval_calibrations:
+            lines.append(
+                f"| {cal.target} | {cal.basis} | {cal.calibration_split} | {cal.unit_count} | "
+                f"{cal.nominal_coverage:.3f} | {cal.raw_coverage:.3f} | {cal.calibrated_coverage:.3f} | "
+                f"{cal.raw_mean_width:.4f} | {cal.calibrated_mean_width:.4f} | {cal.margin:+.4f} |"
+            )
+
     for split in report.splits:
         lines += ["", f"## {split.split} ({split.fold_count} folds)", "", "All rows:", "",
                   *_metrics_table(split.metrics)]
@@ -15503,7 +16201,7 @@ from __future__ import annotations
 
 import calendar
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from time import perf_counter
 from types import SimpleNamespace
@@ -15658,6 +16356,27 @@ class Accumulator:
             arr = v if m in MAX_AGGREGATED else v / self.weight
             out[m] = (arr[0], arr[1], arr[2])
         return out
+
+
+def apply_aggregate_margins(
+    triples: dict[str, Triple],
+    margins: Mapping[str, float] | None,
+) -> dict[str, Triple]:
+    """Apply Stage 33 aggregate split-conformal margins to per-city aggregated triples."""
+    if not margins:
+        return triples
+    out: dict[str, Triple] = {}
+    for target, (point, lower, upper) in triples.items():
+        if target in margins:
+            m = float(margins[target])
+            out[target] = (
+                point,
+                np.minimum(lower - m, point),
+                np.maximum(upper + m, point),
+            )
+        else:
+            out[target] = (point, lower, upper)
+    return out
 
 
 def aggregate_city_triples(
@@ -15833,6 +16552,8 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
 
     active_cities = list(dict.fromkeys(cid for cid, _, _ in contexts))
     multi_city = len(active_cities) > 1
+    aggregate_margins = {k: float(v) for k, v in (bundle.get("aggregate_margins") or {}).items()}
+    interval_calibrated = bool(aggregate_margins)
     city_surrogate_results: dict[str, dict[str, Triple]] | None = None
     clock = perf_counter()
     if not multi_city:
@@ -15841,14 +16562,17 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
             table = with_features(bundle, spec, material_table.assign(**values), quantities)
             accumulator.add(sample.weight_days, predict_table(bundle, table))
-        predicted = accumulator.result()
+        predicted = apply_aggregate_margins(accumulator.result(), aggregate_margins)
     else:
         by_city = {cid: Accumulator(targets, len(entries)) for cid in active_cities}
         for k, (cid, sample, values) in enumerate(contexts):
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
             table = with_features(bundle, spec, material_table.assign(**values), quantities)
             by_city[cid].add(sample.weight_days, predict_table(bundle, table))
-        city_surrogate_results = {cid: by_city[cid].result() for cid in active_cities}
+        city_surrogate_results = {
+            cid: apply_aggregate_margins(by_city[cid].result(), aggregate_margins)
+            for cid in active_cities
+        }
         predicted = aggregate_city_triples(
             [city_surrogate_results[cid] for cid in active_cities],
             targets,
@@ -15989,8 +16713,9 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         warnings.append("the surrogate's rank-1 material is not the physics best within the top-k")
     if not request.physics_verify:
         warnings.append("no physics verification: results are surrogate-only and must not be reported")
-    warnings.append("aggregated intervals are weighted means (max for peak metrics) of per-sample "
-                    "intervals; they are not calibrated intervals of the aggregate")
+    if not interval_calibrated:
+        warnings.append("aggregated intervals are weighted means (max for peak metrics) of per-sample "
+                        "intervals; they are not calibrated intervals of the aggregate")
 
     return ScreeningResult(
         model_id=inputs.model_id, model_version=bundle["model_version"],
@@ -16008,6 +16733,7 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         elapsed_seconds=round(perf_counter() - started, 3),
         city_aggregation=request.city_aggregation,
         sampling_strategy=sampling_spec.sampling_strategy,
+        interval_calibrated=interval_calibrated,
     )
 ```
 
@@ -16196,7 +16922,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
 
 import numpy as np
@@ -16217,6 +16943,7 @@ from app.schemas.surrogate import (
     DEFAULT_MAE_THRESHOLDS,
     MODEL_USES,
     AcceptanceCheck,
+    AggregateIntervalCalibration,
     RankingMetrics,
     SplitReport,
     SurrogateDatasetCreate,
@@ -16224,7 +16951,12 @@ from app.schemas.surrogate import (
     TargetMetrics,
     ValidationReport,
 )
-from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
+from app.services.surrogate.aggregate import (
+    MIN_AGGREGATE_UNITS,
+    aggregate_metrics,
+    calibrate_aggregate_intervals_oof,
+    error_breakdown,
+)
 from app.services.surrogate.anchors import (
     ALL_ANCHOR_COLUMNS,
     ANCHOR_COLUMNS,
@@ -16262,6 +16994,12 @@ CALIBRATION_FRACTION = 0.25
 MIN_CALIBRATION_GROUPS = 3
 MIN_RANKING_MATERIALS = 8
 LBFGS_MAX_ROWS = 5_000
+PREFERRED_CALIBRATION_SPLITS: tuple[str, ...] = (
+    "leave_one_city",
+    "leave_one_year",
+    "leave_one_season",
+    "grouped_kfold",
+)
 
 SEASON_BY_MONTH = {
     12: "DJF", 1: "DJF", 2: "DJF", 3: "MAM", 4: "MAM", 5: "MAM",
@@ -16672,11 +17410,16 @@ def fold_domain_mask(train: pd.DataFrame, test: pd.DataFrame, columns: list[str]
     return mask
 
 
-def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
-                   training: SurrogateTrainingCreate, split: str,
-                   offsets: dict[str, np.ndarray] | None = None,
-                   domain_columns: list[str] | None = None) -> SplitReport | None:
-    """Metrics on the absolute metric (anchor added back); domain-aware for acceptance splits."""
+def _cross_validate_with_oof(
+    frame: pd.DataFrame,
+    features: np.ndarray,
+    targets: list[str],
+    training: SurrogateTrainingCreate,
+    split: str,
+    offsets: dict[str, np.ndarray] | None = None,
+    domain_columns: list[str] | None = None,
+) -> tuple[SplitReport, dict[str, np.ndarray], np.ndarray] | None:
+    """Metrics on the absolute metric (anchor added back); returns out-of-fold triples for aggregate calibration."""
     groups = _groups(frame, split)
     folds = _folds(groups, split)
     if not folds:
@@ -16721,17 +17464,32 @@ def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str]
                 target_metrics(t, observed[t][in_domain], *(a[in_domain] for a in out_of_fold[t]))
                 for t in targets
             ]
+    basis_mask = (
+        in_domain
+        if (split in ACCEPTANCE_SPLITS and training.acceptance_basis == "in_domain")
+        else np.ones(len(frame), dtype=bool)
+    )
     if split in ACCEPTANCE_SPLITS:
-        rank_mask = in_domain if training.acceptance_basis == "in_domain" else np.ones(len(frame), dtype=bool)
-        keys = day_keys(frame)[rank_mask]
+        keys = day_keys(frame)[basis_mask]
         points = {t: out_of_fold[t][0] for t in targets}
         report["ranking"] = [
             r for t in targets
-            if (r := ranking_metrics(t, keys, observed[t][rank_mask], points[t][rank_mask])) is not None
+            if (r := ranking_metrics(t, keys, observed[t][basis_mask], points[t][basis_mask])) is not None
         ]
-        report["aggregate"] = aggregate_metrics(frame, targets, observed, points, rank_mask, training)
-        report["error_breakdown"] = error_breakdown(frame, targets, observed, points, rank_mask)
-    return SplitReport(**report)
+        report["aggregate"] = aggregate_metrics(frame, targets, observed, points, basis_mask, training)
+        report["error_breakdown"] = error_breakdown(frame, targets, observed, points, basis_mask)
+    return SplitReport(**report), out_of_fold, basis_mask
+
+
+def cross_validate(frame: pd.DataFrame, features: np.ndarray, targets: list[str],
+                   training: SurrogateTrainingCreate, split: str,
+                   offsets: dict[str, np.ndarray] | None = None,
+                   domain_columns: list[str] | None = None) -> SplitReport | None:
+    """Metrics on the absolute metric (anchor added back); domain-aware for acceptance splits."""
+    result = _cross_validate_with_oof(
+        frame, features, targets, training, split, offsets, domain_columns
+    )
+    return None if result is None else result[0]
 
 
 def _mae_threshold(training: SurrogateTrainingCreate, target: str) -> float:
@@ -16839,6 +17597,7 @@ class TrainingOutcome:
     target_mode: str = "absolute"
     context_domain: ContextDomain | None = None
     material_domain: ContextDomain | None = None
+    aggregate_margins: dict[str, float] = field(default_factory=dict)
 
 
 def prepare_frame(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
@@ -16877,10 +17636,36 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     features = frame[columns].to_numpy(dtype=float)
     offsets = target_offsets(frame, targets, training.target_mode)
 
-    splits = [
-        report for split in effective_validation_splits(frame, training.validation_splits)
-        if (report := cross_validate(frame, features, targets, training, split, offsets, domain_columns)) is not None
-    ]
+    splits: list[SplitReport] = []
+    oof_by_split: dict[str, tuple[dict[str, np.ndarray], np.ndarray]] = {}
+    for split in effective_validation_splits(frame, training.validation_splits):
+        cv_res = _cross_validate_with_oof(
+            frame, features, targets, training, split, offsets, domain_columns
+        )
+        if cv_res is not None:
+            split_report, oof_triples, basis_mask = cv_res
+            splits.append(split_report)
+            oof_by_split[split] = (oof_triples, basis_mask)
+
+    agg_calibrations: list[AggregateIntervalCalibration] = []
+    agg_margins: dict[str, float] = {}
+    if training.calibrate_aggregate_intervals and oof_by_split:
+        cal_split = next(
+            (s for s in PREFERRED_CALIBRATION_SPLITS if s in oof_by_split),
+            next(iter(oof_by_split)),
+        )
+        cal_oof, cal_mask = oof_by_split[cal_split]
+        observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
+        agg_calibrations, agg_margins = calibrate_aggregate_intervals_oof(
+            frame,
+            targets,
+            observed,
+            cal_oof,
+            cal_mask,
+            training,
+            calibration_split=cal_split,
+            nominal_coverage=training.nominal_coverage,
+        )
 
     groups = calibration_groups(frame)
     estimators = {
@@ -16923,6 +17708,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         material_domain_threshold=None if material_domain is None else round(material_domain.threshold, 6),
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
+        aggregate_interval_calibrations=agg_calibrations,
     )
     return TrainingOutcome(
         report,
@@ -16932,6 +17718,7 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         training.target_mode,
         context_domain,
         material_domain,
+        agg_margins,
     )
 
 
@@ -16967,6 +17754,7 @@ def build_bundle(outcome: TrainingOutcome, *, spec: SurrogateDatasetCreate,
         "context_domain": None if outcome.context_domain is None else outcome.context_domain.to_dict(),
         "material_domain": None if outcome.material_domain is None else outcome.material_domain.to_dict(),
         "accepted_uses": list(outcome.report.accepted_uses),
+        "aggregate_margins": dict(outcome.aggregate_margins),
         "training_cities": outcome.report.training_cities,
         "training_years": list(outcome.report.training_years),
         "context_sha256": context_sha256(spec),

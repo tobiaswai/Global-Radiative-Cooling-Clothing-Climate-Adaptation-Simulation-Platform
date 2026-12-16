@@ -182,6 +182,12 @@ class GlobalBatchCreate(BaseModel):
         ge=-10.0,
         le=45.0,
     )
+    # Stage 33 (ADR 0033): optional multi-year series grouping identifier; omitted when None.
+    series_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+    )
     
     person: PersonInput
     control_material: MaterialInput
@@ -198,6 +204,8 @@ class GlobalBatchCreate(BaseModel):
                 data.pop("comfort_band_lower_set_c", None)
             if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
                 data.pop("comfort_band_upper_set_c", None)
+            if data.get("series_id") is None:
+                data.pop("series_id", None)
         return data
 
     @model_validator(mode="after")
@@ -505,6 +513,8 @@ class GlobalBatchResponse(BaseModel):
     lease_expires_at: datetime | None = None
     last_heartbeat_at: datetime | None = None
     cancel_requested_at: datetime | None = None
+    # Stage 33 (ADR 0033): populated when batch belongs to a multi-year climatology series.
+    series_id: str | None = None
 class GlobalBatchDetail(GlobalBatchResponse):
     request: GlobalBatchCreate
     city_results: list[GlobalCityResultResponse]

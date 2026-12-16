@@ -83,6 +83,12 @@ export default function RobustnessDetailPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
+              <Link
+                href={`/optimizations/new?from_robustness=${encodeURIComponent(detail.id)}&robust_minmax=1`}
+                className="rounded-lg border border-violet-700 bg-violet-950/40 px-4 py-2 text-sm text-violet-200 hover:bg-violet-900/50"
+              >
+                Run min-max robust design →
+              </Link>
               {result && (
                 <>
                   <Link

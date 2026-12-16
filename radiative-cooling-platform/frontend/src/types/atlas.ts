@@ -145,6 +145,7 @@ export type AtlasQueryResponse = {
   warnings: string[];
   temporal_status: TemporalStatus;
   training_years: number[];
+  interval_calibrated?: boolean;
 };
 
 export type AtlasComparisonRow = {

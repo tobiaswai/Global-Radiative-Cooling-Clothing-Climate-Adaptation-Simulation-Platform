@@ -86,6 +86,22 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
     if not report.acceptance:
         lines.append("| — | — | no acceptance split could be evaluated | | | | | | | | | NO |")
 
+    if report.aggregate_interval_calibrations:
+        lines += [
+            "",
+            "## Aggregate interval calibration",
+            "",
+            "| target | basis | split | units | nominal | raw coverage | calibrated coverage | "
+            "raw width | calibrated width | CQR margin |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for cal in report.aggregate_interval_calibrations:
+            lines.append(
+                f"| {cal.target} | {cal.basis} | {cal.calibration_split} | {cal.unit_count} | "
+                f"{cal.nominal_coverage:.3f} | {cal.raw_coverage:.3f} | {cal.calibrated_coverage:.3f} | "
+                f"{cal.raw_mean_width:.4f} | {cal.calibrated_mean_width:.4f} | {cal.margin:+.4f} |"
+            )
+
     for split in report.splits:
         lines += ["", f"## {split.split} ({split.fold_count} folds)", "", "All rows:", "",
                   *_metrics_table(split.metrics)]

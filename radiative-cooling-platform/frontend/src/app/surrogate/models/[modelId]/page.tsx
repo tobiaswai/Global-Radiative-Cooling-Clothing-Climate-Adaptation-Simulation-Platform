@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { UseBadges } from "@/components/surrogate/use-badges";
 import {
   AcceptanceTable,
+  AggregateCalibrationTable,
   AggregateTable,
   MetricsTable,
   PerDayVsAggregate,
@@ -180,6 +181,19 @@ export default function SurrogateModelPage() {
               </div>
               <PerDayVsAggregate splits={splits} target={focus} />
             </section>
+
+            {(report.aggregate_interval_calibrations?.length ?? 0) > 0 && (
+              <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+                <h2 className="text-xl font-semibold">
+                  Aggregate interval calibration (split-conformal, Stage 33)
+                </h2>
+                <p className="mb-4 mt-1 text-xs text-slate-400">
+                  Signed split-conformal quantile/ensemble margins calibrated on out-of-fold
+                  city × year × material aggregates (two-half honest city cross-calibration).
+                </p>
+                <AggregateCalibrationTable rows={report.aggregate_interval_calibrations!} />
+              </section>
+            )}
 
             <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-4">

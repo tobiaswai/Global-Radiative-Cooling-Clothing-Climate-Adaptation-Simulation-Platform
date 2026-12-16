@@ -309,7 +309,16 @@ class SurrogateTrainingCreate(BaseModel):
     aggregate_minimum_air_temperature_c: float | None = Field(default=30.0, ge=-50.0, le=70.0)
     aggregate_minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
     aggregate_exposure_match_mode: Literal["all", "any"] = "all"
-    
+    # Stage 33 (ADR 0033): aggregate-level split-conformal interval calibration; omitted when True.
+    calibrate_aggregate_intervals: bool = True
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_training_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("calibrate_aggregate_intervals") is True:
+            data.pop("calibrate_aggregate_intervals", None)
+        return data
+
     @model_validator(mode="after")
     def validate_training(self) -> "SurrogateTrainingCreate":
         if len(set(self.targets)) != len(self.targets):
@@ -354,6 +363,21 @@ class AggregateMetrics(BaseModel):
     bias: float
     max_abs_error: float
     physics_spread: float | None = None
+
+
+class AggregateIntervalCalibration(BaseModel):
+    """Stage 33 (ADR 0033): city-year-material split-conformal interval calibration summary."""
+
+    target: str
+    basis: Literal["eligible", "all"]
+    calibration_split: str
+    unit_count: int
+    nominal_coverage: float
+    raw_coverage: float
+    calibrated_coverage: float
+    raw_mean_width: float
+    calibrated_mean_width: float
+    margin: float
 
 
 class RegimeError(BaseModel):
@@ -426,6 +450,8 @@ class ValidationReport(BaseModel):
     material_domain_threshold: float | None = None
     training_years: list[int] = Field(default_factory=list)
     temporal_validation: bool = False
+    # Stage 33 (ADR 0033): aggregate-level split-conformal interval calibrations.
+    aggregate_interval_calibrations: list[AggregateIntervalCalibration] = Field(default_factory=list)
 
 
 class SurrogateModelResponse(BaseModel):
@@ -657,6 +683,7 @@ class ScreeningResult(BaseModel):
     temporal_status: TemporalStatus | None = None
     city_aggregation: CityAggregation = "mean"
     sampling_strategy: SamplingStrategy = DEFAULT_SAMPLING_STRATEGY
+    interval_calibrated: bool = False
 
 
 class ScreeningResponse(BaseModel):

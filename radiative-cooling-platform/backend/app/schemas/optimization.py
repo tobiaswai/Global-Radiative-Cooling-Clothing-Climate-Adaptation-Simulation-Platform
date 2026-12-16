@@ -9,6 +9,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
+from app.schemas.assumption_variant import (
+    RESERVED_KEYS,
+    AssumptionVariant,
+    resolve_variant_context,
+)
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import MaterialInput, PersonInput, validate_schedule_duration
 
@@ -308,6 +313,13 @@ class OptimizationCreate(BaseModel):
     surrogate_init_fraction: float = Field(default=0.5, gt=0.0, le=1.0)
     search_mode: SearchMode = "physics"
     surrogate_assist: SurrogateAssistSpec = Field(default_factory=SurrogateAssistSpec)
+    # Stage 33 (ADR 0033): optional min-max / mean robust optimization across environmental/activity assumption variants.
+    assumption_variants: list[AssumptionVariant] | None = Field(
+        default=None,
+        min_length=2,
+        max_length=6,
+    )
+    assumption_aggregation: CityAggregation = "worst_case"
     
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
@@ -343,6 +355,21 @@ class OptimizationCreate(BaseModel):
         if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
             raise ValueError("comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c")
         validate_schedule_duration(self.person, self.duration_minutes)
+
+        if self.assumption_variants:
+            keys = [v.key for v in self.assumption_variants]
+            if len(set(keys)) != len(keys):
+                raise ValueError("assumption_variants keys must be unique")
+            reserved = sorted(set(keys) & RESERVED_KEYS)
+            if reserved:
+                raise ValueError(f"assumption_variants keys {reserved} are reserved")
+            for variant in self.assumption_variants:
+                _, v_person = resolve_variant_context(
+                    self.environment_assumptions,
+                    self.person,
+                    variant,
+                )
+                validate_schedule_duration(v_person, self.duration_minutes)
 
         spec = self.requirement_map
         if spec is not None:
@@ -383,6 +410,9 @@ class OptimizationCreate(BaseModel):
                 data.pop("comfort_band_lower_set_c", None)
             if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
                 data.pop("comfort_band_upper_set_c", None)
+            if not data.get("assumption_variants"):
+                data.pop("assumption_variants", None)
+                data.pop("assumption_aggregation", None)
         return data
 
     def samples_per_month(self, month: int, year: int | None = None) -> int:
@@ -401,6 +431,12 @@ class OptimizationCreate(BaseModel):
         if self.search_mode == "surrogate_assisted" and self.initialization != "latinhypercube":
             raise ValueError("search_mode 'surrogate_assisted' already uses the surrogate; "
                              "keep initialization 'latinhypercube'")
+        if self.assumption_variants:
+            if self.search_mode != "physics" or self.initialization != "latinhypercube":
+                raise ValueError(
+                    "assumption_variants robust optimization requires search_mode='physics' and "
+                    "initialization='latinhypercube' (surrogate models are bound to a single fixed context)"
+                )
         return self
 
 
@@ -456,6 +492,8 @@ class CandidateEvaluation(BaseModel):
     material_demand: float | None = None
     # Stage 28 (ADR 0028): per-city EvaluationMetrics breakdown for multi-city optimizations.
     per_city_metrics: dict[str, EvaluationMetrics] | None = None
+    # Stage 33 (ADR 0033): per-variant EvaluationMetrics breakdown for assumption-robust optimizations.
+    per_variant_metrics: dict[str, EvaluationMetrics] | None = None
 
 
 class GenerationRecord(BaseModel):
@@ -582,6 +620,8 @@ class OptimizationResult(BaseModel):
     # so Pydantic silently dropped it (ADR 0015 report never reached clients).
     initialization: dict | None = None
     search: SurrogateSearchReport | None = None
+    # Stage 33 (ADR 0033): per-variant breakdown at the best candidate when assumption_variants is used.
+    variant_breakdown: dict[str, EvaluationMetrics] | None = None
 
 class OptimizationJobResponse(BaseModel):
     id: str

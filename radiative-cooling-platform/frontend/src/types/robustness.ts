@@ -1,14 +1,14 @@
-import type { DemandDirection, EvaluationMetrics, OptimizationCreate } from "@/types/optimization";
+import type {
+  AssumptionVariant,
+  DemandDirection,
+  EvaluationMetrics,
+  OptimizationCreate,
+} from "@/types/optimization";
+
+export type { AssumptionVariant };
 
 export type RobustnessStatus =
   | "running" | "cancelling" | "finalizing" | "completed" | "partial_completed" | "failed" | "cancelled";
-
-export type AssumptionVariant = {
-  key: string;
-  label: string;
-  environment_overrides: Record<string, unknown>;
-  person_overrides: Record<string, unknown>;
-};
 
 export type VariantPresetCatalog = { presets: AssumptionVariant[]; default_keys: string[] };
 

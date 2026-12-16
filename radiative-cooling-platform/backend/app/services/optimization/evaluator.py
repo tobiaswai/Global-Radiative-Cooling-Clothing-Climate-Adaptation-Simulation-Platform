@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from app.core.cities import get_city
+from app.schemas.assumption_variant import AssumptionVariant, resolve_variant_context
 from app.schemas.optimization import EvaluationMetrics, OptimizationCreate
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import MaterialInput, PersonInput, ScenarioResult
@@ -35,6 +36,8 @@ class PreparedSample:
     interpolator: WeatherInterpolator
     control: ScenarioResult
     city_id: str = ""
+    variant_key: str = ""
+    person: PersonInput | None = None
 
 
 @dataclass
@@ -74,64 +77,101 @@ async def prepare_samples(
         tuple(getattr(request, "year_months", ()) or ())
         or tuple((request.year, m) for m in request.months)
     )
+    variants: tuple[AssumptionVariant | None, ...] = tuple(
+        getattr(request, "assumption_variants", None) or (None,)
+    )
     multi_city = len(city_ids) > 1
-    total_chunks = max(1, len(city_ids) * len(window_year_months))
+    multi_variant = variants != (None,)
+    total_chunks = max(1, len(variants) * len(city_ids) * len(window_year_months))
     report = PreparationReport(samples=[])
     chunk_index = 0
 
-    for cid in city_ids:
-        city = get_city(cid)
-        for month_year, month in window_year_months:
-            if progress:
-                label = (
-                    f"preparing_{cid}_{month_year}-{month:02d}"
-                    if multi_city
-                    else f"preparing_{month_year}-{month:02d}"
-                )
-                progress(1 + round(18 * chunk_index / total_chunks), label)
-            chunk_index += 1
-
-            month_start = datetime(month_year, month, 1)
-            prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
-                hours=request.local_start_hour, minutes=request.duration_minutes
+    for variant in variants:
+        if variant is not None:
+            v_assumptions, v_person = resolve_variant_context(
+                request.environment_assumptions,
+                request.person,
+                variant,
             )
-            month_weather = await get_historical_weather_range(
-                city=city, start_time_local=month_start, end_time_local=prefetch_end,
-                padding_hours=1, require_window_coverage=False,
-                **weather_request_options(request.environment_assumptions),
-            )
-            sha_key = f"{cid}-{month:02d}" if multi_city else f"{month:02d}"
-            report.weather_payload_sha256[sha_key] = month_weather.source.payload_sha256
+            v_key = variant.key
+        else:
+            v_assumptions = request.environment_assumptions
+            v_person = request.person
+            v_key = ""
 
-            days_in_month = (get_next_month_start(year=month_year, month=month) - month_start).days
-            for day, weight in build_weighted_sample_days(
-                days_in_month=days_in_month, sample_count=request.sample_days_per_month
-            ):
-                start = datetime(month_year, month, day, request.local_start_hour)
-                try:
-                    sliced = slice_weather_time_series(
-                        weather=month_weather, start_time_local=start,
-                        duration_minutes=request.duration_minutes, padding_hours=1,
-                    )
-                    interpolator = WeatherInterpolator.from_series(
-                        sliced, assumptions=request.environment_assumptions
-                    )
-                    control = simulate_material_with_interpolator(
-                        request.duration_minutes, request.output_interval_minutes,
-                        interpolator, request.person, request.control_material,
-                    )
-                except WeatherDataError as error:
-                    skipped_entry = {
-                        "sample_date_local": start.isoformat(),
-                        "reason_code": error.code,
-                        "message": str(error)[:500],
-                    }
+        for cid in city_ids:
+            city = get_city(cid)
+            for month_year, month in window_year_months:
+                if progress:
+                    parts = ["preparing"]
+                    if multi_variant:
+                        parts.append(v_key)
                     if multi_city:
-                        skipped_entry["city_id"] = cid
-                    report.skipped.append(skipped_entry)
-                    continue
+                        parts.append(cid)
+                    parts.append(f"{month_year}-{month:02d}")
+                    progress(1 + round(18 * chunk_index / total_chunks), "_".join(parts))
+                chunk_index += 1
 
-                report.samples.append(PreparedSample(start, weight, interpolator, control, city_id=cid))
+                month_start = datetime(month_year, month, 1)
+                prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
+                    hours=request.local_start_hour, minutes=request.duration_minutes
+                )
+                month_weather = await get_historical_weather_range(
+                    city=city, start_time_local=month_start, end_time_local=prefetch_end,
+                    padding_hours=1, require_window_coverage=False,
+                    **weather_request_options(v_assumptions),
+                )
+                if multi_variant and multi_city:
+                    sha_key = f"{v_key}:{cid}-{month:02d}"
+                elif multi_variant:
+                    sha_key = f"{v_key}-{month:02d}"
+                elif multi_city:
+                    sha_key = f"{cid}-{month:02d}"
+                else:
+                    sha_key = f"{month:02d}"
+                report.weather_payload_sha256[sha_key] = month_weather.source.payload_sha256
+
+                days_in_month = (get_next_month_start(year=month_year, month=month) - month_start).days
+                for day, weight in build_weighted_sample_days(
+                    days_in_month=days_in_month, sample_count=request.sample_days_per_month
+                ):
+                    start = datetime(month_year, month, day, request.local_start_hour)
+                    try:
+                        sliced = slice_weather_time_series(
+                            weather=month_weather, start_time_local=start,
+                            duration_minutes=request.duration_minutes, padding_hours=1,
+                        )
+                        interpolator = WeatherInterpolator.from_series(
+                            sliced, assumptions=v_assumptions
+                        )
+                        control = simulate_material_with_interpolator(
+                            request.duration_minutes, request.output_interval_minutes,
+                            interpolator, v_person, request.control_material,
+                        )
+                    except WeatherDataError as error:
+                        skipped_entry = {
+                            "sample_date_local": start.isoformat(),
+                            "reason_code": error.code,
+                            "message": str(error)[:500],
+                        }
+                        if multi_city:
+                            skipped_entry["city_id"] = cid
+                        if multi_variant:
+                            skipped_entry["variant_key"] = v_key
+                        report.skipped.append(skipped_entry)
+                        continue
+
+                    report.samples.append(
+                        PreparedSample(
+                            start,
+                            weight,
+                            interpolator,
+                            control,
+                            city_id=cid,
+                            variant_key=v_key,
+                            person=v_person if multi_variant else None,
+                        )
+                    )
 
     if require_samples and not report.samples:
         raise RuntimeError("No usable sample day: every sample failed weather validation")
@@ -159,6 +199,7 @@ class MaterialEvaluator:
         self.simulation_count = 0
         self._cache: dict[tuple[float, ...], EvaluationMetrics | None] = {}
         self._city_cache: dict[tuple[float, ...], dict[str, EvaluationMetrics] | None] = {}
+        self._variant_cache: dict[tuple[float, ...], dict[str, EvaluationMetrics] | None] = {}
 
     # --- vector <-> parameters -------------------------------------------
     def key(self, x: Sequence[float]) -> tuple[float, ...]:
@@ -194,43 +235,81 @@ class MaterialEvaluator:
         request = self.request
         city_ids = request.effective_city_ids
         multi_city = len(city_ids) > 1
+        variants = request.assumption_variants or []
+        multi_variant = len(variants) > 0
         pairs = []
         by_city_pairs: dict[str, list] = {cid: [] for cid in city_ids}
+        by_variant_city_pairs: dict[str, dict[str, list]] = (
+            {v.key: {cid: [] for cid in city_ids} for v in variants}
+            if multi_variant
+            else {}
+        )
 
         for sample in self.samples:
+            sample_person = sample.person or request.person
             candidate = simulate_material_with_interpolator(
                 request.duration_minutes, request.output_interval_minutes,
-                sample.interpolator, request.person, material,
+                sample.interpolator, sample_person, material,
             )
             pair = (sample.weight_days, sample.control, candidate)
             pairs.append(pair)
-            if multi_city:
-                cid = sample.city_id or request.city_id
+            cid = sample.city_id or request.city_id
+            if multi_variant:
+                v_key = sample.variant_key or variants[0].key
+                by_variant_city_pairs.setdefault(v_key, {}).setdefault(cid, []).append(pair)
+            elif multi_city:
                 by_city_pairs.setdefault(cid, []).append(pair)
 
-        if multi_city:
-            per_city = {
-                cid: compute_metrics(
-                    c_pairs,
-                    skin_threshold_c=request.skin_threshold_c,
-                    core_threshold_c=request.core_threshold_c,
-                    comfort_band_lower_set_c=request.comfort_band_lower_set_c,
-                    comfort_band_upper_set_c=request.comfort_band_upper_set_c,
-                )
-                for cid, c_pairs in by_city_pairs.items()
-                if c_pairs
-            }
-            metrics = aggregate_city_metrics(per_city, mode=request.city_aggregation)
-            self._city_cache[key] = per_city
-        else:
-            metrics = compute_metrics(
-                pairs,
+        def _score_pairs(p_list: list) -> EvaluationMetrics:
+            return compute_metrics(
+                p_list,
                 skin_threshold_c=request.skin_threshold_c,
                 core_threshold_c=request.core_threshold_c,
                 comfort_band_lower_set_c=request.comfort_band_lower_set_c,
                 comfort_band_upper_set_c=request.comfort_band_upper_set_c,
             )
+
+        if multi_variant:
+            per_variant: dict[str, EvaluationMetrics] = {}
+            per_city_across_variants: dict[str, dict[str, EvaluationMetrics]] = {cid: {} for cid in city_ids}
+            for v in variants:
+                vc_map = {
+                    cid: _score_pairs(c_pairs)
+                    for cid, c_pairs in by_variant_city_pairs.get(v.key, {}).items()
+                    if c_pairs
+                }
+                if vc_map:
+                    per_variant[v.key] = (
+                        aggregate_city_metrics(vc_map, mode=request.city_aggregation)
+                        if len(vc_map) > 1
+                        else next(iter(vc_map.values()))
+                    )
+                    for cid, m_val in vc_map.items():
+                        per_city_across_variants.setdefault(cid, {})[v.key] = m_val
+
+            metrics = aggregate_city_metrics(per_variant, mode=request.assumption_aggregation)
+            self._variant_cache[key] = per_variant
+            if multi_city:
+                self._city_cache[key] = {
+                    cid: aggregate_city_metrics(v_map, mode=request.assumption_aggregation)
+                    for cid, v_map in per_city_across_variants.items()
+                    if v_map
+                }
+            else:
+                self._city_cache[key] = None
+        elif multi_city:
+            per_city = {
+                cid: _score_pairs(c_pairs)
+                for cid, c_pairs in by_city_pairs.items()
+                if c_pairs
+            }
+            metrics = aggregate_city_metrics(per_city, mode=request.city_aggregation)
+            self._city_cache[key] = per_city
+            self._variant_cache[key] = None
+        else:
+            metrics = _score_pairs(pairs)
             self._city_cache[key] = None
+            self._variant_cache[key] = None
 
         self._cache[key] = metrics
         self.evaluation_count += 1
@@ -244,6 +323,10 @@ class MaterialEvaluator:
     def per_city_metrics(self, parameters: dict[str, float]) -> dict[str, EvaluationMetrics] | None:
         key = self.key(self.vector(parameters))
         return self._city_cache.get(key)
+
+    def per_variant_metrics(self, parameters: dict[str, float]) -> dict[str, EvaluationMetrics] | None:
+        key = self.key(self.vector(parameters))
+        return self._variant_cache.get(key)
 
     def cached_points(self) -> list[tuple[dict[str, float], EvaluationMetrics]]:
         """Every successfully evaluated point (parameters rounded to the cache key)."""

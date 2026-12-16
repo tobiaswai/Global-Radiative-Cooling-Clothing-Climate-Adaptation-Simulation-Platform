@@ -130,6 +130,12 @@ export default function OptimizationDetailPage() {
                 {job.request.variables.length} variable(s) · objective:{" "}
                 {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
                 {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
+                {job.request.assumption_variants && job.request.assumption_variants.length > 1 && (
+                  <>
+                    {" "}· {job.request.assumption_variants.length} assumption variants (
+                    {job.request.assumption_aggregation ?? "worst_case"})
+                  </>
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -239,6 +245,17 @@ export default function OptimizationDetailPage() {
           Object.keys(result.best.per_city_metrics).length > 1 && (
             <PerCityMetricsTable
               perCity={result.best.per_city_metrics}
+              request={job.request}
+            />
+          )}
+        {(result?.variant_breakdown ?? result?.best.per_variant_metrics) &&
+          Object.keys(
+            (result?.variant_breakdown ?? result?.best.per_variant_metrics)!,
+          ).length > 1 && (
+            <PerVariantMetricsTable
+              perVariant={
+                (result?.variant_breakdown ?? result?.best.per_variant_metrics)!
+              }
               request={job.request}
             />
           )}
@@ -518,6 +535,70 @@ function PerCityMetricsTable({
               {cityIds.map((cid) => (
                 <td key={cid} className="px-3 py-2 font-mono">
                   {formatNumber(perCity[cid]?.[name], 3)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function PerVariantMetricsTable({
+  perVariant,
+  request,
+}: {
+  perVariant: Record<string, EvaluationMetrics>;
+  request: OptimizationCreate;
+}) {
+  const variantKeys = Object.keys(perVariant);
+  const labelByKey = new Map(
+    (request.assumption_variants ?? []).map((v) => [v.key, v.label]),
+  );
+  const metricNames = Object.keys(METRIC_LABELS) as MetricName[];
+  const highlighted = new Set<string>([
+    request.objective.metric,
+    ...request.constraints.map((c) => c.metric),
+  ]);
+
+  return (
+    <section className="overflow-x-auto rounded-2xl border border-violet-900/60 bg-slate-900 p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xl font-semibold">
+          Best Candidate — Per-Assumption Variant Breakdown (Stage 33)
+        </h2>
+        <span className="text-xs text-violet-300">
+          Assumption aggregation: {request.assumption_aggregation ?? "worst_case"} across{" "}
+          {variantKeys.length} variants
+        </span>
+      </div>
+      <table className="mt-4 w-full min-w-[48rem] text-left text-sm">
+        <thead className="border-b border-slate-700 text-slate-400">
+          <tr>
+            <th className="px-3 py-2">Metric</th>
+            {variantKeys.map((vkey) => (
+              <th key={vkey} className="px-3 py-2">
+                <span className="block font-medium text-slate-200">
+                  {labelByKey.get(vkey) ?? vkey}
+                </span>
+                <span className="font-mono text-xs text-slate-500">{vkey}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {metricNames.map((name) => (
+            <tr
+              key={name}
+              className={`border-b border-slate-800 ${
+                highlighted.has(name) ? "bg-violet-950/30" : ""
+              }`}
+            >
+              <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
+              {variantKeys.map((vkey) => (
+                <td key={vkey} className="px-3 py-2 font-mono">
+                  {formatNumber(perVariant[vkey]?.[name], 3)}
                 </td>
               ))}
             </tr>

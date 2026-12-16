@@ -45,6 +45,8 @@ from app.services.job_state import (
 
 from app.services.leases import db_now
 from app.services.stored_requests import load_stored_request
+from uuid import uuid4
+
 from app.schemas.global_batch import (
     GlobalBatchCreate,
     GlobalBatchDetail,
@@ -53,6 +55,18 @@ from app.schemas.global_batch import (
     GlobalBatchResponse,
     CityCheckpointListResponse, 
     GlobalBatchProgressEvent
+)
+from app.schemas.global_batch_series import (
+    GlobalBatchSeriesCreate,
+    GlobalBatchSeriesDetail,
+    GlobalBatchSeriesListResponse,
+)
+from app.services.global_batch_series import (
+    build_series_detail,
+    build_series_geojson,
+    export_series_csv,
+    export_series_json,
+    summarize_series_item,
 )
 from app.services.annual_sampling import (
     estimate_sample_count,
@@ -208,31 +222,27 @@ def estimate_global_batch(
     )
 
 
-@router.post(
-    "",
-    response_model=GlobalBatchResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-def create_global_batch(
+def _create_and_submit_batch(
+    session: Session,
     request: GlobalBatchCreate,
-    session: Session = Depends(get_db),
-) -> GlobalBatchResponse:
-    cities = []
+    *,
+    cities: list | None = None,
+    already_resolved: bool = False,
+) -> GlobalBatchJob:
+    if cities is None:
+        cities = []
+        for city_id in request.city_ids:
+            try:
+                cities.append(get_city(city_id))
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=str(error),
+                ) from error
 
-    for city_id in request.city_ids:
-        try:
-            cities.append(
-                get_city(city_id)
-            )
-        except ValueError as error:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(error),
-            ) from error
-
-    request = resolve_request_materials(session, request)
+    if not already_resolved:
+        request = resolve_request_materials(session, request)
     control_version_id, rc_version_id = linked_material_version_ids(request)
-
     queue_name = resolve_queue_name(request)
 
     batch = GlobalBatchJob(
@@ -244,12 +254,10 @@ def create_global_batch(
         control_material_version_id=control_version_id,
         rc_material_version_id=rc_version_id,
     )
-
     session.add(batch)
     session.flush()
 
     city_results: list[GlobalCityResult] = []
-
     for city in cities:
         city_result = GlobalCityResult(
             batch_id=batch.id,
@@ -264,7 +272,6 @@ def create_global_batch(
             completed_month_count=0,
             resumed_from_checkpoint=False,
         )
-
         session.add(city_result)
         city_results.append(city_result)
 
@@ -275,49 +282,186 @@ def create_global_batch(
             city_results=city_results,
             queue_name=queue_name,
         )
-
         batch.celery_group_id = group_result.id
         batch.stage = "queued"
-
         for city_result, async_result in zip(
             city_results,
             group_result.results,
             strict=True,
         ):
-            city_result.celery_task_id = (
-                async_result.id
-            )
+            city_result.celery_task_id = async_result.id
 
         session.commit()
         session.refresh(batch)
-
     except Exception as error:
         now = utc_now()
-
         batch.status = "failed"
         batch.stage = "queue_submission_failed"
         batch.error_message = str(error)[:4000]
         batch.completed_at = now
-
         for result in city_results:
             result.status = "failed"
             result.stage = "queue_submission_failed"
-            result.error_message = str(
-                error
-            )[:4000]
+            result.error_message = str(error)[:4000]
             result.completed_at = now
-
         session.commit()
-
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Unable to submit global batch "
-                f"to Celery: {error}"
-            ),
+            detail=f"Unable to submit global batch to Celery: {error}",
         ) from error
 
+    return batch
+
+
+def _load_series_batches(session: Session, series_id: str) -> list[GlobalBatchJob]:
+    return list(
+        session.scalars(
+            select(GlobalBatchJob)
+            .options(selectinload(GlobalBatchJob.city_results))
+            .where(GlobalBatchJob.request_json["series_id"].astext == series_id)
+            .order_by(GlobalBatchJob.created_at.asc())
+        ).all()
+    )
+
+
+@router.post(
+    "",
+    response_model=GlobalBatchResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_global_batch(
+    request: GlobalBatchCreate,
+    session: Session = Depends(get_db),
+) -> GlobalBatchResponse:
+    batch = _create_and_submit_batch(session, request)
     return batch_to_response(batch)
+
+
+@router.post(
+    "/series",
+    response_model=GlobalBatchSeriesDetail,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_global_batch_series(
+    series_request: GlobalBatchSeriesCreate,
+    session: Session = Depends(get_db),
+) -> GlobalBatchSeriesDetail:
+    cities = []
+    for city_id in series_request.base.city_ids:
+        try:
+            cities.append(get_city(city_id))
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(error),
+            ) from error
+
+    resolved_base = resolve_request_materials(session, series_request.base)
+    series_id = str(uuid4())
+    created_batches: list[GlobalBatchJob] = []
+
+    for year in series_request.years:
+        child_req = resolved_base.model_copy(
+            update={
+                "year": year,
+                "series_id": series_id,
+                "name": f"{series_request.name} [{year}]"[:200],
+            }
+        )
+        batch = _create_and_submit_batch(
+            session,
+            child_req,
+            cities=cities,
+            already_resolved=True,
+        )
+        created_batches.append(batch)
+
+    reloaded = _load_series_batches(session, series_id) or created_batches
+    return build_series_detail(series_id, reloaded, series_name=series_request.name)
+
+
+@router.get(
+    "/series",
+    response_model=GlobalBatchSeriesListResponse,
+)
+def list_global_batch_series(
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_db),
+) -> GlobalBatchSeriesListResponse:
+    rows = session.scalars(
+        select(GlobalBatchJob)
+        .where(GlobalBatchJob.request_json["series_id"].astext.is_not(None))
+        .order_by(GlobalBatchJob.created_at.desc())
+    ).all()
+    grouped: dict[str, list[GlobalBatchJob]] = {}
+    for row in rows:
+        sid = str((row.request_json or {}).get("series_id") or "")
+        if sid:
+            grouped.setdefault(sid, []).append(row)
+
+    items = [summarize_series_item(sid, grp) for sid, grp in grouped.items()]
+    items.sort(key=lambda item: item.created_at, reverse=True)
+    return GlobalBatchSeriesListResponse(items=items[:limit], total=len(items))
+
+
+@router.get(
+    "/series/{series_id}",
+    response_model=GlobalBatchSeriesDetail,
+)
+def get_global_batch_series(
+    series_id: str,
+    session: Session = Depends(get_db),
+) -> GlobalBatchSeriesDetail:
+    batches = _load_series_batches(session, series_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch series not found",
+        )
+    return build_series_detail(series_id, batches)
+
+
+@router.get("/series/{series_id}/geojson")
+def get_global_batch_series_geojson(
+    series_id: str,
+    session: Session = Depends(get_db),
+) -> dict:
+    batches = _load_series_batches(session, series_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch series not found",
+        )
+    detail = build_series_detail(series_id, batches)
+    return build_series_geojson(detail)
+
+
+@router.get("/series/{series_id}/export")
+def export_global_batch_series(
+    series_id: str,
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    session: Session = Depends(get_db),
+) -> Response:
+    batches = _load_series_batches(session, series_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch series not found",
+        )
+    detail = build_series_detail(series_id, batches)
+    if format == "json":
+        content = export_series_json(detail)
+        media_type = "application/json"
+        filename = f"global-series-{series_id}.json"
+    else:
+        content = export_series_csv(detail)
+        media_type = "text/csv"
+        filename = f"global-series-{series_id}.csv"
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get(

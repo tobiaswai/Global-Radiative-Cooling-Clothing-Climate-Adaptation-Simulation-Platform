@@ -184,6 +184,18 @@ export default function GlobalBatchPage() {
             <h1 className="mt-2 text-3xl font-bold">{batch.request.name}</h1>
             <p className="mt-3 text-sm text-slate-400">
               Batch ID: <span className="font-mono text-slate-300">{batch.id}</span>
+              {batch.series_id && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Link
+                    href={`/global-analysis/series/${batch.series_id}`}
+                    className="text-cyan-300 hover:underline"
+                  >
+                    Multi-Year Series ({batch.series_id.slice(0, 8)}) →
+                  </Link>
+                </>
+              )}
             </p>
             <p className="mt-1 text-sm text-slate-500">Created {formatDateTime(batch.created_at)}</p>
           </div>

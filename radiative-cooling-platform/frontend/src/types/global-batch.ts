@@ -125,6 +125,7 @@ export type GlobalBatchCreate = {
   core_threshold_c: number;
   comfort_band_lower_set_c?: number;
   comfort_band_upper_set_c?: number;
+  series_id?: string | null;
 
   person: PersonInput;
   control_material: MaterialInput;
@@ -464,6 +465,7 @@ export type GlobalBatch = {
   lease_expires_at?: string | null;
   last_heartbeat_at?: string | null;
   cancel_requested_at?: string | null;
+  series_id?: string | null;
 };
 
 export type GlobalCityProgress = {
@@ -706,4 +708,87 @@ export type GeoJsonFeatureCollection = {
 
     properties: GeoJsonFeatureProperties;
   }>;
+};
+
+// Stage 33 (ADR 0033): Multi-year global climate adaptation series & climatology.
+export const MIN_SERIES_YEARS = 2;
+export const MAX_SERIES_YEARS = 10;
+
+export const SERIES_METRIC_KEYS = [
+  "annual_average_skin_improvement_c",
+  "annual_average_set_improvement_c",
+  "climate_adaptation_rate_percent",
+  "skin_excess_degree_hours_avoided",
+  "net_comfort_benefit_degree_hours",
+  "overcooling_degree_hours",
+] as const;
+
+export type SeriesMetricKey = (typeof SERIES_METRIC_KEYS)[number];
+
+export type GlobalBatchSeriesCreate = {
+  name: string;
+  base: GlobalBatchCreate;
+  years: number[];
+};
+
+export type MetricClimatology = {
+  metric: string;
+  n_years: number;
+  mean: number | null;
+  std: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  trend_per_year: number | null;
+  values_by_year: Record<string, number | null>;
+};
+
+export type SeriesCityClimatology = {
+  city_id: string;
+  city_name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  completed_years: number[];
+  missing_years: number[];
+  metrics: Record<string, MetricClimatology>;
+};
+
+export type GlobalBatchSeriesMember = {
+  batch_id: string;
+  year: number;
+  name: string;
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_city_count: number;
+  total_city_count: number;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type GlobalBatchSeriesSummaryItem = {
+  series_id: string;
+  name: string;
+  years: number[];
+  batch_count: number;
+  completed_batch_count: number;
+  status: GlobalBatchStatus;
+  created_at: string;
+};
+
+export type GlobalBatchSeriesListResponse = {
+  items: GlobalBatchSeriesSummaryItem[];
+  total: number;
+};
+
+export type GlobalBatchSeriesDetail = {
+  series_id: string;
+  name: string;
+  years: number[];
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_years: number[];
+  missing_years: number[];
+  batches: GlobalBatchSeriesMember[];
+  cities: SeriesCityClimatology[];
+  warnings: string[];
 };

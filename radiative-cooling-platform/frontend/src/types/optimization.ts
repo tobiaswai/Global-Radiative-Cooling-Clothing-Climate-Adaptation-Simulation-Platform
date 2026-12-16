@@ -35,6 +35,13 @@ export type MetricName =
 export type CityAggregationMode = "mean" | "worst_case";
 export const MAX_OPTIMIZATION_VARIABLES = 8;
 
+export type AssumptionVariant = {
+  key: string;
+  label: string;
+  environment_overrides: Record<string, unknown>;
+  person_overrides: Record<string, unknown>;
+};
+
 export type ObjectiveName = MetricName | "material_demand";
 export type DemandDirection = "increasing" | "decreasing";
 export type ObjectiveTrend = "improves" | "worsens" | "flat" | "mixed";
@@ -121,6 +128,8 @@ export type OptimizationCreate = {
   surrogate_init_fraction: number;
   search_mode?: SearchMode;
   surrogate_assist?: SurrogateAssistSpec;
+  assumption_variants?: AssumptionVariant[] | null;
+  assumption_aggregation?: CityAggregationMode;
 };
 
 export type OptimizationEstimate = {
@@ -149,6 +158,7 @@ export type CandidateEvaluation = {
   constraint_excess: Record<string, number>;
   material_demand: number | null;
   per_city_metrics?: Record<string, EvaluationMetrics> | null;
+  per_variant_metrics?: Record<string, EvaluationMetrics> | null;
 };
 
 export type GenerationRecord = {
@@ -276,6 +286,7 @@ export type OptimizationResult = {
   objective_scale?: number | null;
   initialization?: InitializationReport | null;
   search?: SurrogateSearchReport | null;
+  variant_breakdown?: Record<string, EvaluationMetrics> | null;
 };
 
 export type OptimizationStatus = "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";

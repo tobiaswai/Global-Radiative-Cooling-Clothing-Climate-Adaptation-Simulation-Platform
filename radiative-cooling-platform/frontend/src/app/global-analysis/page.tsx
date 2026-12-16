@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createGlobalBatch,
+  createGlobalBatchSeries,
   estimateGlobalBatch,
   getGlobalBatch,
   getGlobalCities,
@@ -19,6 +20,11 @@ import {
   getScreening,
   getSurrogateModelContext,
 } from "@/lib/api-client";
+import {
+  CANDIDATE_SERIES_YEARS,
+  toggleSeriesYear,
+  validateSeriesYears,
+} from "@/lib/global-batch-series";
 
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
@@ -195,6 +201,9 @@ function GlobalAnalysisForm() {
     error,
     setError,
   ] = useState("");
+
+  const [analysisMode, setAnalysisMode] = useState<"single" | "series">("single");
+  const [seriesYears, setSeriesYears] = useState<number[]>([2021, 2022, 2023]);
 
   useEffect(() => {
     let disposed = false;
@@ -537,21 +546,44 @@ function GlobalAnalysisForm() {
       return;
     }
 
+    if (analysisMode === "series") {
+      const seriesErr = validateSeriesYears(
+        seriesYears,
+        request.start_month,
+        request.end_month,
+      );
+      if (seriesErr) {
+        setError(seriesErr);
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
       setError("");
 
-      const batch =
-        await createGlobalBatch(request);
+      if (analysisMode === "series") {
+        const series = await createGlobalBatchSeries({
+          name: request.name,
+          base: request,
+          years: seriesYears,
+        });
+        router.push(`/global-analysis/series/${series.series_id}`);
+      } else {
+        const batch =
+          await createGlobalBatch(request);
 
-      router.push(
-        `/global-analysis/${batch.id}`,
-      );
+        router.push(
+          `/global-analysis/${batch.id}`,
+        );
+      }
     } catch (caughtError) {
       setError(
         getErrorMessage(
           caughtError,
-          "Unable to create the analysis batch.",
+          analysisMode === "series"
+            ? "Unable to create the multi-year analysis series."
+            : "Unable to create the analysis batch.",
         ),
       );
     } finally {
@@ -580,12 +612,20 @@ function GlobalAnalysisForm() {
               heatwave event analysis.
             </p>
           </div>
-          <Link
-            href="/global-analysis/batches"
-            className="text-sm text-cyan-300 hover:underline"
-          >
-            View previous batches →
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            <Link
+              href="/global-analysis/series"
+              className="text-sm text-cyan-300 hover:underline"
+            >
+              Multi-year series →
+            </Link>
+            <Link
+              href="/global-analysis/batches"
+              className="text-sm text-cyan-300 hover:underline"
+            >
+              View previous batches →
+            </Link>
+          </div>
         </header>
 
         {error && (
@@ -629,9 +669,84 @@ function GlobalAnalysisForm() {
         )}
 
         <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h2 className="text-xl font-semibold">
-            General Settings
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-semibold">
+              General Settings
+            </h2>
+            <div className="inline-flex rounded-xl border border-slate-700 bg-slate-950 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("single")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  analysisMode === "single"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Single Year Batch
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("series")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  analysisMode === "series"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Multi-Year Climatology Series (2–10 yrs)
+              </button>
+            </div>
+          </div>
+
+          {analysisMode === "series" && (
+            <div className="mt-4 rounded-xl border border-cyan-900/70 bg-cyan-950/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-cyan-200">
+                  Climatology Calendar Years ({seriesYears.length} selected, 2–10 required; Stage 33):
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSeriesYears([2021, 2022, 2023])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    3-Year (2021–2023)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSeriesYears([2019, 2020, 2021, 2022, 2023])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    5-Year (2019–2023)
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {CANDIDATE_SERIES_YEARS.map((yr) => {
+                  const active = seriesYears.includes(yr);
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => setSeriesYears((curr) => toggleSeriesYear(curr, yr))}
+                      className={`rounded-lg border px-3 py-1 font-mono text-xs ${
+                        active
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
+                      }`}
+                    >
+                      {yr}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                Submits {seriesYears.length} linked annual batches and computes multi-year mean,
+                sample standard deviation (ddof = 1), min–max range, and OLS annual trend per city.
+              </p>
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
             <span className="text-slate-400">Seasonal window presets:</span>
@@ -689,6 +804,7 @@ function GlobalAnalysisForm() {
               value={request.year}
               min={1940}
               max={2100}
+              disabled={analysisMode === "series"}
               onChange={(year) =>
                 setRequest((current) => ({
                   ...current,
@@ -1557,7 +1673,9 @@ function GlobalAnalysisForm() {
           >
             {submitting
               ? "Submitting Analysis..."
-              : "Start Global Analysis"}
+              : analysisMode === "series"
+                ? `Start Multi-Year Series (${seriesYears.length} yrs)`
+                : "Start Global Analysis"}
           </button>
         </div>
       </div>

@@ -208,7 +208,14 @@ function Summary({ result }: { result: ScreeningResult }) {
   ];
   return (
     <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-      <div className="md:col-span-2 lg:col-span-4"><TemporalBadge status={result.temporal_status} /></div>
+      <div className="flex flex-wrap items-center gap-2 md:col-span-2 lg:col-span-4">
+        <TemporalBadge status={result.temporal_status} />
+        {result.interval_calibrated && (
+          <span className="rounded-full bg-emerald-950 px-2.5 py-1 text-xs text-emerald-300">
+            calibrated aggregate intervals
+          </span>
+        )}
+      </div>
       {cards.map(([label, value]) => (
         <div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-5">
           <p className="text-sm text-slate-400">{label}</p>

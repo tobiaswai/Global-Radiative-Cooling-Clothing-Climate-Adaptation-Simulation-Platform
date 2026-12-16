@@ -190,6 +190,19 @@ export type AggregateMetrics = {
   physics_spread: number | null;
 };
 
+export type AggregateIntervalCalibration = {
+  target: string;
+  basis: "eligible" | "all";
+  calibration_split: string;
+  unit_count: number;
+  nominal_coverage: number;
+  raw_coverage: number;
+  calibrated_coverage: number;
+  raw_mean_width: number;
+  calibrated_mean_width: number;
+  margin: number;
+};
+
 export type RegimeError = {
   target: string;
   feature: string;
@@ -239,6 +252,7 @@ export type ValidationReport = {
   context_domain_threshold?: number | null;
   material_domain_columns?: string[];
   material_domain_threshold?: number | null;
+  aggregate_interval_calibrations?: AggregateIntervalCalibration[];
 };
 
 export type SurrogateTrainingCreate = {
@@ -262,6 +276,7 @@ export type SurrogateTrainingCreate = {
   acceptance_basis?: "all" | "in_domain";
   minimum_in_domain_share?: number;
   domain_quantile?: number;
+  calibrate_aggregate_intervals?: boolean;
 } & AggregateRuleFields;
 
 export type SurrogateModelDetail = SurrogateModel & {
@@ -275,6 +290,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     point_loss?: PointLoss;
     mlp_hidden_layers?: number[];
     mlp_ensemble_size?: number;
+    calibrate_aggregate_intervals?: boolean;
   } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];
@@ -454,6 +470,7 @@ export type ScreeningResult = {
   temporal_status: TemporalStatus | null;
   city_aggregation?: CityAggregationMode;
   sampling_strategy?: SamplingStrategy;
+  interval_calibrated?: boolean;
 };
 
 export type Screening = {

@@ -356,6 +356,69 @@
           "title": "ActivityPreset",
           "type": "object"
         },
+        "AggregateIntervalCalibration": {
+          "description": "Stage 33 (ADR 0033): city-year-material split-conformal interval calibration summary.",
+          "properties": {
+            "basis": {
+              "enum": [
+                "eligible",
+                "all"
+              ],
+              "title": "Basis",
+              "type": "string"
+            },
+            "calibrated_coverage": {
+              "title": "Calibrated Coverage",
+              "type": "number"
+            },
+            "calibrated_mean_width": {
+              "title": "Calibrated Mean Width",
+              "type": "number"
+            },
+            "calibration_split": {
+              "title": "Calibration Split",
+              "type": "string"
+            },
+            "margin": {
+              "title": "Margin",
+              "type": "number"
+            },
+            "nominal_coverage": {
+              "title": "Nominal Coverage",
+              "type": "number"
+            },
+            "raw_coverage": {
+              "title": "Raw Coverage",
+              "type": "number"
+            },
+            "raw_mean_width": {
+              "title": "Raw Mean Width",
+              "type": "number"
+            },
+            "target": {
+              "title": "Target",
+              "type": "string"
+            },
+            "unit_count": {
+              "title": "Unit Count",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "target",
+            "basis",
+            "calibration_split",
+            "unit_count",
+            "nominal_coverage",
+            "raw_coverage",
+            "calibrated_coverage",
+            "raw_mean_width",
+            "calibrated_mean_width",
+            "margin"
+          ],
+          "title": "AggregateIntervalCalibration",
+          "type": "object"
+        },
         "AggregateMetrics": {
           "properties": {
             "basis": {
@@ -1495,6 +1558,11 @@
               "title": "Elapsed Ms",
               "type": "number"
             },
+            "interval_calibrated": {
+              "default": false,
+              "title": "Interval Calibrated",
+              "type": "boolean"
+            },
             "materials": {
               "items": {
                 "$ref": "#/components/schemas/AtlasMaterialResult"
@@ -2363,6 +2431,20 @@
                 }
               ],
               "title": "Per City Metrics"
+            },
+            "per_variant_metrics": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/EvaluationMetrics"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Per Variant Metrics"
             }
           },
           "required": [
@@ -4569,6 +4651,19 @@
               "title": "Sample Days Per Month",
               "type": "integer"
             },
+            "series_id": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            },
             "skin_threshold_c": {
               "default": 35.0,
               "maximum": 42.0,
@@ -4744,6 +4839,17 @@
             },
             "request": {
               "$ref": "#/components/schemas/GlobalBatchCreate"
+            },
+            "series_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
             },
             "stage": {
               "title": "Stage",
@@ -5056,6 +5162,17 @@
               ],
               "title": "Rc Material Version Id"
             },
+            "series_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Series Id"
+            },
             "stage": {
               "title": "Stage",
               "type": "string"
@@ -5125,6 +5242,266 @@
             "completed_at"
           ],
           "title": "GlobalBatchResponse",
+          "type": "object"
+        },
+        "GlobalBatchSeriesCreate": {
+          "properties": {
+            "base": {
+              "$ref": "#/components/schemas/GlobalBatchCreate"
+            },
+            "name": {
+              "default": "Multi-year climate adaptation series",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "years": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 10,
+              "minItems": 2,
+              "title": "Years",
+              "type": "array"
+            }
+          },
+          "required": [
+            "base",
+            "years"
+          ],
+          "title": "GlobalBatchSeriesCreate",
+          "type": "object"
+        },
+        "GlobalBatchSeriesDetail": {
+          "properties": {
+            "batches": {
+              "items": {
+                "$ref": "#/components/schemas/GlobalBatchSeriesMember"
+              },
+              "title": "Batches",
+              "type": "array"
+            },
+            "cities": {
+              "items": {
+                "$ref": "#/components/schemas/SeriesCityClimatology"
+              },
+              "title": "Cities",
+              "type": "array"
+            },
+            "completed_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Completed Years",
+              "type": "array"
+            },
+            "missing_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Missing Years",
+              "type": "array"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "series_id": {
+              "title": "Series Id",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "partial_completed",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Years",
+              "type": "array"
+            }
+          },
+          "required": [
+            "series_id",
+            "name",
+            "years",
+            "status",
+            "progress",
+            "completed_years",
+            "missing_years",
+            "batches",
+            "cities"
+          ],
+          "title": "GlobalBatchSeriesDetail",
+          "type": "object"
+        },
+        "GlobalBatchSeriesListResponse": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/GlobalBatchSeriesSummaryItem"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "total": {
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ],
+          "title": "GlobalBatchSeriesListResponse",
+          "type": "object"
+        },
+        "GlobalBatchSeriesMember": {
+          "properties": {
+            "batch_id": {
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "completed_city_count": {
+              "title": "Completed City Count",
+              "type": "integer"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "partial_completed",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "total_city_count": {
+              "title": "Total City Count",
+              "type": "integer"
+            },
+            "year": {
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "batch_id",
+            "year",
+            "name",
+            "status",
+            "progress",
+            "completed_city_count",
+            "total_city_count",
+            "created_at"
+          ],
+          "title": "GlobalBatchSeriesMember",
+          "type": "object"
+        },
+        "GlobalBatchSeriesSummaryItem": {
+          "properties": {
+            "batch_count": {
+              "title": "Batch Count",
+              "type": "integer"
+            },
+            "completed_batch_count": {
+              "title": "Completed Batch Count",
+              "type": "integer"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "series_id": {
+              "title": "Series Id",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "partial_completed",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Years",
+              "type": "array"
+            }
+          },
+          "required": [
+            "series_id",
+            "name",
+            "years",
+            "batch_count",
+            "completed_batch_count",
+            "status",
+            "created_at"
+          ],
+          "title": "GlobalBatchSeriesSummaryItem",
           "type": "object"
         },
         "GlobalCityResultResponse": {
@@ -7366,6 +7743,93 @@
           "title": "MaterialVersionResponse",
           "type": "object"
         },
+        "MetricClimatology": {
+          "properties": {
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maximum"
+            },
+            "mean": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "minimum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum"
+            },
+            "n_years": {
+              "title": "N Years",
+              "type": "integer"
+            },
+            "std": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Std"
+            },
+            "trend_per_year": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trend Per Year"
+            },
+            "values_by_year": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Values By Year",
+              "type": "object"
+            }
+          },
+          "required": [
+            "metric",
+            "n_years"
+          ],
+          "title": "MetricClimatology",
+          "type": "object"
+        },
         "MetricConstraint": {
           "properties": {
             "metric": {
@@ -7899,6 +8363,31 @@
               "default": "differential_evolution",
               "title": "Algorithm",
               "type": "string"
+            },
+            "assumption_aggregation": {
+              "default": "worst_case",
+              "enum": [
+                "mean",
+                "worst_case"
+              ],
+              "title": "Assumption Aggregation",
+              "type": "string"
+            },
+            "assumption_variants": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/AssumptionVariant"
+                  },
+                  "maxItems": 6,
+                  "minItems": 2,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assumption Variants"
             },
             "base_material": {
               "$ref": "#/components/schemas/MaterialInput"
@@ -8958,6 +9447,20 @@
               },
               "title": "Skipped Samples",
               "type": "array"
+            },
+            "variant_breakdown": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/EvaluationMetrics"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Breakdown"
             },
             "verdict": {
               "enum": [
@@ -11088,6 +11591,11 @@
               "title": "In Domain Sample Count",
               "type": "integer"
             },
+            "interval_calibrated": {
+              "default": false,
+              "title": "Interval Calibrated",
+              "type": "boolean"
+            },
             "material_count": {
               "title": "Material Count",
               "type": "integer"
@@ -11305,6 +11813,63 @@
             "interval_coverage"
           ],
           "title": "ScreeningTargetError",
+          "type": "object"
+        },
+        "SeriesCityClimatology": {
+          "properties": {
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "completed_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Completed Years",
+              "type": "array"
+            },
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "latitude": {
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "title": "Longitude",
+              "type": "number"
+            },
+            "metrics": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/MetricClimatology"
+              },
+              "title": "Metrics",
+              "type": "object"
+            },
+            "missing_years": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Missing Years",
+              "type": "array"
+            }
+          },
+          "required": [
+            "city_id",
+            "city_name",
+            "country",
+            "latitude",
+            "longitude",
+            "completed_years",
+            "missing_years",
+            "metrics"
+          ],
+          "title": "SeriesCityClimatology",
           "type": "object"
         },
         "SimulationComparisonMember": {
@@ -14825,6 +15390,11 @@
               "default": 300.0,
               "title": "Aggregate Minimum Solar Radiation W M2"
             },
+            "calibrate_aggregate_intervals": {
+              "default": true,
+              "title": "Calibrate Aggregate Intervals",
+              "type": "boolean"
+            },
             "dataset_id": {
               "title": "Dataset Id",
               "type": "string"
@@ -15521,6 +16091,13 @@
                 "type": "string"
               },
               "title": "Accepted Uses",
+              "type": "array"
+            },
+            "aggregate_interval_calibrations": {
+              "items": {
+                "$ref": "#/components/schemas/AggregateIntervalCalibration"
+              },
+              "title": "Aggregate Interval Calibrations",
               "type": "array"
             },
             "conformal_margins": {
@@ -17725,6 +18302,227 @@
             }
           },
           "summary": "Estimate Global Batch",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/series": {
+        "get": {
+          "operationId": "list_global_batch_series_api_v1_global_batches_series_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "default": 20,
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/GlobalBatchSeriesListResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Global Batch Series",
+          "tags": [
+            "global-batches"
+          ]
+        },
+        "post": {
+          "operationId": "create_global_batch_series_api_v1_global_batches_series_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalBatchSeriesCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/GlobalBatchSeriesDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Global Batch Series",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/series/{series_id}": {
+        "get": {
+          "operationId": "get_global_batch_series_api_v1_global_batches_series__series_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "series_id",
+              "required": true,
+              "schema": {
+                "title": "Series Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/GlobalBatchSeriesDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Global Batch Series",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/series/{series_id}/export": {
+        "get": {
+          "operationId": "export_global_batch_series_api_v1_global_batches_series__series_id__export_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "series_id",
+              "required": true,
+              "schema": {
+                "title": "Series Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "schema": {
+                "default": "csv",
+                "pattern": "^(csv|json)$",
+                "title": "Format",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Global Batch Series",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/series/{series_id}/geojson": {
+        "get": {
+          "operationId": "get_global_batch_series_geojson_api_v1_global_batches_series__series_id__geojson_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "series_id",
+              "required": true,
+              "schema": {
+                "title": "Series Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Get Global Batch Series Geojson Api V1 Global Batches Series  Series Id  Geojson Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Global Batch Series Geojson",
           "tags": [
             "global-batches"
           ]

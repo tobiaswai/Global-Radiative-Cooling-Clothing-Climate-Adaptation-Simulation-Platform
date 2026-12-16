@@ -32,7 +32,7 @@ from app.services.stored_requests import load_stored_request
 MIN_BATCHES = 2
 MAX_BATCHES = 6
 MIN_RANK_CITIES = 3
-REQUEST_DIFF_EXCLUDED = frozenset({"name", "city_ids", "execution_profile", "resume_from_checkpoint"})
+REQUEST_DIFF_EXCLUDED = frozenset({"name", "city_ids", "execution_profile", "resume_from_checkpoint", "series_id"})
 
 
 def _stress(field: str) -> Callable[[Any], float | None]:

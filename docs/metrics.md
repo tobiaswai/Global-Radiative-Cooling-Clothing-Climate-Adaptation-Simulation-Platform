@@ -250,3 +250,29 @@ Computed client-side in `frontend/src/lib/experimental-overlay.ts` across timest
 - **`biasCorrectedRmse`** (`°C`): Residual dynamic-shape RMSE after constant offset calibration $y_{\text{cal}}(t) = y_{\text{sim}}(t) - \bar{e}$.
 - **`pearsonR`** (`-`, `[-1, 1]`): Temporal correlation between measured and simulated trajectories when $n \ge 2$ and both series have non-zero variance.
 - **Not**: Automatic modification of internal Gagge physiological parameters; the platform's core physics engine requires zero proprietary experimental calibration data to operate.
+
+---
+
+## Stage 32 & Stage 33 Metrics (`ADR 0032`, `ADR 0033`)
+
+### Two-Sided ASHRAE `SET*` Discomfort, Overcooling, Heat-Load, & Water-Balance Metrics (`ADR 0032`)
+
+Given the configurable two-sided `SET*` comfort band $[L, U]$ (default $[22.2, 25.6]\,^\circ\text{C}$, ASHRAE Fundamentals Ch. 9):
+
+- **`set_discomfort_degree_hours`** (`°C·h`, minimize): Total warm + cold thermal discomfort outside $[L, U]$:
+  $$\text{DDH} = \frac{1}{60}\int_0^D \bigl[\max(0, \text{SET}^*(t) - U) + \max(0, L - \text{SET}^*(t))\bigr]\,dt$$
+- **`set_cold_degree_hours`** (`°C·h`, minimize): Cool-side deficit integral below $L$:
+  $$\text{CDH} = \frac{1}{60}\int_0^D \max(0, L - \text{SET}^*(t))\,dt$$
+- **`mean_comfort_benefit_degree_hours` / `net_comfort_benefit_degree_hours`** (`°C·h`, maximize): Reduction in total two-sided discomfort relative to the control garment ($\text{DDH}_{\text{ctrl}} - \text{DDH}_{\text{rc}}$), summed with sample-day weights across all sampled days in global batches (`TwoSidedComfortSummary`).
+- **`overcooling_degree_hours`** (`°C·h`, minimize): Weighted annual/seasonal cold-discomfort penalty induced by radiative-cooling clothing relative to control, $\sum_s w_s \max(0, \text{CDH}_{\text{rc},s} - \text{CDH}_{\text{ctrl},s})$, paired with **`overcooling_weighted_days`** ($\text{CDH}_{\text{rc},s} - \text{CDH}_{\text{ctrl},s} > 0.01\,^\circ\text{C}\cdot\text{h}$).
+- **`mean_environmental_heat_load_w_m2`** (`W/m²`, minimize) & **`mean_heat_load_reduction_w_m2`** (`W/m²`, maximize): Time-weighted mean net environmental dry + solar heat load on the clothed body, $Q_{\text{env}}(t) = Q_{\text{sol,abs}}(t) - Q_{\text{conv}}(t) - Q_{\text{lw}}(t)$, and its reduction relative to control ($Q_{\text{env,ctrl}} - Q_{\text{env,rc}}$).
+- **`mean_sweat_loss_g`** (`g`, minimize) & **`peak_dehydration_percent`** (`% body mass`, minimize, max-aggregated): Cumulative regulatory sweat secretion integrated over exposure ($\int_0^D \dot{m}_{\text{rsw}}(t) A_D\,dt / 3600$, including unevaporated dripping sweat; respiratory moisture loss excluded) and percentage of body mass lost ($100 \cdot m_{\text{sweat}} / m_{\text{body}}$).
+
+### Multi-Year Climatology, Min-Max Assumption Aggregation, & Calibrated Aggregate Intervals (`ADR 0033`)
+
+- **Multi-year city climatology (`MetricClimatology`)**: Across $n$ completed calendar years $\{y_1, \dots, y_n\}$ with annual metric values $\{v_1, \dots, v_n\}$:
+  - **`mean`**: $\bar{v} = \frac{1}{n}\sum_{i=1}^n v_i$
+  - **`std`**: Bessel-corrected interannual sample standard deviation $\sqrt{\frac{1}{n-1}\sum_{i=1}^n (v_i - \bar{v})^2}$ ($n \ge 2$)
+  - **`trend_per_year`**: Ordinary least-squares annual trend slope $\frac{\sum_{i=1}^n (y_i - \bar{y})(v_i - \bar{v})}{\sum_{i=1}^n (y_i - \bar{y})^2}$ (`unit / yr`, $n \ge 2$)
+- **Min-max assumption-variant aggregation (`assumption_aggregation = "worst_case"`)**: Evaluates each candidate across variants $v \in \mathcal{V}$ and reduces per metric direction ($\max_{v \in \mathcal{V}} M_v(x)$ for minimized metrics; $\min_{v \in \mathcal{V}} M_v(x)$ for maximized metrics).
+- **Aggregate split-conformal interval margin (`AggregateIntervalCalibration`)**: Signed CQR nonconformity quantile $m_t = Q_{\lceil(N+1)(1-\alpha)\rceil / N}\bigl(\{\max(\bar{l}_u - \bar{y}_u, \bar{y}_u - \bar{u}_u)\}_{u=1}^N\bigr)$ over out-of-fold `city | year | material` units, producing calibrated aggregate bounds $[\min(\bar{l} - m_t, \bar{p}), \max(\bar{u} + m_t, \bar{p})]$.
