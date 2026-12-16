@@ -3428,6 +3428,33 @@ def train_model(training: SurrogateTrainingCreate, session: Session = Depends(ge
     spec = SurrogateDatasetCreate.model_validate(dataset.spec_json)
     if dataset.model_version != MODEL_VERSION or dataset.parameter_fingerprint != current_fingerprint(spec):
         raise HTTPException(status_code=409, detail="dataset is stale (physics changed); regenerate it")
+
+    first_chunk = session.scalar(
+        select(SurrogateDatasetChunk)
+        .where(
+            SurrogateDatasetChunk.dataset_id == dataset.id,
+            SurrogateDatasetChunk.status == "completed",
+            SurrogateDatasetChunk.file_path.is_not(None),
+        )
+        .limit(1)
+    )
+    if first_chunk is not None and first_chunk.file_path:
+        from pathlib import Path
+        import pyarrow.parquet as pq
+
+        chunk_file = Path(first_chunk.file_path)
+        if chunk_file.exists():
+            schema_cols = set(pq.read_schema(chunk_file).names)
+            missing_targets = sorted(set(training.targets) - schema_cols)
+            if missing_targets:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Dataset '{dataset.name}' does not contain target column(s) {missing_targets} "
+                        "(generated with an earlier metric set); build a new dataset to train these targets."
+                    ),
+                )
+
     if training.target_mode == ANCHORED:
         include_state = training.feature_set == REGIME_FEATURE_SET
         missing = len(_chunks_missing_anchors(session, dataset.id, include_state=include_state))

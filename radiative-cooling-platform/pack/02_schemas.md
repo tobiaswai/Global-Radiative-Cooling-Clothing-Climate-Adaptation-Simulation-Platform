@@ -33,15 +33,28 @@ backend/app/schemas/weather_pipeline.py
 
 ### File: `backend/app/schemas/activity.py`
 ```python
-"""Activity presets: metabolic rate and walking speed (Stage 13, ADR 0012)."""
+"""Activity presets and piecewise activity schedules (Stage 13, ADR 0012; Stage 32, ADR 0032)."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-ActivityName = Literal["standing", "slow_walk", "moderate_walk", "brisk_walk"]
+BodyPosition = Literal["standing", "sitting"]
+
+ActivityName = Literal[
+    "seated_rest",
+    "standing",
+    "slow_walk",
+    "moderate_walk",
+    "brisk_walk",
+    "outdoor_labor",
+    "jogging",
+]
+
+PhaseExposure = Literal["sun", "shade", "indoor"]
+ScheduleTemplateName = Literal["commute_120", "outdoor_work_120"]
 
 ISO_8996_WALKING = (
     "ISO 8996:2004, Annex B, walking on level even path (110/165/200 W/m^2 at "
@@ -54,22 +67,194 @@ class ActivityPreset(BaseModel):
     label: str
     met: float
     walking_speed_m_s: float
+    position: BodyPosition = "standing"
     reference: str
+
+
+class ActivityPhase(BaseModel):
+    """One contiguous segment of a piecewise activity & micro-environment schedule (Stage 32, ADR 0032)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, max_length=60)
+    duration_minutes: int = Field(ge=1, le=1440)
+    met: float = Field(ge=0.7, le=10.0)
+    walking_speed_m_s: float = Field(default=0.0, ge=0.0, le=2.5)
+    position: BodyPosition = "standing"
+    exposure: PhaseExposure = "sun"
+    indoor_air_temperature_c: float = Field(default=26.0, ge=10.0, le=40.0)
+    indoor_relative_humidity_percent: float = Field(default=50.0, ge=5.0, le=95.0)
+
+
+class ScheduleTemplate(BaseModel):
+    name: ScheduleTemplateName
+    label: str
+    description: str
+    duration_minutes: int
+    phases: list[ActivityPhase]
 
 
 ACTIVITY_PRESETS: dict[str, ActivityPreset] = {
     preset.name: preset
     for preset in (
-        ActivityPreset(name="standing", label="Standing, light activity", met=1.4,
-                       walking_speed_m_s=0.0, reference="ISO 8996:2004, Annex B (standing, light activity)"),
-        ActivityPreset(name="slow_walk", label="Slow walk, 2 km/h", met=1.9,
-                       walking_speed_m_s=0.56, reference=ISO_8996_WALKING),
-        ActivityPreset(name="moderate_walk", label="Moderate walk, 4 km/h", met=2.8,
-                       walking_speed_m_s=1.11, reference=ISO_8996_WALKING),
-        ActivityPreset(name="brisk_walk", label="Brisk walk, 5 km/h", met=3.4,
-                       walking_speed_m_s=1.39, reference=ISO_8996_WALKING),
+        ActivityPreset(
+            name="seated_rest",
+            label="Seated rest",
+            met=1.0,
+            walking_speed_m_s=0.0,
+            position="sitting",
+            reference="ISO 8996:2004, Annex B (seated, at rest, 58 W/m^2)",
+        ),
+        ActivityPreset(
+            name="standing",
+            label="Standing, light activity",
+            met=1.4,
+            walking_speed_m_s=0.0,
+            position="standing",
+            reference="ISO 8996:2004, Annex B (standing, light activity)",
+        ),
+        ActivityPreset(
+            name="slow_walk",
+            label="Slow walk, 2 km/h",
+            met=1.9,
+            walking_speed_m_s=0.56,
+            position="standing",
+            reference=ISO_8996_WALKING,
+        ),
+        ActivityPreset(
+            name="moderate_walk",
+            label="Moderate walk, 4 km/h",
+            met=2.8,
+            walking_speed_m_s=1.11,
+            position="standing",
+            reference=ISO_8996_WALKING,
+        ),
+        ActivityPreset(
+            name="brisk_walk",
+            label="Brisk walk, 5 km/h",
+            met=3.4,
+            walking_speed_m_s=1.39,
+            position="standing",
+            reference=ISO_8996_WALKING,
+        ),
+        ActivityPreset(
+            name="outdoor_labor",
+            label="Outdoor manual labor",
+            met=4.0,
+            walking_speed_m_s=0.5,
+            position="standing",
+            reference="ISO 8996:2004, Annex B (heavy occupational activity, ~235 W/m^2)",
+        ),
+        ActivityPreset(
+            name="jogging",
+            label="Jogging, 8 km/h",
+            met=7.0,
+            walking_speed_m_s=2.22,
+            position="standing",
+            reference="Ainsworth et al. 2011 Compendium of Physical Activities (running, 8 km/h)",
+        ),
     )
 }
+
+
+SCHEDULE_TEMPLATES: dict[str, ScheduleTemplate] = {
+    template.name: template
+    for template in (
+        ScheduleTemplate(
+            name="commute_120",
+            label="Urban Commute (120 min)",
+            description="20 min sun walk -> 10 min shaded transit wait -> 30 min indoor transit -> 20 min sun walk -> 40 min indoor office",
+            duration_minutes=120,
+            phases=[
+                ActivityPhase(
+                    label="Walk to transit",
+                    duration_minutes=20,
+                    met=2.8,
+                    walking_speed_m_s=1.11,
+                    position="standing",
+                    exposure="sun",
+                ),
+                ActivityPhase(
+                    label="Wait in shade",
+                    duration_minutes=10,
+                    met=1.4,
+                    walking_speed_m_s=0.0,
+                    position="standing",
+                    exposure="shade",
+                ),
+                ActivityPhase(
+                    label="Indoor transit",
+                    duration_minutes=30,
+                    met=1.0,
+                    walking_speed_m_s=0.0,
+                    position="sitting",
+                    exposure="indoor",
+                    indoor_air_temperature_c=26.0,
+                    indoor_relative_humidity_percent=50.0,
+                ),
+                ActivityPhase(
+                    label="Walk outdoors",
+                    duration_minutes=20,
+                    met=2.8,
+                    walking_speed_m_s=1.11,
+                    position="standing",
+                    exposure="sun",
+                ),
+                ActivityPhase(
+                    label="Indoor office",
+                    duration_minutes=40,
+                    met=1.0,
+                    walking_speed_m_s=0.0,
+                    position="sitting",
+                    exposure="indoor",
+                    indoor_air_temperature_c=26.0,
+                    indoor_relative_humidity_percent=50.0,
+                ),
+            ],
+        ),
+        ScheduleTemplate(
+            name="outdoor_work_120",
+            label="Outdoor Work-Rest Cycles (120 min)",
+            description="Two 60-min occupational cycles: 50 min manual labor in sun + 10 min seated recovery in shade",
+            duration_minutes=120,
+            phases=[
+                ActivityPhase(
+                    label="Manual labor (Cycle 1)",
+                    duration_minutes=50,
+                    met=4.0,
+                    walking_speed_m_s=0.5,
+                    position="standing",
+                    exposure="sun",
+                ),
+                ActivityPhase(
+                    label="Shaded rest (Cycle 1)",
+                    duration_minutes=10,
+                    met=1.0,
+                    walking_speed_m_s=0.0,
+                    position="sitting",
+                    exposure="shade",
+                ),
+                ActivityPhase(
+                    label="Manual labor (Cycle 2)",
+                    duration_minutes=50,
+                    met=4.0,
+                    walking_speed_m_s=0.5,
+                    position="standing",
+                    exposure="sun",
+                ),
+                ActivityPhase(
+                    label="Shaded rest (Cycle 2)",
+                    duration_minutes=10,
+                    met=1.0,
+                    walking_speed_m_s=0.0,
+                    position="sitting",
+                    exposure="shade",
+                ),
+            ],
+        ),
+    )
+}
+
 ```
 
 ### File: `backend/app/schemas/atlas.py`
@@ -702,12 +887,18 @@ from app.schemas.environment import EnvironmentAssumptions
 from pydantic import (
     BaseModel,
     Field,
+    model_serializer,
     model_validator,
 )
 
+from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
+)
 from app.schemas.simulation import (
     MaterialInput,
     PersonInput,
+    validate_schedule_duration,
 )
 
 
@@ -860,6 +1051,19 @@ class GlobalBatchCreate(BaseModel):
     # Stage 14 (ADR 0013): thresholds of the heat-stress outcome metrics.
     skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
     core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+
+    # Stage 32 (ADR 0032): two-sided SET* comfort band [lower, upper] in °C.
+    # Omitted when equal to defaults so stored request_sha256 stays byte-identical.
+    comfort_band_lower_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
+    comfort_band_upper_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
     
     person: PersonInput
     control_material: MaterialInput
@@ -868,8 +1072,24 @@ class GlobalBatchCreate(BaseModel):
         default_factory=EnvironmentAssumptions
     )
 
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_batch_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("comfort_band_lower_set_c") == DEFAULT_COMFORT_BAND_LOWER_SET_C:
+                data.pop("comfort_band_lower_set_c", None)
+            if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
+                data.pop("comfort_band_upper_set_c", None)
+        return data
+
     @model_validator(mode="after")
     def validate_request(self) -> "GlobalBatchCreate":
+        if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
+            raise ValueError(
+                "comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c"
+            )
+        validate_schedule_duration(self.person, self.duration_minutes)
+
         normalized_ids = [
             city_id.strip().lower()
             for city_id in self.city_ids
@@ -941,6 +1161,15 @@ class DailyAdaptationResult(BaseModel):
     mean_sky_temperature_c: float | None = None
     mean_surround_temperature_c: float | None = None
 
+    # Stage 32 (ADR 0032): two-sided SET* discomfort/cold degree-hours, heat-load reduction, and sweat loss.
+    control_set_discomfort_degree_hours: float | None = None
+    rc_set_discomfort_degree_hours: float | None = None
+    control_set_cold_degree_hours: float | None = None
+    rc_set_cold_degree_hours: float | None = None
+    average_heat_load_reduction_w_m2: float | None = None
+    control_sweat_loss_g: float | None = None
+    rc_sweat_loss_g: float | None = None
+
 class SkippedSample(BaseModel):
     """A planned sample day that could not be simulated for data reasons."""
 
@@ -988,6 +1217,14 @@ class MonthlyAdaptationResult(BaseModel):
     rc_core_excess_degree_hours: float | None = None
     control_core_exceedance_days: int | None = None
     rc_core_exceedance_days: int | None = None
+    # Stage 32 (ADR 0032): monthly two-sided comfort and overcooling sums over all samples of the month.
+    control_set_discomfort_degree_hours: float | None = None
+    rc_set_discomfort_degree_hours: float | None = None
+    net_comfort_benefit_degree_hours: float | None = None
+    control_set_cold_degree_hours: float | None = None
+    rc_set_cold_degree_hours: float | None = None
+    overcooling_degree_hours: float | None = None
+    overcooling_weighted_days: int | None = None
 
 
 class HeatwaveEvent(BaseModel):
@@ -1019,6 +1256,24 @@ class HeatStressSummary(BaseModel):
     core_excess_degree_hours_avoided: float
     control_core_exceedance_days: int
     rc_core_exceedance_days: int
+
+
+class TwoSidedComfortSummary(BaseModel):
+    """All-season two-sided SET* comfort, overcooling penalty, and heat-load/sweat rollup (ADR 0032)."""
+
+    comfort_band_lower_set_c: float
+    comfort_band_upper_set_c: float
+    total_weighted_days: int
+    control_discomfort_degree_hours: float
+    rc_discomfort_degree_hours: float
+    net_comfort_benefit_degree_hours: float
+    control_cold_degree_hours: float
+    rc_cold_degree_hours: float
+    overcooling_degree_hours: float
+    overcooling_weighted_days: int
+    annual_mean_heat_load_reduction_w_m2: float | None = None
+    control_mean_sweat_loss_g: float | None = None
+    rc_mean_sweat_loss_g: float | None = None
 
 class GlobalCityResultResponse(BaseModel):
     id: str
@@ -1095,6 +1350,12 @@ class GlobalCityResultResponse(BaseModel):
     heatwave_temperature_basis: str | None = None
 
     heat_stress: HeatStressSummary | None = None
+    # Stage 32 (ADR 0032): two-sided comfort & overcooling summary (None on pre-Stage-32 rows).
+    two_sided_comfort: TwoSidedComfortSummary | None = None
+    net_comfort_benefit_degree_hours: float | None = None
+    overcooling_degree_hours: float | None = None
+    overcooling_weighted_days: int | None = None
+    annual_mean_heat_load_reduction_w_m2: float | None = None
 
 class GlobalBatchResponse(BaseModel):
     id: str
@@ -1834,7 +2095,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
-from app.schemas.simulation import MaterialInput, PersonInput
+from app.schemas.simulation import MaterialInput, PersonInput, validate_schedule_duration
 
 
 DecisionVariableName = Literal[
@@ -1881,6 +2142,9 @@ EMISSIVITY_BAND_VARIABLES = frozenset(
     {"infrared_emissivity_window", "infrared_emissivity_outside_window"}
 )
 
+DEFAULT_COMFORT_BAND_LOWER_SET_C = 22.2
+DEFAULT_COMFORT_BAND_UPPER_SET_C = 25.6
+
 MetricName = Literal[
     "mean_skin_temperature_c",
     "peak_skin_temperature_c",
@@ -1894,6 +2158,13 @@ MetricName = Literal[
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
 ]
 
 ObjectiveName = Literal[
@@ -1909,8 +2180,49 @@ ObjectiveName = Literal[
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
     "material_demand",
 ]
+
+MetricSense = Literal["minimize", "maximize"]
+
+# Stage 32 (ADR 0032): single source of truth for natural desirability direction and peak aggregation.
+METRIC_DIRECTIONS: dict[str, MetricSense] = {
+    "mean_skin_temperature_c": "minimize",
+    "peak_skin_temperature_c": "minimize",
+    "peak_core_temperature_c": "minimize",
+    "skin_exceedance_fraction": "minimize",
+    "core_exceedance_fraction": "minimize",
+    "skin_excess_degree_hours": "minimize",
+    "core_excess_degree_hours": "minimize",
+    "mean_skin_cooling_c": "maximize",
+    "mean_core_cooling_c": "maximize",
+    "mean_set_temperature_c": "minimize",
+    "peak_set_temperature_c": "minimize",
+    "mean_set_cooling_c": "maximize",
+    "set_discomfort_degree_hours": "minimize",
+    "set_cold_degree_hours": "minimize",
+    "mean_comfort_benefit_degree_hours": "maximize",
+    "mean_environmental_heat_load_w_m2": "minimize",
+    "mean_heat_load_reduction_w_m2": "maximize",
+    "mean_sweat_loss_g": "minimize",
+    "peak_dehydration_percent": "minimize",
+}
+
+MAX_AGGREGATED_METRICS: frozenset[str] = frozenset(
+    {
+        "peak_skin_temperature_c",
+        "peak_core_temperature_c",
+        "peak_set_temperature_c",
+        "peak_dehydration_percent",
+    }
+)
 
 CityAggregation = Literal["mean", "worst_case"]
 MAX_OPTIMIZATION_VARIABLES = 8
@@ -2037,6 +2349,17 @@ class OptimizationCreate(BaseModel):
 
     skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
     core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    # Stage 32 (ADR 0032): two-sided ASHRAE SET* comfort band [lower, upper] in °C.
+    comfort_band_lower_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
+    comfort_band_upper_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
 
     person: PersonInput
     control_material: MaterialInput
@@ -2102,6 +2425,10 @@ class OptimizationCreate(BaseModel):
                 "infrared_emissivity_window / infrared_emissivity_outside_window instead"
             )
 
+        if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
+            raise ValueError("comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c")
+        validate_schedule_duration(self.person, self.duration_minutes)
+
         spec = self.requirement_map
         if spec is not None:
             if spec.x_variable == spec.y_variable:
@@ -2137,6 +2464,10 @@ class OptimizationCreate(BaseModel):
                     data.pop("city_aggregation", None)
             if not data.get("cross_year"):
                 data.pop("cross_year", None)
+            if data.get("comfort_band_lower_set_c") == DEFAULT_COMFORT_BAND_LOWER_SET_C:
+                data.pop("comfort_band_lower_set_c", None)
+            if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
+                data.pop("comfort_band_upper_set_c", None)
         return data
 
     def samples_per_month(self, month: int, year: int | None = None) -> int:
@@ -2189,6 +2520,14 @@ class EvaluationMetrics(BaseModel):
     mean_set_temperature_c: float | None = None
     peak_set_temperature_c: float | None = None
     mean_set_cooling_c: float | None = None
+    # Stage 32 (ADR 0032): two-sided comfort, overcooling, heat-load, sweat, and dehydration metrics.
+    set_discomfort_degree_hours: float | None = None
+    set_cold_degree_hours: float | None = None
+    mean_comfort_benefit_degree_hours: float | None = None
+    mean_environmental_heat_load_w_m2: float | None = None
+    mean_heat_load_reduction_w_m2: float | None = None
+    mean_sweat_loss_g: float | None = None
+    peak_dehydration_percent: float | None = None
 
 
 class CandidateEvaluation(BaseModel):
@@ -2795,10 +3134,11 @@ class RobustnessStudyListResponse(BaseModel):
 
 ### File: `backend/app/schemas/simulation.py`
 ```python
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from datetime import datetime
 
+from app.schemas.activity import ActivityPhase, BodyPosition
 from app.schemas.weather import WeatherTimeSeries
 
 from app.schemas.environment import EnvironmentAssumptions
@@ -2811,11 +3151,14 @@ from app.schemas.provenance import (  # replace the existing provenance import
     validate_parameter_source_keys,
 )
 
-__all__ = ["MATERIAL_PHYSICAL_FIELDS", "MATERIAL_PHYSICAL_FIELD_ORDER"]  # re-export
+__all__ = [
+    "MATERIAL_PHYSICAL_FIELDS",
+    "MATERIAL_PHYSICAL_FIELD_ORDER",
+    "BodyPosition",
+    "validate_schedule_duration",
+]  # re-export
 
 from typing import Literal
-
-BodyPosition = Literal["standing", "sitting"]
 
 class EnvironmentInput(BaseModel):
     air_temperature_c: float = Field(default=38.0, ge=-50, le=70)
@@ -2897,6 +3240,32 @@ class PersonInput(BaseModel):
         default=0.0, ge=0.0, le=2.5,
         description="Walking speed over the ground; 0 = stationary",
     )
+    # Stage 32 (ADR 0032). Optional piecewise activity & micro-environment schedule.
+    # Omitted from JSON serialisation when None so stored request/context hashes stay byte-identical.
+    activity_schedule: list[ActivityPhase] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=12,
+        description="Optional piecewise activity and exposure phases whose total duration equals duration_minutes",
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_person_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("activity_schedule") is None:
+            data.pop("activity_schedule", None)
+        return data
+
+
+def validate_schedule_duration(person: PersonInput, duration_minutes: int) -> None:
+    """Ensure person.activity_schedule sums exactly to duration_minutes when provided."""
+    if not person.activity_schedule:
+        return
+    total = sum(int(phase.duration_minutes) for phase in person.activity_schedule)
+    if total != int(duration_minutes):
+        raise ValueError(
+            f"activity_schedule total duration ({total} min) must equal duration_minutes ({duration_minutes} min)"
+        )
 
 def _check_spectral_emissivity(broadband: float, window: float, transmittance: float) -> None:
     from app.services.planck import outside_window_emissivity  # lazy: avoid layering cycle
@@ -3067,6 +3436,11 @@ class SimulationRequest(BaseModel):
     control_material: MaterialInput
     rc_material: MaterialInput
 
+    @model_validator(mode="after")
+    def _validate_request_schedule(self) -> "SimulationRequest":
+        validate_schedule_duration(self.person, self.duration_minutes)
+        return self
+
 class EnergyDiagnostics(BaseModel):
     stored_energy_change_j_m2: float
     integrated_net_heat_j_m2: float
@@ -3114,6 +3488,10 @@ class TimeSeriesPoint(BaseModel):
     thermal_discomfort: float | None = None
     cumulative_skin_excess_degree_hours: float | None = None
     cumulative_core_excess_degree_hours: float | None = None
+    # Stage 32 (ADR 0032): piecewise schedule index, regulatory sweat rate, and net env heat load.
+    phase_index: int | None = None
+    sweat_rate_g_h_m2: float | None = None
+    net_environmental_heat_load_w_m2: float | None = None
 
 class ClothingSummary(BaseModel):
     """Resolved clothing quantities actually used by the solver."""
@@ -3146,6 +3524,26 @@ class BodyThermalSummary(BaseModel):
     # Stage 13
     walking_speed_m_s: float | None = None
 
+class WaterBalanceSummary(BaseModel):
+    """Cumulative regulatory sweat secretion and body-mass dehydration (Stage 32, ADR 0032)."""
+
+    total_sweat_loss_g: float
+    dehydration_percent_body_mass: float
+
+
+class ActivityPhaseSummary(BaseModel):
+    """Resolved phase boundary metadata attached when activity_schedule is used (Stage 32, ADR 0032)."""
+
+    phase_index: int
+    label: str
+    start_minute: int
+    end_minute: int
+    met: float
+    walking_speed_m_s: float
+    position: BodyPosition
+    exposure: str
+
+
 class ScenarioResult(BaseModel):
     material_name: str
     time_series: list[TimeSeriesPoint]
@@ -3159,6 +3557,9 @@ class ScenarioResult(BaseModel):
     assumptions_applied: list[str] = Field(default_factory=list)
     # Stage 3
     body: BodyThermalSummary | None = None
+    # Stage 32 (ADR 0032)
+    water_balance: WaterBalanceSummary | None = None
+    activity_phases: list[ActivityPhaseSummary] | None = None
 
 
 class SimulationSummary(BaseModel):
@@ -3174,6 +3575,17 @@ class SimulationSummary(BaseModel):
             "window; None = legacy arithmetic mean over output points."
         ),
     )
+    # Stage 32 (ADR 0032): heat-load reduction, sweat/dehydration, and two-sided SET* comfort summaries.
+    average_set_temperature_improvement_c: float | None = None
+    average_heat_load_reduction_w_m2: float | None = None
+    control_sweat_loss_g: float | None = None
+    rc_sweat_loss_g: float | None = None
+    sweat_loss_reduction_g: float | None = None
+    control_dehydration_percent: float | None = None
+    rc_dehydration_percent: float | None = None
+    control_set_cold_degree_hours: float | None = None
+    rc_set_cold_degree_hours: float | None = None
+    net_comfort_benefit_degree_hours: float | None = None
 
 
 
@@ -3201,6 +3613,14 @@ class GaggeBenchmarkRequest(BaseModel):
     person: PersonInput
     material: MaterialInput
     tolerances: BenchmarkTolerances = Field(default_factory=BenchmarkTolerances)
+
+    @model_validator(mode="after")
+    def _reject_activity_schedule(self) -> "GaggeBenchmarkRequest":
+        if self.person.activity_schedule is not None:
+            raise ValueError(
+                "Gagge reference benchmark requires constant conditions and does not support activity_schedule"
+            )
+        return self
 
 class GaggeModelOutput(BaseModel):
     core_temperature_c: float
@@ -3286,6 +3706,11 @@ class WeatherSimulationRequest(BaseModel):
     environment_assumptions: EnvironmentAssumptions = Field(
         default_factory=EnvironmentAssumptions
     )
+
+    @model_validator(mode="after")
+    def _validate_weather_schedule(self) -> "WeatherSimulationRequest":
+        validate_schedule_duration(self.person, self.duration_minutes)
+        return self
 
 class WeatherSimulationResponse(
     SimulationResponse
@@ -3464,10 +3889,12 @@ import calendar
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
     EMISSIVITY_BAND_VARIABLES,
     CityAggregation,
     DecisionVariable,
@@ -3476,7 +3903,7 @@ from app.schemas.optimization import (
     OptimizationObjective,
     resolve_season_year_months,
 )
-from app.schemas.simulation import MaterialInput, PersonInput
+from app.schemas.simulation import MaterialInput, PersonInput, validate_schedule_duration
 
 DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
 ChunkStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
@@ -3540,6 +3967,13 @@ DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "mean_set_temperature_c": 0.15,
     "peak_set_temperature_c": 0.25,
     "mean_set_cooling_c": 0.15,
+    "set_discomfort_degree_hours": 0.15,
+    "set_cold_degree_hours": 0.10,
+    "mean_comfort_benefit_degree_hours": 0.15,
+    "mean_environmental_heat_load_w_m2": 2.0,
+    "mean_heat_load_reduction_w_m2": 2.0,
+    "mean_sweat_loss_g": 10.0,
+    "peak_dehydration_percent": 0.05,
 }
 
 ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season", "leave_one_year")
@@ -3568,6 +4002,17 @@ class SurrogateDatasetCreate(BaseModel):
     output_interval_minutes: int = Field(default=5, ge=1, le=30)
     skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
     core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    # Stage 32 (ADR 0032): optional two-sided SET* comfort band; omitted when equal to defaults.
+    comfort_band_lower_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
+    comfort_band_upper_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
     person: PersonInput
     control_material: MaterialInput
     base_material: MaterialInput
@@ -3610,6 +4055,10 @@ class SurrogateDatasetCreate(BaseModel):
         if "infrared_emissivity" in names and self.base_material.infrared_emissivity_window is not None:
             raise ValueError("base_material is selective; use band emissivity variables")
 
+        if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
+            raise ValueError("comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c")
+        validate_schedule_duration(self.person, self.duration_minutes)
+
         n = self.material_count
         if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
             raise ValueError(
@@ -3617,6 +4066,16 @@ class SurrogateDatasetCreate(BaseModel):
                 f"{MAX_MATERIAL_COUNT} (balanced Sobol sequence)"
             )
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_dataset_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("comfort_band_lower_set_c") == DEFAULT_COMFORT_BAND_LOWER_SET_C:
+                data.pop("comfort_band_lower_set_c", None)
+            if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
+                data.pop("comfort_band_upper_set_c", None)
+        return data
 
     @property
     def variable_names(self) -> tuple[str, ...]:
@@ -3698,7 +4157,7 @@ class SurrogateDatasetListResponse(BaseModel):
 class SurrogateTrainingCreate(BaseModel):
     name: str = Field(default="Surrogate model", min_length=1, max_length=200)
     dataset_id: str
-    targets: list[MetricName] = Field(default_factory=lambda: list(DEFAULT_TARGETS), min_length=1, max_length=9)
+    targets: list[MetricName] = Field(default_factory=lambda: list(DEFAULT_TARGETS), min_length=1, max_length=19)
     lower_quantile: float = Field(default=0.1, gt=0.0, lt=0.5)
     upper_quantile: float = Field(default=0.9, gt=0.5, lt=1.0)
     max_iter: int = Field(default=300, ge=10, le=2000)

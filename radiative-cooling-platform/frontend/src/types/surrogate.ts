@@ -57,6 +57,8 @@ export type SurrogateDatasetCreate = {
   output_interval_minutes: number;
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
   person: PersonInput;
   control_material: MaterialInput;
   base_material: MaterialInput;
@@ -298,6 +300,8 @@ export type SurrogateModelContext = {
   output_interval_minutes: number;
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
   person: PersonInput;
   control_material: MaterialInput;
   base_material: MaterialInput;

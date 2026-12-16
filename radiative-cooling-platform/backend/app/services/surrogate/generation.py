@@ -92,6 +92,8 @@ def simulate_and_score(
         [(1, sample.control, candidate)],
         skin_threshold_c=spec.skin_threshold_c,
         core_threshold_c=spec.core_threshold_c,
+        comfort_band_lower_set_c=spec.comfort_band_lower_set_c,
+        comfort_band_upper_set_c=spec.comfort_band_upper_set_c,
     )
     return candidate, metrics
 

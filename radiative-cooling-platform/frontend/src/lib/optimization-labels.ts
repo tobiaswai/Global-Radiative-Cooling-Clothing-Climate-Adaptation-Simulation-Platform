@@ -39,6 +39,9 @@ export const EMISSIVITY_BAND_VARIABLES = new Set<DecisionVariableName>([
   "infrared_emissivity_outside_window",
 ]);
 
+export const DEFAULT_COMFORT_BAND_LOWER_SET_C = 22.2;
+export const DEFAULT_COMFORT_BAND_UPPER_SET_C = 25.6;
+
 export const METRIC_LABELS: Record<MetricName, string> = {
   mean_skin_temperature_c: "Mean skin temperature (°C)",
   peak_skin_temperature_c: "Peak skin temperature (°C)",
@@ -52,7 +55,44 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   mean_set_temperature_c: "Mean SET* comfort temperature (°C)",
   peak_set_temperature_c: "Peak SET* comfort temperature (°C)",
   mean_set_cooling_c: "Mean SET* reduction vs control (°C)",
+  set_discomfort_degree_hours: "Two-sided SET* discomfort outside band (°C·h)",
+  set_cold_degree_hours: "Cool-side SET* deficit below band (°C·h)",
+  mean_comfort_benefit_degree_hours: "Net two-sided SET* comfort benefit vs control (°C·h)",
+  mean_environmental_heat_load_w_m2: "Mean environmental heat load (W/m²)",
+  mean_heat_load_reduction_w_m2: "Mean heat-load reduction vs control (W/m²)",
+  mean_sweat_loss_g: "Mean regulatory sweat loss (g)",
+  peak_dehydration_percent: "Peak body-mass dehydration (%)",
 };
+
+/** Mirrors METRIC_DIRECTIONS in app/schemas/optimization.py (Stage 32, ADR 0032). */
+export const METRIC_DIRECTIONS: Record<MetricName, Sense> = {
+  mean_skin_temperature_c: "minimize",
+  peak_skin_temperature_c: "minimize",
+  peak_core_temperature_c: "minimize",
+  skin_exceedance_fraction: "minimize",
+  core_exceedance_fraction: "minimize",
+  skin_excess_degree_hours: "minimize",
+  core_excess_degree_hours: "minimize",
+  mean_skin_cooling_c: "maximize",
+  mean_core_cooling_c: "maximize",
+  mean_set_temperature_c: "minimize",
+  peak_set_temperature_c: "minimize",
+  mean_set_cooling_c: "maximize",
+  set_discomfort_degree_hours: "minimize",
+  set_cold_degree_hours: "minimize",
+  mean_comfort_benefit_degree_hours: "maximize",
+  mean_environmental_heat_load_w_m2: "minimize",
+  mean_heat_load_reduction_w_m2: "maximize",
+  mean_sweat_loss_g: "minimize",
+  peak_dehydration_percent: "minimize",
+};
+
+export const MAX_AGGREGATED_METRICS = new Set<MetricName>([
+  "peak_skin_temperature_c",
+  "peak_core_temperature_c",
+  "peak_set_temperature_c",
+  "peak_dehydration_percent",
+]);
 
 export const CITY_AGGREGATION_LABELS: Record<CityAggregationMode, string> = {
   mean: "Mean across selected cities",
@@ -77,7 +117,14 @@ export const METRIC_SCALES: Record<ObjectiveName, number> = {
   mean_core_cooling_c: 1,
   mean_set_temperature_c: 1,
   peak_set_temperature_c: 1,
-  mean_set_cooling_c: 1,
+  mean_set_cooling_c: 0.5,
+  set_discomfort_degree_hours: 0.5,
+  set_cold_degree_hours: 0.5,
+  mean_comfort_benefit_degree_hours: 0.5,
+  mean_environmental_heat_load_w_m2: 5,
+  mean_heat_load_reduction_w_m2: 5,
+  mean_sweat_loss_g: 25,
+  peak_dehydration_percent: 0.1,
   material_demand: 0.1,
 };
 

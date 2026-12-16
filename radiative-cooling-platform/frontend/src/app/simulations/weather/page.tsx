@@ -772,7 +772,11 @@ function WeatherSimulationForm() {
               <PersonInputFields
                 person={request.person}
                 disabled={submitting}
+                durationMinutes={request.duration_minutes}
                 onChange={(person) => setRequest((current) => ({ ...current, person }))}
+                onDurationChange={(duration_minutes) =>
+                  setRequest((current) => ({ ...current, duration_minutes }))
+                }
               />
             </div>
           </section>

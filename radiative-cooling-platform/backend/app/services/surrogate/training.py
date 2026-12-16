@@ -114,7 +114,11 @@ def context_columns(
 
 
 def target_maximized(target: str) -> bool:
-    """Same convention as the frontend defaultSense: cooling metrics are maximised."""
+    """Use central METRIC_DIRECTIONS registry (falling back to 'cooling' substring for synthetic names)."""
+    from app.schemas.optimization import METRIC_DIRECTIONS
+
+    if target in METRIC_DIRECTIONS:
+        return METRIC_DIRECTIONS[target] == "maximize"
     return "cooling" in target
 
 

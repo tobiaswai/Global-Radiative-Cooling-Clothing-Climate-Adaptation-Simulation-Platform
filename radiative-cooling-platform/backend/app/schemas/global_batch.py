@@ -5,12 +5,18 @@ from app.schemas.environment import EnvironmentAssumptions
 from pydantic import (
     BaseModel,
     Field,
+    model_serializer,
     model_validator,
 )
 
+from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
+)
 from app.schemas.simulation import (
     MaterialInput,
     PersonInput,
+    validate_schedule_duration,
 )
 
 
@@ -163,6 +169,19 @@ class GlobalBatchCreate(BaseModel):
     # Stage 14 (ADR 0013): thresholds of the heat-stress outcome metrics.
     skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
     core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+
+    # Stage 32 (ADR 0032): two-sided SET* comfort band [lower, upper] in °C.
+    # Omitted when equal to defaults so stored request_sha256 stays byte-identical.
+    comfort_band_lower_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
+    comfort_band_upper_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
     
     person: PersonInput
     control_material: MaterialInput
@@ -171,8 +190,24 @@ class GlobalBatchCreate(BaseModel):
         default_factory=EnvironmentAssumptions
     )
 
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_batch_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("comfort_band_lower_set_c") == DEFAULT_COMFORT_BAND_LOWER_SET_C:
+                data.pop("comfort_band_lower_set_c", None)
+            if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
+                data.pop("comfort_band_upper_set_c", None)
+        return data
+
     @model_validator(mode="after")
     def validate_request(self) -> "GlobalBatchCreate":
+        if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
+            raise ValueError(
+                "comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c"
+            )
+        validate_schedule_duration(self.person, self.duration_minutes)
+
         normalized_ids = [
             city_id.strip().lower()
             for city_id in self.city_ids
@@ -244,6 +279,15 @@ class DailyAdaptationResult(BaseModel):
     mean_sky_temperature_c: float | None = None
     mean_surround_temperature_c: float | None = None
 
+    # Stage 32 (ADR 0032): two-sided SET* discomfort/cold degree-hours, heat-load reduction, and sweat loss.
+    control_set_discomfort_degree_hours: float | None = None
+    rc_set_discomfort_degree_hours: float | None = None
+    control_set_cold_degree_hours: float | None = None
+    rc_set_cold_degree_hours: float | None = None
+    average_heat_load_reduction_w_m2: float | None = None
+    control_sweat_loss_g: float | None = None
+    rc_sweat_loss_g: float | None = None
+
 class SkippedSample(BaseModel):
     """A planned sample day that could not be simulated for data reasons."""
 
@@ -291,6 +335,14 @@ class MonthlyAdaptationResult(BaseModel):
     rc_core_excess_degree_hours: float | None = None
     control_core_exceedance_days: int | None = None
     rc_core_exceedance_days: int | None = None
+    # Stage 32 (ADR 0032): monthly two-sided comfort and overcooling sums over all samples of the month.
+    control_set_discomfort_degree_hours: float | None = None
+    rc_set_discomfort_degree_hours: float | None = None
+    net_comfort_benefit_degree_hours: float | None = None
+    control_set_cold_degree_hours: float | None = None
+    rc_set_cold_degree_hours: float | None = None
+    overcooling_degree_hours: float | None = None
+    overcooling_weighted_days: int | None = None
 
 
 class HeatwaveEvent(BaseModel):
@@ -322,6 +374,24 @@ class HeatStressSummary(BaseModel):
     core_excess_degree_hours_avoided: float
     control_core_exceedance_days: int
     rc_core_exceedance_days: int
+
+
+class TwoSidedComfortSummary(BaseModel):
+    """All-season two-sided SET* comfort, overcooling penalty, and heat-load/sweat rollup (ADR 0032)."""
+
+    comfort_band_lower_set_c: float
+    comfort_band_upper_set_c: float
+    total_weighted_days: int
+    control_discomfort_degree_hours: float
+    rc_discomfort_degree_hours: float
+    net_comfort_benefit_degree_hours: float
+    control_cold_degree_hours: float
+    rc_cold_degree_hours: float
+    overcooling_degree_hours: float
+    overcooling_weighted_days: int
+    annual_mean_heat_load_reduction_w_m2: float | None = None
+    control_mean_sweat_loss_g: float | None = None
+    rc_mean_sweat_loss_g: float | None = None
 
 class GlobalCityResultResponse(BaseModel):
     id: str
@@ -398,6 +468,12 @@ class GlobalCityResultResponse(BaseModel):
     heatwave_temperature_basis: str | None = None
 
     heat_stress: HeatStressSummary | None = None
+    # Stage 32 (ADR 0032): two-sided comfort & overcooling summary (None on pre-Stage-32 rows).
+    two_sided_comfort: TwoSidedComfortSummary | None = None
+    net_comfort_benefit_degree_hours: float | None = None
+    overcooling_degree_hours: float | None = None
+    overcooling_weighted_days: int | None = None
+    annual_mean_heat_load_reduction_w_m2: float | None = None
 
 class GlobalBatchResponse(BaseModel):
     id: str

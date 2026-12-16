@@ -378,7 +378,12 @@ from app.schemas.global_batch import (
     RankAgreement,
     RequestDifference,
 )
-from app.services.global_batch_export import analytics_metric_of, heat_stress_of, stored_environment
+from app.services.global_batch_export import (
+    analytics_metric_of,
+    heat_stress_of,
+    stored_environment,
+    two_sided_comfort_of,
+)
 from app.services.reproducibility import flatten_snapshot
 from app.services.stored_requests import load_stored_request
 
@@ -392,6 +397,10 @@ def _stress(field: str) -> Callable[[Any], float | None]:
     return lambda result: heat_stress_of(result).get(field)
 
 
+def _two_sided(field: str) -> Callable[[Any], float | None]:
+    return lambda result: two_sided_comfort_of(result).get(field)
+
+
 COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
     "climate_adaptation_rate_percent": lambda r: r.climate_adaptation_rate_percent,
     "exposure_coverage_percent": lambda r: r.exposure_coverage_percent,
@@ -402,6 +411,8 @@ COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
     "skin_excess_degree_hours_avoided": _stress("skin_excess_degree_hours_avoided"),
     "core_excess_degree_hours_avoided": _stress("core_excess_degree_hours_avoided"),
     "rc_core_exceedance_days": _stress("rc_core_exceedance_days"),
+    "net_comfort_benefit_degree_hours": _two_sided("net_comfort_benefit_degree_hours"),
+    "overcooling_degree_hours": _two_sided("overcooling_degree_hours"),
 }
 
 
@@ -615,7 +626,14 @@ from app.services.two_node import MODEL_VERSION
 # Fields that do not change the per-city physics and must not invalidate a
 # checkpoint when a batch is retried.
 REQUEST_HASH_EXCLUDED_FIELDS = frozenset(
-    {"name", "city_ids", "execution_profile", "resume_from_checkpoint"}
+    {
+        "name",
+        "city_ids",
+        "execution_profile",
+        "resume_from_checkpoint",
+        "comfort_band_lower_set_c",
+        "comfort_band_upper_set_c",
+    }
 )
 
 
@@ -833,8 +851,11 @@ from app.services.exposure_statistics import (
 )
 from app.services.heat_stress import (
     sample_heat_stress,
+    sample_two_sided_comfort,
     summarize_heat_stress,
     summarize_month_heat_stress,
+    summarize_month_two_sided_comfort,
+    summarize_two_sided_comfort,
 )
 from app.services.scenario_summary import pair_scenarios
 from app.services.weather import (
@@ -909,6 +930,11 @@ class CityClimateAdaptationSummary(TypedDict):
     metric_definitions: dict[str, Any]
     monthly_results: list[dict[str, Any]]
     heat_stress: dict | None
+    two_sided_comfort: dict | None
+    net_comfort_benefit_degree_hours: float | None
+    overcooling_degree_hours: float | None
+    overcooling_weighted_days: int | None
+    annual_mean_heat_load_reduction_w_m2: float | None
 
 
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
@@ -978,6 +1004,37 @@ def build_metric_definitions(request: GlobalBatchCreate) -> dict:
             "interpretation": "Reported separately for control and RC garments.",
             "inputs": {"core_threshold_c": request.core_threshold_c},
             "statistics_window": "exposure window",
+        },
+        "net_comfort_benefit_degree_hours": {
+            "display_name": "All-season net two-sided SET* comfort benefit (heat relief minus overcooling)",
+            "formula": (
+                "sum_samples weight_days * (DDH_control - DDH_rc), "
+                "DDH = integral of [max(0, SET* - U) + max(0, L - SET*)] dt / 60"
+            ),
+            "unit": "degC*h",
+            "interpretation": (
+                "Evaluated across ALL sampled days regardless of hot/sunny eligibility filters. "
+                "Positive values indicate warm-season relief outweighs cool-season overcooling."
+            ),
+            "inputs": {
+                "comfort_band_lower_set_c": request.comfort_band_lower_set_c,
+                "comfort_band_upper_set_c": request.comfort_band_upper_set_c,
+            },
+            "statistics_window": "exposure window; exact piecewise-linear integral",
+        },
+        "overcooling_degree_hours": {
+            "display_name": "Cool-season overcooling penalty added by the RC garment",
+            "formula": (
+                "sum_samples weight_days * max(0, CDH_rc - CDH_control), "
+                "CDH = integral of max(0, L - SET*) dt / 60"
+            ),
+            "unit": "degC*h",
+            "interpretation": (
+                "Additional cold SET* discomfort dose introduced by wearing the radiative-cooling garment "
+                "instead of the control garment across all sampled days."
+            ),
+            "inputs": {"comfort_band_lower_set_c": request.comfort_band_lower_set_c},
+            "statistics_window": "exposure window; exact piecewise-linear integral",
         },
     }
 
@@ -1096,6 +1153,7 @@ def summarize_month(
         if core_threshold_c is None
         else summarize_month_heat_stress(samples, core_threshold_c)
     )
+    two_sided = summarize_month_two_sided_comfort(samples)
 
     return MonthlyAdaptationResult(
         month=month,
@@ -1116,6 +1174,7 @@ def summarize_month(
         skipped_samples=skipped,
         skipped_weighted_days=sum(s.weight_days for s in skipped),
         **heat,
+        **two_sided,
     )
 
 
@@ -1287,6 +1346,12 @@ async def analyze_city_climate_adaptation(
                 skin_threshold_c=request.skin_threshold_c,
                 core_threshold_c=request.core_threshold_c,
             )
+            two_sided_sample = sample_two_sided_comfort(
+                simulation.control,
+                simulation.radiative_cooling,
+                comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+                comfort_band_upper_set_c=request.comfort_band_upper_set_c,
+            )
 
             exposure = compute_exposure_window_statistics(sample_weather)
             daily_maximum_air_temperature_c = compute_daily_maximum_air_temperature(
@@ -1357,6 +1422,7 @@ async def analyze_city_climate_adaptation(
                         simulation.radiative_cooling, "surround_temperature_c"
                     ),
                     **stress,
+                    **two_sided_sample,
                 )
             )
 
@@ -1442,6 +1508,12 @@ async def analyze_city_climate_adaptation(
 
     analytics = build_city_analytics(samples=all_samples, request=request)
 
+    two_sided_summary = summarize_two_sided_comfort(
+        monthly_results,
+        comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+        comfort_band_upper_set_c=request.comfort_band_upper_set_c,
+    )
+
     report(96, "generating_city_summary")
 
     return {
@@ -1509,6 +1581,19 @@ async def analyze_city_climate_adaptation(
             monthly_results,
             skin_threshold_c=request.skin_threshold_c,
             core_threshold_c=request.core_threshold_c,
+        ),
+        "two_sided_comfort": two_sided_summary,
+        "net_comfort_benefit_degree_hours": (
+            None if two_sided_summary is None else two_sided_summary.get("net_comfort_benefit_degree_hours")
+        ),
+        "overcooling_degree_hours": (
+            None if two_sided_summary is None else two_sided_summary.get("overcooling_degree_hours")
+        ),
+        "overcooling_weighted_days": (
+            None if two_sided_summary is None else two_sided_summary.get("overcooling_weighted_days")
+        ),
+        "annual_mean_heat_load_reduction_w_m2": (
+            None if two_sided_summary is None else two_sided_summary.get("annual_mean_heat_load_reduction_w_m2")
         ),
     }
 
@@ -3037,6 +3122,15 @@ HEAT_STRESS_SUMMARY_FIELDS: tuple[str, ...] = (
     "rc_core_exceedance_days",
 )
 
+TWO_SIDED_COMFORT_SUMMARY_FIELDS: tuple[str, ...] = (
+    "net_comfort_benefit_degree_hours",
+    "overcooling_degree_hours",
+    "overcooling_weighted_days",
+    "annual_mean_heat_load_reduction_w_m2",
+    "control_mean_sweat_loss_g",
+    "rc_mean_sweat_loss_g",
+)
+
 
 def get_attribute(
     obj: Any,
@@ -3055,6 +3149,18 @@ def heat_stress_of(result: Any) -> dict[str, Any]:
     if not isinstance(analytics, dict):
         return {}
     return analytics.get("heat_stress") or {}
+
+
+def two_sided_comfort_of(result: Any) -> dict[str, Any]:
+    direct = get_attribute(result, "two_sided_comfort", None)
+    if isinstance(direct, dict):
+        return direct
+    if direct is not None and hasattr(direct, "model_dump"):
+        return direct.model_dump()
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if not isinstance(analytics, dict):
+        return {}
+    return analytics.get("two_sided_comfort") or {}
 
 
 def analytics_metric_of(result: Any, name: str) -> Any:
@@ -3214,6 +3320,18 @@ def build_geojson_properties(
         "skin_excess_reduction_percent": heat_stress_of(result).get(
             "skin_excess_reduction_percent"
         ),
+        "net_comfort_benefit_degree_hours": two_sided_comfort_of(result).get(
+            "net_comfort_benefit_degree_hours"
+        ),
+        "overcooling_degree_hours": two_sided_comfort_of(result).get(
+            "overcooling_degree_hours"
+        ),
+        "overcooling_weighted_days": two_sided_comfort_of(result).get(
+            "overcooling_weighted_days"
+        ),
+        "annual_mean_heat_load_reduction_w_m2": two_sided_comfort_of(result).get(
+            "annual_mean_heat_load_reduction_w_m2"
+        ),
     }
 
 
@@ -3362,6 +3480,7 @@ def build_city_summary_csv(
             "completed_at",
             "error_message",
             *HEAT_STRESS_SUMMARY_FIELDS,
+            *TWO_SIDED_COMFORT_SUMMARY_FIELDS,
         ]
     )
 
@@ -3554,6 +3673,10 @@ def build_city_summary_csv(
                 *[
                     heat_stress_of(result).get(f)
                     for f in HEAT_STRESS_SUMMARY_FIELDS
+                ],
+                *[
+                    two_sided_comfort_of(result).get(f)
+                    for f in TWO_SIDED_COMFORT_SUMMARY_FIELDS
                 ],
             ]
         )
@@ -4203,6 +4326,16 @@ def build_city_result_json(
             "completed_at",
         ),
         "heat_stress": heat_stress_of(result) or None,
+        "two_sided_comfort": two_sided_comfort_of(result) or None,
+        "net_comfort_benefit_degree_hours": two_sided_comfort_of(result).get(
+            "net_comfort_benefit_degree_hours"
+        ),
+        "overcooling_degree_hours": two_sided_comfort_of(result).get(
+            "overcooling_degree_hours"
+        ),
+        "overcooling_weighted_days": two_sided_comfort_of(result).get(
+            "overcooling_weighted_days"
+        ),
     }
 
 
@@ -4639,6 +4772,19 @@ def city_result_to_response(
         ),
         checkpoint_months=list(checkpoint_months or []),
         heat_stress=analytics.get("heat_stress"),
+        two_sided_comfort=analytics.get("two_sided_comfort"),
+        net_comfort_benefit_degree_hours=(
+            (analytics.get("two_sided_comfort") or {}).get("net_comfort_benefit_degree_hours")
+        ),
+        overcooling_degree_hours=(
+            (analytics.get("two_sided_comfort") or {}).get("overcooling_degree_hours")
+        ),
+        overcooling_weighted_days=(
+            (analytics.get("two_sided_comfort") or {}).get("overcooling_weighted_days")
+        ),
+        annual_mean_heat_load_reduction_w_m2=(
+            (analytics.get("two_sided_comfort") or {}).get("annual_mean_heat_load_reduction_w_m2")
+        ),
     )
 
 
@@ -5076,8 +5222,19 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from app.schemas.global_batch import HeatStressSummary
-from app.services.optimization.metrics import excess_integral
+from app.schemas.global_batch import HeatStressSummary, TwoSidedComfortSummary
+from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
+)
+from app.services.exposure_statistics import time_weighted_mean
+from app.services.optimization.metrics import (
+    excess_integral,
+    scenario_environmental_heat_load_series,
+    set_discomfort_and_cold_dh,
+)
+
+OVERCOOLING_DAY_THRESHOLD_DH = 0.01
 
 SAMPLE_FIELDS: tuple[str, ...] = (
     "control_skin_excess_degree_hours",
@@ -5147,6 +5304,188 @@ def summarize_heat_stress(monthly_results: Sequence[Any], *, skin_threshold_c: f
         core_excess_degree_hours_avoided=round(control_core - rc_core, 4),
         control_core_exceedance_days=int(total("control_core_exceedance_days")),
         rc_core_exceedance_days=int(total("rc_core_exceedance_days")),
+    ).model_dump()
+
+
+def sample_two_sided_comfort(
+    control: Any,
+    rc: Any,
+    *,
+    comfort_band_lower_set_c: float = DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    comfort_band_upper_set_c: float = DEFAULT_COMFORT_BAND_UPPER_SET_C,
+) -> dict[str, float | None]:
+    """Per-sample two-sided SET* discomfort/cold degree-hours, heat-load reduction, and sweat loss (ADR 0032)."""
+    minutes = [float(p.minute) for p in rc.time_series]
+    ctrl_loads = scenario_environmental_heat_load_series(control)
+    rc_loads = scenario_environmental_heat_load_series(rc)
+    heat_load_red = (
+        None
+        if ctrl_loads is None or rc_loads is None
+        else round(
+            time_weighted_mean(
+                minutes,
+                [cl - rl for cl, rl in zip(ctrl_loads, rc_loads, strict=True)],
+            ),
+            4,
+        )
+    )
+
+    ctrl_sweat = (
+        None
+        if getattr(control, "water_balance", None) is None
+        else round(float(control.water_balance.total_sweat_loss_g), 4)
+    )
+    rc_sweat = (
+        None
+        if getattr(rc, "water_balance", None) is None
+        else round(float(rc.water_balance.total_sweat_loss_g), 4)
+    )
+
+    c_sets = [getattr(p, "set_temperature_c", None) for p in control.time_series]
+    r_sets = [getattr(p, "set_temperature_c", None) for p in rc.time_series]
+    ctrl_ddh = rc_ddh = ctrl_cdh = rc_cdh = None
+    if c_sets and r_sets and all(v is not None for v in c_sets) and all(v is not None for v in r_sets):
+        c_d, c_c = set_discomfort_and_cold_dh(
+            minutes,
+            [float(v) for v in c_sets if v is not None],
+            comfort_band_lower_set_c,
+            comfort_band_upper_set_c,
+        )
+        r_d, r_c = set_discomfort_and_cold_dh(
+            minutes,
+            [float(v) for v in r_sets if v is not None],
+            comfort_band_lower_set_c,
+            comfort_band_upper_set_c,
+        )
+        ctrl_ddh = round(c_d, 6)
+        rc_ddh = round(r_d, 6)
+        ctrl_cdh = round(c_c, 6)
+        rc_cdh = round(r_c, 6)
+
+    return {
+        "control_set_discomfort_degree_hours": ctrl_ddh,
+        "rc_set_discomfort_degree_hours": rc_ddh,
+        "control_set_cold_degree_hours": ctrl_cdh,
+        "rc_set_cold_degree_hours": rc_cdh,
+        "average_heat_load_reduction_w_m2": heat_load_red,
+        "control_sweat_loss_g": ctrl_sweat,
+        "rc_sweat_loss_g": rc_sweat,
+    }
+
+
+def summarize_month_two_sided_comfort(samples: Sequence[Any]) -> dict[str, Any]:
+    """Weight-day monthly sums over all samples of the month ({} if any sample predates Stage 32)."""
+    if any(getattr(s, "control_set_discomfort_degree_hours", None) is None for s in samples):
+        return {}
+    ctrl_d = sum(s.weight_days * float(s.control_set_discomfort_degree_hours) for s in samples)
+    rc_d = sum(s.weight_days * float(s.rc_set_discomfort_degree_hours) for s in samples)
+    ctrl_c = sum(s.weight_days * float(s.control_set_cold_degree_hours) for s in samples)
+    rc_c = sum(s.weight_days * float(s.rc_set_cold_degree_hours) for s in samples)
+    overcool_dh = sum(
+        s.weight_days * max(0.0, float(s.rc_set_cold_degree_hours) - float(s.control_set_cold_degree_hours))
+        for s in samples
+    )
+    overcool_days = sum(
+        s.weight_days
+        for s in samples
+        if (float(s.rc_set_cold_degree_hours) - float(s.control_set_cold_degree_hours))
+        > OVERCOOLING_DAY_THRESHOLD_DH
+    )
+    return {
+        "control_set_discomfort_degree_hours": round(ctrl_d, 6),
+        "rc_set_discomfort_degree_hours": round(rc_d, 6),
+        "net_comfort_benefit_degree_hours": round(ctrl_d - rc_d, 6),
+        "control_set_cold_degree_hours": round(ctrl_c, 6),
+        "rc_set_cold_degree_hours": round(rc_c, 6),
+        "overcooling_degree_hours": round(overcool_dh, 6),
+        "overcooling_weighted_days": int(overcool_days),
+    }
+
+
+def summarize_two_sided_comfort(
+    monthly_results: Sequence[Any],
+    *,
+    comfort_band_lower_set_c: float = DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    comfort_band_upper_set_c: float = DEFAULT_COMFORT_BAND_UPPER_SET_C,
+) -> dict[str, Any] | None:
+    if not monthly_results:
+        return None
+    all_samples = [s for m in monthly_results for s in getattr(m, "samples", [])]
+    if not all_samples or any(
+        getattr(s, "control_set_discomfort_degree_hours", None) is None for s in all_samples
+    ):
+        return None
+
+    total_w = int(sum(s.weight_days for s in all_samples))
+    if total_w <= 0:
+        return None
+
+    ctrl_d = sum(s.weight_days * float(s.control_set_discomfort_degree_hours) for s in all_samples)
+    rc_d = sum(s.weight_days * float(s.rc_set_discomfort_degree_hours) for s in all_samples)
+    ctrl_c = sum(s.weight_days * float(s.control_set_cold_degree_hours) for s in all_samples)
+    rc_c = sum(s.weight_days * float(s.rc_set_cold_degree_hours) for s in all_samples)
+    overcool_dh = sum(
+        s.weight_days * max(0.0, float(s.rc_set_cold_degree_hours) - float(s.control_set_cold_degree_hours))
+        for s in all_samples
+    )
+    overcool_days = sum(
+        s.weight_days
+        for s in all_samples
+        if (float(s.rc_set_cold_degree_hours) - float(s.control_set_cold_degree_hours))
+        > OVERCOOLING_DAY_THRESHOLD_DH
+    )
+
+    eligible_heat = [
+        s
+        for s in all_samples
+        if getattr(s, "exposure_eligible", False)
+        and getattr(s, "average_heat_load_reduction_w_m2", None) is not None
+    ]
+    heat_pool = eligible_heat if eligible_heat else [
+        s for s in all_samples if getattr(s, "average_heat_load_reduction_w_m2", None) is not None
+    ]
+    heat_w = sum(s.weight_days for s in heat_pool)
+    mean_heat_red = (
+        round(
+            sum(s.weight_days * float(s.average_heat_load_reduction_w_m2) for s in heat_pool) / heat_w,
+            4,
+        )
+        if heat_w > 0
+        else None
+    )
+
+    sweat_pool = [
+        s
+        for s in all_samples
+        if getattr(s, "control_sweat_loss_g", None) is not None
+        and getattr(s, "rc_sweat_loss_g", None) is not None
+    ]
+    sweat_w = sum(s.weight_days for s in sweat_pool)
+    ctrl_sweat = (
+        round(sum(s.weight_days * float(s.control_sweat_loss_g) for s in sweat_pool) / sweat_w, 4)
+        if sweat_w > 0
+        else None
+    )
+    rc_sweat = (
+        round(sum(s.weight_days * float(s.rc_sweat_loss_g) for s in sweat_pool) / sweat_w, 4)
+        if sweat_w > 0
+        else None
+    )
+
+    return TwoSidedComfortSummary(
+        comfort_band_lower_set_c=comfort_band_lower_set_c,
+        comfort_band_upper_set_c=comfort_band_upper_set_c,
+        total_weighted_days=total_w,
+        control_discomfort_degree_hours=round(ctrl_d, 4),
+        rc_discomfort_degree_hours=round(rc_d, 4),
+        net_comfort_benefit_degree_hours=round(ctrl_d - rc_d, 4),
+        control_cold_degree_hours=round(ctrl_c, 4),
+        rc_cold_degree_hours=round(rc_c, 4),
+        overcooling_degree_hours=round(overcool_dh, 4),
+        overcooling_weighted_days=int(overcool_days),
+        annual_mean_heat_load_reduction_w_m2=mean_heat_red,
+        control_mean_sweat_loss_g=ctrl_sweat,
+        rc_mean_sweat_loss_g=rc_sweat,
     ).model_dump()
 ```
 
@@ -7003,6 +7342,8 @@ class MaterialEvaluator:
                     c_pairs,
                     skin_threshold_c=request.skin_threshold_c,
                     core_threshold_c=request.core_threshold_c,
+                    comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+                    comfort_band_upper_set_c=request.comfort_band_upper_set_c,
                 )
                 for cid, c_pairs in by_city_pairs.items()
                 if c_pairs
@@ -7014,6 +7355,8 @@ class MaterialEvaluator:
                 pairs,
                 skin_threshold_c=request.skin_threshold_c,
                 core_threshold_c=request.core_threshold_c,
+                comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+                comfort_band_upper_set_c=request.comfort_band_upper_set_c,
             )
             self._city_cache[key] = None
 
@@ -7244,7 +7587,14 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from app.schemas.optimization import CityAggregation, EvaluationMetrics
+from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
+    MAX_AGGREGATED_METRICS,
+    METRIC_DIRECTIONS,
+    CityAggregation,
+    EvaluationMetrics,
+)
 from app.schemas.simulation import ScenarioResult
 from app.services.exposure_statistics import time_weighted_mean
 from app.services.scenario_summary import pair_scenarios
@@ -7290,11 +7640,53 @@ def excess_integral(minutes: Sequence[float], values: Sequence[float], threshold
     return total
 
 
+def deficit_integral(minutes: Sequence[float], values: Sequence[float], threshold: float) -> float:
+    """Exact integral of max(0, threshold - y) dt for a piecewise-linear series (K*min)."""
+    total = 0.0
+    for t0, t1, y0, y1 in zip(minutes[:-1], minutes[1:], values[:-1], values[1:]):
+        dt = float(t1) - float(t0)
+        a, b = threshold - float(y0), threshold - float(y1)
+        if a >= 0.0 and b >= 0.0:
+            total += dt * (a + b) / 2.0
+        elif a <= 0.0 and b <= 0.0:
+            continue
+        else:
+            crossing = a / (a - b)
+            total += dt * crossing * a / 2.0 if a > 0.0 else dt * (1.0 - crossing) * b / 2.0
+    return total
+
+
+def set_discomfort_and_cold_dh(
+    minutes: Sequence[float],
+    set_values: Sequence[float],
+    lower_c: float = DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    upper_c: float = DEFAULT_COMFORT_BAND_UPPER_SET_C,
+) -> tuple[float, float]:
+    """Return (two-sided discomfort degree-hours, cold degree-hours) outside [lower_c, upper_c]."""
+    warm_dh = excess_integral(minutes, set_values, upper_c) / 60.0
+    cold_dh = deficit_integral(minutes, set_values, lower_c) / 60.0
+    return warm_dh + cold_dh, cold_dh
+
+
+def scenario_environmental_heat_load_series(result: ScenarioResult) -> list[float] | None:
+    loads: list[float] = []
+    for p in result.time_series:
+        sol = getattr(p, "absorbed_solar_w_m2", None)
+        conv = getattr(p, "convection_w_m2", None)
+        lw = getattr(p, "longwave_radiation_w_m2", None)
+        if sol is None or conv is None or lw is None:
+            return None
+        loads.append(float(sol - conv - lw))
+    return loads
+
+
 def compute_metrics(
     pairs: Sequence[tuple[int, ScenarioResult, ScenarioResult]],
     *,
     skin_threshold_c: float,
     core_threshold_c: float,
+    comfort_band_lower_set_c: float = DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    comfort_band_upper_set_c: float = DEFAULT_COMFORT_BAND_UPPER_SET_C,
 ) -> EvaluationMetrics:
     """``pairs`` = (weight_days, control, candidate) per sample day."""
     if not pairs:
@@ -7304,8 +7696,12 @@ def compute_metrics(
     mean_skin, skin_exc, core_exc = [], [], []
     skin_dh, core_dh, cooling_skin, cooling_core = [], [], [], []
     mean_set, cooling_set, set_weights = [], [], []
+    cand_discomfort_dh, cand_cold_dh, comfort_benefit_dh = [], [], []
+    env_heat_load, heat_load_reduction, heat_weights = [], [], []
+    sweat_losses, sweat_weights = [], []
     peak_skin = peak_core = -np.inf
     peak_set: float | None = None
+    peak_dehydration: float | None = None
 
     for w, control, candidate in pairs:
         minutes = [p.minute for p in candidate.time_series]
@@ -7321,6 +7717,25 @@ def compute_metrics(
         paired = pair_scenarios(control, candidate)
         cooling_skin.append(paired.average_skin_c)
         cooling_core.append(paired.average_core_c)
+
+        cand_loads = scenario_environmental_heat_load_series(candidate)
+        ctrl_loads = scenario_environmental_heat_load_series(control)
+        if cand_loads is not None and ctrl_loads is not None:
+            env_heat_load.append(time_weighted_mean(minutes, cand_loads))
+            heat_load_reduction.append(
+                time_weighted_mean(
+                    minutes,
+                    [cl - rl for cl, rl in zip(ctrl_loads, cand_loads, strict=True)],
+                )
+            )
+            heat_weights.append(float(w))
+
+        water_bal = getattr(candidate, "water_balance", None)
+        if water_bal is not None:
+            sweat_losses.append(float(water_bal.total_sweat_loss_g))
+            sweat_weights.append(float(w))
+            d_pct = float(water_bal.dehydration_percent_body_mass)
+            peak_dehydration = d_pct if peak_dehydration is None else max(peak_dehydration, d_pct)
 
         peak_skin = max(peak_skin, candidate.peak_skin_temperature_c)
         peak_core = max(peak_core, candidate.peak_core_temperature_c)
@@ -7339,6 +7754,15 @@ def compute_metrics(
             cooling_set.append(
                 time_weighted_mean(minutes, [k - c for k, c in zip(k_sets, c_sets, strict=True)])
             )
+            c_ddh, c_cdh = set_discomfort_and_cold_dh(
+                minutes, c_sets, comfort_band_lower_set_c, comfort_band_upper_set_c
+            )
+            k_ddh, _ = set_discomfort_and_cold_dh(
+                minutes, k_sets, comfort_band_lower_set_c, comfort_band_upper_set_c
+            )
+            cand_discomfort_dh.append(c_ddh)
+            cand_cold_dh.append(c_cdh)
+            comfort_benefit_dh.append(k_ddh - c_ddh)
             set_weights.append(float(w))
             cand_max_set = max(c_sets)
             peak_set = cand_max_set if peak_set is None else max(peak_set, cand_max_set)
@@ -7346,16 +7770,10 @@ def compute_metrics(
     def weighted(values: list[float]) -> float:
         return float(np.average(values, weights=weights))
 
-    mean_set_c = (
-        round(float(np.average(mean_set, weights=np.asarray(set_weights, dtype=float))), 5)
-        if set_weights
-        else None
-    )
-    mean_set_cool_c = (
-        round(float(np.average(cooling_set, weights=np.asarray(set_weights, dtype=float))), 5)
-        if set_weights
-        else None
-    )
+    def weighted_opt(values: list[float], val_weights: list[float], digits: int = 5) -> float | None:
+        if not val_weights:
+            return None
+        return round(float(np.average(values, weights=np.asarray(val_weights, dtype=float))), digits)
 
     return EvaluationMetrics(
         sample_count=len(pairs),
@@ -7368,9 +7786,16 @@ def compute_metrics(
         core_excess_degree_hours=round(weighted(core_dh), 6),
         mean_skin_cooling_c=round(weighted(cooling_skin), 5),
         mean_core_cooling_c=round(weighted(cooling_core), 5),
-        mean_set_temperature_c=mean_set_c,
+        mean_set_temperature_c=weighted_opt(mean_set, set_weights, 5),
         peak_set_temperature_c=None if peak_set is None else round(float(peak_set), 5),
-        mean_set_cooling_c=mean_set_cool_c,
+        mean_set_cooling_c=weighted_opt(cooling_set, set_weights, 5),
+        set_discomfort_degree_hours=weighted_opt(cand_discomfort_dh, set_weights, 6),
+        set_cold_degree_hours=weighted_opt(cand_cold_dh, set_weights, 6),
+        mean_comfort_benefit_degree_hours=weighted_opt(comfort_benefit_dh, set_weights, 6),
+        mean_environmental_heat_load_w_m2=weighted_opt(env_heat_load, heat_weights, 4),
+        mean_heat_load_reduction_w_m2=weighted_opt(heat_load_reduction, heat_weights, 4),
+        mean_sweat_loss_g=weighted_opt(sweat_losses, sweat_weights, 4),
+        peak_dehydration_percent=None if peak_dehydration is None else round(float(peak_dehydration), 5),
     )
 
 
@@ -7378,13 +7803,12 @@ def aggregate_city_metrics(
     by_city: Mapping[str, EvaluationMetrics],
     mode: CityAggregation = "mean",
 ) -> EvaluationMetrics:
-    """Combine per-city EvaluationMetrics across multiple target cities (Stage 28, ADR 0028).
+    """Combine per-city EvaluationMetrics across multiple target cities (Stage 28/32, ADR 0028/0032).
 
     - ``mean``: equal-weight city average for mean/exceedance/degree-hour/cooling metrics and
-      maximum across cities for peak temperatures.
-    - ``worst_case``: worst city value on every metric (``max`` for temperatures, exceedances,
-      and excess degree-hours; ``min`` for cooling improvements), ensuring all constraints hold
-      simultaneously in every target city.
+      maximum across cities for peak metrics (``MAX_AGGREGATED_METRICS``).
+    - ``worst_case``: worst city value on every metric according to ``METRIC_DIRECTIONS``
+      (``max`` for minimize metrics, ``min`` for maximize metrics).
     """
     items = list(by_city.values())
     if not items:
@@ -7394,13 +7818,14 @@ def aggregate_city_metrics(
 
     total_samples = sum(m.sample_count for m in items)
 
-    def _agg(field: str, *, worse: str, digits: int = 5) -> float | None:
+    def _agg(field: str, *, digits: int = 5) -> float | None:
         vals = [float(getattr(m, field)) for m in items if getattr(m, field) is not None]
         if not vals:
             return None
+        worse = "min" if METRIC_DIRECTIONS[field] == "maximize" else "max"
         if mode == "worst_case":
             chosen = max(vals) if worse == "max" else min(vals)
-        elif field.startswith("peak_"):
+        elif field in MAX_AGGREGATED_METRICS:
             chosen = max(vals)
         else:
             chosen = float(np.mean(vals))
@@ -7408,18 +7833,25 @@ def aggregate_city_metrics(
 
     return EvaluationMetrics(
         sample_count=total_samples,
-        mean_skin_temperature_c=_agg("mean_skin_temperature_c", worse="max", digits=5) or 0.0,
-        peak_skin_temperature_c=_agg("peak_skin_temperature_c", worse="max", digits=5) or 0.0,
-        peak_core_temperature_c=_agg("peak_core_temperature_c", worse="max", digits=5) or 0.0,
-        skin_exceedance_fraction=_agg("skin_exceedance_fraction", worse="max", digits=6) or 0.0,
-        core_exceedance_fraction=_agg("core_exceedance_fraction", worse="max", digits=6) or 0.0,
-        skin_excess_degree_hours=_agg("skin_excess_degree_hours", worse="max", digits=6),
-        core_excess_degree_hours=_agg("core_excess_degree_hours", worse="max", digits=6),
-        mean_skin_cooling_c=_agg("mean_skin_cooling_c", worse="min", digits=5) or 0.0,
-        mean_core_cooling_c=_agg("mean_core_cooling_c", worse="min", digits=5) or 0.0,
-        mean_set_temperature_c=_agg("mean_set_temperature_c", worse="max", digits=5),
-        peak_set_temperature_c=_agg("peak_set_temperature_c", worse="max", digits=5),
-        mean_set_cooling_c=_agg("mean_set_cooling_c", worse="min", digits=5),
+        mean_skin_temperature_c=_agg("mean_skin_temperature_c", digits=5) or 0.0,
+        peak_skin_temperature_c=_agg("peak_skin_temperature_c", digits=5) or 0.0,
+        peak_core_temperature_c=_agg("peak_core_temperature_c", digits=5) or 0.0,
+        skin_exceedance_fraction=_agg("skin_exceedance_fraction", digits=6) or 0.0,
+        core_exceedance_fraction=_agg("core_exceedance_fraction", digits=6) or 0.0,
+        skin_excess_degree_hours=_agg("skin_excess_degree_hours", digits=6),
+        core_excess_degree_hours=_agg("core_excess_degree_hours", digits=6),
+        mean_skin_cooling_c=_agg("mean_skin_cooling_c", digits=5) or 0.0,
+        mean_core_cooling_c=_agg("mean_core_cooling_c", digits=5) or 0.0,
+        mean_set_temperature_c=_agg("mean_set_temperature_c", digits=5),
+        peak_set_temperature_c=_agg("peak_set_temperature_c", digits=5),
+        mean_set_cooling_c=_agg("mean_set_cooling_c", digits=5),
+        set_discomfort_degree_hours=_agg("set_discomfort_degree_hours", digits=6),
+        set_cold_degree_hours=_agg("set_cold_degree_hours", digits=6),
+        mean_comfort_benefit_degree_hours=_agg("mean_comfort_benefit_degree_hours", digits=6),
+        mean_environmental_heat_load_w_m2=_agg("mean_environmental_heat_load_w_m2", digits=4),
+        mean_heat_load_reduction_w_m2=_agg("mean_heat_load_reduction_w_m2", digits=4),
+        mean_sweat_loss_g=_agg("mean_sweat_loss_g", digits=4),
+        peak_dehydration_percent=_agg("peak_dehydration_percent", digits=5),
     )
 ```
 
@@ -7453,6 +7885,13 @@ METRIC_SCALES: dict[str, float] = {
     "mean_set_temperature_c": 1.0,
     "peak_set_temperature_c": 1.0,
     "mean_set_cooling_c": 0.5,
+    "set_discomfort_degree_hours": 0.5,
+    "set_cold_degree_hours": 0.5,
+    "mean_comfort_benefit_degree_hours": 0.5,
+    "mean_environmental_heat_load_w_m2": 5.0,
+    "mean_heat_load_reduction_w_m2": 5.0,
+    "mean_sweat_loss_g": 25.0,
+    "peak_dehydration_percent": 0.1,
     "material_demand": 0.1,
 }
 
@@ -8521,6 +8960,13 @@ EFFECT_METRICS: tuple[str, ...] = (
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
 )
 
 
@@ -9686,8 +10132,15 @@ from app.services.surrogate.predictor import is_anchored, predict_table, with_fe
 from app.services.surrogate.sampling import scale_optical_simplex_unit
 from app.services.surrogate.screening import Accumulator, aggregate_city_triples, required_metrics
 
-MATCHED_FIELDS = ("local_start_hour", "duration_minutes", "output_interval_minutes",
-                  "skin_threshold_c", "core_threshold_c")
+MATCHED_FIELDS = (
+    "local_start_hour",
+    "duration_minutes",
+    "output_interval_minutes",
+    "skin_threshold_c",
+    "core_threshold_c",
+    "comfort_band_lower_set_c",
+    "comfort_band_upper_set_c",
+)
 BOUND_TOLERANCE = 1e-9
 MIN_POPULATION = 5  # scipy requires at least 5 rows in an init array
 
@@ -10606,6 +11059,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
+)
 from app.schemas.simulation import ScenarioResult, SimulationSummary
 from app.services.exposure_statistics import time_weighted_mean
 
@@ -10706,14 +11163,81 @@ def pair_scenarios(control: ScenarioResult, rc: ScenarioResult) -> PairedImprove
 def build_simulation_summary(
     control: ScenarioResult,
     rc: ScenarioResult,
+    *,
+    comfort_band_lower_set_c: float = DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    comfort_band_upper_set_c: float = DEFAULT_COMFORT_BAND_UPPER_SET_C,
 ) -> SimulationSummary:
+    from app.services.optimization.metrics import (
+        scenario_environmental_heat_load_series,
+        set_discomfort_and_cold_dh,
+    )
+
     paired = pair_scenarios(control, rc)
+    ctrl_loads = scenario_environmental_heat_load_series(control)
+    rc_loads = scenario_environmental_heat_load_series(rc)
+    heat_load_red = (
+        None
+        if ctrl_loads is None or rc_loads is None
+        else round(
+            time_weighted_mean(
+                paired.minutes,
+                [cl - rl for cl, rl in zip(ctrl_loads, rc_loads, strict=True)],
+            ),
+            4,
+        )
+    )
+
+    ctrl_wb = getattr(control, "water_balance", None)
+    rc_wb = getattr(rc, "water_balance", None)
+    ctrl_sweat = None if ctrl_wb is None else ctrl_wb.total_sweat_loss_g
+    rc_sweat = None if rc_wb is None else rc_wb.total_sweat_loss_g
+    sweat_red = (
+        None
+        if ctrl_sweat is None or rc_sweat is None
+        else round(ctrl_sweat - rc_sweat, 4)
+    )
+    ctrl_dehyd = None if ctrl_wb is None else ctrl_wb.dehydration_percent_body_mass
+    rc_dehyd = None if rc_wb is None else rc_wb.dehydration_percent_body_mass
+
+    ctrl_cold_dh: float | None = None
+    rc_cold_dh: float | None = None
+    net_benefit_dh: float | None = None
+    c_sets = [getattr(p, "set_temperature_c", None) for p in control.time_series]
+    r_sets = [getattr(p, "set_temperature_c", None) for p in rc.time_series]
+    if all(v is not None for v in c_sets) and all(v is not None for v in r_sets):
+        ctrl_ddh, ctrl_cdh = set_discomfort_and_cold_dh(
+            paired.minutes,
+            [float(v) for v in c_sets if v is not None],
+            comfort_band_lower_set_c,
+            comfort_band_upper_set_c,
+        )
+        rc_ddh, rc_cdh = set_discomfort_and_cold_dh(
+            paired.minutes,
+            [float(v) for v in r_sets if v is not None],
+            comfort_band_lower_set_c,
+            comfort_band_upper_set_c,
+        )
+        ctrl_cold_dh = round(ctrl_cdh, 6)
+        rc_cold_dh = round(rc_cdh, 6)
+        net_benefit_dh = round(ctrl_ddh - rc_ddh, 6)
 
     return SimulationSummary(
         final_skin_temperature_improvement_c=round(paired.final_skin_c, 4),
         final_core_temperature_improvement_c=round(paired.final_core_c, 4),
         average_skin_temperature_improvement_c=round(paired.average_skin_c, 4),
         averaging_method=AVERAGING_METHOD,
+        average_set_temperature_improvement_c=(
+            None if paired.average_set_c is None else round(paired.average_set_c, 4)
+        ),
+        average_heat_load_reduction_w_m2=heat_load_red,
+        control_sweat_loss_g=ctrl_sweat,
+        rc_sweat_loss_g=rc_sweat,
+        sweat_loss_reduction_g=sweat_red,
+        control_dehydration_percent=ctrl_dehyd,
+        rc_dehydration_percent=rc_dehyd,
+        control_set_cold_degree_hours=ctrl_cold_dh,
+        rc_set_cold_degree_hours=rc_cold_dh,
+        net_comfort_benefit_degree_hours=net_benefit_dh,
     )
 ```
 
@@ -12126,9 +12650,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.schemas.optimization import MAX_AGGREGATED_METRICS
 from app.schemas.surrogate import AggregateMetrics, RegimeError
 
-MAX_AGGREGATED = frozenset({"peak_skin_temperature_c", "peak_core_temperature_c"})
+MAX_AGGREGATED = MAX_AGGREGATED_METRICS
+ELIGIBLE_BASIS_TARGETS = frozenset({
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "mean_set_cooling_c",
+    "mean_heat_load_reduction_w_m2",
+})
 MIN_UNIT_DAYS = 3
 MIN_AGGREGATE_UNITS = 8
 ROUND = 6
@@ -12142,7 +12673,7 @@ BREAKDOWN_BINS: dict[str, tuple[float, ...]] = {
 
 
 def is_cooling_target(target: str) -> bool:
-    return "cooling" in target
+    return target in ELIGIBLE_BASIS_TARGETS or "cooling" in target
 
 
 def exposure_mask(frame: pd.DataFrame, minimum_air_temperature_c: float | None,
@@ -12291,6 +12822,13 @@ OPTIONAL_SET_ANCHOR_METRICS: tuple[str, ...] = (
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
 )
 METRICS: tuple[str, ...] = get_args(MetricName)
 
@@ -13046,7 +13584,9 @@ from app.services.reproducibility import canonical_json, parameter_fingerprint
 
 CONTEXT_FIELDS = frozenset({
     "local_start_hour", "duration_minutes", "output_interval_minutes",
-    "skin_threshold_c", "core_threshold_c", "person", "control_material",
+    "skin_threshold_c", "core_threshold_c",
+    "comfort_band_lower_set_c", "comfort_band_upper_set_c",
+    "person", "control_material",
     "base_material", "environment_assumptions", "variables",
 })
 
@@ -13650,6 +14190,8 @@ def simulate_and_score(
         [(1, sample.control, candidate)],
         skin_threshold_c=spec.skin_threshold_c,
         core_threshold_c=spec.core_threshold_c,
+        comfort_band_lower_set_c=spec.comfort_band_lower_set_c,
+        comfort_band_upper_set_c=spec.comfort_band_upper_set_c,
     )
     return candidate, metrics
 
@@ -14965,7 +15507,13 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from app.schemas.optimization import CityAggregation, DecisionVariable, MetricName
+from app.schemas.optimization import (
+    MAX_AGGREGATED_METRICS,
+    METRIC_DIRECTIONS,
+    CityAggregation,
+    DecisionVariable,
+    MetricName,
+)
 from app.schemas.surrogate import (
     DEFAULT_MAE_THRESHOLDS,
     ScreeningCandidate,
@@ -14987,16 +15535,8 @@ from app.services.surrogate.predictor import bundle_target_mode, is_anchored, pr
 from app.services.surrogate.sampling import sample_materials
 
 METRICS: tuple[str, ...] = get_args(MetricName)
-MAX_AGGREGATED = frozenset({
-    "peak_skin_temperature_c",
-    "peak_core_temperature_c",
-    "peak_set_temperature_c",
-})
-COOLING_TARGETS = frozenset({
-    "mean_skin_cooling_c",
-    "mean_core_cooling_c",
-    "mean_set_cooling_c",
-})
+MAX_AGGREGATED = MAX_AGGREGATED_METRICS
+COOLING_TARGETS = frozenset(m for m, sense in METRIC_DIRECTIONS.items() if sense == "maximize")
 AUDIT_WARNING_FACTOR = 1.5
 BOUND_TOLERANCE = 1e-9
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
@@ -15755,7 +16295,11 @@ def context_columns(
 
 
 def target_maximized(target: str) -> bool:
-    """Same convention as the frontend defaultSense: cooling metrics are maximised."""
+    """Use central METRIC_DIRECTIONS registry (falling back to 'cooling' substring for synthetic names)."""
+    from app.schemas.optimization import METRIC_DIRECTIONS
+
+    if target in METRIC_DIRECTIONS:
+        return METRIC_DIRECTIONS[target] == "maximize"
     return "cooling" in target
 
 
@@ -16618,18 +17162,28 @@ def attach_thermal_comfort_series(
         )
         total_skin_loss = net_sensible_loss + point.evaporation_w_m2
 
+        schedule = person.activity_schedule
+        if (
+            schedule
+            and point.phase_index is not None
+            and 0 <= point.phase_index < len(schedule)
+        ):
+            effective_met = float(schedule[point.phase_index].met)
+        else:
+            effective_met = person.met
+
         set_c = compute_instantaneous_set_c(
             skin_temperature_c=point.skin_temperature_c,
             skin_wettedness=wettedness,
             total_skin_heat_loss_w_m2=total_skin_loss,
-            met=person.met,
+            met=effective_met,
         )
         tsens, disc = compute_tsens_and_disc(
             core_temperature_c=point.core_temperature_c,
             skin_temperature_c=point.skin_temperature_c,
             skin_wettedness=wettedness,
             skin_blood_flow_kg_h_m2=blood_flow,
-            met=person.met,
+            met=effective_met,
         )
 
         point.set_temperature_c = round(set_c, 4)
@@ -16669,8 +17223,10 @@ from math import exp, sqrt
 import numpy as np
 from scipy.integrate import solve_ivp
 
+from app.schemas.activity import ActivityPhase
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import (
+    ActivityPhaseSummary,
     BodyPosition,
     BodyThermalSummary,
     ClothingSummary,
@@ -16680,6 +17236,8 @@ from app.schemas.simulation import (
     PersonInput,
     ScenarioResult,
     TimeSeriesPoint,
+    WaterBalanceSummary,
+    validate_schedule_duration,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.body import BodyHeatCapacities, body_heat_capacities
@@ -16766,6 +17324,13 @@ NUDE_RESISTANCE_THRESHOLD_M2K_W = 1e-6
 # Gagge's w_max correlations were fitted for v >= 0.1 m/s.
 MINIMUM_WIND_FOR_WETTEDNESS_M_S = 0.1
 
+# Stage 32 (ADR 0032): micro-environment assumptions for shaded and indoor activity phases.
+# Kept outside model_parameters so parameter_fingerprint of existing jobs stays invariant.
+SHADE_SKY_VIEW_FACTOR = 0.2
+SHADE_NO_SPLIT_GHI_FRACTION = 0.2
+INDOOR_CALM_AIR_SPEED_M_S = 0.1
+SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS = 10.0
+
 EnvironmentAt = Callable[[float], EnvironmentInput]
 
 
@@ -16791,6 +17356,13 @@ class HeatFluxes:
     # Stage 10 (selective emitters only)
     longwave_window: float | None = None
     sky_window_emissivity: float | None = None
+    # Stage 32 (ADR 0032): regulatory sweat secretion rate [g/(h m^2)]
+    regulatory_sweat_rate_g_h_m2: float = 0.0
+
+    @property
+    def environmental_heat_load_w_m2(self) -> float:
+        """Net sensible + solar environmental heat load entering the clothing-body system."""
+        return self.absorbed_solar - self.convection - self.longwave_radiation
 
     @property
     def net_body_gain(self) -> float:
@@ -17118,7 +17690,45 @@ def calculate_fluxes(
         radiation_area_ratio=area_ratio,
         longwave_window=longwave_window,
         sky_window_emissivity=None if field is None else field.sky_window_emissivity,
+        regulatory_sweat_rate_g_h_m2=regulatory_sweating_g_h_m2,
     )
+
+
+def apply_phase_environment(environment: EnvironmentInput, phase: ActivityPhase) -> EnvironmentInput:
+    """Apply micro-environment boundary overrides for a shaded or indoor schedule phase (ADR 0032)."""
+    if phase.exposure == "sun":
+        return environment
+    if phase.exposure == "shade":
+        updates: dict[str, float | None] = {
+            "mean_radiant_temperature_c": environment.air_temperature_c,
+            "sky_view_factor": min(environment.sky_view_factor, SHADE_SKY_VIEW_FACTOR),
+        }
+        if environment.has_solar_split:
+            dhi = float(environment.diffuse_horizontal_irradiance_w_m2 or 0.0)
+            updates["direct_normal_irradiance_w_m2"] = 0.0
+            updates["solar_radiation_w_m2"] = dhi
+        else:
+            updates["solar_radiation_w_m2"] = (
+                environment.solar_radiation_w_m2 * SHADE_NO_SPLIT_GHI_FRACTION
+            )
+        return environment.model_copy(update=updates)
+
+    # indoor
+    t_in = phase.indoor_air_temperature_c
+    indoor_updates: dict[str, float | None] = {
+        "air_temperature_c": t_in,
+        "mean_radiant_temperature_c": t_in,
+        "sky_temperature_c": t_in,
+        "relative_humidity_percent": phase.indoor_relative_humidity_percent,
+        "wind_speed_m_s": INDOOR_CALM_AIR_SPEED_M_S,
+        "solar_radiation_w_m2": 0.0,
+        "sky_view_factor": 0.0,
+        "solar_altitude_deg": None,
+    }
+    if environment.has_solar_split:
+        indoor_updates["direct_normal_irradiance_w_m2"] = 0.0
+        indoor_updates["diffuse_horizontal_irradiance_w_m2"] = 0.0
+    return environment.model_copy(update=indoor_updates)
 
 
 def _output_times(duration_seconds: float, interval_seconds: float) -> np.ndarray:
@@ -17135,8 +17745,15 @@ def _energy_diagnostics(
     net_heat_fluxes: np.ndarray,
     solver_function_evaluations: int,
     capacities: BodyHeatCapacities,
+    *,
+    integrated_net_heat_override: float | None = None,
+    diagnostic_interval_seconds: float | None = None,
 ) -> EnergyDiagnostics:
-    integrated_net_heat = float(np.trapezoid(net_heat_fluxes, times_seconds))
+    integrated_net_heat = (
+        float(integrated_net_heat_override)
+        if integrated_net_heat_override is not None
+        else float(np.trapezoid(net_heat_fluxes, times_seconds))
+    )
 
     stored_energy_change = float(
         capacities.core_j_m2k * (core_temperatures[-1] - core_temperatures[0])
@@ -17157,7 +17774,11 @@ def _energy_diagnostics(
         maximum_core_step_c=round(max_step(core_temperatures), 6),
         maximum_skin_step_c=round(max_step(skin_temperatures), 6),
         solver_function_evaluations=int(solver_function_evaluations),
-        diagnostic_interval_seconds=DIAGNOSTIC_INTERVAL_SECONDS,
+        diagnostic_interval_seconds=(
+            DIAGNOSTIC_INTERVAL_SECONDS
+            if diagnostic_interval_seconds is None
+            else diagnostic_interval_seconds
+        ),
     )
 
 
@@ -17172,6 +17793,85 @@ def barometric_notes(environment: EnvironmentInput) -> list[str]:
     ]
 
 
+def _make_time_series_point(
+    *,
+    time_seconds: float,
+    core_c: float,
+    skin_c: float,
+    environment: EnvironmentInput,
+    fluxes: HeatFluxes,
+    phase_index: int | None = None,
+) -> TimeSeriesPoint:
+    sky_c = environment.sky_temperature_c
+    if sky_c is None:
+        sky_c = environment.air_temperature_c - FALLBACK_SKY_OFFSET
+
+    return TimeSeriesPoint(
+        minute=round(float(time_seconds) / 60.0, 4),
+        core_temperature_c=round(float(core_c), 4),
+        skin_temperature_c=round(float(skin_c), 4),
+        convection_w_m2=round(fluxes.convection, 4),
+        longwave_radiation_w_m2=round(fluxes.longwave_radiation, 4),
+        evaporation_w_m2=round(fluxes.evaporation, 4),
+        absorbed_solar_w_m2=round(fluxes.absorbed_solar, 4),
+        core_to_skin_w_m2=round(fluxes.core_to_skin, 4),
+        maximum_evaporation_w_m2=round(fluxes.maximum_evaporation, 4),
+        skin_wettedness=round(fluxes.skin_wettedness, 4),
+        clothing_surface_temperature_c=round(fluxes.clothing_surface_temperature_c, 4),
+        skin_blood_flow_kg_h_m2=round(fluxes.skin_blood_flow, 4),
+        solar_incident_w_m2=round(fluxes.solar_incident, 4),
+        solar_absorbed_by_textile_w_m2=round(fluxes.solar_absorbed_by_textile, 4),
+        solar_transmitted_w_m2=round(fluxes.solar_transmitted, 4),
+        longwave_window_w_m2=(
+            None if fluxes.longwave_window is None else round(fluxes.longwave_window, 4)
+        ),
+        sky_temperature_c=round(sky_c, 4),
+        surround_temperature_c=round(environment.mean_radiant_temperature_c, 4),
+        phase_index=phase_index,
+        sweat_rate_g_h_m2=round(fluxes.regulatory_sweat_rate_g_h_m2, 4),
+        net_environmental_heat_load_w_m2=round(fluxes.environmental_heat_load_w_m2, 4),
+    )
+
+
+def _water_balance_summary(integrated_sweat_g_m2: float, person: PersonInput) -> WaterBalanceSummary:
+    total_g = float(integrated_sweat_g_m2) * person.body_surface_area_m2
+    dehydration_pct = total_g / (person.body_mass_kg * 1000.0) * 100.0
+    return WaterBalanceSummary(
+        total_sweat_loss_g=round(total_g, 4),
+        dehydration_percent_body_mass=round(dehydration_pct, 4),
+    )
+
+
+def schedule_notes(schedule: Sequence[ActivityPhase] | None) -> list[str]:
+    if not schedule:
+        return []
+    parts = []
+    elapsed = 0
+    has_shade = False
+    has_indoor = False
+    for idx, phase in enumerate(schedule):
+        end = elapsed + phase.duration_minutes
+        label = phase.label or f"Phase {idx + 1}"
+        parts.append(
+            f"[{elapsed}-{end} min] {label}: {phase.met:.1f} met, v_walk={phase.walking_speed_m_s:.2f} m/s, "
+            f"{phase.position}, {phase.exposure}"
+        )
+        has_shade = has_shade or phase.exposure == "shade"
+        has_indoor = has_indoor or phase.exposure == "indoor"
+        elapsed = end
+    notes = [f"piecewise activity schedule ({len(schedule)} phases, ADR 0032): " + "; ".join(parts)]
+    if has_shade:
+        notes.append(
+            f"shade phase assumption (ADR 0032): DNI=0 (or {SHADE_NO_SPLIT_GHI_FRACTION:.2f}*GHI without beam/diffuse split), "
+            f"T_surround=T_air, F_sky<= {SHADE_SKY_VIEW_FACTOR:.2f}"
+        )
+    if has_indoor:
+        notes.append(
+            f"indoor phase assumption (ADR 0032): T_air=T_mrt=T_sky=indoor setpoint, GHI=0, F_sky=0, v_air={INDOOR_CALM_AIR_SPEED_M_S:.2f} m/s"
+        )
+    return notes
+
+
 def _integrate(
     *,
     duration_minutes: int,
@@ -17181,11 +17881,18 @@ def _integrate(
     material: MaterialInput,
     failure_label: str,
 ) -> ScenarioResult:
+    validate_schedule_duration(person, duration_minutes)
+    schedule = person.activity_schedule
+
     clothing = resolve_clothing(material)
     optics = resolve_longwave_optics(material)
     capacities = body_heat_capacities(person)
     area_ratio = effective_radiation_area_ratio(person.position)
-    initial_environment = environment_at(0.0)
+    initial_environment = (
+        apply_phase_environment(environment_at(0.0), schedule[0])
+        if schedule
+        else environment_at(0.0)
+    )
     solar_split_available = initial_environment.has_solar_split
     initial_zones = prepare_longwave_zones(material, initial_environment, optics)
 
@@ -17193,106 +17900,252 @@ def _integrate(
     output_times = _output_times(duration_seconds, output_interval_minutes * 60.0)
     eval_times = _diagnostic_times(duration_seconds, output_times)
 
-    def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
-        fluxes = calculate_fluxes(
-            core_temperature_c=float(state[0]),
-            skin_temperature_c=float(state[1]),
-            environment=environment_at(float(time_seconds)),
-            person=person,
-            material=material,
-            clothing=clothing,
-            optics=optics,
-        )
-
-        core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
-        # absorbed_solar = textile absorption (routed through the surface
-        # balance, which already raised convection/longwave) + transmission.
-        skin_storage = (
-            fluxes.core_to_skin
-            + fluxes.absorbed_solar
-            - fluxes.convection
-            - fluxes.longwave_radiation
-            - fluxes.evaporation
-        )
-
-        return [
-            core_storage / capacities.core_j_m2k,
-            skin_storage / capacities.skin_j_m2k,
-        ]
-        
-    solution = solve_ivp(
-        fun=derivatives,
-        t_span=(0.0, duration_seconds),
-        y0=[person.initial_core_temperature_c, person.initial_skin_temperature_c],
-        t_eval=eval_times,
-        method=SOLVER_METHOD,
-        rtol=SOLVER_RTOL,
-        atol=SOLVER_ATOL,
-        max_step=SOLVER_MAX_STEP_SECONDS,
-    )
-
-    if not solution.success:
-        raise RuntimeError(f"{failure_label}: {solution.message}")
-
-    times = np.asarray(solution.t, dtype=float)
-    core_array = np.asarray(solution.y[0], dtype=float)
-    skin_array = np.asarray(solution.y[1], dtype=float)
-    is_output = np.isin(times, output_times)
-
     time_series: list[TimeSeriesPoint] = []
-    net_heat: list[float] = []
+    activity_phases_summary: list[ActivityPhaseSummary] | None = None
 
-    for time_seconds, core_c, skin_c, emit in zip(times, core_array, skin_array, is_output, strict=True):
-        environment = environment_at(float(time_seconds))
-        fluxes = calculate_fluxes(
-            core_temperature_c=float(core_c),
-            skin_temperature_c=float(skin_c),
-            environment=environment,
-            person=person,
-            material=material,
-            clothing=clothing,
-            optics=optics,
-        )
-        net_heat.append(fluxes.net_body_gain)
-
-        if not emit:
-            continue
-
-        sky_c = environment.sky_temperature_c
-        if sky_c is None:
-            sky_c = environment.air_temperature_c - FALLBACK_SKY_OFFSET
-
-        time_series.append(
-            TimeSeriesPoint(
-                minute=round(float(time_seconds) / 60.0, 4),
-                core_temperature_c=round(float(core_c), 4),
-                skin_temperature_c=round(float(skin_c), 4),
-                convection_w_m2=round(fluxes.convection, 4),
-                longwave_radiation_w_m2=round(fluxes.longwave_radiation, 4),
-                evaporation_w_m2=round(fluxes.evaporation, 4),
-                absorbed_solar_w_m2=round(fluxes.absorbed_solar, 4),
-                core_to_skin_w_m2=round(fluxes.core_to_skin, 4),
-                maximum_evaporation_w_m2=round(fluxes.maximum_evaporation, 4),
-                skin_wettedness=round(fluxes.skin_wettedness, 4),
-                clothing_surface_temperature_c=round(fluxes.clothing_surface_temperature_c, 4),
-                skin_blood_flow_kg_h_m2=round(fluxes.skin_blood_flow, 4),
-                solar_incident_w_m2=round(fluxes.solar_incident, 4),
-                solar_absorbed_by_textile_w_m2=round(fluxes.solar_absorbed_by_textile, 4),
-                solar_transmitted_w_m2=round(fluxes.solar_transmitted, 4),
-                longwave_window_w_m2=(
-                    None if fluxes.longwave_window is None else round(fluxes.longwave_window, 4)
-                ),
-                sky_temperature_c=round(sky_c, 4),
-                surround_temperature_c=round(environment.mean_radiant_temperature_c, 4),
+    if not schedule:
+        def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
+            fluxes = calculate_fluxes(
+                core_temperature_c=float(state[0]),
+                skin_temperature_c=float(state[1]),
+                environment=environment_at(float(time_seconds)),
+                person=person,
+                material=material,
+                clothing=clothing,
+                optics=optics,
             )
+
+            core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+            # absorbed_solar = textile absorption (routed through the surface
+            # balance, which already raised convection/longwave) + transmission.
+            skin_storage = (
+                fluxes.core_to_skin
+                + fluxes.absorbed_solar
+                - fluxes.convection
+                - fluxes.longwave_radiation
+                - fluxes.evaporation
+            )
+
+            return [
+                core_storage / capacities.core_j_m2k,
+                skin_storage / capacities.skin_j_m2k,
+            ]
+
+        solution = solve_ivp(
+            fun=derivatives,
+            t_span=(0.0, duration_seconds),
+            y0=[person.initial_core_temperature_c, person.initial_skin_temperature_c],
+            t_eval=eval_times,
+            method=SOLVER_METHOD,
+            rtol=SOLVER_RTOL,
+            atol=SOLVER_ATOL,
+            max_step=SOLVER_MAX_STEP_SECONDS,
         )
 
-    diagnostics = _energy_diagnostics(
-        times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
-    )
+        if not solution.success:
+            raise RuntimeError(f"{failure_label}: {solution.message}")
+
+        times = np.asarray(solution.t, dtype=float)
+        core_array = np.asarray(solution.y[0], dtype=float)
+        skin_array = np.asarray(solution.y[1], dtype=float)
+        is_output = np.isin(times, output_times)
+
+        net_heat: list[float] = []
+        sweat_rates: list[float] = []
+
+        for time_seconds, core_c, skin_c, emit in zip(times, core_array, skin_array, is_output, strict=True):
+            environment = environment_at(float(time_seconds))
+            fluxes = calculate_fluxes(
+                core_temperature_c=float(core_c),
+                skin_temperature_c=float(skin_c),
+                environment=environment,
+                person=person,
+                material=material,
+                clothing=clothing,
+                optics=optics,
+            )
+            net_heat.append(fluxes.net_body_gain)
+            sweat_rates.append(fluxes.regulatory_sweat_rate_g_h_m2)
+
+            if not emit:
+                continue
+
+            time_series.append(
+                _make_time_series_point(
+                    time_seconds=float(time_seconds),
+                    core_c=float(core_c),
+                    skin_c=float(skin_c),
+                    environment=environment,
+                    fluxes=fluxes,
+                    phase_index=None,
+                )
+            )
+
+        integrated_sweat_g_m2 = float(np.trapezoid(np.asarray(sweat_rates), times)) / 3600.0
+        diagnostics = _energy_diagnostics(
+            times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
+        )
+    else:
+        schedule_eval_times = _diagnostic_times(
+            duration_seconds,
+            output_times,
+            interval_seconds=SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS,
+        )
+        total_nfev = 0
+        integrated_net_heat_total = 0.0
+        integrated_sweat_g_m2 = 0.0
+        stitched_times: list[float] = []
+        stitched_core: list[float] = []
+        stitched_skin: list[float] = []
+        activity_phases_summary = []
+
+        current_y0 = [person.initial_core_temperature_c, person.initial_skin_temperature_c]
+        elapsed_minutes = 0
+        num_phases = len(schedule)
+
+        for idx, phase in enumerate(schedule):
+            start_min = elapsed_minutes
+            end_min = elapsed_minutes + int(phase.duration_minutes)
+            elapsed_minutes = end_min
+            t_start = start_min * 60.0
+            t_end = end_min * 60.0
+            is_last_phase = idx == num_phases - 1
+
+            activity_phases_summary.append(
+                ActivityPhaseSummary(
+                    phase_index=idx,
+                    label=phase.label or f"Phase {idx + 1} ({phase.exposure})",
+                    start_minute=start_min,
+                    end_minute=end_min,
+                    met=phase.met,
+                    walking_speed_m_s=phase.walking_speed_m_s,
+                    position=phase.position,
+                    exposure=phase.exposure,
+                )
+            )
+
+            phase_person = person.model_copy(
+                update={
+                    "met": phase.met,
+                    "walking_speed_m_s": phase.walking_speed_m_s,
+                    "position": phase.position,
+                    "activity_schedule": None,
+                }
+            )
+            in_span = schedule_eval_times[
+                (schedule_eval_times >= t_start - 1e-9) & (schedule_eval_times <= t_end + 1e-9)
+            ]
+            seg_times = np.unique(np.concatenate([[t_start], in_span, [t_end]]))
+
+            def phase_derivatives(
+                time_seconds: float,
+                state: np.ndarray,
+                _phase: ActivityPhase = phase,
+                _person: PersonInput = phase_person,
+            ) -> list[float]:
+                env_t = apply_phase_environment(environment_at(float(time_seconds)), _phase)
+                fluxes = calculate_fluxes(
+                    core_temperature_c=float(state[0]),
+                    skin_temperature_c=float(state[1]),
+                    environment=env_t,
+                    person=_person,
+                    material=material,
+                    clothing=clothing,
+                    optics=optics,
+                )
+                core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+                skin_storage = (
+                    fluxes.core_to_skin
+                    + fluxes.absorbed_solar
+                    - fluxes.convection
+                    - fluxes.longwave_radiation
+                    - fluxes.evaporation
+                )
+                return [
+                    core_storage / capacities.core_j_m2k,
+                    skin_storage / capacities.skin_j_m2k,
+                ]
+
+            seg_solution = solve_ivp(
+                fun=phase_derivatives,
+                t_span=(t_start, t_end),
+                y0=current_y0,
+                t_eval=seg_times,
+                method=SOLVER_METHOD,
+                rtol=SOLVER_RTOL,
+                atol=SOLVER_ATOL,
+                max_step=SOLVER_MAX_STEP_SECONDS,
+            )
+            if not seg_solution.success:
+                raise RuntimeError(f"{failure_label} (phase {idx + 1}): {seg_solution.message}")
+
+            total_nfev += int(seg_solution.nfev)
+            s_t = np.asarray(seg_solution.t, dtype=float)
+            s_core = np.asarray(seg_solution.y[0], dtype=float)
+            s_skin = np.asarray(seg_solution.y[1], dtype=float)
+            current_y0 = [float(s_core[-1]), float(s_skin[-1])]
+
+            seg_net_heat: list[float] = []
+            seg_sweat: list[float] = []
+            seg_is_output = np.isin(s_t, output_times)
+
+            for pt_idx, (time_seconds, core_c, skin_c, emit) in enumerate(
+                zip(s_t, s_core, s_skin, seg_is_output, strict=True)
+            ):
+                env_t = apply_phase_environment(environment_at(float(time_seconds)), phase)
+                fluxes = calculate_fluxes(
+                    core_temperature_c=float(core_c),
+                    skin_temperature_c=float(skin_c),
+                    environment=env_t,
+                    person=phase_person,
+                    material=material,
+                    clothing=clothing,
+                    optics=optics,
+                )
+                seg_net_heat.append(fluxes.net_body_gain)
+                seg_sweat.append(fluxes.regulatory_sweat_rate_g_h_m2)
+
+                # Deduplicate interior boundaries across stitched audit arrays.
+                if idx == 0 or pt_idx > 0:
+                    stitched_times.append(float(time_seconds))
+                    stitched_core.append(float(core_c))
+                    stitched_skin.append(float(skin_c))
+
+                # Boundary ownership: [t_start, t_end) belongs to phase idx; final endpoint belongs to last phase.
+                at_end_boundary = pt_idx == len(s_t) - 1
+                if emit and (is_last_phase or not at_end_boundary):
+                    time_series.append(
+                        _make_time_series_point(
+                            time_seconds=float(time_seconds),
+                            core_c=float(core_c),
+                            skin_c=float(skin_c),
+                            environment=env_t,
+                            fluxes=fluxes,
+                            phase_index=idx,
+                        )
+                    )
+
+            integrated_net_heat_total += float(np.trapezoid(np.asarray(seg_net_heat), s_t))
+            integrated_sweat_g_m2 += float(np.trapezoid(np.asarray(seg_sweat), s_t)) / 3600.0
+
+        times = np.asarray(stitched_times, dtype=float)
+        core_array = np.asarray(stitched_core, dtype=float)
+        skin_array = np.asarray(stitched_skin, dtype=float)
+        diagnostics = _energy_diagnostics(
+            times,
+            core_array,
+            skin_array,
+            np.zeros_like(times),
+            total_nfev,
+            capacities,
+            integrated_net_heat_override=integrated_net_heat_total,
+            diagnostic_interval_seconds=SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS,
+        )
+
     from app.services.thermal_comfort import attach_thermal_comfort_series
 
     attach_thermal_comfort_series(time_series, person)
+    water_balance = _water_balance_summary(integrated_sweat_g_m2, person)
 
     return ScenarioResult(
         material_name=material.name,
@@ -17317,7 +18170,11 @@ def _integrate(
             assumptions_applied(clothing, solar_split_available=solar_split_available)
             + longwave_notes(optics)
             + zone_notes(initial_zones)
-            + activity_notes(person, pumping_enabled=initial_environment.account_for_clothing_pumping)
+            + (
+                schedule_notes(schedule)
+                if schedule
+                else activity_notes(person, pumping_enabled=initial_environment.account_for_clothing_pumping)
+            )
             + barometric_notes(initial_environment)
             + solar_altitude_notes(initial_environment)
         ),
@@ -17330,6 +18187,8 @@ def _integrate(
             effective_radiation_area_ratio=area_ratio,
             walking_speed_m_s=person.walking_speed_m_s,
         ),
+        water_balance=water_balance,
+        activity_phases=activity_phases_summary,
     )
 
 
@@ -17388,14 +18247,19 @@ def simulate_material_with_weather(
 DIAGNOSTIC_INTERVAL_SECONDS = 60.0  # energy audit grid, independent of output interval
 
 
-def _diagnostic_times(duration_seconds: float, output_times: np.ndarray) -> np.ndarray:
-    """Union of a fixed 60 s audit grid and the requested output times.
+def _diagnostic_times(
+    duration_seconds: float,
+    output_times: np.ndarray,
+    *,
+    interval_seconds: float = DIAGNOSTIC_INTERVAL_SECONDS,
+) -> np.ndarray:
+    """Union of a fixed audit grid and the requested output times.
 
     solve_ivp chooses its steps independently of t_eval, so evaluating on a
     denser grid does not change the trajectory at the output times; it only
     makes the energy-balance integral independent of output_interval_minutes.
     """
-    fine = np.arange(0.0, duration_seconds + 0.1, DIAGNOSTIC_INTERVAL_SECONDS)
+    fine = np.arange(0.0, duration_seconds + 0.1, interval_seconds)
     if fine[-1] < duration_seconds:
         fine = np.append(fine, duration_seconds)
     return np.unique(np.concatenate([fine, output_times]))

@@ -66,6 +66,22 @@ export type HeatStressSummary = {
   rc_core_exceedance_days: number;
 };
 
+export type TwoSidedComfortSummary = {
+  comfort_band_lower_set_c: number;
+  comfort_band_upper_set_c: number;
+  total_weighted_days: number;
+  control_discomfort_degree_hours: number;
+  rc_discomfort_degree_hours: number;
+  net_comfort_benefit_degree_hours: number;
+  control_cold_degree_hours: number;
+  rc_cold_degree_hours: number;
+  overcooling_degree_hours: number;
+  overcooling_weighted_days: number;
+  annual_mean_heat_load_reduction_w_m2?: number | null;
+  control_mean_sweat_loss_g?: number | null;
+  rc_mean_sweat_loss_g?: number | null;
+};
+
 
 export type GlobalBatchCreate = {
   name: string;
@@ -107,6 +123,8 @@ export type GlobalBatchCreate = {
 
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
 
   person: PersonInput;
   control_material: MaterialInput;
@@ -145,6 +163,14 @@ export type DailyAdaptationResult = {
   control_core_excess_degree_hours?: number | null;
   rc_core_excess_degree_hours?: number | null;
   control_core_exceeded?: number | null;
+  // Stage 32 (ADR 0032)
+  control_set_discomfort_degree_hours?: number | null;
+  rc_set_discomfort_degree_hours?: number | null;
+  control_set_cold_degree_hours?: number | null;
+  rc_set_cold_degree_hours?: number | null;
+  average_heat_load_reduction_w_m2?: number | null;
+  control_sweat_loss_g?: number | null;
+  rc_sweat_loss_g?: number | null;
 };
 
 
@@ -206,6 +232,14 @@ export type MonthlyAdaptationResult = {
   control_core_excess_degree_hours?: number | null;
   rc_core_excess_degree_hours?: number | null;
   control_core_exceedance_days?: number | null;
+  // Stage 32 (ADR 0032)
+  control_set_discomfort_degree_hours?: number | null;
+  rc_set_discomfort_degree_hours?: number | null;
+  net_comfort_benefit_degree_hours?: number | null;
+  control_set_cold_degree_hours?: number | null;
+  rc_set_cold_degree_hours?: number | null;
+  overcooling_degree_hours?: number | null;
+  overcooling_weighted_days?: number | null;
 };
 
 
@@ -392,6 +426,12 @@ export type GlobalCityResult = {
 
   // Heat-stress summary (Stage 6.1)
   heat_stress?: HeatStressSummary | null;
+  // Stage 32 (ADR 0032): two-sided comfort & overcooling summary
+  two_sided_comfort?: TwoSidedComfortSummary | null;
+  net_comfort_benefit_degree_hours?: number | null;
+  overcooling_degree_hours?: number | null;
+  overcooling_weighted_days?: number | null;
+  annual_mean_heat_load_reduction_w_m2?: number | null;
 };
 
 
@@ -611,6 +651,22 @@ export type GeoJsonFeatureProperties = {
     | null;
 
   skin_excess_reduction_percent?:
+    | number
+    | null;
+
+  net_comfort_benefit_degree_hours?:
+    | number
+    | null;
+
+  overcooling_degree_hours?:
+    | number
+    | null;
+
+  overcooling_weighted_days?:
+    | number
+    | null;
+
+  annual_mean_heat_load_reduction_w_m2?:
     | number
     | null;
 };

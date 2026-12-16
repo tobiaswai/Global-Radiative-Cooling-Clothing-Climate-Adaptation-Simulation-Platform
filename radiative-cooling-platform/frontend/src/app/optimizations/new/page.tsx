@@ -1122,7 +1122,9 @@ function NewOptimizationContent() {
         <Section title="Person">
           <PersonInputFields
             person={request.person}
+            durationMinutes={request.duration_minutes}
             onChange={(person) => update("person", person)}
+            onDurationChange={(duration_minutes) => update("duration_minutes", duration_minutes)}
           />
         </Section>
 

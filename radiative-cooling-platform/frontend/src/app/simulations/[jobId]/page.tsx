@@ -264,6 +264,53 @@ export default function SimulationJobPage() {
               </div>
             )}
 
+            {result.summary.average_heat_load_reduction_w_m2 != null && (
+              <div className="grid gap-4 md:grid-cols-4">
+                <SummaryCard
+                  label="heat-load reduction"
+                  value={result.summary.average_heat_load_reduction_w_m2}
+                  unit="W/m²"
+                  hint="control minus RC (sensible + solar)"
+                />
+                {result.summary.rc_sweat_loss_g != null && (
+                  <SummaryCard
+                    label="RC sweat loss"
+                    value={result.summary.rc_sweat_loss_g}
+                    unit="g"
+                    hint={
+                      result.summary.sweat_loss_reduction_g != null
+                        ? `${result.summary.sweat_loss_reduction_g >= 0 ? "−" : "+"}${Math.abs(result.summary.sweat_loss_reduction_g).toFixed(1)} g vs control`
+                        : undefined
+                    }
+                  />
+                )}
+                {result.summary.rc_dehydration_percent != null && (
+                  <SummaryCard
+                    label="RC dehydration"
+                    value={result.summary.rc_dehydration_percent}
+                    unit="% BM"
+                    hint={
+                      result.summary.control_dehydration_percent != null
+                        ? `control: ${result.summary.control_dehydration_percent.toFixed(2)} % BM`
+                        : undefined
+                    }
+                  />
+                )}
+                {result.summary.net_comfort_benefit_degree_hours != null && (
+                  <SummaryCard
+                    label="net SET* comfort benefit"
+                    value={result.summary.net_comfort_benefit_degree_hours}
+                    unit="°C·h"
+                    hint={
+                      result.summary.rc_set_cold_degree_hours != null
+                        ? `RC cold deficit: ${result.summary.rc_set_cold_degree_hours.toFixed(2)} °C·h`
+                        : "ASHRAE [22.2, 25.6] °C band"
+                    }
+                  />
+                )}
+              </div>
+            )}
+
             <div className="rounded-xl border border-amber-800 bg-amber-950/50 p-4 text-amber-200">
               <p>{result.warning}</p>
               <p className="mt-2 text-sm">{result.environment_model_note}</p>

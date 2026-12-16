@@ -30,8 +30,15 @@ from app.services.surrogate.predictor import is_anchored, predict_table, with_fe
 from app.services.surrogate.sampling import scale_optical_simplex_unit
 from app.services.surrogate.screening import Accumulator, aggregate_city_triples, required_metrics
 
-MATCHED_FIELDS = ("local_start_hour", "duration_minutes", "output_interval_minutes",
-                  "skin_threshold_c", "core_threshold_c")
+MATCHED_FIELDS = (
+    "local_start_hour",
+    "duration_minutes",
+    "output_interval_minutes",
+    "skin_threshold_c",
+    "core_threshold_c",
+    "comfort_band_lower_set_c",
+    "comfort_band_upper_set_c",
+)
 BOUND_TOLERANCE = 1e-9
 MIN_POPULATION = 5  # scipy requires at least 5 rows in an init array
 

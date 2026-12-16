@@ -379,4 +379,48 @@ def test_stage30_sampling_strategies_max_variables_and_paired_overlay_are_mirror
     assert "buildPairedCoolingSeries" in overlay_text
 
 
+@pytest.mark.unit
+def test_stage32_activity_schedule_and_metrics_are_mirrored():
+    """Stage 32 (ADR 0032): schedule templates, comfort band defaults, and 19-metric directions/scales."""
+    from typing import get_args
+
+    from app.schemas.activity import SCHEDULE_TEMPLATES
+    from app.schemas.optimization import (
+        DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        MAX_AGGREGATED_METRICS,
+        METRIC_DIRECTIONS,
+        MetricName,
+    )
+    from app.services.optimization.objective import METRIC_SCALES
+
+    sched_text = _read("activity-schedule.ts")
+    for tpl_name, tpl in SCHEDULE_TEMPLATES.items():
+        assert re.search(rf"\b{tpl_name}:\s*\{{", sched_text), f"template {tpl_name} missing in frontend"
+        assert f"duration_minutes: {tpl.duration_minutes}" in sched_text
+
+    labels_text = _read("optimization-labels.ts")
+    low_m = re.search(r"DEFAULT_COMFORT_BAND_LOWER_SET_C\s*=\s*([0-9.]+)", labels_text)
+    high_m = re.search(r"DEFAULT_COMFORT_BAND_UPPER_SET_C\s*=\s*([0-9.]+)", labels_text)
+    assert low_m and float(low_m.group(1)) == pytest.approx(DEFAULT_COMFORT_BAND_LOWER_SET_C)
+    assert high_m and float(high_m.group(1)) == pytest.approx(DEFAULT_COMFORT_BAND_UPPER_SET_C)
+
+    dir_block = re.search(r"METRIC_DIRECTIONS[^=]*=\s*\{(.*?)\};", labels_text, flags=re.S)
+    assert dir_block, "METRIC_DIRECTIONS block missing in optimization-labels.ts"
+    fe_dirs = dict(re.findall(r'^\s*(\w+):\s*"(minimize|maximize)"', dir_block.group(1), flags=re.M))
+    assert fe_dirs == METRIC_DIRECTIONS
+
+    scale_block = re.search(r"METRIC_SCALES[^=]*=\s*\{(.*?)\};", labels_text, flags=re.S)
+    assert scale_block, "METRIC_SCALES block missing in optimization-labels.ts"
+    fe_scales = {k: float(v) for k, v in re.findall(r"^\s*(\w+):\s*([0-9.]+)", scale_block.group(1), flags=re.M)}
+    for m in get_args(MetricName):
+        assert fe_scales.get(m) == pytest.approx(METRIC_SCALES[m]), f"scale mismatch for {m}"
+
+    max_block = re.search(r"MAX_AGGREGATED_METRICS[^=]*=\s*new Set[^(]*\(\[(.*?)\]\)", labels_text, flags=re.S)
+    assert max_block, "MAX_AGGREGATED_METRICS missing in optimization-labels.ts"
+    fe_max = set(re.findall(r'"([a-z0-9_]+)"', max_block.group(1)))
+    assert fe_max == set(MAX_AGGREGATED_METRICS)
+
+
+
 

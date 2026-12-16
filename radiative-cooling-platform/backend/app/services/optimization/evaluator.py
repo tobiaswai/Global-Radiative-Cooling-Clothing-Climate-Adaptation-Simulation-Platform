@@ -214,6 +214,8 @@ class MaterialEvaluator:
                     c_pairs,
                     skin_threshold_c=request.skin_threshold_c,
                     core_threshold_c=request.core_threshold_c,
+                    comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+                    comfort_band_upper_set_c=request.comfort_band_upper_set_c,
                 )
                 for cid, c_pairs in by_city_pairs.items()
                 if c_pairs
@@ -225,6 +227,8 @@ class MaterialEvaluator:
                 pairs,
                 skin_threshold_c=request.skin_threshold_c,
                 core_threshold_c=request.core_threshold_c,
+                comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+                comfort_band_upper_set_c=request.comfort_band_upper_set_c,
             )
             self._city_cache[key] = None
 

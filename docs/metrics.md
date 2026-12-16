@@ -1,6 +1,6 @@
 # Platform Metric Definitions
 
-> **Scope**: Reference definitions for all quantitative metrics computed, persisted, exported, and validated by the Global Radiative Cooling Clothing Climate Adaptation Simulation Platform through **Stage 30** (`MODEL_VERSION = "0.11.0"`, `MODEL_PARAMETER_SET_VERSION = "6.0.0"`, API `v0.4.0`, ADRs 0001–0030).
+> **Scope**: Reference definitions for all quantitative metrics computed, persisted, exported, and validated by the Global Radiative Cooling Clothing Climate Adaptation Simulation Platform through **Stage 32** (`MODEL_VERSION = "0.11.0"`, `MODEL_PARAMETER_SET_VERSION = "6.0.0"`, API `v0.4.0`, ADRs 0001–0032).
 >
 > Following the repository's metric-hygiene convention, each section specifies the **formula**, **unit**, **inputs & thresholds**, **integration / aggregation window**, **canonical implementation**, and **what the metric does NOT mean**.
 
@@ -118,6 +118,16 @@ Implemented in `app/services/climate_adaptation.py`, `app/services/climate_analy
 - **`control_core_exceedance_days` / `rc_core_exceedance_days`** (`days`):
   $$\sum_{s \in \text{valid samples}} w_s \cdot \mathbb{I}\!\big[\text{peak } T_{\text{cr},s} > \text{core\_threshold\_c}\big]$$
 - **Important distinction vs `effective_cooling_hours`**: **All** valid simulated days contribute to `HeatStressSummary` (not only `exposure_eligible` days), because excess degree-hours are naturally zero on cool days and capture any unexpected heat-trapping penalty on mild/warm transition days.
+
+### 3.5 All-Season Two-Sided SET* Comfort, Overcooling & Water-Balance Metrics (`TwoSidedComfortSummary`, Stage 32, ADR 0032)
+- **`set_discomfort_degree_hours` (`DDH`) & `set_cold_degree_hours` (`CDH`)** (`°C·h`):
+  $$\text{DDH} = \frac{1}{60}\int_0^{t_N}\!\big[\max(0,\ \text{SET*}(t) - U) + \max(0,\ L - \text{SET*}(t))\big]\,dt,\qquad \text{CDH} = \frac{1}{60}\int_0^{t_N}\!\max(0,\ L - \text{SET*}(t))\,dt$$
+  where `[L, U]` is the configurable ASHRAE `SET*` comfort band (`comfort_band_lower_set_c = 22.2 °C`, `comfort_band_upper_set_c = 25.6 °C`).
+- **`mean_comfort_benefit_degree_hours` / `net_comfort_benefit_degree_hours`** (`°C·h`): $\text{DDH}_{\text{control}} - \text{DDH}_{\text{rc}}$ (day-weighted mean in optimization/surrogate; annualized weighted sum across **all** sampled days in global batches). Positive values indicate warm-season heat relief exceeds cool-season overcooling.
+- **`overcooling_degree_hours` & `overcooling_weighted_days`** (`°C·h`, `days`):
+  $$\sum_{s \in \text{valid samples}} w_s \cdot \max\!\big(0,\ \text{CDH}_{\text{rc},s} - \text{CDH}_{\text{control},s}\big),\qquad \sum_{s \in \text{valid samples}} w_s \cdot \mathbb{I}\!\big[\text{CDH}_{\text{rc},s} - \text{CDH}_{\text{control},s} > 0.01\big]$$
+- **`mean_environmental_heat_load_w_m2` & `mean_heat_load_reduction_w_m2`** (`W/m²`): Time-weighted mean of $(Q_{\text{sol,abs}} - Q_{\text{conv}} - Q_{\text{lw}})$ and paired reduction $\text{control} - \text{candidate}$ per unit DuBois area.
+- **`total_sweat_loss_g` (`mean_sweat_loss_g`) & `dehydration_percent_body_mass` (`peak_dehydration_percent`)** (`g`, `%`): Trapezoidal audit-grid integral of regulatory sweat secretion $\frac{A_D}{3600}\int \dot{m}_{\text{rsw}}(t)\,dt$ (including non-evaporated dripping sweat; excluding respiratory water loss) and percentage of `body_mass_kg`.
 - **Not**: Full-day 24 h heat-stress burden or clinical morbidity risk.
 
 ### 3.5 Heatwave Event Metrics (`HeatwaveEvent`)

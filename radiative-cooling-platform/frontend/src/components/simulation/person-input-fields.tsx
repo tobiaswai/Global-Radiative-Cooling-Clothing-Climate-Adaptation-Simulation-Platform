@@ -2,26 +2,34 @@
 
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
+import { ActivityScheduleEditor } from "@/components/simulation/activity-schedule-editor";
 import type { PersonInput } from "@/types/simulation";
 import { ACTIVITY_PRESETS, type ActivityPresetName, matchActivity } from "@/lib/activity-presets";
 
 type PersonInputFieldsProps = {
   person: PersonInput;
   disabled?: boolean;
+  hideSchedule?: boolean;
+  durationMinutes?: number;
   onChange: (person: PersonInput) => void;
+  onDurationChange?: (minutes: number) => void;
 };
 
 export function PersonInputFields({
   person,
   disabled = false,
+  hideSchedule = false,
+  durationMinutes,
   onChange,
+  onDurationChange,
 }: PersonInputFieldsProps) {
   function update<K extends keyof PersonInput>(key: K, value: PersonInput[K]) {
     onChange({ ...person, [key]: value });
   }
 
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
+    <div>
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
       <SelectField<ActivityPresetName | "custom">
         label="Activity"
         value={matchActivity(person)}
@@ -36,7 +44,12 @@ export function PersonInputFields({
         onChange={(name) => {
           if (name === "custom") return;
           const preset = ACTIVITY_PRESETS[name];
-          onChange({ ...person, met: preset.met, walking_speed_m_s: preset.walking_speed_m_s });
+          onChange({
+            ...person,
+            met: preset.met,
+            walking_speed_m_s: preset.walking_speed_m_s,
+            position: preset.position,
+          });
         }}
       />
       
@@ -116,6 +129,17 @@ export function PersonInputFields({
         hint="Effective radiation area for longwave and diffuse solar (Stage 5)."
         onChange={(value) => update("position", value)}
       />
+      </div>
+
+      {!hideSchedule && (
+        <ActivityScheduleEditor
+          person={person}
+          disabled={disabled}
+          durationMinutes={durationMinutes}
+          onChange={onChange}
+          onDurationChange={onDurationChange}
+        />
+      )}
     </div>
   );
 }

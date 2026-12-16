@@ -176,6 +176,135 @@
           "title": "AcceptanceCheck",
           "type": "object"
         },
+        "ActivityPhase": {
+          "additionalProperties": false,
+          "description": "One contiguous segment of a piecewise activity & micro-environment schedule (Stage 32, ADR 0032).",
+          "properties": {
+            "duration_minutes": {
+              "maximum": 1440.0,
+              "minimum": 1.0,
+              "title": "Duration Minutes",
+              "type": "integer"
+            },
+            "exposure": {
+              "default": "sun",
+              "enum": [
+                "sun",
+                "shade",
+                "indoor"
+              ],
+              "title": "Exposure",
+              "type": "string"
+            },
+            "indoor_air_temperature_c": {
+              "default": 26.0,
+              "maximum": 40.0,
+              "minimum": 10.0,
+              "title": "Indoor Air Temperature C",
+              "type": "number"
+            },
+            "indoor_relative_humidity_percent": {
+              "default": 50.0,
+              "maximum": 95.0,
+              "minimum": 5.0,
+              "title": "Indoor Relative Humidity Percent",
+              "type": "number"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "maxLength": 60,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Label"
+            },
+            "met": {
+              "maximum": 10.0,
+              "minimum": 0.7,
+              "title": "Met",
+              "type": "number"
+            },
+            "position": {
+              "default": "standing",
+              "enum": [
+                "standing",
+                "sitting"
+              ],
+              "title": "Position",
+              "type": "string"
+            },
+            "walking_speed_m_s": {
+              "default": 0.0,
+              "maximum": 2.5,
+              "minimum": 0.0,
+              "title": "Walking Speed M S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "duration_minutes",
+            "met"
+          ],
+          "title": "ActivityPhase",
+          "type": "object"
+        },
+        "ActivityPhaseSummary": {
+          "description": "Resolved phase boundary metadata attached when activity_schedule is used (Stage 32, ADR 0032).",
+          "properties": {
+            "end_minute": {
+              "title": "End Minute",
+              "type": "integer"
+            },
+            "exposure": {
+              "title": "Exposure",
+              "type": "string"
+            },
+            "label": {
+              "title": "Label",
+              "type": "string"
+            },
+            "met": {
+              "title": "Met",
+              "type": "number"
+            },
+            "phase_index": {
+              "title": "Phase Index",
+              "type": "integer"
+            },
+            "position": {
+              "enum": [
+                "standing",
+                "sitting"
+              ],
+              "title": "Position",
+              "type": "string"
+            },
+            "start_minute": {
+              "title": "Start Minute",
+              "type": "integer"
+            },
+            "walking_speed_m_s": {
+              "title": "Walking Speed M S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "phase_index",
+            "label",
+            "start_minute",
+            "end_minute",
+            "met",
+            "walking_speed_m_s",
+            "position",
+            "exposure"
+          ],
+          "title": "ActivityPhaseSummary",
+          "type": "object"
+        },
         "ActivityPreset": {
           "properties": {
             "label": {
@@ -188,12 +317,24 @@
             },
             "name": {
               "enum": [
+                "seated_rest",
                 "standing",
                 "slow_walk",
                 "moderate_walk",
-                "brisk_walk"
+                "brisk_walk",
+                "outdoor_labor",
+                "jogging"
               ],
               "title": "Name",
+              "type": "string"
+            },
+            "position": {
+              "default": "standing",
+              "enum": [
+                "standing",
+                "sitting"
+              ],
+              "title": "Position",
               "type": "string"
             },
             "reference": {
@@ -3109,6 +3250,17 @@
               "title": "Average Core Improvement C",
               "type": "number"
             },
+            "average_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Average Heat Load Reduction W M2"
+            },
             "average_set_improvement_c": {
               "anyOf": [
                 {
@@ -3150,6 +3302,28 @@
               ],
               "title": "Control Peak Core Temperature C"
             },
+            "control_set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Set Cold Degree Hours"
+            },
+            "control_set_discomfort_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Set Discomfort Degree Hours"
+            },
             "control_skin_excess_degree_hours": {
               "anyOf": [
                 {
@@ -3160,6 +3334,17 @@
                 }
               ],
               "title": "Control Skin Excess Degree Hours"
+            },
+            "control_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Sweat Loss G"
             },
             "daily_maximum_air_temperature_c": {
               "anyOf": [
@@ -3245,6 +3430,28 @@
               ],
               "title": "Rc Peak Core Temperature C"
             },
+            "rc_set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Set Cold Degree Hours"
+            },
+            "rc_set_discomfort_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Set Discomfort Degree Hours"
+            },
             "rc_skin_excess_degree_hours": {
               "anyOf": [
                 {
@@ -3255,6 +3462,17 @@
                 }
               ],
               "title": "Rc Skin Excess Degree Hours"
+            },
+            "rc_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Sweat Loss G"
             },
             "sample_date_local": {
               "format": "date-time",
@@ -3749,9 +3967,42 @@
               ],
               "title": "Core Excess Degree Hours"
             },
+            "mean_comfort_benefit_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Comfort Benefit Degree Hours"
+            },
             "mean_core_cooling_c": {
               "title": "Mean Core Cooling C",
               "type": "number"
+            },
+            "mean_environmental_heat_load_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Environmental Heat Load W M2"
+            },
+            "mean_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Heat Load Reduction W M2"
             },
             "mean_set_cooling_c": {
               "anyOf": [
@@ -3783,9 +4034,31 @@
               "title": "Mean Skin Temperature C",
               "type": "number"
             },
+            "mean_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Sweat Loss G"
+            },
             "peak_core_temperature_c": {
               "title": "Peak Core Temperature C",
               "type": "number"
+            },
+            "peak_dehydration_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peak Dehydration Percent"
             },
             "peak_set_temperature_c": {
               "anyOf": [
@@ -3805,6 +4078,28 @@
             "sample_count": {
               "title": "Sample Count",
               "type": "integer"
+            },
+            "set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Cold Degree Hours"
+            },
+            "set_discomfort_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Discomfort Degree Hours"
             },
             "skin_exceedance_fraction": {
               "title": "Skin Exceedance Fraction",
@@ -4100,6 +4395,20 @@
               "minItems": 1,
               "title": "City Ids",
               "type": "array"
+            },
+            "comfort_band_lower_set_c": {
+              "default": 22.2,
+              "maximum": 45.0,
+              "minimum": -10.0,
+              "title": "Comfort Band Lower Set C",
+              "type": "number"
+            },
+            "comfort_band_upper_set_c": {
+              "default": 25.6,
+              "maximum": 45.0,
+              "minimum": -10.0,
+              "title": "Comfort Band Upper Set C",
+              "type": "number"
             },
             "control_material": {
               "$ref": "#/components/schemas/MaterialInput"
@@ -4853,6 +5162,17 @@
               ],
               "title": "Annual Average Skin Improvement C"
             },
+            "annual_mean_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Annual Mean Heat Load Reduction W M2"
+            },
             "batch_id": {
               "title": "Batch Id",
               "type": "string"
@@ -5210,6 +5530,39 @@
               ],
               "title": "Monthly Results"
             },
+            "net_comfort_benefit_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net Comfort Benefit Degree Hours"
+            },
+            "overcooling_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Overcooling Degree Hours"
+            },
+            "overcooling_weighted_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Overcooling Weighted Days"
+            },
             "progress": {
               "title": "Progress",
               "type": "integer"
@@ -5326,6 +5679,16 @@
               ],
               "title": "Status",
               "type": "string"
+            },
+            "two_sided_comfort": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TwoSidedComfortSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -7018,7 +7381,14 @@
                 "mean_core_cooling_c",
                 "mean_set_temperature_c",
                 "peak_set_temperature_c",
-                "mean_set_cooling_c"
+                "mean_set_cooling_c",
+                "set_discomfort_degree_hours",
+                "set_cold_degree_hours",
+                "mean_comfort_benefit_degree_hours",
+                "mean_environmental_heat_load_w_m2",
+                "mean_heat_load_reduction_w_m2",
+                "mean_sweat_loss_g",
+                "peak_dehydration_percent"
               ],
               "title": "Metric",
               "type": "string"
@@ -7244,6 +7614,28 @@
               ],
               "title": "Control Core Excess Degree Hours"
             },
+            "control_set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Set Cold Degree Hours"
+            },
+            "control_set_discomfort_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Set Discomfort Degree Hours"
+            },
             "control_skin_excess_degree_hours": {
               "anyOf": [
                 {
@@ -7298,6 +7690,39 @@
               "title": "Month",
               "type": "integer"
             },
+            "net_comfort_benefit_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net Comfort Benefit Degree Hours"
+            },
+            "overcooling_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Overcooling Degree Hours"
+            },
+            "overcooling_weighted_days": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Overcooling Weighted Days"
+            },
             "rc_core_exceedance_days": {
               "anyOf": [
                 {
@@ -7319,6 +7744,28 @@
                 }
               ],
               "title": "Rc Core Excess Degree Hours"
+            },
+            "rc_set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Set Cold Degree Hours"
+            },
+            "rc_set_discomfort_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Set Discomfort Degree Hours"
             },
             "rc_skin_excess_degree_hours": {
               "anyOf": [
@@ -7486,6 +7933,20 @@
                 }
               ],
               "title": "City Ids"
+            },
+            "comfort_band_lower_set_c": {
+              "default": 22.2,
+              "maximum": 45.0,
+              "minimum": -10.0,
+              "title": "Comfort Band Lower Set C",
+              "type": "number"
+            },
+            "comfort_band_upper_set_c": {
+              "default": 25.6,
+              "maximum": 45.0,
+              "minimum": -10.0,
+              "title": "Comfort Band Upper Set C",
+              "type": "number"
             },
             "constraints": {
               "items": {
@@ -8327,6 +8788,13 @@
                 "mean_set_temperature_c",
                 "peak_set_temperature_c",
                 "mean_set_cooling_c",
+                "set_discomfort_degree_hours",
+                "set_cold_degree_hours",
+                "mean_comfort_benefit_degree_hours",
+                "mean_environmental_heat_load_w_m2",
+                "mean_heat_load_reduction_w_m2",
+                "mean_sweat_loss_g",
+                "peak_dehydration_percent",
                 "material_demand"
               ],
               "title": "Metric",
@@ -8711,6 +9179,23 @@
         },
         "PersonInput": {
           "properties": {
+            "activity_schedule": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityPhase"
+                  },
+                  "maxItems": 12,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional piecewise activity and exposure phases whose total duration equals duration_minutes",
+              "title": "Activity Schedule"
+            },
             "body_mass_kg": {
               "default": 70.0,
               "maximum": 200.0,
@@ -9851,6 +10336,20 @@
         },
         "ScenarioResult": {
           "properties": {
+            "activity_phases": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityPhaseSummary"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Activity Phases"
+            },
             "assumptions_applied": {
               "items": {
                 "type": "string"
@@ -9907,6 +10406,16 @@
               },
               "title": "Time Series",
               "type": "array"
+            },
+            "water_balance": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/WaterBalanceSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -11890,6 +12399,28 @@
         },
         "SimulationSummary": {
           "properties": {
+            "average_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Average Heat Load Reduction W M2"
+            },
+            "average_set_temperature_improvement_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Average Set Temperature Improvement C"
+            },
             "average_skin_temperature_improvement_c": {
               "title": "Average Skin Temperature Improvement C",
               "type": "number"
@@ -11906,6 +12437,39 @@
               "description": "How the average improvement was computed. 'time_weighted_trapezoid' = trapezoidal mean over the exposure window; None = legacy arithmetic mean over output points.",
               "title": "Averaging Method"
             },
+            "control_dehydration_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Dehydration Percent"
+            },
+            "control_set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Set Cold Degree Hours"
+            },
+            "control_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Sweat Loss G"
+            },
             "final_core_temperature_improvement_c": {
               "title": "Final Core Temperature Improvement C",
               "type": "number"
@@ -11913,6 +12477,61 @@
             "final_skin_temperature_improvement_c": {
               "title": "Final Skin Temperature Improvement C",
               "type": "number"
+            },
+            "net_comfort_benefit_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net Comfort Benefit Degree Hours"
+            },
+            "rc_dehydration_percent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Dehydration Percent"
+            },
+            "rc_set_cold_degree_hours": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Set Cold Degree Hours"
+            },
+            "rc_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Sweat Loss G"
+            },
+            "sweat_loss_reduction_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sweat Loss Reduction G"
             }
           },
           "required": [
@@ -12772,6 +13391,20 @@
               "minItems": 1,
               "title": "City Ids",
               "type": "array"
+            },
+            "comfort_band_lower_set_c": {
+              "default": 22.2,
+              "maximum": 45.0,
+              "minimum": -10.0,
+              "title": "Comfort Band Lower Set C",
+              "type": "number"
+            },
+            "comfort_band_upper_set_c": {
+              "default": 25.6,
+              "maximum": 45.0,
+              "minimum": -10.0,
+              "title": "Comfort Band Upper Set C",
+              "type": "number"
             },
             "control_material": {
               "$ref": "#/components/schemas/MaterialInput"
@@ -14370,11 +15003,18 @@
                   "mean_core_cooling_c",
                   "mean_set_temperature_c",
                   "peak_set_temperature_c",
-                  "mean_set_cooling_c"
+                  "mean_set_cooling_c",
+                  "set_discomfort_degree_hours",
+                  "set_cold_degree_hours",
+                  "mean_comfort_benefit_degree_hours",
+                  "mean_environmental_heat_load_w_m2",
+                  "mean_heat_load_reduction_w_m2",
+                  "mean_sweat_loss_g",
+                  "peak_dehydration_percent"
                 ],
                 "type": "string"
               },
-              "maxItems": 9,
+              "maxItems": 19,
               "minItems": 1,
               "title": "Targets",
               "type": "array"
@@ -14564,6 +15204,28 @@
               "title": "Minute",
               "type": "number"
             },
+            "net_environmental_heat_load_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Net Environmental Heat Load W M2"
+            },
+            "phase_index": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Phase Index"
+            },
             "set_temperature_c": {
               "anyOf": [
                 {
@@ -14656,6 +15318,17 @@
               ],
               "title": "Surround Temperature C"
             },
+            "sweat_rate_g_h_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sweat Rate G H M2"
+            },
             "thermal_discomfort": {
               "anyOf": [
                 {
@@ -14690,6 +15363,98 @@
             "core_to_skin_w_m2"
           ],
           "title": "TimeSeriesPoint",
+          "type": "object"
+        },
+        "TwoSidedComfortSummary": {
+          "description": "All-season two-sided SET* comfort, overcooling penalty, and heat-load/sweat rollup (ADR 0032).",
+          "properties": {
+            "annual_mean_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Annual Mean Heat Load Reduction W M2"
+            },
+            "comfort_band_lower_set_c": {
+              "title": "Comfort Band Lower Set C",
+              "type": "number"
+            },
+            "comfort_band_upper_set_c": {
+              "title": "Comfort Band Upper Set C",
+              "type": "number"
+            },
+            "control_cold_degree_hours": {
+              "title": "Control Cold Degree Hours",
+              "type": "number"
+            },
+            "control_discomfort_degree_hours": {
+              "title": "Control Discomfort Degree Hours",
+              "type": "number"
+            },
+            "control_mean_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Control Mean Sweat Loss G"
+            },
+            "net_comfort_benefit_degree_hours": {
+              "title": "Net Comfort Benefit Degree Hours",
+              "type": "number"
+            },
+            "overcooling_degree_hours": {
+              "title": "Overcooling Degree Hours",
+              "type": "number"
+            },
+            "overcooling_weighted_days": {
+              "title": "Overcooling Weighted Days",
+              "type": "integer"
+            },
+            "rc_cold_degree_hours": {
+              "title": "Rc Cold Degree Hours",
+              "type": "number"
+            },
+            "rc_discomfort_degree_hours": {
+              "title": "Rc Discomfort Degree Hours",
+              "type": "number"
+            },
+            "rc_mean_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Mean Sweat Loss G"
+            },
+            "total_weighted_days": {
+              "title": "Total Weighted Days",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "comfort_band_lower_set_c",
+            "comfort_band_upper_set_c",
+            "total_weighted_days",
+            "control_discomfort_degree_hours",
+            "rc_discomfort_degree_hours",
+            "net_comfort_benefit_degree_hours",
+            "control_cold_degree_hours",
+            "rc_cold_degree_hours",
+            "overcooling_degree_hours",
+            "overcooling_weighted_days"
+          ],
+          "title": "TwoSidedComfortSummary",
           "type": "object"
         },
         "ValidationError": {
@@ -15162,6 +15927,25 @@
             "default_keys"
           ],
           "title": "VariantPresetCatalog",
+          "type": "object"
+        },
+        "WaterBalanceSummary": {
+          "description": "Cumulative regulatory sweat secretion and body-mass dehydration (Stage 32, ADR 0032).",
+          "properties": {
+            "dehydration_percent_body_mass": {
+              "title": "Dehydration Percent Body Mass",
+              "type": "number"
+            },
+            "total_sweat_loss_g": {
+              "title": "Total Sweat Loss G",
+              "type": "number"
+            }
+          },
+          "required": [
+            "total_sweat_loss_g",
+            "dehydration_percent_body_mass"
+          ],
+          "title": "WaterBalanceSummary",
           "type": "object"
         },
         "WeatherCatalogEntry": {

@@ -61,6 +61,13 @@ EFFECT_METRICS: tuple[str, ...] = (
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
 )
 
 

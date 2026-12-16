@@ -49,6 +49,7 @@ frontend/src/components/global/city-checkpoint-list.tsx
 frontend/src/components/global/data-quality-panel.tsx
 frontend/src/components/global/heat-stress-panel.tsx
 frontend/src/components/global/lease-badge.tsx
+frontend/src/components/global/two-sided-comfort-panel.tsx
 frontend/src/components/optimization/convergence-chart.tsx
 frontend/src/components/optimization/requirement-map-chart.tsx
 frontend/src/components/optimization/search-mode-fields.tsx
@@ -264,6 +265,7 @@ export default function GaggeBenchmarkPage() {
             <div className="mt-5">
               <PersonInputFields
                 person={request.person}
+                hideSchedule
                 onChange={(person) => setRequest({ ...request, person })}
               />
             </div>
@@ -726,6 +728,7 @@ import { CityCheckpointList } from "@/components/global/city-checkpoint-list";
 import { DataQualityPanel } from "@/components/global/data-quality-panel";
 import { HeatStressPanel } from "@/components/global/heat-stress-panel";
 import { LeaseBadge } from "@/components/global/lease-badge";
+import { TwoSidedComfortPanel } from "@/components/global/two-sided-comfort-panel";
 import {
   cancelGlobalBatch,
   getGlobalBatchExportUrl,
@@ -1248,6 +1251,11 @@ function CityDetailPanel({
       <MonthlyResultsTable result={result} />
 
       <HeatStressPanel stress={result.heat_stress} />
+
+      <TwoSidedComfortPanel
+        comfort={result.two_sided_comfort}
+        monthlyResults={result.monthly_results}
+      />
 
       <CityCheckpointList
         batchId={batchId}
@@ -3191,7 +3199,47 @@ function GlobalAnalysisForm() {
             </p>
           )}
 
-          <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Exposure filter mode (Stage 32):</span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  minimum_air_temperature_c: 30,
+                  minimum_solar_radiation_w_m2: 300,
+                }))
+              }
+              className={`rounded-lg border px-3 py-1.5 transition ${
+                request.minimum_air_temperature_c !== null ||
+                request.minimum_solar_radiation_w_m2 !== null
+                  ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                  : "border-slate-700 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              Hot sunny windows (default: ≥ 30 °C &amp; ≥ 300 W/m²)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  minimum_air_temperature_c: null,
+                  minimum_solar_radiation_w_m2: null,
+                }))
+              }
+              className={`rounded-lg border px-3 py-1.5 transition ${
+                request.minimum_air_temperature_c === null &&
+                request.minimum_solar_radiation_w_m2 === null
+                  ? "border-emerald-400 bg-emerald-950 text-emerald-200"
+                  : "border-slate-700 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              All-season (no air/solar eligibility filter)
+            </button>
+          </div>
+
+          <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <NumberField
               label="Minimum Average Cooling"
               value={
@@ -3213,49 +3261,45 @@ function GlobalAnalysisForm() {
               }
             />
 
-            <NumberField
-              label="Minimum Air Temperature"
-              value={
-                request
-                  .minimum_air_temperature_c ??
-                30
-              }
-              min={-50}
-              max={70}
-              step={0.5}
-              suffix="°C"
-              onChange={(
-                minimumAirTemperatureC,
-              ) =>
-                setRequest((current) => ({
-                  ...current,
-                  minimum_air_temperature_c:
-                    minimumAirTemperatureC,
-                }))
-              }
-            />
+            {request.minimum_air_temperature_c !== null && (
+              <NumberField
+                label="Minimum Air Temperature"
+                value={request.minimum_air_temperature_c}
+                min={-50}
+                max={70}
+                step={0.5}
+                suffix="°C"
+                onChange={(
+                  minimumAirTemperatureC,
+                ) =>
+                  setRequest((current) => ({
+                    ...current,
+                    minimum_air_temperature_c:
+                      minimumAirTemperatureC,
+                  }))
+                }
+              />
+            )}
 
-            <NumberField
-              label="Minimum Solar Radiation"
-              value={
-                request
-                  .minimum_solar_radiation_w_m2 ??
-                300
-              }
-              min={0}
-              max={1500}
-              step={10}
-              suffix="W/m²"
-              onChange={(
-                minimumSolarRadiation,
-              ) =>
-                setRequest((current) => ({
-                  ...current,
-                  minimum_solar_radiation_w_m2:
-                    minimumSolarRadiation,
-                }))
-              }
-            />
+            {request.minimum_solar_radiation_w_m2 !== null && (
+              <NumberField
+                label="Minimum Solar Radiation"
+                value={request.minimum_solar_radiation_w_m2}
+                min={0}
+                max={1500}
+                step={10}
+                suffix="W/m²"
+                onChange={(
+                  minimumSolarRadiation,
+                ) =>
+                  setRequest((current) => ({
+                    ...current,
+                    minimum_solar_radiation_w_m2:
+                      minimumSolarRadiation,
+                  }))
+                }
+              />
+            )}
 
             <SelectField
               label="Exposure Match Mode"
@@ -3310,6 +3354,46 @@ function GlobalAnalysisForm() {
                   ...current,
                   core_threshold_c,
                 }))
+              }
+            />
+
+            <NumberField
+              label="SET* Comfort Band Lower"
+              value={request.comfort_band_lower_set_c ?? 22.2}
+              min={-10}
+              max={45}
+              step={0.2}
+              suffix="°C"
+              onChange={(val) =>
+                setRequest((current) => {
+                  const next = { ...current };
+                  if (Math.abs(val - 22.2) < 1e-6) {
+                    delete next.comfort_band_lower_set_c;
+                  } else {
+                    next.comfort_band_lower_set_c = val;
+                  }
+                  return next;
+                })
+              }
+            />
+
+            <NumberField
+              label="SET* Comfort Band Upper"
+              value={request.comfort_band_upper_set_c ?? 25.6}
+              min={-10}
+              max={45}
+              step={0.2}
+              suffix="°C"
+              onChange={(val) =>
+                setRequest((current) => {
+                  const next = { ...current };
+                  if (Math.abs(val - 25.6) < 1e-6) {
+                    delete next.comfort_band_upper_set_c;
+                  } else {
+                    next.comfort_band_upper_set_c = val;
+                  }
+                  return next;
+                })
               }
             />
           </div>
@@ -3416,10 +3500,17 @@ function GlobalAnalysisForm() {
             <PersonInputFields
               person={request.person}
               disabled={submitting}
+              durationMinutes={request.duration_minutes}
               onChange={(person) =>
                 setRequest((current) => ({
                   ...current,
                   person,
+                }))
+              }
+              onDurationChange={(duration_minutes) =>
+                setRequest((current) => ({
+                  ...current,
+                  duration_minutes,
                 }))
               }
             />
@@ -7399,7 +7490,9 @@ function NewOptimizationContent() {
         <Section title="Person">
           <PersonInputFields
             person={request.person}
+            durationMinutes={request.duration_minutes}
             onChange={(person) => update("person", person)}
+            onDurationChange={(duration_minutes) => update("duration_minutes", duration_minutes)}
           />
         </Section>
 
@@ -10208,6 +10301,53 @@ export default function SimulationJobPage() {
               </div>
             )}
 
+            {result.summary.average_heat_load_reduction_w_m2 != null && (
+              <div className="grid gap-4 md:grid-cols-4">
+                <SummaryCard
+                  label="heat-load reduction"
+                  value={result.summary.average_heat_load_reduction_w_m2}
+                  unit="W/m²"
+                  hint="control minus RC (sensible + solar)"
+                />
+                {result.summary.rc_sweat_loss_g != null && (
+                  <SummaryCard
+                    label="RC sweat loss"
+                    value={result.summary.rc_sweat_loss_g}
+                    unit="g"
+                    hint={
+                      result.summary.sweat_loss_reduction_g != null
+                        ? `${result.summary.sweat_loss_reduction_g >= 0 ? "−" : "+"}${Math.abs(result.summary.sweat_loss_reduction_g).toFixed(1)} g vs control`
+                        : undefined
+                    }
+                  />
+                )}
+                {result.summary.rc_dehydration_percent != null && (
+                  <SummaryCard
+                    label="RC dehydration"
+                    value={result.summary.rc_dehydration_percent}
+                    unit="% BM"
+                    hint={
+                      result.summary.control_dehydration_percent != null
+                        ? `control: ${result.summary.control_dehydration_percent.toFixed(2)} % BM`
+                        : undefined
+                    }
+                  />
+                )}
+                {result.summary.net_comfort_benefit_degree_hours != null && (
+                  <SummaryCard
+                    label="net SET* comfort benefit"
+                    value={result.summary.net_comfort_benefit_degree_hours}
+                    unit="°C·h"
+                    hint={
+                      result.summary.rc_set_cold_degree_hours != null
+                        ? `RC cold deficit: ${result.summary.rc_set_cold_degree_hours.toFixed(2)} °C·h`
+                        : "ASHRAE [22.2, 25.6] °C band"
+                    }
+                  />
+                )}
+              </div>
+            )}
+
             <div className="rounded-xl border border-amber-800 bg-amber-950/50 p-4 text-amber-200">
               <p>{result.warning}</p>
               <p className="mt-2 text-sm">{result.environment_model_note}</p>
@@ -10921,7 +11061,11 @@ export default function NewSimulationPage() {
             <div className="mt-5">
               <PersonInputFields
                 person={request.person}
+                durationMinutes={request.duration_minutes}
                 onChange={(person) => setRequest({ ...request, person })}
+                onDurationChange={(duration_minutes) =>
+                  setRequest((prev) => ({ ...prev, duration_minutes }))
+                }
               />
             </div>
           </section>
@@ -11083,21 +11227,84 @@ function SummaryCards({ result }: { result: SimulationResponse }) {
     },
   ];
 
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {cards.map((card) => (
-        <div
-          key={card.label}
-          className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
-        >
-          <p className="text-sm text-slate-400">{card.label}</p>
+  const stage32Cards =
+    result.summary.average_heat_load_reduction_w_m2 != null
+      ? [
+          {
+            label: "Mean Heat-Load Reduction",
+            value: result.summary.average_heat_load_reduction_w_m2,
+            unit: "W/m²",
+            digits: 1,
+          },
+          ...(result.summary.rc_sweat_loss_g != null
+            ? [
+                {
+                  label: "RC Regulatory Sweat Loss",
+                  value: result.summary.rc_sweat_loss_g,
+                  unit: "g",
+                  digits: 1,
+                },
+              ]
+            : []),
+          ...(result.summary.rc_dehydration_percent != null
+            ? [
+                {
+                  label: "RC Body-Mass Dehydration",
+                  value: result.summary.rc_dehydration_percent,
+                  unit: "% BM",
+                  digits: 2,
+                },
+              ]
+            : []),
+          ...(result.summary.net_comfort_benefit_degree_hours != null
+            ? [
+                {
+                  label: "Net SET* Comfort Benefit",
+                  value: result.summary.net_comfort_benefit_degree_hours,
+                  unit: "°C·h",
+                  digits: 2,
+                },
+              ]
+            : []),
+        ]
+      : [];
 
-          <p className="mt-2 text-3xl font-bold text-cyan-300">
-            {card.value.toFixed(3)}
-            <span className="ml-1 text-base font-normal">°C</span>
-          </p>
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map((card) => (
+          <div
+            key={card.label}
+            className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+          >
+            <p className="text-sm text-slate-400">{card.label}</p>
+
+            <p className="mt-2 text-3xl font-bold text-cyan-300">
+              {card.value.toFixed(3)}
+              <span className="ml-1 text-base font-normal">°C</span>
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {stage32Cards.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {stage32Cards.map((card) => (
+            <div
+              key={card.label}
+              className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+            >
+              <p className="text-sm text-slate-400">{card.label}</p>
+              <p className="mt-2 text-2xl font-bold text-emerald-300">
+                {card.value.toFixed(card.digits)}
+                <span className="ml-1 text-sm font-normal text-slate-300">
+                  {card.unit}
+                </span>
+              </p>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -12133,7 +12340,11 @@ function WeatherSimulationForm() {
               <PersonInputFields
                 person={request.person}
                 disabled={submitting}
+                durationMinutes={request.duration_minutes}
                 onChange={(person) => setRequest((current) => ({ ...current, person }))}
+                onDurationChange={(duration_minutes) =>
+                  setRequest((current) => ({ ...current, duration_minutes }))
+                }
               />
             </div>
           </section>
@@ -13793,7 +14004,9 @@ export default function NewSurrogateDatasetPage() {
           <PersonInputFields
             person={spec.person}
             disabled={submitting}
+            durationMinutes={spec.duration_minutes}
             onChange={(person) => update("person", person)}
+            onDurationChange={(duration_minutes) => update("duration_minutes", duration_minutes)}
           />
         </Section>
 
@@ -18422,7 +18635,9 @@ export type GlobalMapMetric =
   | "annual_average_skin_improvement_c"
   | "annual_average_set_improvement_c"
   | "skin_excess_degree_hours_avoided"
-  | "effective_cooling_hours";
+  | "effective_cooling_hours"
+  | "net_comfort_benefit_degree_hours"
+  | "overcooling_degree_hours";
 
 export type GlobalMapMetricSpec = {
   key: GlobalMapMetric;
@@ -18510,6 +18725,36 @@ export const GLOBAL_MAP_METRICS: readonly GlobalMapMetricSpec[] = [
       { color: "#10b981", label: "≥ 450 h" },
     ],
   },
+  {
+    key: "net_comfort_benefit_degree_hours",
+    shortLabel: "Net comfort benefit (°C·h)",
+    legendTitle: "All-Season Net SET* Comfort Benefit (°C·h)",
+    unit: "°C·h",
+    radiusStops: [-20, 7, 120, 18],
+    colorStops: [-30, "#ef4444", 0, "#f59e0b", 30, "#22d3ee", 90, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#ef4444", label: "< 0 °C·h (net overcooling loss)" },
+      { color: "#f59e0b", label: "0–29 °C·h" },
+      { color: "#22d3ee", label: "30–89 °C·h" },
+      { color: "#10b981", label: "≥ 90 °C·h" },
+    ],
+  },
+  {
+    key: "overcooling_degree_hours",
+    shortLabel: "Overcooling penalty (°C·h)",
+    legendTitle: "Cool-Season Overcooling Penalty (°C·h, lower is better)",
+    unit: "°C·h",
+    radiusStops: [0, 7, 60, 18],
+    colorStops: [0, "#10b981", 5, "#22d3ee", 20, "#f59e0b", 60, "#ef4444"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#10b981", label: "0–4.9 °C·h (minimal)" },
+      { color: "#22d3ee", label: "5–19.9 °C·h" },
+      { color: "#f59e0b", label: "20–59.9 °C·h" },
+      { color: "#ef4444", label: "≥ 60 °C·h (severe cool-season penalty)" },
+    ],
+  },
 ] as const;
 
 export function getGlobalMapMetricSpec(metric: GlobalMapMetric): GlobalMapMetricSpec {
@@ -18577,9 +18822,19 @@ export default function GlobalAdaptationMap({
     const hasSet = data.features.some(
       (f) => f.properties?.annual_average_set_improvement_c != null,
     );
-    return GLOBAL_MAP_METRICS.filter(
-      (m) => m.key !== "annual_average_set_improvement_c" || hasSet,
+    const hasTwoSided = data.features.some(
+      (f) => f.properties?.net_comfort_benefit_degree_hours != null,
     );
+    return GLOBAL_MAP_METRICS.filter((m) => {
+      if (m.key === "annual_average_set_improvement_c") return hasSet;
+      if (
+        m.key === "net_comfort_benefit_degree_hours" ||
+        m.key === "overcooling_degree_hours"
+      ) {
+        return hasTwoSided;
+      }
+      return true;
+    });
   }, [data]);
 
   const activeMetric: GlobalMapMetric = availableMetrics.some((m) => m.key === metric)
@@ -18699,6 +18954,8 @@ export default function GlobalAdaptationMap({
         );
         const maximumSkinCooling = readNullableNumber(properties.maximum_skin_improvement_c);
         const effectiveCoolingHours = readNullableNumber(properties.effective_cooling_hours);
+        const netComfortBenefit = readNullableNumber(properties.net_comfort_benefit_degree_hours);
+        const overcoolingPenalty = readNullableNumber(properties.overcooling_degree_hours);
         const sampledDayCount = readNullableNumber(properties.sampled_day_count);
         const eligibleSampleCount = readNullableNumber(properties.eligible_sample_count);
 
@@ -18718,6 +18975,10 @@ export default function GlobalAdaptationMap({
           maximumSkinCooling === null ? "—" : `${maximumSkinCooling.toFixed(2)} °C`;
         const effectiveCoolingHoursText =
           effectiveCoolingHours === null ? "—" : `${effectiveCoolingHours.toFixed(1)} hours`;
+        const netComfortText =
+          netComfortBenefit === null ? "—" : `${netComfortBenefit.toFixed(1)} °C·h`;
+        const overcoolingText =
+          overcoolingPenalty === null ? "—" : `${overcoolingPenalty.toFixed(1)} °C·h`;
         const sampleCountText =
           sampledDayCount === null ? "—" : `${eligibleSampleCount ?? 0} / ${sampledDayCount}`;
 
@@ -18746,6 +19007,8 @@ export default function GlobalAdaptationMap({
               <div><strong>Skin °C·h avoided:</strong> ${degreeHoursText}</div>
               <div><strong>Maximum skin cooling:</strong> ${maximumSkinText}</div>
               <div><strong>Effective cooling:</strong> ${effectiveCoolingHoursText}</div>
+              <div><strong>Net SET* comfort benefit:</strong> ${netComfortText}</div>
+              <div><strong>Overcooling penalty:</strong> ${overcoolingText}</div>
               <div><strong>Eligible samples:</strong> ${sampleCountText}</div>
             </div>
           `)
@@ -19325,6 +19588,162 @@ export function LeaseBadge({
     </div>
   );
 }
+```
+
+### File: `frontend/src/components/global/two-sided-comfort-panel.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import type { Data } from "plotly.js";
+
+import { formatNumber } from "@/lib/format";
+import type { MonthlyAdaptationResult, TwoSidedComfortSummary } from "@/types/global-batch";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+const MONTH_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+type Props = {
+  comfort: TwoSidedComfortSummary | null | undefined;
+  monthlyResults?: MonthlyAdaptationResult[] | null;
+};
+
+export function TwoSidedComfortPanel({ comfort, monthlyResults }: Props) {
+  if (!comfort) {
+    return (
+      <p className="mt-8 text-sm text-slate-500">
+        Two-sided SET* comfort and overcooling metrics are not available for this result (computed before Stage 32).
+      </p>
+    );
+  }
+
+  const cards: Array<[string, string, string]> = [
+    [
+      "Net SET* comfort benefit",
+      formatNumber(comfort.net_comfort_benefit_degree_hours, 2, " °C·h"),
+      comfort.net_comfort_benefit_degree_hours >= 0 ? "text-emerald-300" : "text-amber-300",
+    ],
+    [
+      "Cool-season overcooling penalty",
+      formatNumber(comfort.overcooling_degree_hours, 2, " °C·h"),
+      comfort.overcooling_degree_hours > 0.1 ? "text-amber-300" : "text-cyan-300",
+    ],
+    [
+      "Overcooling weighted days",
+      `${comfort.overcooling_weighted_days} / ${comfort.total_weighted_days} d`,
+      "text-slate-200",
+    ],
+    [
+      "Discomfort °C·h (Control → RC)",
+      `${formatNumber(comfort.control_discomfort_degree_hours, 1)} → ${formatNumber(comfort.rc_discomfort_degree_hours, 1)}`,
+      "text-cyan-300",
+    ],
+    [
+      "Cold deficit °C·h (Control → RC)",
+      `${formatNumber(comfort.control_cold_degree_hours, 1)} → ${formatNumber(comfort.rc_cold_degree_hours, 1)}`,
+      "text-slate-200",
+    ],
+    [
+      "Mean heat-load reduction",
+      comfort.annual_mean_heat_load_reduction_w_m2 != null
+        ? formatNumber(comfort.annual_mean_heat_load_reduction_w_m2, 1, " W/m²")
+        : "—",
+      "text-cyan-300",
+    ],
+    [
+      "Mean sweat loss, control",
+      comfort.control_mean_sweat_loss_g != null
+        ? formatNumber(comfort.control_mean_sweat_loss_g, 1, " g")
+        : "—",
+      "text-slate-200",
+    ],
+    [
+      "Mean sweat loss, RC",
+      comfort.rc_mean_sweat_loss_g != null
+        ? formatNumber(comfort.rc_mean_sweat_loss_g, 1, " g")
+        : "—",
+      "text-cyan-300",
+    ],
+  ];
+
+  const monthsWithData = (monthlyResults ?? []).filter(
+    (m) =>
+      m.net_comfort_benefit_degree_hours != null &&
+      m.overcooling_degree_hours != null,
+  );
+
+  const monthLabels = monthsWithData.map((m) => MONTH_SHORT[(m.month - 1) % 12] ?? `M${m.month}`);
+  const chartData: Data[] =
+    monthsWithData.length > 0
+      ? [
+          {
+            x: monthLabels,
+            y: monthsWithData.map((m) => m.net_comfort_benefit_degree_hours ?? 0),
+            type: "bar",
+            name: "Net SET* comfort benefit (°C·h)",
+            marker: { color: "#10b981" },
+          },
+          {
+            x: monthLabels,
+            y: monthsWithData.map((m) => -(m.overcooling_degree_hours ?? 0)),
+            type: "bar",
+            name: "Overcooling penalty (−°C·h)",
+            marker: { color: "#f59e0b" },
+          },
+        ]
+      : [];
+
+  return (
+    <div className="mt-8">
+      <h3 className="text-lg font-semibold">
+        All-Season Two-Sided SET* Comfort &amp; Overcooling Balance (ADR 0032)
+      </h3>
+      <p className="mt-1 text-sm text-slate-400">
+        Evaluated across all {comfort.total_weighted_days} represented days (independent of hot/sunny eligibility filters)
+        using the ASHRAE SET* comfort band [{comfort.comfort_band_lower_set_c.toFixed(1)},{" "}
+        {comfort.comfort_band_upper_set_c.toFixed(1)}] °C. Positive net benefit indicates warm-season heat relief
+        outweighs cool-season overcooling.
+      </p>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {cards.map(([label, value, colorClass]) => (
+          <div key={label} className="rounded-xl border border-slate-800 bg-slate-950 p-4">
+            <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
+            <p className={`mt-2 text-lg font-semibold ${colorClass}`}>{value}</p>
+          </div>
+        ))}
+      </div>
+
+      {chartData.length > 0 && (
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950 p-4">
+          <Plot
+            data={chartData}
+            layout={{
+              autosize: true,
+              height: 280,
+              barmode: "relative",
+              paper_bgcolor: "#020617",
+              plot_bgcolor: "#020617",
+              font: { color: "#cbd5e1", size: 11 },
+              margin: { l: 55, r: 20, t: 20, b: 45 },
+              xaxis: { gridcolor: "#1e293b" },
+              yaxis: { title: { text: "Degree-Hours (°C·h)" }, gridcolor: "#1e293b", zerolinecolor: "#475569" },
+              legend: { orientation: "h", y: -0.25 },
+            }}
+            config={{ responsive: true, displaylogo: false }}
+            useResizeHandler
+            style={{ width: "100%", height: "100%" }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 ```
 
 ### File: `frontend/src/components/optimization/convergence-chart.tsx`

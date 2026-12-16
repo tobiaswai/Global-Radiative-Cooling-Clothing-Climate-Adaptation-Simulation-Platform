@@ -81,6 +81,35 @@ export type WeatherQualityReport = {
 
 export type BodyPosition = "standing" | "sitting";
 
+export type PhaseExposure = "sun" | "shade" | "indoor";
+
+export type ActivityPhase = {
+  label?: string | null;
+  duration_minutes: number;
+  met: number;
+  walking_speed_m_s?: number;
+  position?: BodyPosition;
+  exposure?: PhaseExposure;
+  indoor_air_temperature_c?: number;
+  indoor_relative_humidity_percent?: number;
+};
+
+export type ActivityPhaseSummary = {
+  phase_index: number;
+  label: string;
+  start_minute: number;
+  end_minute: number;
+  met: number;
+  walking_speed_m_s: number;
+  position: BodyPosition;
+  exposure: PhaseExposure;
+};
+
+export type WaterBalanceSummary = {
+  total_sweat_loss_g: number;
+  dehydration_percent_body_mass: number;
+};
+
 export type EnvironmentInput = {
   air_temperature_c: number;
   mean_radiant_temperature_c: number;
@@ -112,6 +141,8 @@ export type PersonInput = {
   position: BodyPosition;
   /** Stage 13 (ADR 0012): walking speed over the ground, m/s. */
   walking_speed_m_s?: number;
+  /** Stage 32 (ADR 0032): optional piecewise activity & exposure schedule. */
+  activity_schedule?: ActivityPhase[] | null;
 };
 
 export type MaterialInput = {
@@ -178,6 +209,10 @@ export type TimeSeriesPoint = {
   thermal_discomfort?: number | null;
   cumulative_skin_excess_degree_hours?: number | null;
   cumulative_core_excess_degree_hours?: number | null;
+  /** Stage 32 (ADR 0032): phase index, sweat rate, and net environmental heat load. */
+  phase_index?: number | null;
+  sweat_rate_g_h_m2?: number | null;
+  net_environmental_heat_load_w_m2?: number | null;
 };
 
 export type EnergyDiagnostics = {
@@ -226,6 +261,9 @@ export type ScenarioResult = {
   clothing?: ClothingSummary | null;
   /** Stage 3 */
   body?: BodyThermalSummary | null;
+  /** Stage 32 (ADR 0032) */
+  water_balance?: WaterBalanceSummary | null;
+  activity_phases?: ActivityPhaseSummary[] | null;
 };
 
 export type ModelMetadata = {
@@ -238,6 +276,17 @@ export type SimulationSummary = {
   final_core_temperature_improvement_c: number;
   average_skin_temperature_improvement_c: number;
   averaging_method?: string | null;
+  /** Stage 32 (ADR 0032) */
+  average_set_temperature_improvement_c?: number | null;
+  average_heat_load_reduction_w_m2?: number | null;
+  control_sweat_loss_g?: number | null;
+  rc_sweat_loss_g?: number | null;
+  sweat_loss_reduction_g?: number | null;
+  control_dehydration_percent?: number | null;
+  rc_dehydration_percent?: number | null;
+  control_set_cold_degree_hours?: number | null;
+  rc_set_cold_degree_hours?: number | null;
+  net_comfort_benefit_degree_hours?: number | null;
 };
 
 export type SimulationResponse = {

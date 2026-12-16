@@ -8,6 +8,8 @@ export const COMPARISON_METRIC_LABELS: Record<string, string> = {
   skin_excess_degree_hours_avoided: "Skin °C·h above threshold avoided",
   core_excess_degree_hours_avoided: "Core °C·h above threshold avoided",
   rc_core_exceedance_days: "Days with RC peak core above threshold",
+  net_comfort_benefit_degree_hours: "All-season net SET* comfort benefit (°C·h)",
+  overcooling_degree_hours: "Cool-season overcooling penalty (°C·h)",
 };
 
 export const memberLetter = (index: number) => String.fromCharCode(65 + index);

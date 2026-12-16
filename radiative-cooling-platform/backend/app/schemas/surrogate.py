@@ -6,10 +6,12 @@ import calendar
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.optimization import (
+    DEFAULT_COMFORT_BAND_LOWER_SET_C,
+    DEFAULT_COMFORT_BAND_UPPER_SET_C,
     EMISSIVITY_BAND_VARIABLES,
     CityAggregation,
     DecisionVariable,
@@ -18,7 +20,7 @@ from app.schemas.optimization import (
     OptimizationObjective,
     resolve_season_year_months,
 )
-from app.schemas.simulation import MaterialInput, PersonInput
+from app.schemas.simulation import MaterialInput, PersonInput, validate_schedule_duration
 
 DatasetStatus = Literal["running", "finalizing", "completed", "partial_completed", "failed", "cancelled"]
 ChunkStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
@@ -82,6 +84,13 @@ DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "mean_set_temperature_c": 0.15,
     "peak_set_temperature_c": 0.25,
     "mean_set_cooling_c": 0.15,
+    "set_discomfort_degree_hours": 0.15,
+    "set_cold_degree_hours": 0.10,
+    "mean_comfort_benefit_degree_hours": 0.15,
+    "mean_environmental_heat_load_w_m2": 2.0,
+    "mean_heat_load_reduction_w_m2": 2.0,
+    "mean_sweat_loss_g": 10.0,
+    "peak_dehydration_percent": 0.05,
 }
 
 ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season", "leave_one_year")
@@ -110,6 +119,17 @@ class SurrogateDatasetCreate(BaseModel):
     output_interval_minutes: int = Field(default=5, ge=1, le=30)
     skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
     core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    # Stage 32 (ADR 0032): optional two-sided SET* comfort band; omitted when equal to defaults.
+    comfort_band_lower_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
+    comfort_band_upper_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
     person: PersonInput
     control_material: MaterialInput
     base_material: MaterialInput
@@ -152,6 +172,10 @@ class SurrogateDatasetCreate(BaseModel):
         if "infrared_emissivity" in names and self.base_material.infrared_emissivity_window is not None:
             raise ValueError("base_material is selective; use band emissivity variables")
 
+        if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
+            raise ValueError("comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c")
+        validate_schedule_duration(self.person, self.duration_minutes)
+
         n = self.material_count
         if n < MIN_MATERIAL_COUNT or n > MAX_MATERIAL_COUNT or not _is_power_of_two(n):
             raise ValueError(
@@ -159,6 +183,16 @@ class SurrogateDatasetCreate(BaseModel):
                 f"{MAX_MATERIAL_COUNT} (balanced Sobol sequence)"
             )
         return self
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_dataset_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("comfort_band_lower_set_c") == DEFAULT_COMFORT_BAND_LOWER_SET_C:
+                data.pop("comfort_band_lower_set_c", None)
+            if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
+                data.pop("comfort_band_upper_set_c", None)
+        return data
 
     @property
     def variable_names(self) -> tuple[str, ...]:
@@ -240,7 +274,7 @@ class SurrogateDatasetListResponse(BaseModel):
 class SurrogateTrainingCreate(BaseModel):
     name: str = Field(default="Surrogate model", min_length=1, max_length=200)
     dataset_id: str
-    targets: list[MetricName] = Field(default_factory=lambda: list(DEFAULT_TARGETS), min_length=1, max_length=9)
+    targets: list[MetricName] = Field(default_factory=lambda: list(DEFAULT_TARGETS), min_length=1, max_length=19)
     lower_quantile: float = Field(default=0.1, gt=0.0, lt=0.5)
     upper_quantile: float = Field(default=0.9, gt=0.5, lt=1.0)
     max_iter: int = Field(default=300, ge=10, le=2000)

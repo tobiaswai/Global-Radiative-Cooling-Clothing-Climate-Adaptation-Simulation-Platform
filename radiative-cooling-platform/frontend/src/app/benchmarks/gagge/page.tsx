@@ -190,6 +190,7 @@ export default function GaggeBenchmarkPage() {
             <div className="mt-5">
               <PersonInputFields
                 person={request.person}
+                hideSchedule
                 onChange={(person) => setRequest({ ...request, person })}
               />
             </div>

@@ -11,6 +11,7 @@ import { CityCheckpointList } from "@/components/global/city-checkpoint-list";
 import { DataQualityPanel } from "@/components/global/data-quality-panel";
 import { HeatStressPanel } from "@/components/global/heat-stress-panel";
 import { LeaseBadge } from "@/components/global/lease-badge";
+import { TwoSidedComfortPanel } from "@/components/global/two-sided-comfort-panel";
 import {
   cancelGlobalBatch,
   getGlobalBatchExportUrl,
@@ -533,6 +534,11 @@ function CityDetailPanel({
       <MonthlyResultsTable result={result} />
 
       <HeatStressPanel stress={result.heat_stress} />
+
+      <TwoSidedComfortPanel
+        comfort={result.two_sided_comfort}
+        monthlyResults={result.monthly_results}
+      />
 
       <CityCheckpointList
         batchId={batchId}

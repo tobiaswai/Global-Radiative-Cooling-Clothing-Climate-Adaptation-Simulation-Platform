@@ -25,7 +25,14 @@ from app.services.two_node import MODEL_VERSION
 # Fields that do not change the per-city physics and must not invalidate a
 # checkpoint when a batch is retried.
 REQUEST_HASH_EXCLUDED_FIELDS = frozenset(
-    {"name", "city_ids", "execution_profile", "resume_from_checkpoint"}
+    {
+        "name",
+        "city_ids",
+        "execution_profile",
+        "resume_from_checkpoint",
+        "comfort_band_lower_set_c",
+        "comfort_band_upper_set_c",
+    }
 )
 
 

@@ -9,7 +9,9 @@ from app.services.reproducibility import canonical_json, parameter_fingerprint
 
 CONTEXT_FIELDS = frozenset({
     "local_start_hour", "duration_minutes", "output_interval_minutes",
-    "skin_threshold_c", "core_threshold_c", "person", "control_material",
+    "skin_threshold_c", "core_threshold_c",
+    "comfort_band_lower_set_c", "comfort_band_upper_set_c",
+    "person", "control_material",
     "base_material", "environment_assumptions", "variables",
 })
 

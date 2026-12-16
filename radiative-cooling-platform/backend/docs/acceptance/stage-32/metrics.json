@@ -1,0 +1,58 @@
+{
+  "stage": 32,
+  "adr": "0032-two-sided-comfort-activity-schedules-and-heat-load-metrics",
+  "model_version": "0.11.0",
+  "overall_verdict": "PASS",
+  "gates": {
+    "AG0_postgresql_hash_invariance": {
+      "passed": true,
+      "completed_datasets": 15,
+      "completed_models": 26,
+      "completed_atlases": 13,
+      "checked_checkpoints": 3237,
+      "dataset_hash_mismatches": 0,
+      "checkpoint_hash_mismatches": 0
+    },
+    "AG1_constant_path_bit_identical": {
+      "passed": true,
+      "presets_verified": 3,
+      "schema_hash_mismatches": 0,
+      "trajectory_mismatches": 0
+    },
+    "AG2_piecewise_commute_schedule": {
+      "passed": true,
+      "control_energy_residual_percent": 0.064354,
+      "rc_energy_residual_percent": 0.012353,
+      "rc_skin_at_30min_c": 36.6652,
+      "rc_skin_at_60min_indoor_c": 34.7579,
+      "indoor_skin_cooling_drop_c": 1.9073,
+      "heat_load_reduction_w_m2": 14.4789,
+      "sweat_loss_reduction_g": 333.2605
+    },
+    "AG3_all_season_two_sided_comfort": {
+      "passed": true,
+      "london_overcooling_degree_hours": 4436.5652,
+      "london_overcooling_weighted_days": 212,
+      "london_net_comfort_benefit_degree_hours": -4154.8975,
+      "dubai_overcooling_degree_hours": 56.4161,
+      "dubai_net_comfort_benefit_degree_hours": 2006.3181
+    },
+    "AG4_heat_load_sweat_and_de_optimization": {
+      "passed": true,
+      "dubai_2h_heat_load_reduction_w_m2": 53.6832,
+      "dubai_2h_control_sweat_loss_g": 1611.3184,
+      "dubai_2h_rc_sweat_loss_g": 1397.7851,
+      "de_verdict": "infeasible",
+      "de_best_parameters": {
+        "solar_reflectance": 0.95,
+        "infrared_emissivity": 0.5
+      },
+      "de_best_heat_load_reduction_w_m2": 55.822,
+      "de_best_peak_dehydration_percent": 1.7004
+    },
+    "AG5_openapi_contract_parity": {
+      "passed": true,
+      "schema_count": 196
+    }
+  }
+}

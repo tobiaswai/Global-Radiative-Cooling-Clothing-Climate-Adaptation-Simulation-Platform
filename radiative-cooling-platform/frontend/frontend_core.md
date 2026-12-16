@@ -27,6 +27,7 @@ frontend/src/components/materials/provenance-editor.tsx
 frontend/src/components/materials/save-candidate-button.tsx
 frontend/src/components/materials/solar-spectrum-panel.tsx
 frontend/src/components/materials/spectrum-band-panel.tsx
+frontend/src/components/simulation/activity-schedule-editor.tsx
 frontend/src/components/simulation/environment-assumptions-fields.tsx
 frontend/src/components/simulation/environment-input-fields.tsx
 frontend/src/components/simulation/experimental-overlay-panel.tsx
@@ -38,6 +39,7 @@ frontend/src/components/simulation/person-input-fields.tsx
 frontend/src/components/simulation/weather-quality-panel.tsx
 frontend/src/config/navigation.ts
 frontend/src/lib/activity-presets.ts
+frontend/src/lib/activity-schedule.ts
 frontend/src/lib/api-client.ts
 frontend/src/lib/atlas.ts
 frontend/src/lib/canonical-cases.ts
@@ -731,6 +733,7 @@ export function RadiantEnvironmentChart({ result }: { result: SimulationResponse
 import dynamic from "next/dynamic";
 import type { Data } from "plotly.js";
 
+import { buildPlotlyPhaseOverlays, extractActivityPhases } from "@/lib/activity-schedule";
 import { hasOptionalSeries, pluckOptionalSeries } from "@/lib/time-series";
 import type { SimulationResponse } from "@/types/simulation";
 
@@ -757,6 +760,9 @@ export function TemperatureChart({ result }: TemperatureChartProps) {
   const hasClothingSurface =
     hasOptionalSeries(control, "clothing_surface_temperature_c") ||
     hasOptionalSeries(rc, "clothing_surface_temperature_c");
+  const phaseOverlays = buildPlotlyPhaseOverlays(
+    extractActivityPhases(result.radiative_cooling),
+  );
 
   const data: Data[] = [
     {
@@ -835,6 +841,7 @@ export function TemperatureChart({ result }: TemperatureChartProps) {
           yaxis: { title: { text: "Temperature (°C)" }, gridcolor: "#334155" },
           legend: { orientation: "h", y: -0.25 },
           hovermode: "x unified",
+          ...phaseOverlays,
         }}
         config={{
           responsive: true,
@@ -868,6 +875,7 @@ import dynamic from "next/dynamic";
 import type { Data } from "plotly.js";
 import { useState } from "react";
 
+import { buildPlotlyPhaseOverlays, extractActivityPhases } from "@/lib/activity-schedule";
 import { hasOptionalSeries, pluckOptionalSeries } from "@/lib/time-series";
 import type { SimulationResponse } from "@/types/simulation";
 
@@ -902,6 +910,9 @@ export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
 
   const controlMinutes = control.map((p) => p.minute);
   const rcMinutes = rc.map((p) => p.minute);
+  const phaseOverlays = buildPlotlyPhaseOverlays(
+    extractActivityPhases(result.radiative_cooling),
+  );
 
   const comfortTraces: Data[] = [
     {
@@ -1064,6 +1075,7 @@ export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
             },
             legend: { orientation: "h", y: -0.25 },
             hovermode: "x unified",
+            ...phaseOverlays,
           }}
           config={{ responsive: true, displaylogo: false }}
           useResizeHandler
@@ -1092,6 +1104,7 @@ export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
             },
             legend: { orientation: "h", y: -0.25 },
             hovermode: "x unified",
+            ...phaseOverlays,
           }}
           config={{ responsive: true, displaylogo: false }}
           useResizeHandler
@@ -2762,6 +2775,375 @@ function Pair({ label, value }: { label: string; value: string }) {
 
 ```
 
+### File: `frontend/src/components/simulation/activity-schedule-editor.tsx`
+```tsx
+"use client";
+
+import { NumberField } from "@/components/forms/number-field";
+import { SelectField } from "@/components/forms/select-field";
+import { TextField } from "@/components/forms/text-field";
+import { ACTIVITY_PRESETS, type ActivityPresetName } from "@/lib/activity-presets";
+import {
+  PHASE_EXPOSURE_LABELS,
+  PHASE_EXPOSURES,
+  SCHEDULE_TEMPLATES,
+  type ScheduleTemplateName,
+  scheduleTotalMinutes,
+  validateScheduleDuration,
+} from "@/lib/activity-schedule";
+import type { ActivityPhase, BodyPosition, PersonInput, PhaseExposure } from "@/types/simulation";
+
+type Props = {
+  person: PersonInput;
+  disabled?: boolean;
+  durationMinutes?: number;
+  onChange: (person: PersonInput) => void;
+  onDurationChange?: (minutes: number) => void;
+};
+
+function matchPhaseActivity(phase: ActivityPhase): ActivityPresetName | "custom" {
+  for (const name of Object.keys(ACTIVITY_PRESETS) as ActivityPresetName[]) {
+    const p = ACTIVITY_PRESETS[name];
+    if (
+      p.met === phase.met &&
+      p.walking_speed_m_s === (phase.walking_speed_m_s ?? 0) &&
+      p.position === (phase.position ?? "standing")
+    ) {
+      return name;
+    }
+  }
+  return "custom";
+}
+
+export function ActivityScheduleEditor({
+  person,
+  disabled = false,
+  durationMinutes,
+  onChange,
+  onDurationChange,
+}: Props) {
+  const phases = person.activity_schedule ?? null;
+  const enabled = phases !== null && phases.length > 0;
+  const totalMinutes = scheduleTotalMinutes(phases);
+  const validationError = validateScheduleDuration(phases, durationMinutes);
+
+  function setSchedule(next: ActivityPhase[] | null, syncDuration = false) {
+    const cleaned = next && next.length > 0 ? next : undefined;
+    const nextPerson: PersonInput = { ...person };
+    if (cleaned) {
+      nextPerson.activity_schedule = cleaned;
+    } else {
+      delete nextPerson.activity_schedule;
+    }
+    onChange(nextPerson);
+    if (syncDuration && cleaned && onDurationChange) {
+      onDurationChange(scheduleTotalMinutes(cleaned));
+    }
+  }
+
+  function applyTemplate(templateKey: ScheduleTemplateName) {
+    const tpl = SCHEDULE_TEMPLATES[templateKey];
+    const cloned = tpl.phases.map((p) => ({ ...p }));
+    setSchedule(cloned, true);
+  }
+
+  function toggleEnabled() {
+    if (enabled) {
+      setSchedule(null);
+      return;
+    }
+    const targetDuration = durationMinutes && durationMinutes >= 2 ? durationMinutes : 120;
+    if (targetDuration === 120) {
+      applyTemplate("commute_120");
+      return;
+    }
+    const firstHalf = Math.max(1, Math.floor(targetDuration / 2));
+    const secondHalf = Math.max(1, targetDuration - firstHalf);
+    setSchedule(
+      [
+        {
+          label: "Outdoor walk",
+          duration_minutes: firstHalf,
+          met: person.met,
+          walking_speed_m_s: person.walking_speed_m_s ?? 0,
+          position: person.position,
+          exposure: "sun",
+          indoor_air_temperature_c: 26,
+          indoor_relative_humidity_percent: 50,
+        },
+        {
+          label: "Shaded / recovery",
+          duration_minutes: secondHalf,
+          met: 1.4,
+          walking_speed_m_s: 0,
+          position: "standing",
+          exposure: "shade",
+          indoor_air_temperature_c: 26,
+          indoor_relative_humidity_percent: 50,
+        },
+      ],
+      true,
+    );
+  }
+
+  function updatePhase(index: number, patch: Partial<ActivityPhase>) {
+    if (!phases) return;
+    const next = phases.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
+    setSchedule(next, false);
+  }
+
+  function addPhase() {
+    if (!phases || phases.length >= 12) return;
+    const next: ActivityPhase[] = [
+      ...phases,
+      {
+        label: `Phase ${phases.length + 1}`,
+        duration_minutes: 15,
+        met: 1.4,
+        walking_speed_m_s: 0,
+        position: "standing",
+        exposure: "shade",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+    ];
+    setSchedule(next, true);
+  }
+
+  function removePhase(index: number) {
+    if (!phases) return;
+    if (phases.length <= 1) {
+      setSchedule(null);
+      return;
+    }
+    const next = phases.filter((_, idx) => idx !== index);
+    setSchedule(next, true);
+  }
+
+  return (
+    <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-200">
+            <input
+              type="checkbox"
+              checked={enabled}
+              disabled={disabled}
+              onChange={toggleEnabled}
+              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-cyan-400 focus:ring-cyan-400"
+            />
+            <span>Piecewise Activity &amp; Micro-Environment Schedule (optional, Stage 32)</span>
+          </label>
+          <p className="mt-1 text-xs text-slate-400">
+            Chain outdoor sun, shaded street/rest, and air-conditioned indoor phases within one simulation.
+            Leave unchecked for constant metabolic activity.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {(Object.keys(SCHEDULE_TEMPLATES) as ScheduleTemplateName[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              disabled={disabled}
+              onClick={() => applyTemplate(key)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200 transition hover:border-cyan-400 hover:text-cyan-200 disabled:opacity-50"
+            >
+              Load {SCHEDULE_TEMPLATES[key].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {enabled && phases && (
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-300">
+              Phases: <strong>{phases.length}</strong> / 12 · Total schedule duration:{" "}
+              <strong className={validationError ? "text-amber-300" : "text-cyan-300"}>
+                {totalMinutes} min
+              </strong>
+              {durationMinutes !== undefined ? ` (target duration: ${durationMinutes} min)` : ""}
+            </span>
+
+            <div className="flex items-center gap-2">
+              {onDurationChange && durationMinutes !== undefined && totalMinutes !== durationMinutes && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onDurationChange(totalMinutes)}
+                  className="rounded-md border border-amber-500/60 bg-amber-950/60 px-2.5 py-1 text-amber-200 hover:bg-amber-900/60"
+                >
+                  Sync simulation duration to {totalMinutes} min
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={disabled || phases.length >= 12}
+                onClick={addPhase}
+                className="rounded-md border border-cyan-500/50 bg-cyan-950/40 px-2.5 py-1 text-cyan-200 hover:bg-cyan-900/50 disabled:opacity-40"
+              >
+                + Add Phase
+              </button>
+            </div>
+          </div>
+
+          {validationError && (
+            <p className="rounded-lg border border-amber-800 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
+              {validationError}
+            </p>
+          )}
+
+          <div className="space-y-3">
+            {phases.map((phase, idx) => {
+              const exposure = phase.exposure ?? "sun";
+              return (
+                <div
+                  key={idx}
+                  className="rounded-lg border border-slate-800 bg-slate-900/90 p-3"
+                >
+                  <div className="mb-2 flex items-center justify-between text-xs text-slate-400">
+                    <span className="font-semibold text-slate-200">Phase {idx + 1}</span>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => removePhase(idx)}
+                      className="text-red-300 hover:text-red-200 disabled:opacity-40"
+                    >
+                      Remove
+                    </button>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <TextField
+                      label="Phase Label"
+                      value={phase.label ?? ""}
+                      disabled={disabled}
+                      onChange={(value) => updatePhase(idx, { label: value })}
+                    />
+
+                    <NumberField
+                      label="Duration"
+                      suffix="min"
+                      value={phase.duration_minutes}
+                      min={1}
+                      max={1440}
+                      step={1}
+                      disabled={disabled}
+                      onChange={(value) =>
+                        updatePhase(idx, { duration_minutes: Math.max(1, Math.round(value)) })
+                      }
+                    />
+
+                    <SelectField<ActivityPresetName | "custom">
+                      label="Activity Preset"
+                      value={matchPhaseActivity(phase)}
+                      disabled={disabled}
+                      options={[
+                        ...(Object.keys(ACTIVITY_PRESETS) as ActivityPresetName[]).map((name) => ({
+                          value: name,
+                          label: ACTIVITY_PRESETS[name].label,
+                        })),
+                        { value: "custom" as const, label: "Custom" },
+                      ]}
+                      onChange={(name) => {
+                        if (name === "custom") return;
+                        const preset = ACTIVITY_PRESETS[name];
+                        updatePhase(idx, {
+                          met: preset.met,
+                          walking_speed_m_s: preset.walking_speed_m_s,
+                          position: preset.position,
+                        });
+                      }}
+                    />
+
+                    <NumberField
+                      label="Metabolic Rate"
+                      suffix="MET"
+                      value={phase.met}
+                      min={0.7}
+                      max={10}
+                      step={0.1}
+                      disabled={disabled}
+                      onChange={(value) => updatePhase(idx, { met: value })}
+                    />
+
+                    <NumberField
+                      label="Walking Speed"
+                      suffix="m/s"
+                      value={phase.walking_speed_m_s ?? 0}
+                      min={0}
+                      max={2.5}
+                      step={0.05}
+                      disabled={disabled}
+                      onChange={(value) => updatePhase(idx, { walking_speed_m_s: value })}
+                    />
+
+                    <SelectField<PhaseExposure>
+                      label="Exposure"
+                      value={exposure}
+                      disabled={disabled}
+                      options={PHASE_EXPOSURES.map((e) => ({
+                        value: e,
+                        label: PHASE_EXPOSURE_LABELS[e],
+                      }))}
+                      onChange={(value) => updatePhase(idx, { exposure: value })}
+                    />
+                  </div>
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <SelectField<BodyPosition>
+                      label="Posture"
+                      value={phase.position ?? "standing"}
+                      disabled={disabled}
+                      options={[
+                        { value: "standing", label: "Standing" },
+                        { value: "sitting", label: "Sitting" },
+                      ]}
+                      onChange={(value) => updatePhase(idx, { position: value })}
+                    />
+
+                    {exposure === "indoor" && (
+                      <>
+                        <NumberField
+                          label="Indoor Air / MRT Temp"
+                          suffix="°C"
+                          value={phase.indoor_air_temperature_c ?? 26}
+                          min={10}
+                          max={40}
+                          step={0.5}
+                          disabled={disabled}
+                          onChange={(value) =>
+                            updatePhase(idx, { indoor_air_temperature_c: value })
+                          }
+                        />
+                        <NumberField
+                          label="Indoor Relative Humidity"
+                          suffix="%"
+                          value={phase.indoor_relative_humidity_percent ?? 50}
+                          min={5}
+                          max={95}
+                          step={1}
+                          disabled={disabled}
+                          onChange={(value) =>
+                            updatePhase(idx, { indoor_relative_humidity_percent: value })
+                          }
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/components/simulation/environment-assumptions-fields.tsx`
 ```tsx
 "use client";
@@ -4425,26 +4807,34 @@ export function ModelQualityPanel({
 
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
+import { ActivityScheduleEditor } from "@/components/simulation/activity-schedule-editor";
 import type { PersonInput } from "@/types/simulation";
 import { ACTIVITY_PRESETS, type ActivityPresetName, matchActivity } from "@/lib/activity-presets";
 
 type PersonInputFieldsProps = {
   person: PersonInput;
   disabled?: boolean;
+  hideSchedule?: boolean;
+  durationMinutes?: number;
   onChange: (person: PersonInput) => void;
+  onDurationChange?: (minutes: number) => void;
 };
 
 export function PersonInputFields({
   person,
   disabled = false,
+  hideSchedule = false,
+  durationMinutes,
   onChange,
+  onDurationChange,
 }: PersonInputFieldsProps) {
   function update<K extends keyof PersonInput>(key: K, value: PersonInput[K]) {
     onChange({ ...person, [key]: value });
   }
 
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
+    <div>
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-6">
       <SelectField<ActivityPresetName | "custom">
         label="Activity"
         value={matchActivity(person)}
@@ -4459,7 +4849,12 @@ export function PersonInputFields({
         onChange={(name) => {
           if (name === "custom") return;
           const preset = ACTIVITY_PRESETS[name];
-          onChange({ ...person, met: preset.met, walking_speed_m_s: preset.walking_speed_m_s });
+          onChange({
+            ...person,
+            met: preset.met,
+            walking_speed_m_s: preset.walking_speed_m_s,
+            position: preset.position,
+          });
         }}
       />
       
@@ -4539,6 +4934,17 @@ export function PersonInputFields({
         hint="Effective radiation area for longwave and diffuse solar (Stage 5)."
         onChange={(value) => update("position", value)}
       />
+      </div>
+
+      {!hideSchedule && (
+        <ActivityScheduleEditor
+          person={person}
+          disabled={disabled}
+          durationMinutes={durationMinutes}
+          onChange={onChange}
+          onDurationChange={onDurationChange}
+        />
+      )}
     </div>
   );
 }
@@ -4802,25 +5208,257 @@ export function resolveActiveNav(
 
 ### File: `frontend/src/lib/activity-presets.ts`
 ```typescript
-import type { PersonInput } from "@/types/simulation";
+import type { BodyPosition, PersonInput } from "@/types/simulation";
 
-export type ActivityPresetName = "standing" | "slow_walk" | "moderate_walk" | "brisk_walk";
+export type ActivityPresetName =
+  | "seated_rest"
+  | "standing"
+  | "slow_walk"
+  | "moderate_walk"
+  | "brisk_walk"
+  | "outdoor_labor"
+  | "jogging";
 
-/** Mirrors ACTIVITY_PRESETS in app/schemas/activity.py (ADR 0012). One preset per line. */
-export const ACTIVITY_PRESETS: Record<ActivityPresetName, { label: string; met: number; walking_speed_m_s: number }> = {
-  standing: { label: "Standing, light activity", met: 1.4, walking_speed_m_s: 0 },
-  slow_walk: { label: "Slow walk, 2 km/h", met: 1.9, walking_speed_m_s: 0.56 },
-  moderate_walk: { label: "Moderate walk, 4 km/h", met: 2.8, walking_speed_m_s: 1.11 },
-  brisk_walk: { label: "Brisk walk, 5 km/h", met: 3.4, walking_speed_m_s: 1.39 },
+/** Mirrors ACTIVITY_PRESETS in app/schemas/activity.py (ADR 0012, ADR 0032). One preset per line. */
+export const ACTIVITY_PRESETS: Record<
+  ActivityPresetName,
+  { label: string; met: number; walking_speed_m_s: number; position: BodyPosition }
+> = {
+  seated_rest: { label: "Seated rest", met: 1.0, walking_speed_m_s: 0, position: "sitting" },
+  standing: { label: "Standing, light activity", met: 1.4, walking_speed_m_s: 0, position: "standing" },
+  slow_walk: { label: "Slow walk, 2 km/h", met: 1.9, walking_speed_m_s: 0.56, position: "standing" },
+  moderate_walk: { label: "Moderate walk, 4 km/h", met: 2.8, walking_speed_m_s: 1.11, position: "standing" },
+  brisk_walk: { label: "Brisk walk, 5 km/h", met: 3.4, walking_speed_m_s: 1.39, position: "standing" },
+  outdoor_labor: { label: "Outdoor manual labor", met: 4.0, walking_speed_m_s: 0.5, position: "standing" },
+  jogging: { label: "Jogging, 8 km/h", met: 7.0, walking_speed_m_s: 2.22, position: "standing" },
 };
 
 export function matchActivity(person: PersonInput): ActivityPresetName | "custom" {
   for (const name of Object.keys(ACTIVITY_PRESETS) as ActivityPresetName[]) {
     const preset = ACTIVITY_PRESETS[name];
-    if (preset.met === person.met && preset.walking_speed_m_s === (person.walking_speed_m_s ?? 0)) return name;
+    if (
+      preset.met === person.met &&
+      preset.walking_speed_m_s === (person.walking_speed_m_s ?? 0)
+    ) {
+      return name;
+    }
   }
   return "custom";
 }
+
+```
+
+### File: `frontend/src/lib/activity-schedule.ts`
+```typescript
+import type { Layout } from "plotly.js";
+import type {
+  ActivityPhase,
+  ActivityPhaseSummary,
+  PhaseExposure,
+  ScenarioResult,
+} from "@/types/simulation";
+
+export type ScheduleTemplateName = "commute_120" | "outdoor_work_120";
+
+export const PHASE_EXPOSURES: readonly PhaseExposure[] = ["sun", "shade", "indoor"] as const;
+
+export const PHASE_EXPOSURE_LABELS: Record<PhaseExposure, string> = {
+  sun: "Sun (full outdoor solar)",
+  shade: "Shade (DNI blocked, F_sky ≤ 0.2)",
+  indoor: "Indoor (setpoint T_air & RH)",
+};
+
+/** Mirrors SCHEDULE_TEMPLATES in app/schemas/activity.py (Stage 32, ADR 0032). */
+export const SCHEDULE_TEMPLATES: Record<
+  ScheduleTemplateName,
+  {
+    label: string;
+    description: string;
+    duration_minutes: number;
+    phases: ActivityPhase[];
+  }
+> = {
+  commute_120: {
+    label: "Urban Commute (120 min)",
+    description:
+      "20 min sun walk → 10 min shaded transit wait → 30 min indoor transit → 20 min sun walk → 40 min indoor office",
+    duration_minutes: 120,
+    phases: [
+      {
+        label: "Walk to transit",
+        duration_minutes: 20,
+        met: 2.8,
+        walking_speed_m_s: 1.11,
+        position: "standing",
+        exposure: "sun",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Wait in shade",
+        duration_minutes: 10,
+        met: 1.4,
+        walking_speed_m_s: 0,
+        position: "standing",
+        exposure: "shade",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Indoor transit",
+        duration_minutes: 30,
+        met: 1.0,
+        walking_speed_m_s: 0,
+        position: "sitting",
+        exposure: "indoor",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Walk outdoors",
+        duration_minutes: 20,
+        met: 2.8,
+        walking_speed_m_s: 1.11,
+        position: "standing",
+        exposure: "sun",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Indoor office",
+        duration_minutes: 40,
+        met: 1.0,
+        walking_speed_m_s: 0,
+        position: "sitting",
+        exposure: "indoor",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+    ],
+  },
+  outdoor_work_120: {
+    label: "Outdoor Work-Rest Cycles (120 min)",
+    description:
+      "Two 60-min occupational cycles: 50 min manual labor in sun + 10 min seated recovery in shade",
+    duration_minutes: 120,
+    phases: [
+      {
+        label: "Manual labor (Cycle 1)",
+        duration_minutes: 50,
+        met: 4.0,
+        walking_speed_m_s: 0.5,
+        position: "standing",
+        exposure: "sun",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Shaded rest (Cycle 1)",
+        duration_minutes: 10,
+        met: 1.0,
+        walking_speed_m_s: 0,
+        position: "sitting",
+        exposure: "shade",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Manual labor (Cycle 2)",
+        duration_minutes: 50,
+        met: 4.0,
+        walking_speed_m_s: 0.5,
+        position: "standing",
+        exposure: "sun",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+      {
+        label: "Shaded rest (Cycle 2)",
+        duration_minutes: 10,
+        met: 1.0,
+        walking_speed_m_s: 0,
+        position: "sitting",
+        exposure: "shade",
+        indoor_air_temperature_c: 26,
+        indoor_relative_humidity_percent: 50,
+      },
+    ],
+  },
+};
+
+export function scheduleTotalMinutes(phases: readonly ActivityPhase[] | null | undefined): number {
+  if (!phases || phases.length === 0) return 0;
+  return phases.reduce((sum, p) => sum + (Number.isFinite(p.duration_minutes) ? Math.trunc(p.duration_minutes) : 0), 0);
+}
+
+export function validateScheduleDuration(
+  phases: readonly ActivityPhase[] | null | undefined,
+  durationMinutes?: number,
+): string | null {
+  if (!phases || phases.length === 0) return null;
+  if (phases.length > 12) return "Activity schedule supports at most 12 phases.";
+  for (let i = 0; i < phases.length; i += 1) {
+    const p = phases[i];
+    if (!Number.isFinite(p.duration_minutes) || p.duration_minutes < 1) {
+      return `Phase ${i + 1} duration must be at least 1 minute.`;
+    }
+  }
+  if (durationMinutes !== undefined) {
+    const total = scheduleTotalMinutes(phases);
+    if (total !== durationMinutes) {
+      return `Schedule total (${total} min) must equal simulation duration (${durationMinutes} min).`;
+    }
+  }
+  return null;
+}
+
+const EXPOSURE_FILL: Record<PhaseExposure, string> = {
+  sun: "rgba(251, 191, 36, 0.08)",
+  shade: "rgba(148, 163, 184, 0.12)",
+  indoor: "rgba(56, 189, 248, 0.11)",
+};
+
+export function extractActivityPhases(scenario: ScenarioResult): ActivityPhaseSummary[] {
+  if (scenario.activity_phases && scenario.activity_phases.length > 0) {
+    return scenario.activity_phases;
+  }
+  return [];
+}
+
+export function buildPlotlyPhaseOverlays(
+  phases: readonly ActivityPhaseSummary[],
+): Pick<Partial<Layout>, "shapes" | "annotations"> {
+  if (!phases || phases.length === 0) {
+    return {};
+  }
+  const shapes: NonNullable<Layout["shapes"]> = phases.map((phase) => ({
+    type: "rect",
+    xref: "x",
+    yref: "paper",
+    x0: phase.start_minute,
+    x1: phase.end_minute,
+    y0: 0,
+    y1: 1,
+    fillcolor: EXPOSURE_FILL[phase.exposure] ?? EXPOSURE_FILL.sun,
+    line: { color: "rgba(148, 163, 184, 0.25)", width: 1, dash: "dot" },
+    layer: "below",
+  }));
+
+  const annotations: NonNullable<Layout["annotations"]> = phases.map((phase) => ({
+    xref: "x",
+    yref: "paper",
+    x: 0.5 * (phase.start_minute + phase.end_minute),
+    y: 0.99,
+    yanchor: "top",
+    text: `${phase.label} (${phase.exposure})`,
+    showarrow: false,
+    font: { size: 10, color: "#94a3b8" },
+    bgcolor: "rgba(15, 23, 42, 0.72)",
+  }));
+
+  return { shapes, annotations };
+}
+
 ```
 
 ### File: `frontend/src/lib/api-client.ts`
@@ -7497,6 +8135,8 @@ export const COMPARISON_METRIC_LABELS: Record<string, string> = {
   skin_excess_degree_hours_avoided: "Skin °C·h above threshold avoided",
   core_excess_degree_hours_avoided: "Core °C·h above threshold avoided",
   rc_core_exceedance_days: "Days with RC peak core above threshold",
+  net_comfort_benefit_degree_hours: "All-season net SET* comfort benefit (°C·h)",
+  overcooling_degree_hours: "Cool-season overcooling penalty (°C·h)",
 };
 
 export const memberLetter = (index: number) => String.fromCharCode(65 + index);
@@ -8368,6 +9008,9 @@ export const EMISSIVITY_BAND_VARIABLES = new Set<DecisionVariableName>([
   "infrared_emissivity_outside_window",
 ]);
 
+export const DEFAULT_COMFORT_BAND_LOWER_SET_C = 22.2;
+export const DEFAULT_COMFORT_BAND_UPPER_SET_C = 25.6;
+
 export const METRIC_LABELS: Record<MetricName, string> = {
   mean_skin_temperature_c: "Mean skin temperature (°C)",
   peak_skin_temperature_c: "Peak skin temperature (°C)",
@@ -8381,7 +9024,44 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   mean_set_temperature_c: "Mean SET* comfort temperature (°C)",
   peak_set_temperature_c: "Peak SET* comfort temperature (°C)",
   mean_set_cooling_c: "Mean SET* reduction vs control (°C)",
+  set_discomfort_degree_hours: "Two-sided SET* discomfort outside band (°C·h)",
+  set_cold_degree_hours: "Cool-side SET* deficit below band (°C·h)",
+  mean_comfort_benefit_degree_hours: "Net two-sided SET* comfort benefit vs control (°C·h)",
+  mean_environmental_heat_load_w_m2: "Mean environmental heat load (W/m²)",
+  mean_heat_load_reduction_w_m2: "Mean heat-load reduction vs control (W/m²)",
+  mean_sweat_loss_g: "Mean regulatory sweat loss (g)",
+  peak_dehydration_percent: "Peak body-mass dehydration (%)",
 };
+
+/** Mirrors METRIC_DIRECTIONS in app/schemas/optimization.py (Stage 32, ADR 0032). */
+export const METRIC_DIRECTIONS: Record<MetricName, Sense> = {
+  mean_skin_temperature_c: "minimize",
+  peak_skin_temperature_c: "minimize",
+  peak_core_temperature_c: "minimize",
+  skin_exceedance_fraction: "minimize",
+  core_exceedance_fraction: "minimize",
+  skin_excess_degree_hours: "minimize",
+  core_excess_degree_hours: "minimize",
+  mean_skin_cooling_c: "maximize",
+  mean_core_cooling_c: "maximize",
+  mean_set_temperature_c: "minimize",
+  peak_set_temperature_c: "minimize",
+  mean_set_cooling_c: "maximize",
+  set_discomfort_degree_hours: "minimize",
+  set_cold_degree_hours: "minimize",
+  mean_comfort_benefit_degree_hours: "maximize",
+  mean_environmental_heat_load_w_m2: "minimize",
+  mean_heat_load_reduction_w_m2: "maximize",
+  mean_sweat_loss_g: "minimize",
+  peak_dehydration_percent: "minimize",
+};
+
+export const MAX_AGGREGATED_METRICS = new Set<MetricName>([
+  "peak_skin_temperature_c",
+  "peak_core_temperature_c",
+  "peak_set_temperature_c",
+  "peak_dehydration_percent",
+]);
 
 export const CITY_AGGREGATION_LABELS: Record<CityAggregationMode, string> = {
   mean: "Mean across selected cities",
@@ -8406,7 +9086,14 @@ export const METRIC_SCALES: Record<ObjectiveName, number> = {
   mean_core_cooling_c: 1,
   mean_set_temperature_c: 1,
   peak_set_temperature_c: 1,
-  mean_set_cooling_c: 1,
+  mean_set_cooling_c: 0.5,
+  set_discomfort_degree_hours: 0.5,
+  set_cold_degree_hours: 0.5,
+  mean_comfort_benefit_degree_hours: 0.5,
+  mean_environmental_heat_load_w_m2: 5,
+  mean_heat_load_reduction_w_m2: 5,
+  mean_sweat_loss_g: 25,
+  peak_dehydration_percent: 0.1,
   material_demand: 0.1,
 };
 
@@ -8589,6 +9276,8 @@ export function signLabel(sign: number): string {
 
 ### File: `frontend/src/lib/screening.ts`
 ```typescript
+import { METRIC_DIRECTIONS } from "@/lib/optimization-labels";
+import type { MetricName } from "@/types/optimization";
 import type {
   CandidateRole,
   ModelUse,
@@ -8657,6 +9346,8 @@ export function simulationBudget(
 }
 
 export function defaultSense(metric: string): "minimize" | "maximize" {
+  const known = METRIC_DIRECTIONS[metric as MetricName];
+  if (known) return known;
   return metric.includes("cooling") ? "maximize" : "minimize";
 }
 ```
@@ -9647,6 +10338,13 @@ export const ALL_SURROGATE_TARGETS: readonly MetricName[] = [
   "mean_set_cooling_c",
   "mean_set_temperature_c",
   "peak_set_temperature_c",
+  "set_discomfort_degree_hours",
+  "set_cold_degree_hours",
+  "mean_comfort_benefit_degree_hours",
+  "mean_environmental_heat_load_w_m2",
+  "mean_heat_load_reduction_w_m2",
+  "mean_sweat_loss_g",
+  "peak_dehydration_percent",
 ] as const;
 
 export type TrainingHyperparameters = {
@@ -11199,6 +11897,22 @@ export type HeatStressSummary = {
   rc_core_exceedance_days: number;
 };
 
+export type TwoSidedComfortSummary = {
+  comfort_band_lower_set_c: number;
+  comfort_band_upper_set_c: number;
+  total_weighted_days: number;
+  control_discomfort_degree_hours: number;
+  rc_discomfort_degree_hours: number;
+  net_comfort_benefit_degree_hours: number;
+  control_cold_degree_hours: number;
+  rc_cold_degree_hours: number;
+  overcooling_degree_hours: number;
+  overcooling_weighted_days: number;
+  annual_mean_heat_load_reduction_w_m2?: number | null;
+  control_mean_sweat_loss_g?: number | null;
+  rc_mean_sweat_loss_g?: number | null;
+};
+
 
 export type GlobalBatchCreate = {
   name: string;
@@ -11240,6 +11954,8 @@ export type GlobalBatchCreate = {
 
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
 
   person: PersonInput;
   control_material: MaterialInput;
@@ -11278,6 +11994,14 @@ export type DailyAdaptationResult = {
   control_core_excess_degree_hours?: number | null;
   rc_core_excess_degree_hours?: number | null;
   control_core_exceeded?: number | null;
+  // Stage 32 (ADR 0032)
+  control_set_discomfort_degree_hours?: number | null;
+  rc_set_discomfort_degree_hours?: number | null;
+  control_set_cold_degree_hours?: number | null;
+  rc_set_cold_degree_hours?: number | null;
+  average_heat_load_reduction_w_m2?: number | null;
+  control_sweat_loss_g?: number | null;
+  rc_sweat_loss_g?: number | null;
 };
 
 
@@ -11339,6 +12063,14 @@ export type MonthlyAdaptationResult = {
   control_core_excess_degree_hours?: number | null;
   rc_core_excess_degree_hours?: number | null;
   control_core_exceedance_days?: number | null;
+  // Stage 32 (ADR 0032)
+  control_set_discomfort_degree_hours?: number | null;
+  rc_set_discomfort_degree_hours?: number | null;
+  net_comfort_benefit_degree_hours?: number | null;
+  control_set_cold_degree_hours?: number | null;
+  rc_set_cold_degree_hours?: number | null;
+  overcooling_degree_hours?: number | null;
+  overcooling_weighted_days?: number | null;
 };
 
 
@@ -11525,6 +12257,12 @@ export type GlobalCityResult = {
 
   // Heat-stress summary (Stage 6.1)
   heat_stress?: HeatStressSummary | null;
+  // Stage 32 (ADR 0032): two-sided comfort & overcooling summary
+  two_sided_comfort?: TwoSidedComfortSummary | null;
+  net_comfort_benefit_degree_hours?: number | null;
+  overcooling_degree_hours?: number | null;
+  overcooling_weighted_days?: number | null;
+  annual_mean_heat_load_reduction_w_m2?: number | null;
 };
 
 
@@ -11744,6 +12482,22 @@ export type GeoJsonFeatureProperties = {
     | null;
 
   skin_excess_reduction_percent?:
+    | number
+    | null;
+
+  net_comfort_benefit_degree_hours?:
+    | number
+    | null;
+
+  overcooling_degree_hours?:
+    | number
+    | null;
+
+  overcooling_weighted_days?:
+    | number
+    | null;
+
+  annual_mean_heat_load_reduction_w_m2?:
     | number
     | null;
 };
@@ -12072,7 +12826,14 @@ export type MetricName =
   | "mean_core_cooling_c"
   | "mean_set_temperature_c"
   | "peak_set_temperature_c"
-  | "mean_set_cooling_c";
+  | "mean_set_cooling_c"
+  | "set_discomfort_degree_hours"
+  | "set_cold_degree_hours"
+  | "mean_comfort_benefit_degree_hours"
+  | "mean_environmental_heat_load_w_m2"
+  | "mean_heat_load_reduction_w_m2"
+  | "mean_sweat_loss_g"
+  | "peak_dehydration_percent";
 
 export type CityAggregationMode = "mean" | "worst_case";
 export const MAX_OPTIMIZATION_VARIABLES = 8;
@@ -12141,6 +12902,8 @@ export type OptimizationCreate = {
   output_interval_minutes: number;
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
   person: PersonInput;
   control_material: MaterialInput;
   base_material: MaterialInput;
@@ -12534,6 +13297,35 @@ export type WeatherQualityReport = {
 
 export type BodyPosition = "standing" | "sitting";
 
+export type PhaseExposure = "sun" | "shade" | "indoor";
+
+export type ActivityPhase = {
+  label?: string | null;
+  duration_minutes: number;
+  met: number;
+  walking_speed_m_s?: number;
+  position?: BodyPosition;
+  exposure?: PhaseExposure;
+  indoor_air_temperature_c?: number;
+  indoor_relative_humidity_percent?: number;
+};
+
+export type ActivityPhaseSummary = {
+  phase_index: number;
+  label: string;
+  start_minute: number;
+  end_minute: number;
+  met: number;
+  walking_speed_m_s: number;
+  position: BodyPosition;
+  exposure: PhaseExposure;
+};
+
+export type WaterBalanceSummary = {
+  total_sweat_loss_g: number;
+  dehydration_percent_body_mass: number;
+};
+
 export type EnvironmentInput = {
   air_temperature_c: number;
   mean_radiant_temperature_c: number;
@@ -12565,6 +13357,8 @@ export type PersonInput = {
   position: BodyPosition;
   /** Stage 13 (ADR 0012): walking speed over the ground, m/s. */
   walking_speed_m_s?: number;
+  /** Stage 32 (ADR 0032): optional piecewise activity & exposure schedule. */
+  activity_schedule?: ActivityPhase[] | null;
 };
 
 export type MaterialInput = {
@@ -12631,6 +13425,10 @@ export type TimeSeriesPoint = {
   thermal_discomfort?: number | null;
   cumulative_skin_excess_degree_hours?: number | null;
   cumulative_core_excess_degree_hours?: number | null;
+  /** Stage 32 (ADR 0032): phase index, sweat rate, and net environmental heat load. */
+  phase_index?: number | null;
+  sweat_rate_g_h_m2?: number | null;
+  net_environmental_heat_load_w_m2?: number | null;
 };
 
 export type EnergyDiagnostics = {
@@ -12679,6 +13477,9 @@ export type ScenarioResult = {
   clothing?: ClothingSummary | null;
   /** Stage 3 */
   body?: BodyThermalSummary | null;
+  /** Stage 32 (ADR 0032) */
+  water_balance?: WaterBalanceSummary | null;
+  activity_phases?: ActivityPhaseSummary[] | null;
 };
 
 export type ModelMetadata = {
@@ -12691,6 +13492,17 @@ export type SimulationSummary = {
   final_core_temperature_improvement_c: number;
   average_skin_temperature_improvement_c: number;
   averaging_method?: string | null;
+  /** Stage 32 (ADR 0032) */
+  average_set_temperature_improvement_c?: number | null;
+  average_heat_load_reduction_w_m2?: number | null;
+  control_sweat_loss_g?: number | null;
+  rc_sweat_loss_g?: number | null;
+  sweat_loss_reduction_g?: number | null;
+  control_dehydration_percent?: number | null;
+  rc_dehydration_percent?: number | null;
+  control_set_cold_degree_hours?: number | null;
+  rc_set_cold_degree_hours?: number | null;
+  net_comfort_benefit_degree_hours?: number | null;
 };
 
 export type SimulationResponse = {
@@ -12924,6 +13736,8 @@ export type SurrogateDatasetCreate = {
   output_interval_minutes: number;
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
   person: PersonInput;
   control_material: MaterialInput;
   base_material: MaterialInput;
@@ -13165,6 +13979,8 @@ export type SurrogateModelContext = {
   output_interval_minutes: number;
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
   person: PersonInput;
   control_material: MaterialInput;
   base_material: MaterialInput;

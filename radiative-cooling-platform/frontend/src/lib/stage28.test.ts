@@ -90,7 +90,7 @@ describe("Stage 28 (ADR 0028) frontend mirrors and helpers", () => {
       "mean_set_cooling_c",
     ] as const) {
       expect(METRIC_LABELS[metric]).toBeTruthy();
-      expect(METRIC_SCALES[metric]).toBe(1);
+      expect(METRIC_SCALES[metric]).toBe(metric === "mean_set_cooling_c" ? 0.5 : 1);
       expect(ALL_SURROGATE_TARGETS).toContain(metric);
     }
   });

@@ -26,6 +26,13 @@ METRIC_SCALES: dict[str, float] = {
     "mean_set_temperature_c": 1.0,
     "peak_set_temperature_c": 1.0,
     "mean_set_cooling_c": 0.5,
+    "set_discomfort_degree_hours": 0.5,
+    "set_cold_degree_hours": 0.5,
+    "mean_comfort_benefit_degree_hours": 0.5,
+    "mean_environmental_heat_load_w_m2": 5.0,
+    "mean_heat_load_reduction_w_m2": 5.0,
+    "mean_sweat_loss_g": 25.0,
+    "peak_dehydration_percent": 0.1,
     "material_demand": 0.1,
 }
 

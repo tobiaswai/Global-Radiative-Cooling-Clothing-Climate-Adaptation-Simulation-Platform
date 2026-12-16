@@ -24,7 +24,13 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
-from app.schemas.optimization import CityAggregation, DecisionVariable, MetricName
+from app.schemas.optimization import (
+    MAX_AGGREGATED_METRICS,
+    METRIC_DIRECTIONS,
+    CityAggregation,
+    DecisionVariable,
+    MetricName,
+)
 from app.schemas.surrogate import (
     DEFAULT_MAE_THRESHOLDS,
     ScreeningCandidate,
@@ -46,16 +52,8 @@ from app.services.surrogate.predictor import bundle_target_mode, is_anchored, pr
 from app.services.surrogate.sampling import sample_materials
 
 METRICS: tuple[str, ...] = get_args(MetricName)
-MAX_AGGREGATED = frozenset({
-    "peak_skin_temperature_c",
-    "peak_core_temperature_c",
-    "peak_set_temperature_c",
-})
-COOLING_TARGETS = frozenset({
-    "mean_skin_cooling_c",
-    "mean_core_cooling_c",
-    "mean_set_cooling_c",
-})
+MAX_AGGREGATED = MAX_AGGREGATED_METRICS
+COOLING_TARGETS = frozenset(m for m, sense in METRIC_DIRECTIONS.items() if sense == "maximize")
 AUDIT_WARNING_FACTOR = 1.5
 BOUND_TOLERANCE = 1e-9
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]

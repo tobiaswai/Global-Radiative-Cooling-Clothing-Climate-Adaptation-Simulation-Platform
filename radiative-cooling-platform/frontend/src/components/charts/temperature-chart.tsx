@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import type { Data } from "plotly.js";
 
+import { buildPlotlyPhaseOverlays, extractActivityPhases } from "@/lib/activity-schedule";
 import { hasOptionalSeries, pluckOptionalSeries } from "@/lib/time-series";
 import type { SimulationResponse } from "@/types/simulation";
 
@@ -29,6 +30,9 @@ export function TemperatureChart({ result }: TemperatureChartProps) {
   const hasClothingSurface =
     hasOptionalSeries(control, "clothing_surface_temperature_c") ||
     hasOptionalSeries(rc, "clothing_surface_temperature_c");
+  const phaseOverlays = buildPlotlyPhaseOverlays(
+    extractActivityPhases(result.radiative_cooling),
+  );
 
   const data: Data[] = [
     {
@@ -107,6 +111,7 @@ export function TemperatureChart({ result }: TemperatureChartProps) {
           yaxis: { title: { text: "Temperature (°C)" }, gridcolor: "#334155" },
           legend: { orientation: "h", y: -0.25 },
           hovermode: "x unified",
+          ...phaseOverlays,
         }}
         config={{
           responsive: true,

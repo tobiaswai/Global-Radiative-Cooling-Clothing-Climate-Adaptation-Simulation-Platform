@@ -936,7 +936,47 @@ function GlobalAnalysisForm() {
             </p>
           )}
 
-          <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Exposure filter mode (Stage 32):</span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  minimum_air_temperature_c: 30,
+                  minimum_solar_radiation_w_m2: 300,
+                }))
+              }
+              className={`rounded-lg border px-3 py-1.5 transition ${
+                request.minimum_air_temperature_c !== null ||
+                request.minimum_solar_radiation_w_m2 !== null
+                  ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                  : "border-slate-700 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              Hot sunny windows (default: ≥ 30 °C &amp; ≥ 300 W/m²)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({
+                  ...current,
+                  minimum_air_temperature_c: null,
+                  minimum_solar_radiation_w_m2: null,
+                }))
+              }
+              className={`rounded-lg border px-3 py-1.5 transition ${
+                request.minimum_air_temperature_c === null &&
+                request.minimum_solar_radiation_w_m2 === null
+                  ? "border-emerald-400 bg-emerald-950 text-emerald-200"
+                  : "border-slate-700 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              All-season (no air/solar eligibility filter)
+            </button>
+          </div>
+
+          <div className="mt-4 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <NumberField
               label="Minimum Average Cooling"
               value={
@@ -958,49 +998,45 @@ function GlobalAnalysisForm() {
               }
             />
 
-            <NumberField
-              label="Minimum Air Temperature"
-              value={
-                request
-                  .minimum_air_temperature_c ??
-                30
-              }
-              min={-50}
-              max={70}
-              step={0.5}
-              suffix="°C"
-              onChange={(
-                minimumAirTemperatureC,
-              ) =>
-                setRequest((current) => ({
-                  ...current,
-                  minimum_air_temperature_c:
-                    minimumAirTemperatureC,
-                }))
-              }
-            />
+            {request.minimum_air_temperature_c !== null && (
+              <NumberField
+                label="Minimum Air Temperature"
+                value={request.minimum_air_temperature_c}
+                min={-50}
+                max={70}
+                step={0.5}
+                suffix="°C"
+                onChange={(
+                  minimumAirTemperatureC,
+                ) =>
+                  setRequest((current) => ({
+                    ...current,
+                    minimum_air_temperature_c:
+                      minimumAirTemperatureC,
+                  }))
+                }
+              />
+            )}
 
-            <NumberField
-              label="Minimum Solar Radiation"
-              value={
-                request
-                  .minimum_solar_radiation_w_m2 ??
-                300
-              }
-              min={0}
-              max={1500}
-              step={10}
-              suffix="W/m²"
-              onChange={(
-                minimumSolarRadiation,
-              ) =>
-                setRequest((current) => ({
-                  ...current,
-                  minimum_solar_radiation_w_m2:
-                    minimumSolarRadiation,
-                }))
-              }
-            />
+            {request.minimum_solar_radiation_w_m2 !== null && (
+              <NumberField
+                label="Minimum Solar Radiation"
+                value={request.minimum_solar_radiation_w_m2}
+                min={0}
+                max={1500}
+                step={10}
+                suffix="W/m²"
+                onChange={(
+                  minimumSolarRadiation,
+                ) =>
+                  setRequest((current) => ({
+                    ...current,
+                    minimum_solar_radiation_w_m2:
+                      minimumSolarRadiation,
+                  }))
+                }
+              />
+            )}
 
             <SelectField
               label="Exposure Match Mode"
@@ -1055,6 +1091,46 @@ function GlobalAnalysisForm() {
                   ...current,
                   core_threshold_c,
                 }))
+              }
+            />
+
+            <NumberField
+              label="SET* Comfort Band Lower"
+              value={request.comfort_band_lower_set_c ?? 22.2}
+              min={-10}
+              max={45}
+              step={0.2}
+              suffix="°C"
+              onChange={(val) =>
+                setRequest((current) => {
+                  const next = { ...current };
+                  if (Math.abs(val - 22.2) < 1e-6) {
+                    delete next.comfort_band_lower_set_c;
+                  } else {
+                    next.comfort_band_lower_set_c = val;
+                  }
+                  return next;
+                })
+              }
+            />
+
+            <NumberField
+              label="SET* Comfort Band Upper"
+              value={request.comfort_band_upper_set_c ?? 25.6}
+              min={-10}
+              max={45}
+              step={0.2}
+              suffix="°C"
+              onChange={(val) =>
+                setRequest((current) => {
+                  const next = { ...current };
+                  if (Math.abs(val - 25.6) < 1e-6) {
+                    delete next.comfort_band_upper_set_c;
+                  } else {
+                    next.comfort_band_upper_set_c = val;
+                  }
+                  return next;
+                })
               }
             />
           </div>
@@ -1161,10 +1237,17 @@ function GlobalAnalysisForm() {
             <PersonInputFields
               person={request.person}
               disabled={submitting}
+              durationMinutes={request.duration_minutes}
               onChange={(person) =>
                 setRequest((current) => ({
                   ...current,
                   person,
+                }))
+              }
+              onDurationChange={(duration_minutes) =>
+                setRequest((current) => ({
+                  ...current,
+                  duration_minutes,
                 }))
               }
             />

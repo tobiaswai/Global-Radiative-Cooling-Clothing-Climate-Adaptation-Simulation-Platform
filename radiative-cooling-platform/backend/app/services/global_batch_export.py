@@ -25,6 +25,15 @@ HEAT_STRESS_SUMMARY_FIELDS: tuple[str, ...] = (
     "rc_core_exceedance_days",
 )
 
+TWO_SIDED_COMFORT_SUMMARY_FIELDS: tuple[str, ...] = (
+    "net_comfort_benefit_degree_hours",
+    "overcooling_degree_hours",
+    "overcooling_weighted_days",
+    "annual_mean_heat_load_reduction_w_m2",
+    "control_mean_sweat_loss_g",
+    "rc_mean_sweat_loss_g",
+)
+
 
 def get_attribute(
     obj: Any,
@@ -43,6 +52,18 @@ def heat_stress_of(result: Any) -> dict[str, Any]:
     if not isinstance(analytics, dict):
         return {}
     return analytics.get("heat_stress") or {}
+
+
+def two_sided_comfort_of(result: Any) -> dict[str, Any]:
+    direct = get_attribute(result, "two_sided_comfort", None)
+    if isinstance(direct, dict):
+        return direct
+    if direct is not None and hasattr(direct, "model_dump"):
+        return direct.model_dump()
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if not isinstance(analytics, dict):
+        return {}
+    return analytics.get("two_sided_comfort") or {}
 
 
 def analytics_metric_of(result: Any, name: str) -> Any:
@@ -202,6 +223,18 @@ def build_geojson_properties(
         "skin_excess_reduction_percent": heat_stress_of(result).get(
             "skin_excess_reduction_percent"
         ),
+        "net_comfort_benefit_degree_hours": two_sided_comfort_of(result).get(
+            "net_comfort_benefit_degree_hours"
+        ),
+        "overcooling_degree_hours": two_sided_comfort_of(result).get(
+            "overcooling_degree_hours"
+        ),
+        "overcooling_weighted_days": two_sided_comfort_of(result).get(
+            "overcooling_weighted_days"
+        ),
+        "annual_mean_heat_load_reduction_w_m2": two_sided_comfort_of(result).get(
+            "annual_mean_heat_load_reduction_w_m2"
+        ),
     }
 
 
@@ -350,6 +383,7 @@ def build_city_summary_csv(
             "completed_at",
             "error_message",
             *HEAT_STRESS_SUMMARY_FIELDS,
+            *TWO_SIDED_COMFORT_SUMMARY_FIELDS,
         ]
     )
 
@@ -542,6 +576,10 @@ def build_city_summary_csv(
                 *[
                     heat_stress_of(result).get(f)
                     for f in HEAT_STRESS_SUMMARY_FIELDS
+                ],
+                *[
+                    two_sided_comfort_of(result).get(f)
+                    for f in TWO_SIDED_COMFORT_SUMMARY_FIELDS
                 ],
             ]
         )
@@ -1191,6 +1229,16 @@ def build_city_result_json(
             "completed_at",
         ),
         "heat_stress": heat_stress_of(result) or None,
+        "two_sided_comfort": two_sided_comfort_of(result) or None,
+        "net_comfort_benefit_degree_hours": two_sided_comfort_of(result).get(
+            "net_comfort_benefit_degree_hours"
+        ),
+        "overcooling_degree_hours": two_sided_comfort_of(result).get(
+            "overcooling_degree_hours"
+        ),
+        "overcooling_weighted_days": two_sided_comfort_of(result).get(
+            "overcooling_weighted_days"
+        ),
     }
 
 

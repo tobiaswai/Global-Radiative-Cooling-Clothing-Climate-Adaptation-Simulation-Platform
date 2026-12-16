@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import type { Data } from "plotly.js";
 import { useState } from "react";
 
+import { buildPlotlyPhaseOverlays, extractActivityPhases } from "@/lib/activity-schedule";
 import { hasOptionalSeries, pluckOptionalSeries } from "@/lib/time-series";
 import type { SimulationResponse } from "@/types/simulation";
 
@@ -38,6 +39,9 @@ export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
 
   const controlMinutes = control.map((p) => p.minute);
   const rcMinutes = rc.map((p) => p.minute);
+  const phaseOverlays = buildPlotlyPhaseOverlays(
+    extractActivityPhases(result.radiative_cooling),
+  );
 
   const comfortTraces: Data[] = [
     {
@@ -200,6 +204,7 @@ export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
             },
             legend: { orientation: "h", y: -0.25 },
             hovermode: "x unified",
+            ...phaseOverlays,
           }}
           config={{ responsive: true, displaylogo: false }}
           useResizeHandler
@@ -228,6 +233,7 @@ export function ThermalComfortChart({ result }: ThermalComfortChartProps) {
             },
             legend: { orientation: "h", y: -0.25 },
             hovermode: "x unified",
+            ...phaseOverlays,
           }}
           config={{ responsive: true, displaylogo: false }}
           useResizeHandler

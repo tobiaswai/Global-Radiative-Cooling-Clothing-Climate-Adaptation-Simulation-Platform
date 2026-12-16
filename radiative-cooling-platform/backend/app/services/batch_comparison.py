@@ -20,7 +20,12 @@ from app.schemas.global_batch import (
     RankAgreement,
     RequestDifference,
 )
-from app.services.global_batch_export import analytics_metric_of, heat_stress_of, stored_environment
+from app.services.global_batch_export import (
+    analytics_metric_of,
+    heat_stress_of,
+    stored_environment,
+    two_sided_comfort_of,
+)
 from app.services.reproducibility import flatten_snapshot
 from app.services.stored_requests import load_stored_request
 
@@ -34,6 +39,10 @@ def _stress(field: str) -> Callable[[Any], float | None]:
     return lambda result: heat_stress_of(result).get(field)
 
 
+def _two_sided(field: str) -> Callable[[Any], float | None]:
+    return lambda result: two_sided_comfort_of(result).get(field)
+
+
 COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
     "climate_adaptation_rate_percent": lambda r: r.climate_adaptation_rate_percent,
     "exposure_coverage_percent": lambda r: r.exposure_coverage_percent,
@@ -44,6 +53,8 @@ COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
     "skin_excess_degree_hours_avoided": _stress("skin_excess_degree_hours_avoided"),
     "core_excess_degree_hours_avoided": _stress("core_excess_degree_hours_avoided"),
     "rc_core_exceedance_days": _stress("rc_core_exceedance_days"),
+    "net_comfort_benefit_degree_hours": _two_sided("net_comfort_benefit_degree_hours"),
+    "overcooling_degree_hours": _two_sided("overcooling_degree_hours"),
 }
 
 

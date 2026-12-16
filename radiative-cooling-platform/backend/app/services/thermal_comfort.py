@@ -187,18 +187,28 @@ def attach_thermal_comfort_series(
         )
         total_skin_loss = net_sensible_loss + point.evaporation_w_m2
 
+        schedule = person.activity_schedule
+        if (
+            schedule
+            and point.phase_index is not None
+            and 0 <= point.phase_index < len(schedule)
+        ):
+            effective_met = float(schedule[point.phase_index].met)
+        else:
+            effective_met = person.met
+
         set_c = compute_instantaneous_set_c(
             skin_temperature_c=point.skin_temperature_c,
             skin_wettedness=wettedness,
             total_skin_heat_loss_w_m2=total_skin_loss,
-            met=person.met,
+            met=effective_met,
         )
         tsens, disc = compute_tsens_and_disc(
             core_temperature_c=point.core_temperature_c,
             skin_temperature_c=point.skin_temperature_c,
             skin_wettedness=wettedness,
             skin_blood_flow_kg_h_m2=blood_flow,
-            met=person.met,
+            met=effective_met,
         )
 
         point.set_temperature_c = round(set_c, 4)

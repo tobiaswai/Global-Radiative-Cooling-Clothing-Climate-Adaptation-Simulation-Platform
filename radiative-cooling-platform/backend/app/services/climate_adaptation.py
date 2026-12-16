@@ -40,8 +40,11 @@ from app.services.exposure_statistics import (
 )
 from app.services.heat_stress import (
     sample_heat_stress,
+    sample_two_sided_comfort,
     summarize_heat_stress,
     summarize_month_heat_stress,
+    summarize_month_two_sided_comfort,
+    summarize_two_sided_comfort,
 )
 from app.services.scenario_summary import pair_scenarios
 from app.services.weather import (
@@ -116,6 +119,11 @@ class CityClimateAdaptationSummary(TypedDict):
     metric_definitions: dict[str, Any]
     monthly_results: list[dict[str, Any]]
     heat_stress: dict | None
+    two_sided_comfort: dict | None
+    net_comfort_benefit_degree_hours: float | None
+    overcooling_degree_hours: float | None
+    overcooling_weighted_days: int | None
+    annual_mean_heat_load_reduction_w_m2: float | None
 
 
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
@@ -185,6 +193,37 @@ def build_metric_definitions(request: GlobalBatchCreate) -> dict:
             "interpretation": "Reported separately for control and RC garments.",
             "inputs": {"core_threshold_c": request.core_threshold_c},
             "statistics_window": "exposure window",
+        },
+        "net_comfort_benefit_degree_hours": {
+            "display_name": "All-season net two-sided SET* comfort benefit (heat relief minus overcooling)",
+            "formula": (
+                "sum_samples weight_days * (DDH_control - DDH_rc), "
+                "DDH = integral of [max(0, SET* - U) + max(0, L - SET*)] dt / 60"
+            ),
+            "unit": "degC*h",
+            "interpretation": (
+                "Evaluated across ALL sampled days regardless of hot/sunny eligibility filters. "
+                "Positive values indicate warm-season relief outweighs cool-season overcooling."
+            ),
+            "inputs": {
+                "comfort_band_lower_set_c": request.comfort_band_lower_set_c,
+                "comfort_band_upper_set_c": request.comfort_band_upper_set_c,
+            },
+            "statistics_window": "exposure window; exact piecewise-linear integral",
+        },
+        "overcooling_degree_hours": {
+            "display_name": "Cool-season overcooling penalty added by the RC garment",
+            "formula": (
+                "sum_samples weight_days * max(0, CDH_rc - CDH_control), "
+                "CDH = integral of max(0, L - SET*) dt / 60"
+            ),
+            "unit": "degC*h",
+            "interpretation": (
+                "Additional cold SET* discomfort dose introduced by wearing the radiative-cooling garment "
+                "instead of the control garment across all sampled days."
+            ),
+            "inputs": {"comfort_band_lower_set_c": request.comfort_band_lower_set_c},
+            "statistics_window": "exposure window; exact piecewise-linear integral",
         },
     }
 
@@ -303,6 +342,7 @@ def summarize_month(
         if core_threshold_c is None
         else summarize_month_heat_stress(samples, core_threshold_c)
     )
+    two_sided = summarize_month_two_sided_comfort(samples)
 
     return MonthlyAdaptationResult(
         month=month,
@@ -323,6 +363,7 @@ def summarize_month(
         skipped_samples=skipped,
         skipped_weighted_days=sum(s.weight_days for s in skipped),
         **heat,
+        **two_sided,
     )
 
 
@@ -494,6 +535,12 @@ async def analyze_city_climate_adaptation(
                 skin_threshold_c=request.skin_threshold_c,
                 core_threshold_c=request.core_threshold_c,
             )
+            two_sided_sample = sample_two_sided_comfort(
+                simulation.control,
+                simulation.radiative_cooling,
+                comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+                comfort_band_upper_set_c=request.comfort_band_upper_set_c,
+            )
 
             exposure = compute_exposure_window_statistics(sample_weather)
             daily_maximum_air_temperature_c = compute_daily_maximum_air_temperature(
@@ -564,6 +611,7 @@ async def analyze_city_climate_adaptation(
                         simulation.radiative_cooling, "surround_temperature_c"
                     ),
                     **stress,
+                    **two_sided_sample,
                 )
             )
 
@@ -649,6 +697,12 @@ async def analyze_city_climate_adaptation(
 
     analytics = build_city_analytics(samples=all_samples, request=request)
 
+    two_sided_summary = summarize_two_sided_comfort(
+        monthly_results,
+        comfort_band_lower_set_c=request.comfort_band_lower_set_c,
+        comfort_band_upper_set_c=request.comfort_band_upper_set_c,
+    )
+
     report(96, "generating_city_summary")
 
     return {
@@ -716,6 +770,19 @@ async def analyze_city_climate_adaptation(
             monthly_results,
             skin_threshold_c=request.skin_threshold_c,
             core_threshold_c=request.core_threshold_c,
+        ),
+        "two_sided_comfort": two_sided_summary,
+        "net_comfort_benefit_degree_hours": (
+            None if two_sided_summary is None else two_sided_summary.get("net_comfort_benefit_degree_hours")
+        ),
+        "overcooling_degree_hours": (
+            None if two_sided_summary is None else two_sided_summary.get("overcooling_degree_hours")
+        ),
+        "overcooling_weighted_days": (
+            None if two_sided_summary is None else two_sided_summary.get("overcooling_weighted_days")
+        ),
+        "annual_mean_heat_load_reduction_w_m2": (
+            None if two_sided_summary is None else two_sided_summary.get("annual_mean_heat_load_reduction_w_m2")
         ),
     }
 

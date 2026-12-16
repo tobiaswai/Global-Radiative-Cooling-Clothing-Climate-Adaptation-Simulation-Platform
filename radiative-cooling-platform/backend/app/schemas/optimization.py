@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
-from app.schemas.simulation import MaterialInput, PersonInput
+from app.schemas.simulation import MaterialInput, PersonInput, validate_schedule_duration
 
 
 DecisionVariableName = Literal[
@@ -57,6 +57,9 @@ EMISSIVITY_BAND_VARIABLES = frozenset(
     {"infrared_emissivity_window", "infrared_emissivity_outside_window"}
 )
 
+DEFAULT_COMFORT_BAND_LOWER_SET_C = 22.2
+DEFAULT_COMFORT_BAND_UPPER_SET_C = 25.6
+
 MetricName = Literal[
     "mean_skin_temperature_c",
     "peak_skin_temperature_c",
@@ -70,6 +73,13 @@ MetricName = Literal[
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
 ]
 
 ObjectiveName = Literal[
@@ -85,8 +95,49 @@ ObjectiveName = Literal[
     "mean_set_temperature_c",
     "peak_set_temperature_c",
     "mean_set_cooling_c",
+    "set_discomfort_degree_hours",
+    "set_cold_degree_hours",
+    "mean_comfort_benefit_degree_hours",
+    "mean_environmental_heat_load_w_m2",
+    "mean_heat_load_reduction_w_m2",
+    "mean_sweat_loss_g",
+    "peak_dehydration_percent",
     "material_demand",
 ]
+
+MetricSense = Literal["minimize", "maximize"]
+
+# Stage 32 (ADR 0032): single source of truth for natural desirability direction and peak aggregation.
+METRIC_DIRECTIONS: dict[str, MetricSense] = {
+    "mean_skin_temperature_c": "minimize",
+    "peak_skin_temperature_c": "minimize",
+    "peak_core_temperature_c": "minimize",
+    "skin_exceedance_fraction": "minimize",
+    "core_exceedance_fraction": "minimize",
+    "skin_excess_degree_hours": "minimize",
+    "core_excess_degree_hours": "minimize",
+    "mean_skin_cooling_c": "maximize",
+    "mean_core_cooling_c": "maximize",
+    "mean_set_temperature_c": "minimize",
+    "peak_set_temperature_c": "minimize",
+    "mean_set_cooling_c": "maximize",
+    "set_discomfort_degree_hours": "minimize",
+    "set_cold_degree_hours": "minimize",
+    "mean_comfort_benefit_degree_hours": "maximize",
+    "mean_environmental_heat_load_w_m2": "minimize",
+    "mean_heat_load_reduction_w_m2": "maximize",
+    "mean_sweat_loss_g": "minimize",
+    "peak_dehydration_percent": "minimize",
+}
+
+MAX_AGGREGATED_METRICS: frozenset[str] = frozenset(
+    {
+        "peak_skin_temperature_c",
+        "peak_core_temperature_c",
+        "peak_set_temperature_c",
+        "peak_dehydration_percent",
+    }
+)
 
 CityAggregation = Literal["mean", "worst_case"]
 MAX_OPTIMIZATION_VARIABLES = 8
@@ -213,6 +264,17 @@ class OptimizationCreate(BaseModel):
 
     skin_threshold_c: float = Field(default=35.0, ge=30.0, le=42.0)
     core_threshold_c: float = Field(default=38.0, ge=36.5, le=41.0)
+    # Stage 32 (ADR 0032): two-sided ASHRAE SET* comfort band [lower, upper] in °C.
+    comfort_band_lower_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_LOWER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
+    comfort_band_upper_set_c: float = Field(
+        default=DEFAULT_COMFORT_BAND_UPPER_SET_C,
+        ge=-10.0,
+        le=45.0,
+    )
 
     person: PersonInput
     control_material: MaterialInput
@@ -278,6 +340,10 @@ class OptimizationCreate(BaseModel):
                 "infrared_emissivity_window / infrared_emissivity_outside_window instead"
             )
 
+        if self.comfort_band_lower_set_c >= self.comfort_band_upper_set_c:
+            raise ValueError("comfort_band_lower_set_c must be smaller than comfort_band_upper_set_c")
+        validate_schedule_duration(self.person, self.duration_minutes)
+
         spec = self.requirement_map
         if spec is not None:
             if spec.x_variable == spec.y_variable:
@@ -313,6 +379,10 @@ class OptimizationCreate(BaseModel):
                     data.pop("city_aggregation", None)
             if not data.get("cross_year"):
                 data.pop("cross_year", None)
+            if data.get("comfort_band_lower_set_c") == DEFAULT_COMFORT_BAND_LOWER_SET_C:
+                data.pop("comfort_band_lower_set_c", None)
+            if data.get("comfort_band_upper_set_c") == DEFAULT_COMFORT_BAND_UPPER_SET_C:
+                data.pop("comfort_band_upper_set_c", None)
         return data
 
     def samples_per_month(self, month: int, year: int | None = None) -> int:
@@ -365,6 +435,14 @@ class EvaluationMetrics(BaseModel):
     mean_set_temperature_c: float | None = None
     peak_set_temperature_c: float | None = None
     mean_set_cooling_c: float | None = None
+    # Stage 32 (ADR 0032): two-sided comfort, overcooling, heat-load, sweat, and dehydration metrics.
+    set_discomfort_degree_hours: float | None = None
+    set_cold_degree_hours: float | None = None
+    mean_comfort_benefit_degree_hours: float | None = None
+    mean_environmental_heat_load_w_m2: float | None = None
+    mean_heat_load_reduction_w_m2: float | None = None
+    mean_sweat_loss_g: float | None = None
+    peak_dehydration_percent: float | None = None
 
 
 class CandidateEvaluation(BaseModel):

@@ -177,7 +177,11 @@ export default function NewSimulationPage() {
             <div className="mt-5">
               <PersonInputFields
                 person={request.person}
+                durationMinutes={request.duration_minutes}
                 onChange={(person) => setRequest({ ...request, person })}
+                onDurationChange={(duration_minutes) =>
+                  setRequest((prev) => ({ ...prev, duration_minutes }))
+                }
               />
             </div>
           </section>
@@ -339,21 +343,84 @@ function SummaryCards({ result }: { result: SimulationResponse }) {
     },
   ];
 
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {cards.map((card) => (
-        <div
-          key={card.label}
-          className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
-        >
-          <p className="text-sm text-slate-400">{card.label}</p>
+  const stage32Cards =
+    result.summary.average_heat_load_reduction_w_m2 != null
+      ? [
+          {
+            label: "Mean Heat-Load Reduction",
+            value: result.summary.average_heat_load_reduction_w_m2,
+            unit: "W/m²",
+            digits: 1,
+          },
+          ...(result.summary.rc_sweat_loss_g != null
+            ? [
+                {
+                  label: "RC Regulatory Sweat Loss",
+                  value: result.summary.rc_sweat_loss_g,
+                  unit: "g",
+                  digits: 1,
+                },
+              ]
+            : []),
+          ...(result.summary.rc_dehydration_percent != null
+            ? [
+                {
+                  label: "RC Body-Mass Dehydration",
+                  value: result.summary.rc_dehydration_percent,
+                  unit: "% BM",
+                  digits: 2,
+                },
+              ]
+            : []),
+          ...(result.summary.net_comfort_benefit_degree_hours != null
+            ? [
+                {
+                  label: "Net SET* Comfort Benefit",
+                  value: result.summary.net_comfort_benefit_degree_hours,
+                  unit: "°C·h",
+                  digits: 2,
+                },
+              ]
+            : []),
+        ]
+      : [];
 
-          <p className="mt-2 text-3xl font-bold text-cyan-300">
-            {card.value.toFixed(3)}
-            <span className="ml-1 text-base font-normal">°C</span>
-          </p>
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {cards.map((card) => (
+          <div
+            key={card.label}
+            className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+          >
+            <p className="text-sm text-slate-400">{card.label}</p>
+
+            <p className="mt-2 text-3xl font-bold text-cyan-300">
+              {card.value.toFixed(3)}
+              <span className="ml-1 text-base font-normal">°C</span>
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {stage32Cards.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {stage32Cards.map((card) => (
+            <div
+              key={card.label}
+              className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+            >
+              <p className="text-sm text-slate-400">{card.label}</p>
+              <p className="mt-2 text-2xl font-bold text-emerald-300">
+                {card.value.toFixed(card.digits)}
+                <span className="ml-1 text-sm font-normal text-slate-300">
+                  {card.unit}
+                </span>
+              </p>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }

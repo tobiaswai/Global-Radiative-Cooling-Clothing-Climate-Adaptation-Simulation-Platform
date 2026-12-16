@@ -1,3 +1,5 @@
+import { METRIC_DIRECTIONS } from "@/lib/optimization-labels";
+import type { MetricName } from "@/types/optimization";
 import type {
   CandidateRole,
   ModelUse,
@@ -66,5 +68,7 @@ export function simulationBudget(
 }
 
 export function defaultSense(metric: string): "minimize" | "maximize" {
+  const known = METRIC_DIRECTIONS[metric as MetricName];
+  if (known) return known;
   return metric.includes("cooling") ? "maximize" : "minimize";
 }

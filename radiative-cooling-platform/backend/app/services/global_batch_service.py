@@ -163,6 +163,19 @@ def city_result_to_response(
         ),
         checkpoint_months=list(checkpoint_months or []),
         heat_stress=analytics.get("heat_stress"),
+        two_sided_comfort=analytics.get("two_sided_comfort"),
+        net_comfort_benefit_degree_hours=(
+            (analytics.get("two_sided_comfort") or {}).get("net_comfort_benefit_degree_hours")
+        ),
+        overcooling_degree_hours=(
+            (analytics.get("two_sided_comfort") or {}).get("overcooling_degree_hours")
+        ),
+        overcooling_weighted_days=(
+            (analytics.get("two_sided_comfort") or {}).get("overcooling_weighted_days")
+        ),
+        annual_mean_heat_load_reduction_w_m2=(
+            (analytics.get("two_sided_comfort") or {}).get("annual_mean_heat_load_reduction_w_m2")
+        ),
     )
 
 

@@ -23,8 +23,10 @@ from math import exp, sqrt
 import numpy as np
 from scipy.integrate import solve_ivp
 
+from app.schemas.activity import ActivityPhase
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import (
+    ActivityPhaseSummary,
     BodyPosition,
     BodyThermalSummary,
     ClothingSummary,
@@ -34,6 +36,8 @@ from app.schemas.simulation import (
     PersonInput,
     ScenarioResult,
     TimeSeriesPoint,
+    WaterBalanceSummary,
+    validate_schedule_duration,
 )
 from app.schemas.weather import WeatherTimeSeries
 from app.services.body import BodyHeatCapacities, body_heat_capacities
@@ -120,6 +124,13 @@ NUDE_RESISTANCE_THRESHOLD_M2K_W = 1e-6
 # Gagge's w_max correlations were fitted for v >= 0.1 m/s.
 MINIMUM_WIND_FOR_WETTEDNESS_M_S = 0.1
 
+# Stage 32 (ADR 0032): micro-environment assumptions for shaded and indoor activity phases.
+# Kept outside model_parameters so parameter_fingerprint of existing jobs stays invariant.
+SHADE_SKY_VIEW_FACTOR = 0.2
+SHADE_NO_SPLIT_GHI_FRACTION = 0.2
+INDOOR_CALM_AIR_SPEED_M_S = 0.1
+SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS = 10.0
+
 EnvironmentAt = Callable[[float], EnvironmentInput]
 
 
@@ -145,6 +156,13 @@ class HeatFluxes:
     # Stage 10 (selective emitters only)
     longwave_window: float | None = None
     sky_window_emissivity: float | None = None
+    # Stage 32 (ADR 0032): regulatory sweat secretion rate [g/(h m^2)]
+    regulatory_sweat_rate_g_h_m2: float = 0.0
+
+    @property
+    def environmental_heat_load_w_m2(self) -> float:
+        """Net sensible + solar environmental heat load entering the clothing-body system."""
+        return self.absorbed_solar - self.convection - self.longwave_radiation
 
     @property
     def net_body_gain(self) -> float:
@@ -472,7 +490,45 @@ def calculate_fluxes(
         radiation_area_ratio=area_ratio,
         longwave_window=longwave_window,
         sky_window_emissivity=None if field is None else field.sky_window_emissivity,
+        regulatory_sweat_rate_g_h_m2=regulatory_sweating_g_h_m2,
     )
+
+
+def apply_phase_environment(environment: EnvironmentInput, phase: ActivityPhase) -> EnvironmentInput:
+    """Apply micro-environment boundary overrides for a shaded or indoor schedule phase (ADR 0032)."""
+    if phase.exposure == "sun":
+        return environment
+    if phase.exposure == "shade":
+        updates: dict[str, float | None] = {
+            "mean_radiant_temperature_c": environment.air_temperature_c,
+            "sky_view_factor": min(environment.sky_view_factor, SHADE_SKY_VIEW_FACTOR),
+        }
+        if environment.has_solar_split:
+            dhi = float(environment.diffuse_horizontal_irradiance_w_m2 or 0.0)
+            updates["direct_normal_irradiance_w_m2"] = 0.0
+            updates["solar_radiation_w_m2"] = dhi
+        else:
+            updates["solar_radiation_w_m2"] = (
+                environment.solar_radiation_w_m2 * SHADE_NO_SPLIT_GHI_FRACTION
+            )
+        return environment.model_copy(update=updates)
+
+    # indoor
+    t_in = phase.indoor_air_temperature_c
+    indoor_updates: dict[str, float | None] = {
+        "air_temperature_c": t_in,
+        "mean_radiant_temperature_c": t_in,
+        "sky_temperature_c": t_in,
+        "relative_humidity_percent": phase.indoor_relative_humidity_percent,
+        "wind_speed_m_s": INDOOR_CALM_AIR_SPEED_M_S,
+        "solar_radiation_w_m2": 0.0,
+        "sky_view_factor": 0.0,
+        "solar_altitude_deg": None,
+    }
+    if environment.has_solar_split:
+        indoor_updates["direct_normal_irradiance_w_m2"] = 0.0
+        indoor_updates["diffuse_horizontal_irradiance_w_m2"] = 0.0
+    return environment.model_copy(update=indoor_updates)
 
 
 def _output_times(duration_seconds: float, interval_seconds: float) -> np.ndarray:
@@ -489,8 +545,15 @@ def _energy_diagnostics(
     net_heat_fluxes: np.ndarray,
     solver_function_evaluations: int,
     capacities: BodyHeatCapacities,
+    *,
+    integrated_net_heat_override: float | None = None,
+    diagnostic_interval_seconds: float | None = None,
 ) -> EnergyDiagnostics:
-    integrated_net_heat = float(np.trapezoid(net_heat_fluxes, times_seconds))
+    integrated_net_heat = (
+        float(integrated_net_heat_override)
+        if integrated_net_heat_override is not None
+        else float(np.trapezoid(net_heat_fluxes, times_seconds))
+    )
 
     stored_energy_change = float(
         capacities.core_j_m2k * (core_temperatures[-1] - core_temperatures[0])
@@ -511,7 +574,11 @@ def _energy_diagnostics(
         maximum_core_step_c=round(max_step(core_temperatures), 6),
         maximum_skin_step_c=round(max_step(skin_temperatures), 6),
         solver_function_evaluations=int(solver_function_evaluations),
-        diagnostic_interval_seconds=DIAGNOSTIC_INTERVAL_SECONDS,
+        diagnostic_interval_seconds=(
+            DIAGNOSTIC_INTERVAL_SECONDS
+            if diagnostic_interval_seconds is None
+            else diagnostic_interval_seconds
+        ),
     )
 
 
@@ -526,6 +593,85 @@ def barometric_notes(environment: EnvironmentInput) -> list[str]:
     ]
 
 
+def _make_time_series_point(
+    *,
+    time_seconds: float,
+    core_c: float,
+    skin_c: float,
+    environment: EnvironmentInput,
+    fluxes: HeatFluxes,
+    phase_index: int | None = None,
+) -> TimeSeriesPoint:
+    sky_c = environment.sky_temperature_c
+    if sky_c is None:
+        sky_c = environment.air_temperature_c - FALLBACK_SKY_OFFSET
+
+    return TimeSeriesPoint(
+        minute=round(float(time_seconds) / 60.0, 4),
+        core_temperature_c=round(float(core_c), 4),
+        skin_temperature_c=round(float(skin_c), 4),
+        convection_w_m2=round(fluxes.convection, 4),
+        longwave_radiation_w_m2=round(fluxes.longwave_radiation, 4),
+        evaporation_w_m2=round(fluxes.evaporation, 4),
+        absorbed_solar_w_m2=round(fluxes.absorbed_solar, 4),
+        core_to_skin_w_m2=round(fluxes.core_to_skin, 4),
+        maximum_evaporation_w_m2=round(fluxes.maximum_evaporation, 4),
+        skin_wettedness=round(fluxes.skin_wettedness, 4),
+        clothing_surface_temperature_c=round(fluxes.clothing_surface_temperature_c, 4),
+        skin_blood_flow_kg_h_m2=round(fluxes.skin_blood_flow, 4),
+        solar_incident_w_m2=round(fluxes.solar_incident, 4),
+        solar_absorbed_by_textile_w_m2=round(fluxes.solar_absorbed_by_textile, 4),
+        solar_transmitted_w_m2=round(fluxes.solar_transmitted, 4),
+        longwave_window_w_m2=(
+            None if fluxes.longwave_window is None else round(fluxes.longwave_window, 4)
+        ),
+        sky_temperature_c=round(sky_c, 4),
+        surround_temperature_c=round(environment.mean_radiant_temperature_c, 4),
+        phase_index=phase_index,
+        sweat_rate_g_h_m2=round(fluxes.regulatory_sweat_rate_g_h_m2, 4),
+        net_environmental_heat_load_w_m2=round(fluxes.environmental_heat_load_w_m2, 4),
+    )
+
+
+def _water_balance_summary(integrated_sweat_g_m2: float, person: PersonInput) -> WaterBalanceSummary:
+    total_g = float(integrated_sweat_g_m2) * person.body_surface_area_m2
+    dehydration_pct = total_g / (person.body_mass_kg * 1000.0) * 100.0
+    return WaterBalanceSummary(
+        total_sweat_loss_g=round(total_g, 4),
+        dehydration_percent_body_mass=round(dehydration_pct, 4),
+    )
+
+
+def schedule_notes(schedule: Sequence[ActivityPhase] | None) -> list[str]:
+    if not schedule:
+        return []
+    parts = []
+    elapsed = 0
+    has_shade = False
+    has_indoor = False
+    for idx, phase in enumerate(schedule):
+        end = elapsed + phase.duration_minutes
+        label = phase.label or f"Phase {idx + 1}"
+        parts.append(
+            f"[{elapsed}-{end} min] {label}: {phase.met:.1f} met, v_walk={phase.walking_speed_m_s:.2f} m/s, "
+            f"{phase.position}, {phase.exposure}"
+        )
+        has_shade = has_shade or phase.exposure == "shade"
+        has_indoor = has_indoor or phase.exposure == "indoor"
+        elapsed = end
+    notes = [f"piecewise activity schedule ({len(schedule)} phases, ADR 0032): " + "; ".join(parts)]
+    if has_shade:
+        notes.append(
+            f"shade phase assumption (ADR 0032): DNI=0 (or {SHADE_NO_SPLIT_GHI_FRACTION:.2f}*GHI without beam/diffuse split), "
+            f"T_surround=T_air, F_sky<= {SHADE_SKY_VIEW_FACTOR:.2f}"
+        )
+    if has_indoor:
+        notes.append(
+            f"indoor phase assumption (ADR 0032): T_air=T_mrt=T_sky=indoor setpoint, GHI=0, F_sky=0, v_air={INDOOR_CALM_AIR_SPEED_M_S:.2f} m/s"
+        )
+    return notes
+
+
 def _integrate(
     *,
     duration_minutes: int,
@@ -535,11 +681,18 @@ def _integrate(
     material: MaterialInput,
     failure_label: str,
 ) -> ScenarioResult:
+    validate_schedule_duration(person, duration_minutes)
+    schedule = person.activity_schedule
+
     clothing = resolve_clothing(material)
     optics = resolve_longwave_optics(material)
     capacities = body_heat_capacities(person)
     area_ratio = effective_radiation_area_ratio(person.position)
-    initial_environment = environment_at(0.0)
+    initial_environment = (
+        apply_phase_environment(environment_at(0.0), schedule[0])
+        if schedule
+        else environment_at(0.0)
+    )
     solar_split_available = initial_environment.has_solar_split
     initial_zones = prepare_longwave_zones(material, initial_environment, optics)
 
@@ -547,106 +700,252 @@ def _integrate(
     output_times = _output_times(duration_seconds, output_interval_minutes * 60.0)
     eval_times = _diagnostic_times(duration_seconds, output_times)
 
-    def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
-        fluxes = calculate_fluxes(
-            core_temperature_c=float(state[0]),
-            skin_temperature_c=float(state[1]),
-            environment=environment_at(float(time_seconds)),
-            person=person,
-            material=material,
-            clothing=clothing,
-            optics=optics,
-        )
-
-        core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
-        # absorbed_solar = textile absorption (routed through the surface
-        # balance, which already raised convection/longwave) + transmission.
-        skin_storage = (
-            fluxes.core_to_skin
-            + fluxes.absorbed_solar
-            - fluxes.convection
-            - fluxes.longwave_radiation
-            - fluxes.evaporation
-        )
-
-        return [
-            core_storage / capacities.core_j_m2k,
-            skin_storage / capacities.skin_j_m2k,
-        ]
-        
-    solution = solve_ivp(
-        fun=derivatives,
-        t_span=(0.0, duration_seconds),
-        y0=[person.initial_core_temperature_c, person.initial_skin_temperature_c],
-        t_eval=eval_times,
-        method=SOLVER_METHOD,
-        rtol=SOLVER_RTOL,
-        atol=SOLVER_ATOL,
-        max_step=SOLVER_MAX_STEP_SECONDS,
-    )
-
-    if not solution.success:
-        raise RuntimeError(f"{failure_label}: {solution.message}")
-
-    times = np.asarray(solution.t, dtype=float)
-    core_array = np.asarray(solution.y[0], dtype=float)
-    skin_array = np.asarray(solution.y[1], dtype=float)
-    is_output = np.isin(times, output_times)
-
     time_series: list[TimeSeriesPoint] = []
-    net_heat: list[float] = []
+    activity_phases_summary: list[ActivityPhaseSummary] | None = None
 
-    for time_seconds, core_c, skin_c, emit in zip(times, core_array, skin_array, is_output, strict=True):
-        environment = environment_at(float(time_seconds))
-        fluxes = calculate_fluxes(
-            core_temperature_c=float(core_c),
-            skin_temperature_c=float(skin_c),
-            environment=environment,
-            person=person,
-            material=material,
-            clothing=clothing,
-            optics=optics,
-        )
-        net_heat.append(fluxes.net_body_gain)
-
-        if not emit:
-            continue
-
-        sky_c = environment.sky_temperature_c
-        if sky_c is None:
-            sky_c = environment.air_temperature_c - FALLBACK_SKY_OFFSET
-
-        time_series.append(
-            TimeSeriesPoint(
-                minute=round(float(time_seconds) / 60.0, 4),
-                core_temperature_c=round(float(core_c), 4),
-                skin_temperature_c=round(float(skin_c), 4),
-                convection_w_m2=round(fluxes.convection, 4),
-                longwave_radiation_w_m2=round(fluxes.longwave_radiation, 4),
-                evaporation_w_m2=round(fluxes.evaporation, 4),
-                absorbed_solar_w_m2=round(fluxes.absorbed_solar, 4),
-                core_to_skin_w_m2=round(fluxes.core_to_skin, 4),
-                maximum_evaporation_w_m2=round(fluxes.maximum_evaporation, 4),
-                skin_wettedness=round(fluxes.skin_wettedness, 4),
-                clothing_surface_temperature_c=round(fluxes.clothing_surface_temperature_c, 4),
-                skin_blood_flow_kg_h_m2=round(fluxes.skin_blood_flow, 4),
-                solar_incident_w_m2=round(fluxes.solar_incident, 4),
-                solar_absorbed_by_textile_w_m2=round(fluxes.solar_absorbed_by_textile, 4),
-                solar_transmitted_w_m2=round(fluxes.solar_transmitted, 4),
-                longwave_window_w_m2=(
-                    None if fluxes.longwave_window is None else round(fluxes.longwave_window, 4)
-                ),
-                sky_temperature_c=round(sky_c, 4),
-                surround_temperature_c=round(environment.mean_radiant_temperature_c, 4),
+    if not schedule:
+        def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
+            fluxes = calculate_fluxes(
+                core_temperature_c=float(state[0]),
+                skin_temperature_c=float(state[1]),
+                environment=environment_at(float(time_seconds)),
+                person=person,
+                material=material,
+                clothing=clothing,
+                optics=optics,
             )
+
+            core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+            # absorbed_solar = textile absorption (routed through the surface
+            # balance, which already raised convection/longwave) + transmission.
+            skin_storage = (
+                fluxes.core_to_skin
+                + fluxes.absorbed_solar
+                - fluxes.convection
+                - fluxes.longwave_radiation
+                - fluxes.evaporation
+            )
+
+            return [
+                core_storage / capacities.core_j_m2k,
+                skin_storage / capacities.skin_j_m2k,
+            ]
+
+        solution = solve_ivp(
+            fun=derivatives,
+            t_span=(0.0, duration_seconds),
+            y0=[person.initial_core_temperature_c, person.initial_skin_temperature_c],
+            t_eval=eval_times,
+            method=SOLVER_METHOD,
+            rtol=SOLVER_RTOL,
+            atol=SOLVER_ATOL,
+            max_step=SOLVER_MAX_STEP_SECONDS,
         )
 
-    diagnostics = _energy_diagnostics(
-        times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
-    )
+        if not solution.success:
+            raise RuntimeError(f"{failure_label}: {solution.message}")
+
+        times = np.asarray(solution.t, dtype=float)
+        core_array = np.asarray(solution.y[0], dtype=float)
+        skin_array = np.asarray(solution.y[1], dtype=float)
+        is_output = np.isin(times, output_times)
+
+        net_heat: list[float] = []
+        sweat_rates: list[float] = []
+
+        for time_seconds, core_c, skin_c, emit in zip(times, core_array, skin_array, is_output, strict=True):
+            environment = environment_at(float(time_seconds))
+            fluxes = calculate_fluxes(
+                core_temperature_c=float(core_c),
+                skin_temperature_c=float(skin_c),
+                environment=environment,
+                person=person,
+                material=material,
+                clothing=clothing,
+                optics=optics,
+            )
+            net_heat.append(fluxes.net_body_gain)
+            sweat_rates.append(fluxes.regulatory_sweat_rate_g_h_m2)
+
+            if not emit:
+                continue
+
+            time_series.append(
+                _make_time_series_point(
+                    time_seconds=float(time_seconds),
+                    core_c=float(core_c),
+                    skin_c=float(skin_c),
+                    environment=environment,
+                    fluxes=fluxes,
+                    phase_index=None,
+                )
+            )
+
+        integrated_sweat_g_m2 = float(np.trapezoid(np.asarray(sweat_rates), times)) / 3600.0
+        diagnostics = _energy_diagnostics(
+            times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
+        )
+    else:
+        schedule_eval_times = _diagnostic_times(
+            duration_seconds,
+            output_times,
+            interval_seconds=SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS,
+        )
+        total_nfev = 0
+        integrated_net_heat_total = 0.0
+        integrated_sweat_g_m2 = 0.0
+        stitched_times: list[float] = []
+        stitched_core: list[float] = []
+        stitched_skin: list[float] = []
+        activity_phases_summary = []
+
+        current_y0 = [person.initial_core_temperature_c, person.initial_skin_temperature_c]
+        elapsed_minutes = 0
+        num_phases = len(schedule)
+
+        for idx, phase in enumerate(schedule):
+            start_min = elapsed_minutes
+            end_min = elapsed_minutes + int(phase.duration_minutes)
+            elapsed_minutes = end_min
+            t_start = start_min * 60.0
+            t_end = end_min * 60.0
+            is_last_phase = idx == num_phases - 1
+
+            activity_phases_summary.append(
+                ActivityPhaseSummary(
+                    phase_index=idx,
+                    label=phase.label or f"Phase {idx + 1} ({phase.exposure})",
+                    start_minute=start_min,
+                    end_minute=end_min,
+                    met=phase.met,
+                    walking_speed_m_s=phase.walking_speed_m_s,
+                    position=phase.position,
+                    exposure=phase.exposure,
+                )
+            )
+
+            phase_person = person.model_copy(
+                update={
+                    "met": phase.met,
+                    "walking_speed_m_s": phase.walking_speed_m_s,
+                    "position": phase.position,
+                    "activity_schedule": None,
+                }
+            )
+            in_span = schedule_eval_times[
+                (schedule_eval_times >= t_start - 1e-9) & (schedule_eval_times <= t_end + 1e-9)
+            ]
+            seg_times = np.unique(np.concatenate([[t_start], in_span, [t_end]]))
+
+            def phase_derivatives(
+                time_seconds: float,
+                state: np.ndarray,
+                _phase: ActivityPhase = phase,
+                _person: PersonInput = phase_person,
+            ) -> list[float]:
+                env_t = apply_phase_environment(environment_at(float(time_seconds)), _phase)
+                fluxes = calculate_fluxes(
+                    core_temperature_c=float(state[0]),
+                    skin_temperature_c=float(state[1]),
+                    environment=env_t,
+                    person=_person,
+                    material=material,
+                    clothing=clothing,
+                    optics=optics,
+                )
+                core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+                skin_storage = (
+                    fluxes.core_to_skin
+                    + fluxes.absorbed_solar
+                    - fluxes.convection
+                    - fluxes.longwave_radiation
+                    - fluxes.evaporation
+                )
+                return [
+                    core_storage / capacities.core_j_m2k,
+                    skin_storage / capacities.skin_j_m2k,
+                ]
+
+            seg_solution = solve_ivp(
+                fun=phase_derivatives,
+                t_span=(t_start, t_end),
+                y0=current_y0,
+                t_eval=seg_times,
+                method=SOLVER_METHOD,
+                rtol=SOLVER_RTOL,
+                atol=SOLVER_ATOL,
+                max_step=SOLVER_MAX_STEP_SECONDS,
+            )
+            if not seg_solution.success:
+                raise RuntimeError(f"{failure_label} (phase {idx + 1}): {seg_solution.message}")
+
+            total_nfev += int(seg_solution.nfev)
+            s_t = np.asarray(seg_solution.t, dtype=float)
+            s_core = np.asarray(seg_solution.y[0], dtype=float)
+            s_skin = np.asarray(seg_solution.y[1], dtype=float)
+            current_y0 = [float(s_core[-1]), float(s_skin[-1])]
+
+            seg_net_heat: list[float] = []
+            seg_sweat: list[float] = []
+            seg_is_output = np.isin(s_t, output_times)
+
+            for pt_idx, (time_seconds, core_c, skin_c, emit) in enumerate(
+                zip(s_t, s_core, s_skin, seg_is_output, strict=True)
+            ):
+                env_t = apply_phase_environment(environment_at(float(time_seconds)), phase)
+                fluxes = calculate_fluxes(
+                    core_temperature_c=float(core_c),
+                    skin_temperature_c=float(skin_c),
+                    environment=env_t,
+                    person=phase_person,
+                    material=material,
+                    clothing=clothing,
+                    optics=optics,
+                )
+                seg_net_heat.append(fluxes.net_body_gain)
+                seg_sweat.append(fluxes.regulatory_sweat_rate_g_h_m2)
+
+                # Deduplicate interior boundaries across stitched audit arrays.
+                if idx == 0 or pt_idx > 0:
+                    stitched_times.append(float(time_seconds))
+                    stitched_core.append(float(core_c))
+                    stitched_skin.append(float(skin_c))
+
+                # Boundary ownership: [t_start, t_end) belongs to phase idx; final endpoint belongs to last phase.
+                at_end_boundary = pt_idx == len(s_t) - 1
+                if emit and (is_last_phase or not at_end_boundary):
+                    time_series.append(
+                        _make_time_series_point(
+                            time_seconds=float(time_seconds),
+                            core_c=float(core_c),
+                            skin_c=float(skin_c),
+                            environment=env_t,
+                            fluxes=fluxes,
+                            phase_index=idx,
+                        )
+                    )
+
+            integrated_net_heat_total += float(np.trapezoid(np.asarray(seg_net_heat), s_t))
+            integrated_sweat_g_m2 += float(np.trapezoid(np.asarray(seg_sweat), s_t)) / 3600.0
+
+        times = np.asarray(stitched_times, dtype=float)
+        core_array = np.asarray(stitched_core, dtype=float)
+        skin_array = np.asarray(stitched_skin, dtype=float)
+        diagnostics = _energy_diagnostics(
+            times,
+            core_array,
+            skin_array,
+            np.zeros_like(times),
+            total_nfev,
+            capacities,
+            integrated_net_heat_override=integrated_net_heat_total,
+            diagnostic_interval_seconds=SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS,
+        )
+
     from app.services.thermal_comfort import attach_thermal_comfort_series
 
     attach_thermal_comfort_series(time_series, person)
+    water_balance = _water_balance_summary(integrated_sweat_g_m2, person)
 
     return ScenarioResult(
         material_name=material.name,
@@ -671,7 +970,11 @@ def _integrate(
             assumptions_applied(clothing, solar_split_available=solar_split_available)
             + longwave_notes(optics)
             + zone_notes(initial_zones)
-            + activity_notes(person, pumping_enabled=initial_environment.account_for_clothing_pumping)
+            + (
+                schedule_notes(schedule)
+                if schedule
+                else activity_notes(person, pumping_enabled=initial_environment.account_for_clothing_pumping)
+            )
             + barometric_notes(initial_environment)
             + solar_altitude_notes(initial_environment)
         ),
@@ -684,6 +987,8 @@ def _integrate(
             effective_radiation_area_ratio=area_ratio,
             walking_speed_m_s=person.walking_speed_m_s,
         ),
+        water_balance=water_balance,
+        activity_phases=activity_phases_summary,
     )
 
 
@@ -742,14 +1047,19 @@ def simulate_material_with_weather(
 DIAGNOSTIC_INTERVAL_SECONDS = 60.0  # energy audit grid, independent of output interval
 
 
-def _diagnostic_times(duration_seconds: float, output_times: np.ndarray) -> np.ndarray:
-    """Union of a fixed 60 s audit grid and the requested output times.
+def _diagnostic_times(
+    duration_seconds: float,
+    output_times: np.ndarray,
+    *,
+    interval_seconds: float = DIAGNOSTIC_INTERVAL_SECONDS,
+) -> np.ndarray:
+    """Union of a fixed audit grid and the requested output times.
 
     solve_ivp chooses its steps independently of t_eval, so evaluating on a
     denser grid does not change the trajectory at the output times; it only
     makes the energy-balance integral independent of output_interval_minutes.
     """
-    fine = np.arange(0.0, duration_seconds + 0.1, DIAGNOSTIC_INTERVAL_SECONDS)
+    fine = np.arange(0.0, duration_seconds + 0.1, interval_seconds)
     if fine[-1] < duration_seconds:
         fine = np.append(fine, duration_seconds)
     return np.unique(np.concatenate([fine, output_times]))

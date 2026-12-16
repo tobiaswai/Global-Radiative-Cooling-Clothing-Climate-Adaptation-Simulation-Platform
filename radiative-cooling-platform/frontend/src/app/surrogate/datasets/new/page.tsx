@@ -656,7 +656,9 @@ export default function NewSurrogateDatasetPage() {
           <PersonInputFields
             person={spec.person}
             disabled={submitting}
+            durationMinutes={spec.duration_minutes}
             onChange={(person) => update("person", person)}
+            onDurationChange={(duration_minutes) => update("duration_minutes", duration_minutes)}
           />
         </Section>
 

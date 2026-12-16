@@ -9,9 +9,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.schemas.optimization import MAX_AGGREGATED_METRICS
 from app.schemas.surrogate import AggregateMetrics, RegimeError
 
-MAX_AGGREGATED = frozenset({"peak_skin_temperature_c", "peak_core_temperature_c"})
+MAX_AGGREGATED = MAX_AGGREGATED_METRICS
+ELIGIBLE_BASIS_TARGETS = frozenset({
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+    "mean_set_cooling_c",
+    "mean_heat_load_reduction_w_m2",
+})
 MIN_UNIT_DAYS = 3
 MIN_AGGREGATE_UNITS = 8
 ROUND = 6
@@ -25,7 +32,7 @@ BREAKDOWN_BINS: dict[str, tuple[float, ...]] = {
 
 
 def is_cooling_target(target: str) -> bool:
-    return "cooling" in target
+    return target in ELIGIBLE_BASIS_TARGETS or "cooling" in target
 
 
 def exposure_mask(frame: pd.DataFrame, minimum_air_temperature_c: float | None,

@@ -12,7 +12,9 @@ export type GlobalMapMetric =
   | "annual_average_skin_improvement_c"
   | "annual_average_set_improvement_c"
   | "skin_excess_degree_hours_avoided"
-  | "effective_cooling_hours";
+  | "effective_cooling_hours"
+  | "net_comfort_benefit_degree_hours"
+  | "overcooling_degree_hours";
 
 export type GlobalMapMetricSpec = {
   key: GlobalMapMetric;
@@ -100,6 +102,36 @@ export const GLOBAL_MAP_METRICS: readonly GlobalMapMetricSpec[] = [
       { color: "#10b981", label: "≥ 450 h" },
     ],
   },
+  {
+    key: "net_comfort_benefit_degree_hours",
+    shortLabel: "Net comfort benefit (°C·h)",
+    legendTitle: "All-Season Net SET* Comfort Benefit (°C·h)",
+    unit: "°C·h",
+    radiusStops: [-20, 7, 120, 18],
+    colorStops: [-30, "#ef4444", 0, "#f59e0b", 30, "#22d3ee", 90, "#10b981"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#ef4444", label: "< 0 °C·h (net overcooling loss)" },
+      { color: "#f59e0b", label: "0–29 °C·h" },
+      { color: "#22d3ee", label: "30–89 °C·h" },
+      { color: "#10b981", label: "≥ 90 °C·h" },
+    ],
+  },
+  {
+    key: "overcooling_degree_hours",
+    shortLabel: "Overcooling penalty (°C·h)",
+    legendTitle: "Cool-Season Overcooling Penalty (°C·h, lower is better)",
+    unit: "°C·h",
+    radiusStops: [0, 7, 60, 18],
+    colorStops: [0, "#10b981", 5, "#22d3ee", 20, "#f59e0b", 60, "#ef4444"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#10b981", label: "0–4.9 °C·h (minimal)" },
+      { color: "#22d3ee", label: "5–19.9 °C·h" },
+      { color: "#f59e0b", label: "20–59.9 °C·h" },
+      { color: "#ef4444", label: "≥ 60 °C·h (severe cool-season penalty)" },
+    ],
+  },
 ] as const;
 
 export function getGlobalMapMetricSpec(metric: GlobalMapMetric): GlobalMapMetricSpec {
@@ -167,9 +199,19 @@ export default function GlobalAdaptationMap({
     const hasSet = data.features.some(
       (f) => f.properties?.annual_average_set_improvement_c != null,
     );
-    return GLOBAL_MAP_METRICS.filter(
-      (m) => m.key !== "annual_average_set_improvement_c" || hasSet,
+    const hasTwoSided = data.features.some(
+      (f) => f.properties?.net_comfort_benefit_degree_hours != null,
     );
+    return GLOBAL_MAP_METRICS.filter((m) => {
+      if (m.key === "annual_average_set_improvement_c") return hasSet;
+      if (
+        m.key === "net_comfort_benefit_degree_hours" ||
+        m.key === "overcooling_degree_hours"
+      ) {
+        return hasTwoSided;
+      }
+      return true;
+    });
   }, [data]);
 
   const activeMetric: GlobalMapMetric = availableMetrics.some((m) => m.key === metric)
@@ -289,6 +331,8 @@ export default function GlobalAdaptationMap({
         );
         const maximumSkinCooling = readNullableNumber(properties.maximum_skin_improvement_c);
         const effectiveCoolingHours = readNullableNumber(properties.effective_cooling_hours);
+        const netComfortBenefit = readNullableNumber(properties.net_comfort_benefit_degree_hours);
+        const overcoolingPenalty = readNullableNumber(properties.overcooling_degree_hours);
         const sampledDayCount = readNullableNumber(properties.sampled_day_count);
         const eligibleSampleCount = readNullableNumber(properties.eligible_sample_count);
 
@@ -308,6 +352,10 @@ export default function GlobalAdaptationMap({
           maximumSkinCooling === null ? "—" : `${maximumSkinCooling.toFixed(2)} °C`;
         const effectiveCoolingHoursText =
           effectiveCoolingHours === null ? "—" : `${effectiveCoolingHours.toFixed(1)} hours`;
+        const netComfortText =
+          netComfortBenefit === null ? "—" : `${netComfortBenefit.toFixed(1)} °C·h`;
+        const overcoolingText =
+          overcoolingPenalty === null ? "—" : `${overcoolingPenalty.toFixed(1)} °C·h`;
         const sampleCountText =
           sampledDayCount === null ? "—" : `${eligibleSampleCount ?? 0} / ${sampledDayCount}`;
 
@@ -336,6 +384,8 @@ export default function GlobalAdaptationMap({
               <div><strong>Skin °C·h avoided:</strong> ${degreeHoursText}</div>
               <div><strong>Maximum skin cooling:</strong> ${maximumSkinText}</div>
               <div><strong>Effective cooling:</strong> ${effectiveCoolingHoursText}</div>
+              <div><strong>Net SET* comfort benefit:</strong> ${netComfortText}</div>
+              <div><strong>Overcooling penalty:</strong> ${overcoolingText}</div>
               <div><strong>Eligible samples:</strong> ${sampleCountText}</div>
             </div>
           `)

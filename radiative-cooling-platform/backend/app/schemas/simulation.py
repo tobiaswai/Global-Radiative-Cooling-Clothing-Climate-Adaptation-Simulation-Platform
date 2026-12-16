@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from datetime import datetime
 
+from app.schemas.activity import ActivityPhase, BodyPosition
 from app.schemas.weather import WeatherTimeSeries
 
 from app.schemas.environment import EnvironmentAssumptions
@@ -14,11 +15,14 @@ from app.schemas.provenance import (  # replace the existing provenance import
     validate_parameter_source_keys,
 )
 
-__all__ = ["MATERIAL_PHYSICAL_FIELDS", "MATERIAL_PHYSICAL_FIELD_ORDER"]  # re-export
+__all__ = [
+    "MATERIAL_PHYSICAL_FIELDS",
+    "MATERIAL_PHYSICAL_FIELD_ORDER",
+    "BodyPosition",
+    "validate_schedule_duration",
+]  # re-export
 
 from typing import Literal
-
-BodyPosition = Literal["standing", "sitting"]
 
 class EnvironmentInput(BaseModel):
     air_temperature_c: float = Field(default=38.0, ge=-50, le=70)
@@ -100,6 +104,32 @@ class PersonInput(BaseModel):
         default=0.0, ge=0.0, le=2.5,
         description="Walking speed over the ground; 0 = stationary",
     )
+    # Stage 32 (ADR 0032). Optional piecewise activity & micro-environment schedule.
+    # Omitted from JSON serialisation when None so stored request/context hashes stay byte-identical.
+    activity_schedule: list[ActivityPhase] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=12,
+        description="Optional piecewise activity and exposure phases whose total duration equals duration_minutes",
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_person_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("activity_schedule") is None:
+            data.pop("activity_schedule", None)
+        return data
+
+
+def validate_schedule_duration(person: PersonInput, duration_minutes: int) -> None:
+    """Ensure person.activity_schedule sums exactly to duration_minutes when provided."""
+    if not person.activity_schedule:
+        return
+    total = sum(int(phase.duration_minutes) for phase in person.activity_schedule)
+    if total != int(duration_minutes):
+        raise ValueError(
+            f"activity_schedule total duration ({total} min) must equal duration_minutes ({duration_minutes} min)"
+        )
 
 def _check_spectral_emissivity(broadband: float, window: float, transmittance: float) -> None:
     from app.services.planck import outside_window_emissivity  # lazy: avoid layering cycle
@@ -270,6 +300,11 @@ class SimulationRequest(BaseModel):
     control_material: MaterialInput
     rc_material: MaterialInput
 
+    @model_validator(mode="after")
+    def _validate_request_schedule(self) -> "SimulationRequest":
+        validate_schedule_duration(self.person, self.duration_minutes)
+        return self
+
 class EnergyDiagnostics(BaseModel):
     stored_energy_change_j_m2: float
     integrated_net_heat_j_m2: float
@@ -317,6 +352,10 @@ class TimeSeriesPoint(BaseModel):
     thermal_discomfort: float | None = None
     cumulative_skin_excess_degree_hours: float | None = None
     cumulative_core_excess_degree_hours: float | None = None
+    # Stage 32 (ADR 0032): piecewise schedule index, regulatory sweat rate, and net env heat load.
+    phase_index: int | None = None
+    sweat_rate_g_h_m2: float | None = None
+    net_environmental_heat_load_w_m2: float | None = None
 
 class ClothingSummary(BaseModel):
     """Resolved clothing quantities actually used by the solver."""
@@ -349,6 +388,26 @@ class BodyThermalSummary(BaseModel):
     # Stage 13
     walking_speed_m_s: float | None = None
 
+class WaterBalanceSummary(BaseModel):
+    """Cumulative regulatory sweat secretion and body-mass dehydration (Stage 32, ADR 0032)."""
+
+    total_sweat_loss_g: float
+    dehydration_percent_body_mass: float
+
+
+class ActivityPhaseSummary(BaseModel):
+    """Resolved phase boundary metadata attached when activity_schedule is used (Stage 32, ADR 0032)."""
+
+    phase_index: int
+    label: str
+    start_minute: int
+    end_minute: int
+    met: float
+    walking_speed_m_s: float
+    position: BodyPosition
+    exposure: str
+
+
 class ScenarioResult(BaseModel):
     material_name: str
     time_series: list[TimeSeriesPoint]
@@ -362,6 +421,9 @@ class ScenarioResult(BaseModel):
     assumptions_applied: list[str] = Field(default_factory=list)
     # Stage 3
     body: BodyThermalSummary | None = None
+    # Stage 32 (ADR 0032)
+    water_balance: WaterBalanceSummary | None = None
+    activity_phases: list[ActivityPhaseSummary] | None = None
 
 
 class SimulationSummary(BaseModel):
@@ -377,6 +439,17 @@ class SimulationSummary(BaseModel):
             "window; None = legacy arithmetic mean over output points."
         ),
     )
+    # Stage 32 (ADR 0032): heat-load reduction, sweat/dehydration, and two-sided SET* comfort summaries.
+    average_set_temperature_improvement_c: float | None = None
+    average_heat_load_reduction_w_m2: float | None = None
+    control_sweat_loss_g: float | None = None
+    rc_sweat_loss_g: float | None = None
+    sweat_loss_reduction_g: float | None = None
+    control_dehydration_percent: float | None = None
+    rc_dehydration_percent: float | None = None
+    control_set_cold_degree_hours: float | None = None
+    rc_set_cold_degree_hours: float | None = None
+    net_comfort_benefit_degree_hours: float | None = None
 
 
 
@@ -404,6 +477,14 @@ class GaggeBenchmarkRequest(BaseModel):
     person: PersonInput
     material: MaterialInput
     tolerances: BenchmarkTolerances = Field(default_factory=BenchmarkTolerances)
+
+    @model_validator(mode="after")
+    def _reject_activity_schedule(self) -> "GaggeBenchmarkRequest":
+        if self.person.activity_schedule is not None:
+            raise ValueError(
+                "Gagge reference benchmark requires constant conditions and does not support activity_schedule"
+            )
+        return self
 
 class GaggeModelOutput(BaseModel):
     core_temperature_c: float
@@ -489,6 +570,11 @@ class WeatherSimulationRequest(BaseModel):
     environment_assumptions: EnvironmentAssumptions = Field(
         default_factory=EnvironmentAssumptions
     )
+
+    @model_validator(mode="after")
+    def _validate_weather_schedule(self) -> "WeatherSimulationRequest":
+        validate_schedule_duration(self.person, self.duration_minutes)
+        return self
 
 class WeatherSimulationResponse(
     SimulationResponse

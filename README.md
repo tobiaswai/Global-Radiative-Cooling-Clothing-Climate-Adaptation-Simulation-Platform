@@ -2,7 +2,7 @@
 
 An interactive virtual testing and inverse-design platform for evaluating how radiative-cooling clothing performs across global climates without requiring proprietary human or laboratory experiment data. It unifies multi-source meteorological data pipelines, a transient two-node human-clothing-environment heat-transfer solver, constrained Differential Evolution inverse optimization, environmental robustness analysis, and physics-labeled machine-learning surrogate models.
 
-The backend API is currently versioned as `0.4.0` (delivered through **Stage 31 / ADR 0031**).
+The backend API is currently versioned as `0.4.0` (delivered through **Stage 32 / ADR 0032**).
 
 ## 1. Research Purpose
 
@@ -21,7 +21,7 @@ The platform operates on five core principles:
 ### Weather pipeline and material library
 
 - **Three public weather sources:** Open-Meteo ERA5 historical archive (`open_meteo_era5`), Open-Meteo NWP forecast/recent analysis (`open_meteo_forecast`, zero-day latency for near-real-time days and forecasts), and NASA POWER (`nasa_power`, MERRA-2 meteorology + CERES shortwave and all-sky downwelling longwave).
-- **Built-in and custom sites:** preconfigured typical climate cities (Guangzhou, Singapore, Dubai, Lhasa, Phoenix, Riyadh, etc.) plus user-defined latitude/longitude/elevation sites (`data/sites/custom_sites.json`).
+- **Built-in and custom sites:** 20 preconfigured typical climate cities spanning hot-humid, hot-arid, plateau, and temperate/continental/Mediterranean regimes (Guangzhou, Singapore, Dubai, Lhasa, Phoenix, Riyadh, Beijing, London, Melbourne, Madrid, etc.) plus user-defined latitude/longitude/elevation sites (`data/sites/custom_sites.json`).
 - **Disk caching, superset slicing, hourly explorer, and scheduled/on-demand refresh:** standardized hourly ingestion (`T_air`, `RH`, `GHI`, `DNI`, `DHI`, wind speed, cloud cover, soil temperature, downwelling longwave), quality checks, atomic local JSON payload caching (`backend/data/cache/weather/`) with `.meta.json` sidecar catalog, zero-network-call superset window slicing, and SHA-256 provenance, interactive hourly time-series explorer with up-to-1-year (`8,760`-hour) CSV/JSON export (`/weather`), runtime-enforced Celery Beat refresh cadence (`weather_refresh_schedule.json` + `weather_refresh_state.json`), immediate `force_refresh` live cache overwrite (with overlapping sub-window eviction), and up-to-366-day full-annual cross-source comparison (`/weather/compare`).
 - **Literature material presets and versioning:** 8 curated peer-reviewed textile presets (conventional cotton baselines, athletic polyester, IR-transparent nanoporous `PE`, porous `P(VdF-HFP)`, hierarchical `TiO2`-`PLA`/`PTFE` metafabric, selective `8-13 um` emitter, and asymmetric two-zone garment) with one-click seeding into the versioned Material Library (`/materials`).
 - **1-step dual-band spectral derivation & plateau UV weighting:** upload `0.28-2.50 um` solar reflectance/transmittance and `2.5-25 um` MIR emissivity/transmittance curves directly during `Version 1` creation (`/materials/new`, `POST /api/v1/materials/derive-spectra`) or on existing versions to automatically derive optical parameters via ASTM G173-03 AM1.5G (with optional high-altitude Rayleigh UV enhancement, e.g., Lhasa `3650 m`) and 305 K Planck blackbody integration while enforcing optical conservation ($\rho + \tau \le 1$, $\varepsilon + \tau \le 1$).
@@ -29,7 +29,7 @@ The platform operates on five core principles:
 ### Physical simulation engine
 
 - **Transient Gagge two-node ODE solver:** adaptive SciPy integration of core and skin compartments with explicit Newton clothing surface energy balance, dry/evaporative clothing resistance ($I_{\text{cl}}$, $R_{\text{e,cl}}$), posture-dependent effective radiation area, walking relative air speed, shivering, vasomotor blood flow, and regulatory sweating.
-- **Dynamic thermal comfort & heat-stress metrics:** time-series and exposure-window summaries of $T_{\text{sk}}(t)$, $T_{\text{cr}}(t)$, `SET*`, `TSENS`, `DISC`, and cumulative skin/core excess degree-hours.
+- **Dynamic thermal comfort, heat-load, & sweat/dehydration metrics:** time-series and exposure-window summaries of $T_{\text{sk}}(t)$, $T_{\text{cr}}(t)$, `SET*`, `TSENS`, `DISC`, cumulative skin/core excess degree-hours, two-sided ASHRAE `SET*` discomfort & cool-side deficit degree-hours (`[22.2, 25.6] °C`), environmental heat-load reduction (`W/m²`), and cumulative regulatory sweat loss (`g`) & body-mass dehydration (`%`), plus optional **piecewise activity & micro-environment schedules** (`sun` / `shade` / `indoor` phases such as `commute_120` and `outdoor_work_120`).
 - **Configurable environmental & dynamic clothing physics:** selectable sky longwave models (constant/humidity offsets, Swinbank clear sky, Brutsaert + cloud cover, and direct reanalysis downwelling longwave `reanalysis_longwave` via CERES $L_{\downarrow} = \sigma T_{\text{sky}}^4$), steady ground surface energy balance, optional ISA high-altitude barometric pressure correction (`account_for_elevation_pressure` scaling convective transfer by $(P/P_0)^{0.55}$ and evaporative Lewis ratio by $P_0/P$ for plateau cities such as Lhasa at `3650 m`, with interactive UI assist for sites `>= 1000 m`), optional ASHRAE 55 Table C-1 solar-altitude projected area $f_p(\beta)$ (`account_for_solar_altitude`), and optional ISO 9920 dynamic walking/wind clothing pumping (`account_for_clothing_pumping`).
 - **Batch Matrix & 16-run comparison:** run single scenarios (`/simulations/new`), historical/forecast weather exposures and `Multi-City` / `Multi-Season` / `Multi-Material` Batch Matrices (`/simulations/weather`), export trajectory and ambient weather CSV/JSON data (`/simulations/[jobId]`), and overlay 2-16 completed trajectories side-by-side including `SET*`, `TSENS`, `DISC`, and control core temperature (`/simulations/compare`).
 
@@ -262,8 +262,8 @@ python scripts/dump_api_contract.py
 
 Reproducible architecture decision records and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
 
-- **ADRs (`0001`–`0031`):** `radiative-cooling-platform/backend/docs/decisions/`
-- **Stage Acceptance Reports (`stage-2`–`stage-31`):** `radiative-cooling-platform/backend/docs/acceptance/`
+- **ADRs (`0001`–`0032`):** `radiative-cooling-platform/backend/docs/decisions/`
+- **Stage Acceptance Reports (`stage-2`–`stage-32`):** `radiative-cooling-platform/backend/docs/acceptance/`
 
 ## 11. API Contract and Metrics Reference
 

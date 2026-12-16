@@ -23,7 +23,14 @@ export type MetricName =
   | "mean_core_cooling_c"
   | "mean_set_temperature_c"
   | "peak_set_temperature_c"
-  | "mean_set_cooling_c";
+  | "mean_set_cooling_c"
+  | "set_discomfort_degree_hours"
+  | "set_cold_degree_hours"
+  | "mean_comfort_benefit_degree_hours"
+  | "mean_environmental_heat_load_w_m2"
+  | "mean_heat_load_reduction_w_m2"
+  | "mean_sweat_loss_g"
+  | "peak_dehydration_percent";
 
 export type CityAggregationMode = "mean" | "worst_case";
 export const MAX_OPTIMIZATION_VARIABLES = 8;
@@ -92,6 +99,8 @@ export type OptimizationCreate = {
   output_interval_minutes: number;
   skin_threshold_c: number;
   core_threshold_c: number;
+  comfort_band_lower_set_c?: number;
+  comfort_band_upper_set_c?: number;
   person: PersonInput;
   control_material: MaterialInput;
   base_material: MaterialInput;

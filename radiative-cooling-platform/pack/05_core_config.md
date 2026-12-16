@@ -198,6 +198,47 @@ CITIES: dict[str, CityConfig] = {
         timezone="Australia/Sydney",
         climate_type="humid_subtropical",
     ),
+    # Stage 32 (ADR 0032): four temperate / continental / Mediterranean cities for all-season & winter evaluation.
+    "beijing": CityConfig(
+        id="beijing",
+        name="Beijing",
+        country="China",
+        latitude=39.9042,
+        longitude=116.4074,
+        elevation_m=44.0,
+        timezone="Asia/Shanghai",
+        climate_type="temperate_continental",
+    ),
+    "london": CityConfig(
+        id="london",
+        name="London",
+        country="United Kingdom",
+        latitude=51.5072,
+        longitude=-0.1276,
+        elevation_m=11.0,
+        timezone="Europe/London",
+        climate_type="temperate_oceanic",
+    ),
+    "melbourne": CityConfig(
+        id="melbourne",
+        name="Melbourne",
+        country="Australia",
+        latitude=-37.8136,
+        longitude=144.9631,
+        elevation_m=31.0,
+        timezone="Australia/Melbourne",
+        climate_type="temperate_oceanic",
+    ),
+    "madrid": CityConfig(
+        id="madrid",
+        name="Madrid",
+        country="Spain",
+        latitude=40.4168,
+        longitude=-3.7038,
+        elevation_m=657.0,
+        timezone="Europe/Madrid",
+        climate_type="mediterranean",
+    ),
 }
 
 
