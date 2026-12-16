@@ -463,7 +463,7 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
         )
 
         monthly_json = analysis["monthly_results"]
-        last_month = max(item["month"] for item in monthly_json) if monthly_json else None
+        last_month = monthly_json[-1]["month"] if monthly_json else None
 
         data_quality = dict(analysis.get("data_quality", {}))
         data_quality["checkpoints_discarded"] = checkpoints_discarded
@@ -500,6 +500,10 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
                 heatwave_event_count=analysis["heatwave_event_count"],
                 longest_heatwave_days=analysis["longest_heatwave_days"],
                 analytics_json={
+                    "annual_average_set_improvement_c": analysis.get("annual_average_set_improvement_c"),
+                    "set_improvement_p50_c": analysis.get("set_improvement_p50_c"),
+                    "set_improvement_p90_c": analysis.get("set_improvement_p90_c"),
+                    "set_improvement_p95_c": analysis.get("set_improvement_p95_c"),
                     "heatwave_analysis_available": analysis.get("heatwave_analysis_available", False),
                     "heatwave_unavailable_reason": analysis.get("heatwave_unavailable_reason"),
                     "heatwave_temperature_basis": analysis.get("heatwave_temperature_basis"),

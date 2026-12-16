@@ -187,6 +187,106 @@ export function materialPresetToInput(preset: MaterialPresetItem): MaterialInput
 }
 
 /**
+ * Stage 29 (ADR 0029): Project a MaterialInput onto the decision-variable space
+ * of a surrogate model or Climate Atlas, deriving virtual infrared_emissivity_outside_window
+ * via Planck 8-13 um window decomposition when needed.
+ */
+export function materialToVariableParameters(
+  material: MaterialInput,
+  variableNames: readonly string[],
+): Record<string, number> {
+  const windowEps = material.infrared_emissivity_window ?? material.infrared_emissivity;
+  const outsideEps =
+    material.infrared_emissivity_window != null
+      ? outsideWindowEmissivity(material.infrared_emissivity, material.infrared_emissivity_window)
+      : material.infrared_emissivity;
+
+  const allValues: Record<string, number> = {
+    solar_reflectance: material.solar_reflectance,
+    solar_transmittance: material.solar_transmittance,
+    infrared_emissivity: material.infrared_emissivity,
+    infrared_emissivity_window: Number(windowEps.toFixed(5)),
+    infrared_emissivity_outside_window: Number(Math.min(1, Math.max(0, outsideEps)).toFixed(5)),
+    infrared_transmittance: material.infrared_transmittance ?? 0,
+    clothing_insulation_clo: material.clothing_insulation_clo,
+    evaporative_resistance_m2pa_w:
+      material.evaporative_resistance_m2pa_w ??
+      Number(((0.155 / (0.0165 * 0.34)) * material.clothing_insulation_clo).toFixed(2)),
+    infrared_emissivity_ground_facing:
+      material.infrared_emissivity_ground_facing ?? material.infrared_emissivity,
+  };
+
+  if (variableNames.length === 0) {
+    return {
+      solar_reflectance: material.solar_reflectance,
+      infrared_emissivity: material.infrared_emissivity,
+    };
+  }
+  const out: Record<string, number> = {};
+  for (const name of variableNames) {
+    if (name in allValues) {
+      out[name] = allValues[name];
+    }
+  }
+  return out;
+}
+
+/** Effective target city IDs of a single-city or multi-city optimization request (Stage 29). */
+export function effectiveOptimizationCityIds(req: {
+  city_id: string;
+  city_ids?: readonly string[] | null;
+}): string[] {
+  if (req.city_ids && req.city_ids.length > 0) {
+    return [...req.city_ids];
+  }
+  return [req.city_id];
+}
+
+/** Human-readable city label for single-city or multi-city optimization jobs (Stage 29). */
+export function formatOptimizationCities(job: {
+  city_id: string;
+  city_ids?: readonly string[] | null;
+  city_aggregation?: string | null;
+}): string {
+  const ids = effectiveOptimizationCityIds(job);
+  if (ids.length <= 1) return ids[0] ?? job.city_id;
+  const agg = job.city_aggregation === "worst_case" ? "worst-case" : "mean";
+  return `${ids[0]} +${ids.length - 1} cities (${agg})`;
+}
+
+/**
+ * Infer the tightest contiguous [startMonth, endMonth] span on the 12-month circle,
+ * preserving cross-year Southern Hemisphere windows such as [12, 1, 2] -> { startMonth: 12, endMonth: 2 }.
+ */
+export function inferContiguousMonthSpan(months: readonly number[]): {
+  startMonth: number;
+  endMonth: number;
+} {
+  const unique = [...new Set(months.filter((m) => m >= 1 && m <= 12))].sort((a, b) => a - b);
+  if (unique.length === 0 || unique.length === 12) {
+    return { startMonth: 1, endMonth: 12 };
+  }
+  if (unique.length === 1) {
+    return { startMonth: unique[0], endMonth: unique[0] };
+  }
+  let bestGap = -1;
+  let bestGapIndex = 0;
+  for (let i = 0; i < unique.length; i += 1) {
+    const current = unique[i];
+    const next = i + 1 < unique.length ? unique[i + 1] : unique[0] + 12;
+    const gap = next - current;
+    // Tie-break in favor of wrap-around index (unique.length - 1) so [1..6] keeps start=1, end=6.
+    if (gap > bestGap || (gap === bestGap && i === unique.length - 1)) {
+      bestGap = gap;
+      bestGapIndex = i;
+    }
+  }
+  const startMonth = unique[(bestGapIndex + 1) % unique.length];
+  const endMonth = unique[bestGapIndex];
+  return { startMonth, endMonth };
+}
+
+/**
  * Mirror of backend app/services/optimization/variables.py::candidate_material.
  * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
  * and detaches library version ids so the resolved candidate validates cleanly.
@@ -485,14 +585,15 @@ export function optimizationToGlobalBatchCreate(
     detail.result.best.parameters,
     `${detail.name} (best candidate)`.slice(0, 100),
   );
-  const sortedMonths = [...req.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(req.months);
+  const targetCities = effectiveOptimizationCityIds(req);
   return {
     ...base,
     name: `Global confirmation: ${detail.name}`.slice(0, 200),
-    city_ids: allCityIds.length > 0 ? allCityIds : [req.city_id],
+    city_ids: allCityIds.length > 0 ? allCityIds : targetCities,
     year: req.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: req.local_start_hour,
     duration_minutes: req.duration_minutes,
     skin_threshold_c: req.skin_threshold_c,
@@ -515,14 +616,14 @@ export function surrogateSweepToGlobalBatchCreate(
     parameters,
     `${context.name} (sweep candidate)`.slice(0, 100),
   );
-  const sortedMonths = [...context.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(context.months);
   return {
     ...base,
     name: `Global confirmation: ${context.name} sweep`.slice(0, 200),
     city_ids: allCityIds.length > 0 ? allCityIds : context.city_ids,
     year: context.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: context.local_start_hour,
     duration_minutes: context.duration_minutes,
     skin_threshold_c: context.skin_threshold_c,
@@ -547,14 +648,14 @@ export function screeningToGlobalBatchCreate(
     recommended.parameters,
     `${screening.name} (rank-1 candidate)`.slice(0, 100),
   );
-  const sortedMonths = [...screening.request.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(screening.request.months);
   return {
     ...base,
     name: `Global confirmation: ${screening.name}`.slice(0, 200),
     city_ids: allCityIds.length > 0 ? allCityIds : screening.request.city_ids,
     year: screening.request.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: context.local_start_hour,
     duration_minutes: context.duration_minutes,
     skin_threshold_c: context.skin_threshold_c,
@@ -574,14 +675,15 @@ export function robustnessToGlobalBatchCreate(
   const simReq = robustnessToWeatherSimulationRequest(study);
   if (!simReq) return null;
   const baseOpt = study.request.base;
-  const sortedMonths = [...baseOpt.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(baseOpt.months);
+  const targetCities = effectiveOptimizationCityIds(baseOpt);
   return {
     ...base,
     name: `Global confirmation: ${study.name}`.slice(0, 200),
-    city_ids: allCityIds.length > 0 ? allCityIds : [baseOpt.city_id],
+    city_ids: allCityIds.length > 0 ? allCityIds : targetCities,
     year: baseOpt.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: baseOpt.local_start_hour,
     duration_minutes: baseOpt.duration_minutes,
     skin_threshold_c: baseOpt.skin_threshold_c,

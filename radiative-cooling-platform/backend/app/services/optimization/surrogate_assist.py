@@ -12,6 +12,7 @@ from scipy.optimize import differential_evolution
 from scipy.stats import qmc
 
 from app.schemas.optimization import (
+    CityAggregation,
     EvaluationMetrics,
     GenerationRecord,
     OptimizationCreate,
@@ -41,7 +42,7 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
-from app.services.surrogate.screening import Accumulator
+from app.services.surrogate.screening import MAX_AGGREGATED, Accumulator
 
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
 Tick = Callable[[], None]
@@ -152,17 +153,59 @@ def _lhs(dimension: int, size: int, seed: int) -> np.ndarray:
 class DayContext:
     weight: float
     values: dict[str, float]
+    city_id: str = ""
+
+
+COOLING_TARGETS = frozenset({"mean_skin_cooling_c", "mean_core_cooling_c", "mean_set_cooling_c"})
+
+
+def aggregate_city_triples(
+    per_city: Sequence[dict[str, Triple]],
+    targets: Sequence[str],
+    mode: CityAggregation = "mean",
+) -> dict[str, Triple]:
+    """Combine per-city aggregated surrogate triples using the same rule as aggregate_city_metrics."""
+    if not per_city:
+        raise ValueError("aggregate_city_triples requires at least one city")
+    if len(per_city) == 1:
+        return dict(per_city[0])
+
+    out: dict[str, Triple] = {}
+    for target in targets:
+        stacked_point = np.vstack([c[target][0] for c in per_city])
+        stacked_lower = np.vstack([c[target][1] for c in per_city])
+        stacked_upper = np.vstack([c[target][2] for c in per_city])
+        if mode == "worst_case":
+            reducer = np.min if target in COOLING_TARGETS else np.max
+        elif target in MAX_AGGREGATED:
+            reducer = np.max
+        else:
+            reducer = np.mean
+        out[target] = (
+            reducer(stacked_point, axis=0),
+            reducer(stacked_lower, axis=0),
+            reducer(stacked_upper, axis=0),
+        )
+    return out
 
 
 class SurrogateMetricModel:
     """Aggregated surrogate metrics of candidate garments over in-domain sample days."""
 
-    def __init__(self, bundle: dict, evaluator: MaterialEvaluator, days: Sequence[DayContext]) -> None:
+    def __init__(
+        self,
+        bundle: dict,
+        evaluator: MaterialEvaluator,
+        days: Sequence[DayContext],
+        *,
+        city_aggregation: CityAggregation = "mean",
+    ) -> None:
         self.bundle = bundle
         self.spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
         self.targets = list(bundle["targets"])
         self.evaluator = evaluator
         self.days = list(days)
+        self.city_aggregation: CityAggregation = city_aggregation
         self.prediction_rows = 0
 
     def predict(self, points: np.ndarray) -> tuple[np.ndarray, dict[str, Triple]]:
@@ -187,13 +230,26 @@ class SurrogateMetricModel:
             return valid, out
         table = pd.DataFrame(rows)
         quantity_table = pd.DataFrame(quantities)
-        accumulator = Accumulator(self.targets, len(rows))
-        for day in self.days:
-            frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
-            accumulator.add(day.weight, predict_table(self.bundle, frame))
+        city_order = list(dict.fromkeys(day.city_id for day in self.days if day.city_id))
+        if len(city_order) <= 1:
+            accumulator = Accumulator(self.targets, len(rows))
+            for day in self.days:
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                accumulator.add(day.weight, predict_table(self.bundle, frame))
+            combined = accumulator.result()
+        else:
+            by_city = {cid: Accumulator(self.targets, len(rows)) for cid in city_order}
+            for day in self.days:
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                by_city[day.city_id].add(day.weight, predict_table(self.bundle, frame))
+            combined = aggregate_city_triples(
+                [by_city[cid].result() for cid in city_order],
+                self.targets,
+                mode=self.city_aggregation,
+            )
         self.prediction_rows += len(rows) * len(self.days)
         index = np.flatnonzero(valid)
-        for target, triple in accumulator.result().items():
+        for target, triple in combined.items():
             for full, part in zip(out[target], triple):
                 full[index] = part
         return valid, out
@@ -504,7 +560,7 @@ def build_assisted_search(request: OptimizationCreate, evaluator: MaterialEvalua
             continue
         report.in_domain_samples += 1
         inside += sample.weight_days
-        days.append(DayContext(float(sample.weight_days), values))
+        days.append(DayContext(float(sample.weight_days), values, sample.city_id))
 
     share = inside / total if total > 0 else 0.0
     report.in_domain_weight_share = round(share, 4)
@@ -520,7 +576,7 @@ def build_assisted_search(request: OptimizationCreate, evaluator: MaterialEvalua
 
     thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
     monitored, _ = map_metric(request)
-    model = SurrogateMetricModel(bundle, evaluator, days)
+    model = SurrogateMetricModel(bundle, evaluator, days, city_aggregation=request.city_aggregation)
     search = AssistedSearch(
         model, assist, report, monitor_threshold=thresholds.get(monitored), tick=tick,
     )

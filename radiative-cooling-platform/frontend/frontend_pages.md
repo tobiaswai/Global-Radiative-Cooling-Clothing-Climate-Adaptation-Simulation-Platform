@@ -79,6 +79,7 @@ import { type FormEvent, useState } from "react";
 import { BenchmarkChart } from "@/components/charts/benchmark-chart";
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentInputFields } from "@/components/simulation/environment-input-fields";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { compareWithGagge } from "@/lib/api-client";
@@ -339,6 +340,30 @@ export default function GaggeBenchmarkPage() {
               <AlignmentList items={result.alignment_applied} />
               <PortParityPanel result={result} />
             </div>
+
+            <ExperimentalOverlayPanel
+              defaultScenarioKey="prototype"
+              scenarios={[
+                {
+                  key: "prototype",
+                  label: "Platform 2-Node Solver",
+                  points: result.time_series.map((p) => ({
+                    minute: p.minute,
+                    skin_temperature_c: p.prototype_skin_temperature_c,
+                    core_temperature_c: p.prototype_core_temperature_c,
+                  })),
+                },
+                {
+                  key: "reference",
+                  label: `Reference (${result.reference_model})`,
+                  points: result.time_series.map((p) => ({
+                    minute: p.minute,
+                    skin_temperature_c: p.reference_skin_temperature_c,
+                    core_temperature_c: p.reference_core_temperature_c,
+                  })),
+                },
+              ]}
+            />
 
             <div className="rounded-xl border border-amber-800 bg-amber-950/50 p-4 text-sm text-amber-200">
               <p>{result.warning}</p>
@@ -693,6 +718,7 @@ import {
   getGlobalBatchGeoJson,
   retryFailedGlobalBatchCities,
 } from "@/lib/api-client";
+import { orderedBatchMonths } from "@/lib/checkpoint-cells";
 import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
 import { useGlobalBatch } from "@/lib/use-global-batch";
 import type {
@@ -771,6 +797,7 @@ export default function GlobalBatchPage() {
       meanExposureCoverage: calculateMean(completedResults.map((r) => r.exposure_coverage_percent)),
       meanAdaptationRate: calculateMean(completedResults.map((r) => r.climate_adaptation_rate_percent)),
       meanSkinCooling: calculateMean(completedResults.map((r) => r.annual_average_skin_improvement_c)),
+      meanSetCooling: calculateMean(completedResults.map((r) => r.annual_average_set_improvement_c ?? null)),
       meanSkinP90: calculateMean(completedResults.map((r) => r.skin_improvement_p90_c)),
       totalHeatwaveEvents: completedResults.reduce((t, r) => t + (r.heatwave_event_count ?? 0), 0),
     }),
@@ -924,10 +951,11 @@ export default function GlobalBatchPage() {
 
         <BatchReliabilityPanel batch={batch} transport={transport} />
 
-        <section className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+        <section className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-6">
           <Metric label="Mean Exposure Coverage" value={formatNumber(aggregateMetrics.meanExposureCoverage, "%")} />
           <Metric label="Mean Adaptation Rate" value={formatNumber(aggregateMetrics.meanAdaptationRate, "%")} />
           <Metric label="Mean Skin Cooling" value={formatNumber(aggregateMetrics.meanSkinCooling, " °C")} />
+          <Metric label="Mean SET* Reduction" value={formatNumber(aggregateMetrics.meanSetCooling, " °C")} />
           <Metric label="Mean P90 Skin Cooling" value={formatNumber(aggregateMetrics.meanSkinP90, " °C")} />
           <Metric
             label="Detected Heatwaves"
@@ -981,6 +1009,7 @@ export default function GlobalBatchPage() {
                   <th className="px-4 py-4">Exposure</th>
                   <th className="px-4 py-4">Adaptation</th>
                   <th className="px-4 py-4">Mean Skin</th>
+                  <th className="px-4 py-4">Mean SET*</th>
                   <th className="px-4 py-4">P90 Skin</th>
                   <th className="px-4 py-4">P95 Skin</th>
                   <th className="px-4 py-4">Skin °C·h avoided</th>
@@ -1075,7 +1104,7 @@ function CityResultRow({
           compact
         />
         <p className="mt-2 text-xs text-slate-500">
-          {result.completed_month_count} / {endMonth - startMonth + 1} month(s)
+          {result.completed_month_count} / {orderedBatchMonths(startMonth, endMonth).length} month(s)
           {result.last_checkpoint_month ? ` · last ${result.last_checkpoint_month}` : ""}
         </p>
         {result.resumed_from_checkpoint && (
@@ -1108,6 +1137,7 @@ function CityResultRow({
       </td>
 
       <td className="px-4 py-4">{formatNumber(result.annual_average_skin_improvement_c, " °C")}</td>
+      <td className="px-4 py-4">{formatNumber(result.annual_average_set_improvement_c ?? null, " °C")}</td>
       <td className="px-4 py-4">{formatNumber(result.skin_improvement_p90_c, " °C")}</td>
       <td className="px-4 py-4">{formatNumber(result.skin_improvement_p95_c, " °C")}</td>
 
@@ -1195,6 +1225,10 @@ function CityDetailPanel({
         <Metric label="Core Cooling P90" value={formatNumber(result.core_improvement_p90_c, " °C")} />
         <Metric label="Core Cooling P95" value={formatNumber(result.core_improvement_p95_c, " °C")} />
         <Metric label="Effective Cooling" value={formatNumber(result.effective_cooling_hours, " hours")} />
+        <Metric label="Mean SET* Reduction" value={formatNumber(result.annual_average_set_improvement_c ?? null, " °C")} />
+        <Metric label="SET* Reduction P50" value={formatNumber(result.set_improvement_p50_c ?? null, " °C")} />
+        <Metric label="SET* Reduction P90" value={formatNumber(result.set_improvement_p90_c ?? null, " °C")} />
+        <Metric label="SET* Reduction P95" value={formatNumber(result.set_improvement_p95_c ?? null, " °C")} />
       </div>
 
       <MonthlyResultsTable result={result} />
@@ -1271,6 +1305,10 @@ function MonthlyResultsTable({
                 </th>
 
                 <th className="px-4 py-3">
+                  Average SET*
+                </th>
+
+                <th className="px-4 py-3">
                   Maximum Skin
                 </th>
 
@@ -1336,6 +1374,13 @@ function MonthlyResultsTable({
                       {formatNumber(
                         month
                           .average_core_improvement_c,
+                        " °C",
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3">
+                      {formatNumber(
+                        month.average_set_improvement_c ?? null,
                         " °C",
                       )}
                     </td>
@@ -7474,6 +7519,7 @@ import { useEffect, useState } from "react";
 import { listOptimizations } from "@/lib/api-client";
 import { TERMINAL_OPTIMIZATION } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { formatOptimizationCities } from "@/lib/simulation-comparison";
 import type { OptimizationJob } from "@/types/optimization";
 
 export default function OptimizationListPage() {
@@ -7561,7 +7607,7 @@ export default function OptimizationListPage() {
                       {job.id.slice(0, 8)}
                     </p>
                   </td>
-                  <td className="px-5 py-4">{job.city_id}</td>
+                  <td className="px-5 py-4">{formatOptimizationCities(job)}</td>
                   <td className="px-5 py-4">{job.status}</td>
                   <td className="px-5 py-4">{job.progress}%</td>
                   <td className="px-5 py-4">{job.evaluation_count}</td>
@@ -7778,6 +7824,8 @@ export default function HomePage() {
   );
   const [previewMetric, setPreviewMetric] =
     useState<PreviewTrajectoryMetric>("skin_cooling_c");
+  const [previewSolarAltitude, setPreviewSolarAltitude] = useState(false);
+  const [previewClothingPumping, setPreviewClothingPumping] = useState(false);
   const [physicsElapsedMs, setPhysicsElapsedMs] = useState<number | null>(null);
   const [runningPhysics, setRunningPhysics] = useState(false);
 
@@ -8008,7 +8056,13 @@ export default function HomePage() {
             city: scene.cityName,
             duration_minutes: 120,
             output_interval_minutes: 5,
-            environment: scene.environment,
+            environment: {
+              ...scene.environment,
+              solar_altitude_deg: previewSolarAltitude
+                ? scene.representativeSolarAltitudeDeg
+                : null,
+              account_for_clothing_pumping: previewClothingPumping,
+            },
             person: DEFAULT_DEMO_PERSON,
             control_material: DEFAULT_DEMO_CONTROL_MATERIAL,
             rc_material: candidate,
@@ -8392,6 +8446,37 @@ export default function HomePage() {
                 </div>
               </details>
 
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
+                <span className="block font-medium text-slate-200">
+                  4-Climate ODE Preview Dynamic Physics Switches (opt-in, ADR 0028 / 0029):
+                </span>
+                <div className="mt-2 flex flex-wrap gap-4">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={previewSolarAltitude}
+                      onChange={(e) => setPreviewSolarAltitude(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-cyan-400"
+                    />
+                    <span>Dynamic Solar Altitude f_p(γ) (midday 68°–85°)</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={previewClothingPumping}
+                      onChange={(e) => setPreviewClothingPumping(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-cyan-400"
+                    />
+                    <span>ISO 9920 Clothing Pumping (walking 1.1 m/s)</span>
+                  </label>
+                </div>
+                {(previewSolarAltitude || previewClothingPumping) && (
+                  <p className="mt-1.5 text-[11px] text-amber-300/90">
+                    Note: Precomputed Climate Atlases evaluate under standard baseline assumptions (fixed f_p, intrinsic clo).
+                  </p>
+                )}
+              </div>
+
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
@@ -8757,12 +8842,22 @@ export default function HomePage() {
                     </p>
                   ) : (
                     <>
-                      <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
+                      <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
-                          <dt className="text-slate-500">Global mean cooling</dt>
+                          <dt className="text-slate-500">Global mean skin cooling</dt>
                           <dd className="mt-1 font-mono text-base font-semibold text-emerald-300">
                             {formatNumber(
                               atlasMaterial.summary?.mean_annual_skin_cooling_c,
+                              2,
+                              " °C",
+                            )}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+                          <dt className="text-slate-500">Global mean SET* cooling</dt>
+                          <dd className="mt-1 font-mono text-base font-semibold text-cyan-300">
+                            {formatNumber(
+                              atlasMaterial.summary?.mean_annual_set_cooling_c ?? null,
                               2,
                               " °C",
                             )}
@@ -9262,6 +9357,7 @@ import {
   withElevationPressure,
 } from "@/lib/environment-assumptions";
 import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import { formatOptimizationCities } from "@/lib/simulation-comparison";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
 import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
 import type { OptimizationCreate, OptimizationJob } from "@/types/optimization";
@@ -9471,7 +9567,7 @@ function NewRobustnessContent() {
           <h2 className="mb-5 text-xl font-semibold">Base search</h2>
           <div className="grid gap-5 md:grid-cols-2">
             <SelectField label="Optimization to repeat" value={sourceId ?? ""}
-              options={jobs.length ? jobs.map((j) => ({ value: j.id, label: `${j.name} · ${j.city_id} · ${j.status}` }))
+              options={jobs.length ? jobs.map((j) => ({ value: j.id, label: `${j.name} · ${formatOptimizationCities(j)} · ${j.status}` }))
                                    : [{ value: "", label: "No optimization available" }]}
               onChange={(id) => setSourceId(id || null)} />
             <label className="block">
@@ -9482,7 +9578,7 @@ function NewRobustnessContent() {
           </div>
           {base && (
             <p className="mt-4 text-sm text-slate-400">
-              {base.city_id} · {base.year} · months {base.months.join(", ")} · {base.objective.sense}{" "}
+              {formatOptimizationCities(base)} · {base.year} · months {base.months.join(", ")} · {base.objective.sense}{" "}
               {OBJECTIVE_LABELS[base.objective.metric]} · variables{" "}
               {base.variables.map((v) => VARIABLE_LABELS[v.name]).join(", ")} · {base.constraints.length} constraint(s)
             </p>
@@ -9814,6 +9910,7 @@ import { TemperatureChart } from "@/components/charts/temperature-chart";
 import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { WeatherChart } from "@/components/charts/weather-chart";
 import { LeaseBadge } from "@/components/global/lease-badge";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
 import { WeatherQualityPanel } from "@/components/simulation/weather-quality-panel";
@@ -10079,6 +10176,21 @@ export default function SimulationJobPage() {
             <PhysiologyChart result={result} />
             <ModelQualityPanel result={result} />
             <ModelProvenancePanel result={result} />
+            <ExperimentalOverlayPanel
+              defaultScenarioKey="rc"
+              scenarios={[
+                {
+                  key: "rc",
+                  label: `Radiative Cooling (${result.radiative_cooling.material_name})`,
+                  points: result.radiative_cooling.time_series,
+                },
+                {
+                  key: "control",
+                  label: `Control (${result.control.material_name})`,
+                  points: result.control.time_series,
+                },
+              ]}
+            />
 
             <div className="flex flex-wrap gap-3">
               <a
@@ -10526,6 +10638,7 @@ import { TemperatureChart } from "@/components/charts/temperature-chart";
 import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentInputFields } from "@/components/simulation/environment-input-fields";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
@@ -10759,6 +10872,21 @@ export default function NewSimulationPage() {
             <RadiantEnvironmentChart result={result} />
             <ModelQualityPanel result={result} />
             <ModelProvenancePanel result={result} />
+            <ExperimentalOverlayPanel
+              defaultScenarioKey="rc"
+              scenarios={[
+                {
+                  key: "rc",
+                  label: `Radiative Cooling (${result.radiative_cooling.material_name})`,
+                  points: result.radiative_cooling.time_series,
+                },
+                {
+                  key: "control",
+                  label: `Control (${result.control.material_name})`,
+                  points: result.control.time_series,
+                },
+              ]}
+            />
 
             <div className="flex flex-wrap gap-3">
               <button
@@ -11139,6 +11267,8 @@ import {
 import {
   MAX_COMPARED_SIMULATIONS,
   MIN_COMPARED_SIMULATIONS,
+  effectiveOptimizationCityIds,
+  formatOptimizationCities,
   materialPresetToInput,
   optimizationToWeatherSimulationRequest,
   robustnessToWeatherSimulationRequest,
@@ -11319,13 +11449,18 @@ function WeatherSimulationForm() {
           const opt = await getOptimization(fromOptimizationId);
           const derived = optimizationToWeatherSimulationRequest(opt);
           if (!cancelled && derived) {
+            const targetCities = effectiveOptimizationCityIds(opt.request);
+            if (targetCities.length >= MIN_COMPARED_SIMULATIONS) {
+              setMode("batch_cities");
+              setBatchCities(targetCities.slice(0, MAX_COMPARED_SIMULATIONS));
+            }
             setRequest({
               ...derived,
               environment_assumptions:
                 derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
             });
             setPrefillBanner(
-              `Pre-filled from inverse-design optimum "${opt.name}" (${opt.city_id}). Submit to verify its 2-hour transient curves.`,
+              `Pre-filled from inverse-design optimum "${opt.name}" (${formatOptimizationCities(opt.request)}). Submit to verify its 2-hour transient curves.`,
             );
           }
         } else if (fromSurrogateModelId) {
@@ -11373,13 +11508,18 @@ function WeatherSimulationForm() {
           const study = await getRobustnessStudy(fromRobustnessId);
           const derived = robustnessToWeatherSimulationRequest(study);
           if (!cancelled && derived) {
+            const targetCities = effectiveOptimizationCityIds(study.request.base);
+            if (targetCities.length >= MIN_COMPARED_SIMULATIONS) {
+              setMode("batch_cities");
+              setBatchCities(targetCities.slice(0, MAX_COMPARED_SIMULATIONS));
+            }
             setRequest({
               ...derived,
               environment_assumptions:
                 derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
             });
             setPrefillBanner(
-              `Closed-loop handoff from Robustness Study "${study.name}" (${derived.rc_material.name}).`,
+              `Closed-loop handoff from Robustness Study "${study.name}" (${formatOptimizationCities(study.request.base)} · ${derived.rc_material.name}).`,
             );
           }
         }
@@ -11962,11 +12102,16 @@ import {
   cancelAtlas,
   exportAtlasQuery,
   getAtlas,
+  getMaterial,
+  getMaterialPresets,
+  getMaterialSimulationInput,
+  getMaterials,
   getSurrogateModel,
   queryAtlas,
   verifyAtlasMaterial,
 } from "@/lib/api-client";
 import {
+  type AtlasMapMetric,
   TERMINAL_ATLAS,
   aggregateRuleMismatch,
   describeAggregateRule,
@@ -11975,6 +12120,8 @@ import {
 } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import type { AtlasDetail, AtlasMaterial, AtlasQueryResponse } from "@/types/atlas";
+import type { MaterialListItem, MaterialPresetItem } from "@/types/material";
+import type { MaterialInput } from "@/types/simulation";
 import type { SurrogateModelDetail } from "@/types/surrogate";
 
 const AtlasMap = dynamic(() => import("@/components/atlas/atlas-map"), {
@@ -11991,11 +12138,44 @@ export default function AtlasDetailPage() {
   const [detail, setDetail] = useState<AtlasDetail | null>(null);
   const [model, setModel] = useState<SurrogateModelDetail | null>(null);
   const [materials, setMaterials] = useState<AtlasMaterial[]>([]);
+  const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+  const [libraryMaterials, setLibraryMaterials] = useState<MaterialListItem[]>([]);
+  const [mapMetric, setMapMetric] = useState<AtlasMapMetric>("annual_mean_skin_cooling_c");
   const [result, setResult] = useState<AtlasQueryResponse | null>(null);
   const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let disposed = false;
+    Promise.all([
+      getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
+      getMaterials("", false)
+        .then((r) => r.items)
+        .catch(() => [] as MaterialListItem[]),
+    ]).then(([presetItems, libItems]) => {
+      if (disposed) return;
+      setPresets(presetItems);
+      setLibraryMaterials(libItems);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  async function resolveLibraryMaterial(
+    materialId: string,
+  ): Promise<{ label: string; material: MaterialInput } | null> {
+    const mat = await getMaterial(materialId);
+    const latest = [...mat.versions].sort((a, b) => b.version_number - a.version_number)[0];
+    if (!latest) return null;
+    const simInput = await getMaterialSimulationInput(latest.id);
+    return {
+      label: `${mat.name} (v${latest.version_number})`,
+      material: simInput,
+    };
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -12062,9 +12242,14 @@ export default function AtlasDetailPage() {
     setResult(await queryAtlas(atlasId, materials));
     setShown(0);
   });
-  const runExport = () => checkLabels() && run("export", async () => {
-    downloadBlob(await exportAtlasQuery(atlasId, materials), `atlas-${atlasId.slice(0, 8)}.csv`);
-  });
+  const runExport = (format: "csv" | "json" = "csv") =>
+    checkLabels() &&
+    run(`export:${format}`, async () => {
+      downloadBlob(
+        await exportAtlasQuery(atlasId, materials, format),
+        `atlas-${atlasId.slice(0, 8)}.${format}`,
+      );
+    });
   const runVerify = (material: AtlasMaterial) => run(`verify:${material.label}`, async () => {
     await verifyAtlasMaterial(atlasId, material);
     setRevision((r) => r + 1);
@@ -12104,8 +12289,10 @@ export default function AtlasDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{detail.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {detail.request.year} · months {detail.request.start_month}–{detail.request.end_month} ·{" "}
-                {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
+                {detail.request.start_month > detail.request.end_month
+                  ? `${detail.request.year} (month ${detail.request.start_month}) – ${detail.request.year + 1} (month ${detail.request.end_month})`
+                  : `${detail.request.year} · months ${detail.request.start_month}–${detail.request.end_month}`}{" "}
+                · {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
                 <span className="font-mono">{detail.model_version}</span>
               </p>
             </div>
@@ -12175,16 +12362,28 @@ export default function AtlasDetailPage() {
                 <span className="font-mono">{mismatch.join(", ")}</span>. Query results will carry a warning.
               </p>
             )}
-            <AtlasMaterialEditor variables={model.variables} base={model.base_parameters}
-              materials={materials} disabled={busy !== null} onChange={setMaterials} />
+            <AtlasMaterialEditor
+              variables={model.variables}
+              base={model.base_parameters}
+              materials={materials}
+              presets={presets}
+              libraryMaterials={libraryMaterials}
+              onResolveLibraryMaterial={resolveLibraryMaterial}
+              disabled={busy !== null}
+              onChange={setMaterials}
+            />
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" onClick={runQuery} disabled={busy !== null || materials.length === 0}
                 className="rounded-xl bg-cyan-400 px-6 py-2.5 font-semibold text-slate-950 disabled:opacity-50">
                 {busy === "query" ? "Querying…" : "Query atlas"}
               </button>
-              <button type="button" onClick={runExport} disabled={busy !== null || materials.length === 0}
+              <button type="button" onClick={() => runExport("csv")} disabled={busy !== null || materials.length === 0}
                 className="rounded-xl border border-cyan-700 px-6 py-2.5 text-cyan-300 disabled:opacity-50">
-                {busy === "export" ? "Exporting…" : "Export CSV"}
+                {busy === "export:csv" ? "Exporting CSV…" : "Export CSV"}
+              </button>
+              <button type="button" onClick={() => runExport("json")} disabled={busy !== null || materials.length === 0}
+                className="rounded-xl border border-slate-700 px-6 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-50">
+                {busy === "export:json" ? "Exporting JSON…" : "Export JSON"}
               </button>
             </div>
           </section>
@@ -12235,13 +12434,53 @@ export default function AtlasDetailPage() {
               {current && current.cities.length > 0 && (
                 <>
                   {current.message && <p className="mb-3 text-sm text-amber-300">{current.message}</p>}
-                  <AtlasMap cities={current.cities} />
+                  {current.cities.some((c) => c.annual_mean_set_cooling_c != null) && (
+                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-slate-400">Map metric:</span>
+                      <button
+                        type="button"
+                        aria-pressed={mapMetric === "annual_mean_skin_cooling_c"}
+                        onClick={() => setMapMetric("annual_mean_skin_cooling_c")}
+                        className={`rounded-lg border px-3 py-1 ${
+                          mapMetric === "annual_mean_skin_cooling_c"
+                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                            : "border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        Skin cooling (°C)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={mapMetric === "annual_mean_set_cooling_c"}
+                        onClick={() => setMapMetric("annual_mean_set_cooling_c")}
+                        className={`rounded-lg border px-3 py-1 ${
+                          mapMetric === "annual_mean_set_cooling_c"
+                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                            : "border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        SET* cooling (°C)
+                      </button>
+                    </div>
+                  )}
+                  <AtlasMap
+                    cities={current.cities}
+                    metric={
+                      current.cities.some((c) => c.annual_mean_set_cooling_c != null)
+                        ? mapMetric
+                        : "annual_mean_skin_cooling_c"
+                    }
+                  />
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
                     {current.summary && (
-                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
                         <Stat label="Cities predicted" value={String(current.summary.surrogate_city_count)} />
                         <Stat label="Physics required" value={String(current.summary.physics_required_city_count)} />
                         <Stat label="Mean skin cooling" value={formatNumber(current.summary.mean_annual_skin_cooling_c, 2, " °C")} />
+                        <Stat
+                          label="Mean SET* cooling"
+                          value={formatNumber(current.summary.mean_annual_set_cooling_c ?? null, 2, " °C")}
+                        />
                         <Stat label="Best / worst"
                           value={`${cityName(current.summary.best_city_id)} / ${cityName(current.summary.worst_city_id)}`} />
                       </dl>
@@ -12392,7 +12631,7 @@ function NewAtlasContent() {
 
   const valid =
     request !== null &&
-    request.start_month <= request.end_month &&
+    !(request.start_month > request.end_month && request.year >= 2100) &&
     (request.city_ids === null || request.city_ids.length > 0);
   const requestKey = request ? JSON.stringify(request) : "";
 
@@ -12508,7 +12747,10 @@ function NewAtlasContent() {
               onChange={(v) => update("minimum_in_domain_share", v)} />
           </div>
           {request.start_month > request.end_month && (
-            <p className="mt-3 text-sm text-amber-300">Start month must not be after end month.</p>
+            <p className="mt-3 text-sm text-cyan-300">
+              Cross-year seasonal window: month {request.start_month} ({request.year}) through month{" "}
+              {request.end_month} ({request.year + 1}) — e.g. Southern Hemisphere DJF summer (ADR 0029).
+            </p>
           )}
           {!trustsAggregateValues(detail) && (
             <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">
@@ -15509,14 +15751,18 @@ export default function ScreeningListPage() {
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
-import type { Data } from "plotly.js";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import type { Data, PlotMouseEvent } from "plotly.js";
 
 import { SelectField } from "@/components/forms/select-field";
 import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   getCities,
+  getMaterial,
+  getMaterialPresets,
+  getMaterialSimulationInput,
+  getMaterials,
   getSurrogateModel,
   getSurrogateModelContext,
   listSurrogateModels,
@@ -15529,8 +15775,22 @@ import {
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
+import { modelTemporalStatus } from "@/lib/temporal";
+import {
+  materialPresetToInput,
+  materialToVariableParameters,
+} from "@/lib/simulation-comparison";
+import {
+  SWEEP_2D_FALLBACK_RESOLUTION,
+  SWEEP_2D_FAST_RESOLUTION,
+  build2DSweepGrid,
+  clampToVariableBounds,
+  reshape2DSweepMatrix,
+  sweep2DToCsv,
+} from "@/lib/sweep-2d";
+import type { MaterialListItem, MaterialPresetItem } from "@/types/material";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
-import type { City } from "@/types/simulation";
+import type { City, MaterialInput } from "@/types/simulation";
 import type {
   SurrogateModel,
   SurrogateModelContext,
@@ -15541,6 +15801,10 @@ import type {
 const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
 const SWEEP_POINTS = 41;
 const DEBOUNCE_MS = 300;
+
+type SweepDimension = "1d" | "2d";
+type Resolution2DChoice = "auto" | "21" | "7";
+type SurfacePlotStyle = "contour" | "heatmap";
 
 function linspace(lower: number, upper: number, count: number): number[] {
   return Array.from(
@@ -15570,10 +15834,22 @@ function SweepContent() {
   const [detail, setDetail] = useState<SurrogateModelDetail | null>(null);
   const [modelContext, setModelContext] = useState<SurrogateModelContext | null>(null);
   const [cities, setCities] = useState<City[]>([]);
+  const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+  const [libraryMaterials, setLibraryMaterials] = useState<MaterialListItem[]>([]);
+  const [quickLoadNote, setQuickLoadNote] = useState("");
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+
   const [cityId, setCityId] = useState("");
   const [sampleDate, setSampleDate] = useState("");
   const [parameters, setParameters] = useState<Record<string, number>>({});
+
+  const [sweepDimension, setSweepDimension] = useState<SweepDimension>("1d");
   const [sweepVariable, setSweepVariable] = useState("");
+  const [xVariable2D, setXVariable2D] = useState("");
+  const [yVariable2D, setYVariable2D] = useState("");
+  const [resolution2D, setResolution2D] = useState<Resolution2DChoice>("auto");
+  const [surfaceStyle, setSurfaceStyle] = useState<SurfacePlotStyle>("contour");
+
   const [target, setTarget] = useState<MetricName>("mean_skin_cooling_c");
   const [prediction, setPrediction] = useState<{
     key: string;
@@ -15588,14 +15864,23 @@ function SweepContent() {
 
   useEffect(() => {
     let disposed = false;
-    Promise.all([listSurrogateModels(), getCities()])
-      .then(([modelList, cityList]) => {
+    Promise.all([
+      listSurrogateModels(),
+      getCities(),
+      getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
+      getMaterials("", false)
+        .then((r) => r.items)
+        .catch(() => [] as MaterialListItem[]),
+    ])
+      .then(([modelList, cityList, presetList, libList]) => {
         if (disposed) return;
         const usable = modelList.items.filter(
           (m) => m.status === "completed" && !m.outdated,
         );
         setModels(usable);
         setCities(cityList);
+        setPresets(presetList);
+        setLibraryMaterials(libList);
         setSelectedId(
           (current) =>
             current ??
@@ -15632,7 +15917,13 @@ function SweepContent() {
         const month = d.months.includes(7) ? 7 : d.months[0];
         setSampleDate(`${d.year}-${String(month).padStart(2, "0")}-15`);
         setSweepVariable(d.variables[0]?.name ?? "");
+        setXVariable2D(d.variables[0]?.name ?? "");
+        setYVariable2D(d.variables[1]?.name ?? d.variables[0]?.name ?? "");
+        if (d.variables.length < 2) {
+          setSweepDimension("1d");
+        }
         setTarget(d.targets[0]);
+        setQuickLoadNote("");
       })
       .catch((caught: unknown) => {
         if (!disposed) {
@@ -15648,6 +15939,32 @@ function SweepContent() {
     };
   }, [selectedId]);
 
+  const effective2DResolution = useMemo(() => {
+    if (resolution2D === "21") return SWEEP_2D_FAST_RESOLUTION;
+    if (resolution2D === "7") return SWEEP_2D_FALLBACK_RESOLUTION;
+    if (!detail) return SWEEP_2D_FAST_RESOLUTION;
+    const yearNum = Number(sampleDate.slice(0, 4));
+    const temporalTrusted =
+      Number.isFinite(yearNum) &&
+      modelTemporalStatus(detail, yearNum, "prediction") !==
+        "unvalidated_extrapolation";
+    const surrogateTrusted = detail.accepted && !detail.stale && temporalTrusted;
+    return surrogateTrusted ? SWEEP_2D_FAST_RESOLUTION : SWEEP_2D_FALLBACK_RESOLUTION;
+  }, [detail, resolution2D, sampleDate]);
+
+  const grid2D = useMemo(() => {
+    if (!detail || sweepDimension !== "2d") return null;
+    const xVar = detail.variables.find((v) => v.name === xVariable2D);
+    const yVar = detail.variables.find((v) => v.name === yVariable2D);
+    if (!xVar || !yVar || xVar.name === yVar.name) return null;
+    return build2DSweepGrid({
+      baseParameters: parameters,
+      xVar,
+      yVar,
+      resolution: effective2DResolution,
+    });
+  }, [detail, sweepDimension, xVariable2D, yVariable2D, parameters, effective2DResolution]);
+
   const requestKey =
     detail && cityId && sampleDate
       ? JSON.stringify({
@@ -15655,7 +15972,11 @@ function SweepContent() {
           cityId,
           sampleDate,
           parameters,
+          sweepDimension,
           sweepVariable,
+          xVariable2D,
+          yVariable2D,
+          effective2DResolution,
         })
       : "";
   const pointKey = detail
@@ -15669,23 +15990,29 @@ function SweepContent() {
 
   useEffect(() => {
     if (!detail || !requestKey) return;
+    if (sweepDimension === "2d" && !grid2D) return;
     let disposed = false;
     const timer = window.setTimeout(() => {
-      const variable = detail.variables.find((v) => v.name === sweepVariable);
-      const sweep = variable
-        ? linspace(variable.lower, variable.upper, SWEEP_POINTS).map((x) => ({
-            ...parameters,
-            [variable.name]: x,
-          }))
-        : [];
-      // Stage 26 (ADR 0026): physics_fallback: true enforces authoritative ODE
+      let sweepMaterials: Record<string, number>[] = [];
+      if (sweepDimension === "2d" && grid2D) {
+        sweepMaterials = grid2D.materials;
+      } else {
+        const variable = detail.variables.find((v) => v.name === sweepVariable);
+        sweepMaterials = variable
+          ? linspace(variable.lower, variable.upper, SWEEP_POINTS).map((x) => ({
+              ...parameters,
+              [variable.name]: x,
+            }))
+          : [];
+      }
+      // Stage 26 / 29: physics_fallback: true enforces authoritative ODE
       // physics evaluation whenever a model fails validation thresholds or a
       // queried weather window / material vector lies outside the training domain.
       predictSurrogate({
         model_id: detail.id,
         city_id: cityId,
         sample_date: sampleDate,
-        materials: [parameters, ...sweep],
+        materials: [parameters, ...sweepMaterials],
         mode: "surrogate",
         physics_fallback: true,
       })
@@ -15709,7 +16036,46 @@ function SweepContent() {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [detail, cityId, sampleDate, parameters, sweepVariable, requestKey]);
+  }, [detail, cityId, sampleDate, parameters, sweepDimension, sweepVariable, grid2D, requestKey]);
+
+  function applyLoadedGarment(label: string, garment: MaterialInput) {
+    if (!detail) return;
+    const varNames = detail.variables.map((v) => v.name);
+    const projected = materialToVariableParameters(garment, varNames);
+    const merged = { ...detail.base_parameters, ...projected };
+    const { clamped, clampedNames } = clampToVariableBounds(merged, detail.variables);
+    setParameters(clamped);
+    setQuickLoadNote(
+      clampedNames.length > 0
+        ? `Loaded "${label}" (${clampedNames.join(", ")} clamped to model domain).`
+        : `Loaded "${label}" into baseline parameters.`,
+    );
+  }
+
+  function handleLoadPreset(slug: string) {
+    if (!slug) return;
+    const preset = presets.find((p) => p.slug === slug);
+    if (!preset) return;
+    applyLoadedGarment(preset.name, materialPresetToInput(preset));
+  }
+
+  async function handleLoadLibraryMaterial(materialId: string) {
+    if (!materialId) return;
+    setLoadingLibrary(true);
+    try {
+      const mat = await getMaterial(materialId);
+      const latest = [...mat.versions].sort((a, b) => b.version_number - a.version_number)[0];
+      if (!latest) return;
+      const simInput = await getMaterialSimulationInput(latest.id);
+      applyLoadedGarment(`${mat.name} (v${latest.version_number})`, simInput);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Unable to load library material",
+      );
+    } finally {
+      setLoadingLibrary(false);
+    }
+  }
 
   async function verify() {
     if (!detail) return;
@@ -15737,97 +16103,179 @@ function SweepContent() {
 
   const current = prediction?.key === requestKey ? prediction.data : null;
   const point = current?.predictions[0] ?? null;
-  const sweep = current?.predictions.slice(1) ?? [];
+  const sweep = useMemo(() => current?.predictions.slice(1) ?? [], [current]);
   const checked =
     verification?.key === pointKey ? verification.data.predictions[0] : null;
   const quantiles = detail
     ? `${detail.training.lower_quantile * 100}–${detail.training.upper_quantile * 100} %`
     : "";
 
-  const xs = sweep.map((p) => p.parameters[sweepVariable]);
-  const value = (i: number) => sweep[i].surrogate?.[target];
+  const matrix2D = useMemo(() => {
+    if (sweepDimension !== "2d" || !grid2D || sweep.length !== grid2D.materials.length) {
+      return null;
+    }
+    return reshape2DSweepMatrix({
+      predictions: sweep,
+      xValues: grid2D.xValues,
+      yValues: grid2D.yValues,
+      target,
+    });
+  }, [sweepDimension, grid2D, sweep, target]);
+
+  const xs = sweepDimension === "1d" ? sweep.map((p) => p.parameters[sweepVariable]) : [];
+  const value = (i: number) => sweep[i]?.surrogate?.[target];
   const hasPhysicsFallback = sweep.some((p) => p.source === "physics");
   const allPhysicsFallback =
     sweep.length > 0 && sweep.every((p) => p.source === "physics");
   const verifiedPhysicsCurrent =
     checked?.physics?.[target] ?? point?.physics?.[target];
 
-  const chart: Data[] = [
-    {
-      x: xs,
-      y: sweep.map((_, i) => value(i)?.upper ?? null),
-      type: "scatter",
-      mode: "lines",
-      line: { width: 0 },
-      showlegend: false,
-      hoverinfo: "skip",
-    },
-    {
-      x: xs,
-      y: sweep.map((_, i) => value(i)?.lower ?? null),
-      type: "scatter",
-      mode: "lines",
-      line: { width: 0 },
-      fill: "tonexty",
-      fillcolor: "rgba(34,211,238,0.16)",
-      name: `${quantiles} surrogate interval`,
-    },
-    {
-      x: xs,
-      y: sweep.map((_, i) => value(i)?.value ?? null),
-      type: "scatter",
-      mode: "lines",
-      name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
-      line: {
-        color: "#22d3ee",
-        width: allPhysicsFallback ? 2 : 3,
-        dash: allPhysicsFallback ? "dot" : "solid",
-      },
-    },
-    ...(hasPhysicsFallback
+  const chart1D: Data[] =
+    sweepDimension === "1d"
       ? [
           {
             x: xs,
-            y: sweep.map((p) => p.physics?.[target] ?? null),
-            type: "scatter" as const,
-            mode: (allPhysicsFallback ? "lines" : "lines+markers") as
-              | "lines"
-              | "lines+markers",
-            name: "Physics (fallback enforced)",
-            line: { color: "#10b981", width: 3 },
-            marker: { color: "#10b981", size: 7 },
+            y: sweep.map((_, i) => value(i)?.upper ?? null),
+            type: "scatter",
+            mode: "lines",
+            line: { width: 0 },
+            showlegend: false,
+            hoverinfo: "skip",
           },
-        ]
-      : []),
-    ...(point?.surrogate?.[target] && point.source === "surrogate"
-      ? [
           {
-            x: [parameters[sweepVariable]],
-            y: [point.surrogate[target]!.value],
-            type: "scatter" as const,
-            mode: "markers" as const,
-            name: "Current design (surrogate)",
-            marker: { color: "#f8fafc", size: 12 },
+            x: xs,
+            y: sweep.map((_, i) => value(i)?.lower ?? null),
+            type: "scatter",
+            mode: "lines",
+            line: { width: 0 },
+            fill: "tonexty",
+            fillcolor: "rgba(34,211,238,0.16)",
+            name: `${quantiles} surrogate interval`,
           },
-        ]
-      : []),
-    ...(verifiedPhysicsCurrent !== undefined
-      ? [
           {
-            x: [parameters[sweepVariable]],
-            y: [verifiedPhysicsCurrent],
-            type: "scatter" as const,
-            mode: "markers" as const,
-            name: "Current design (physics)",
-            marker: {
-              color: "#10b981",
-              size: 12,
-              symbol: "diamond" as const,
+            x: xs,
+            y: sweep.map((_, i) => value(i)?.value ?? null),
+            type: "scatter",
+            mode: "lines",
+            name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
+            line: {
+              color: "#22d3ee",
+              width: allPhysicsFallback ? 2 : 3,
+              dash: allPhysicsFallback ? "dot" : "solid",
             },
           },
+          ...(hasPhysicsFallback
+            ? [
+                {
+                  x: xs,
+                  y: sweep.map((p) => p.physics?.[target] ?? null),
+                  type: "scatter" as const,
+                  mode: (allPhysicsFallback ? "lines" : "lines+markers") as
+                    | "lines"
+                    | "lines+markers",
+                  name: "Physics (fallback enforced)",
+                  line: { color: "#10b981", width: 3 },
+                  marker: { color: "#10b981", size: 7 },
+                },
+              ]
+            : []),
+          ...(point?.surrogate?.[target] && point.source === "surrogate"
+            ? [
+                {
+                  x: [parameters[sweepVariable]],
+                  y: [point.surrogate[target]!.value],
+                  type: "scatter" as const,
+                  mode: "markers" as const,
+                  name: "Current design (surrogate)",
+                  marker: { color: "#f8fafc", size: 12 },
+                },
+              ]
+            : []),
+          ...(verifiedPhysicsCurrent !== undefined
+            ? [
+                {
+                  x: [parameters[sweepVariable]],
+                  y: [verifiedPhysicsCurrent],
+                  type: "scatter" as const,
+                  mode: "markers" as const,
+                  name: "Current design (physics)",
+                  marker: {
+                    color: "#10b981",
+                    size: 12,
+                    symbol: "diamond" as const,
+                  },
+                },
+              ]
+            : []),
         ]
-      : []),
-  ];
+      : [];
+
+  const chart2D: Data[] =
+    sweepDimension === "2d" && grid2D && matrix2D
+      ? [
+          (surfaceStyle === "contour"
+            ? {
+                type: "contour" as const,
+                x: grid2D.xValues,
+                y: grid2D.yValues,
+                z: matrix2D.z,
+                colorscale: "Viridis",
+                contours: { coloring: "heatmap", showlabels: true },
+                colorbar: { title: { text: METRIC_LABELS[target] } },
+                name: METRIC_LABELS[target],
+              }
+            : {
+                type: "heatmap" as const,
+                x: grid2D.xValues,
+                y: grid2D.yValues,
+                z: matrix2D.z,
+                colorscale: "Viridis",
+                colorbar: { title: { text: METRIC_LABELS[target] } },
+                name: METRIC_LABELS[target],
+              }) as Data,
+          {
+            type: "scatter" as const,
+            mode: "markers" as const,
+            x: [parameters[xVariable2D]],
+            y: [parameters[yVariable2D]],
+            name: "Selected design",
+            marker: {
+              color: "#f8fafc",
+              size: 12,
+              line: { color: "#0f172a", width: 2 },
+            },
+          },
+          ...(matrix2D.bestCell
+            ? [
+                {
+                  type: "scatter" as const,
+                  mode: "markers" as const,
+                  x: [matrix2D.bestCell.x],
+                  y: [matrix2D.bestCell.y],
+                  name: `Grid optimum (${formatNumber(matrix2D.bestCell.value, 3)})`,
+                  marker: {
+                    color: "#fbbf24",
+                    size: 14,
+                    symbol: "star" as const,
+                    line: { color: "#0f172a", width: 1.5 },
+                  },
+                },
+              ]
+            : []),
+        ]
+      : [];
+
+  function handle2DPlotClick(event: Readonly<PlotMouseEvent>) {
+    const pt = event.points?.[0];
+    const xVal = pt?.x;
+    const yVal = pt?.y;
+    if (typeof xVal !== "number" || typeof yVal !== "number") return;
+    setParameters((prev) => ({
+      ...prev,
+      [xVariable2D]: Number(xVal.toFixed(5)),
+      [yVariable2D]: Number(yVal.toFixed(5)),
+    }));
+  }
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -15838,13 +16286,13 @@ function SweepContent() {
           </Link>{" "}
           / <span className="text-slate-200">Quick sweep</span>
         </nav>
-        <h1 className="text-3xl font-bold">Quick Material Sweep</h1>
+        <h1 className="text-3xl font-bold">Quick Material Sweep (1D &amp; 2D Contour)</h1>
         <p className="max-w-4xl text-slate-400">
-          Millisecond surrogate predictions are served when the selected model
-          passes per-day prediction thresholds and the queried window lies
-          inside the training domain. Whenever thresholds are exceeded or a
-          point falls out of domain, the solver automatically enforces
-          authoritative physics evaluation (ADR 0011, ADR 0026).
+          Millisecond surrogate predictions are served across 1D sensitivity curves or 2D
+          contour/heatmap grids when the selected model passes per-day prediction thresholds
+          and the queried window lies inside the training domain. Whenever thresholds are
+          exceeded or a point falls out of domain, the solver automatically enforces
+          authoritative physics evaluation (ADR 0011, ADR 0026, ADR 0029).
         </p>
 
         {error && (
@@ -15913,11 +16361,147 @@ function SweepContent() {
 
         {detail && (
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <h2 className="text-xl font-semibold">Design</h2>
-            <p className="mt-1 text-sm text-slate-400">
-              Context fixed by the model: start {detail.local_start_hour}:00,{" "}
-              {detail.duration_minutes} min exposure.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">Design &amp; Sweep Mode</h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Context fixed by the model: start {detail.local_start_hour}:00,{" "}
+                  {detail.duration_minutes} min exposure.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  aria-pressed={sweepDimension === "1d"}
+                  onClick={() => setSweepDimension("1d")}
+                  className={`rounded-lg border px-3.5 py-1.5 font-medium ${
+                    sweepDimension === "1d"
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  1D Curve ({SWEEP_POINTS} pts)
+                </button>
+                <button
+                  type="button"
+                  disabled={detail.variables.length < 2}
+                  aria-pressed={sweepDimension === "2d"}
+                  onClick={() => setSweepDimension("2d")}
+                  className={`rounded-lg border px-3.5 py-1.5 font-medium disabled:opacity-40 ${
+                    sweepDimension === "2d"
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-300 hover:bg-slate-800"
+                  }`}
+                >
+                  2D Contour / Heatmap
+                </button>
+              </div>
+            </div>
+
+            {(presets.length > 0 || libraryMaterials.length > 0) && (
+              <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs">
+                <span className="font-medium text-slate-300">Quick-load baseline garment:</span>
+                {presets.length > 0 && (
+                  <select
+                    aria-label="Load literature preset into sweep"
+                    value=""
+                    onChange={(e) => handleLoadPreset(e.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200"
+                  >
+                    <option value="">Load Literature Preset…</option>
+                    {presets.map((p) => (
+                      <option key={p.slug} value={p.slug}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {libraryMaterials.length > 0 && (
+                  <select
+                    aria-label="Load library material into sweep"
+                    value=""
+                    disabled={loadingLibrary}
+                    onChange={(e) => void handleLoadLibraryMaterial(e.target.value)}
+                    className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200 disabled:opacity-50"
+                  >
+                    <option value="">
+                      {loadingLibrary ? "Loading version…" : "Load Material Library Garment…"}
+                    </option>
+                    {libraryMaterials.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} {m.latest_version_number ? `(v${m.latest_version_number})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParameters(detail.base_parameters);
+                    setQuickLoadNote("Reset to model base garment parameters.");
+                  }}
+                  className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 hover:bg-slate-800"
+                >
+                  Reset to model base
+                </button>
+                {quickLoadNote && <span className="text-cyan-300/90">{quickLoadNote}</span>}
+              </div>
+            )}
+
+            {sweepDimension === "2d" && detail.variables.length >= 2 && (
+              <div className="mt-4 grid gap-4 rounded-xl border border-cyan-900/50 bg-slate-950/60 p-4 md:grid-cols-2 lg:grid-cols-4">
+                <SelectField
+                  label="2D X-Axis Variable"
+                  value={xVariable2D}
+                  options={detail.variables.map((v) => ({
+                    value: v.name,
+                    label: VARIABLE_LABELS[v.name as DecisionVariableName] ?? v.name,
+                  }))}
+                  onChange={(nextX) => {
+                    setXVariable2D(nextX);
+                    if (nextX === yVariable2D) {
+                      const fallbackY = detail.variables.find((v) => v.name !== nextX)?.name;
+                      if (fallbackY) setYVariable2D(fallbackY);
+                    }
+                  }}
+                />
+                <SelectField
+                  label="2D Y-Axis Variable"
+                  value={yVariable2D}
+                  options={detail.variables
+                    .filter((v) => v.name !== xVariable2D)
+                    .map((v) => ({
+                      value: v.name,
+                      label: VARIABLE_LABELS[v.name as DecisionVariableName] ?? v.name,
+                    }))}
+                  onChange={setYVariable2D}
+                />
+                <SelectField<Resolution2DChoice>
+                  label="2D Grid Resolution"
+                  value={resolution2D}
+                  options={[
+                    {
+                      value: "auto",
+                      label: `Auto (${effective2DResolution}×${effective2DResolution} = ${effective2DResolution ** 2} pts)`,
+                    },
+                    { value: "21", label: "21 × 21 (441 pts · fast surrogate)" },
+                    { value: "7", label: "7 × 7 (49 pts · full physics fallback)" },
+                  ]}
+                  onChange={setResolution2D}
+                />
+                <SelectField<SurfacePlotStyle>
+                  label="Surface Rendering"
+                  value={surfaceStyle}
+                  options={[
+                    { value: "contour", label: "Iso-contour map" },
+                    { value: "heatmap", label: "Discrete cell heatmap" },
+                  ]}
+                  onChange={setSurfaceStyle}
+                />
+              </div>
+            )}
+
             <div className="mt-5 grid gap-6 md:grid-cols-2">
               {detail.variables.map((v) => (
                 <label key={v.name} className="block">
@@ -15944,16 +16528,26 @@ function SweepContent() {
                     }
                     className="mt-2 w-full accent-cyan-400"
                   />
-                  <span className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                    <input
-                      type="radio"
-                      name="sweep"
-                      checked={sweepVariable === v.name}
-                      onChange={() => setSweepVariable(v.name)}
-                      className="accent-cyan-400"
-                    />
-                    sweep this variable
-                  </span>
+                  {sweepDimension === "1d" ? (
+                    <span className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                      <input
+                        type="radio"
+                        name="sweep"
+                        checked={sweepVariable === v.name}
+                        onChange={() => setSweepVariable(v.name)}
+                        className="accent-cyan-400"
+                      />
+                      sweep this variable
+                    </span>
+                  ) : (
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {v.name === xVariable2D
+                        ? "2D X-axis sweep variable"
+                        : v.name === yVariable2D
+                          ? "2D Y-axis sweep variable"
+                          : "Fixed slice value across 2D surface"}
+                    </span>
+                  )}
                 </label>
               ))}
             </div>
@@ -16087,60 +16681,85 @@ function SweepContent() {
                   sourceReference={`surrogate sweep model ${detail.id}`}
                 />
               )}
+              {sweepDimension === "1d" && sweep.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerTextDownload(
+                      `surrogate-sweep-${cityId}-${sweepVariable}.csv`,
+                      surrogateSweepToCsv({
+                        sweepVariable,
+                        targets: detail.targets,
+                        currentPoint: point,
+                        verifiedPoint: checked,
+                        sweepPoints: sweep,
+                      }),
+                      "text/csv;charset=utf-8",
+                    )
+                  }
+                  className="rounded-lg border border-cyan-800 px-3.5 py-2 text-xs text-cyan-300 hover:bg-cyan-950"
+                >
+                  Export 1D Sweep CSV
+                </button>
+              )}
+              {sweepDimension === "2d" && grid2D && sweep.length === grid2D.materials.length && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerTextDownload(
+                      `surrogate-sweep-2d-${cityId}-${xVariable2D}-vs-${yVariable2D}.csv`,
+                      sweep2DToCsv({
+                        xName: xVariable2D,
+                        yName: yVariable2D,
+                        target,
+                        xValues: grid2D.xValues,
+                        yValues: grid2D.yValues,
+                        predictions: sweep,
+                      }),
+                      "text/csv;charset=utf-8",
+                    )
+                  }
+                  className="rounded-lg border border-cyan-800 px-3.5 py-2 text-xs text-cyan-300 hover:bg-cyan-950"
+                >
+                  Export 2D Grid CSV
+                </button>
+              )}
               {sweep.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerTextDownload(
-                        `surrogate-sweep-${cityId}-${sweepVariable}.csv`,
-                        surrogateSweepToCsv({
-                          sweepVariable,
-                          targets: detail.targets,
-                          currentPoint: point,
-                          verifiedPoint: checked,
-                          sweepPoints: sweep,
-                        }),
-                        "text/csv;charset=utf-8",
-                      )
-                    }
-                    className="rounded-lg border border-cyan-800 px-3.5 py-2 text-xs text-cyan-300 hover:bg-cyan-950"
-                  >
-                    Export Sweep CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      triggerTextDownload(
-                        `surrogate-sweep-${cityId}-${sweepVariable}.json`,
-                        JSON.stringify(
-                          {
-                            model_id: detail.id,
-                            city_id: cityId,
-                            sample_date: sampleDate,
-                            sweep_variable: sweepVariable,
-                            current_parameters: parameters,
-                            prediction: current,
-                            verification:
-                              verification?.key === pointKey ? verification.data : null,
-                          },
-                          null,
-                          2,
-                        ),
-                        "application/json;charset=utf-8",
-                      )
-                    }
-                    className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    Export Sweep JSON
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerTextDownload(
+                      `surrogate-sweep-${sweepDimension}-${cityId}.json`,
+                      JSON.stringify(
+                        {
+                          model_id: detail.id,
+                          city_id: cityId,
+                          sample_date: sampleDate,
+                          dimension: sweepDimension,
+                          sweep_variable: sweepDimension === "1d" ? sweepVariable : undefined,
+                          x_variable_2d: sweepDimension === "2d" ? xVariable2D : undefined,
+                          y_variable_2d: sweepDimension === "2d" ? yVariable2D : undefined,
+                          current_parameters: parameters,
+                          prediction: current,
+                          verification:
+                            verification?.key === pointKey ? verification.data : null,
+                        },
+                        null,
+                        2,
+                      ),
+                      "application/json;charset=utf-8",
+                    )
+                  }
+                  className="rounded-lg border border-slate-700 px-3.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+                >
+                  Export Sweep JSON
+                </button>
               )}
             </div>
           </section>
         )}
 
-        {sweep.length > 0 && detail && (
+        {sweepDimension === "1d" && sweep.length > 0 && detail && (
           <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
             <h2 className="mb-4 text-xl font-semibold">
               {METRIC_LABELS[target]} vs{" "}
@@ -16148,7 +16767,7 @@ function SweepContent() {
                 sweepVariable}
             </h2>
             <Plot
-              data={chart}
+              data={chart1D}
               layout={{
                 autosize: true,
                 height: 420,
@@ -16171,6 +16790,66 @@ function SweepContent() {
                 },
                 legend: { orientation: "h", y: -0.25 },
                 hovermode: "x unified",
+              }}
+              config={{ responsive: true, displaylogo: false }}
+              useResizeHandler
+              style={{ width: "100%", height: "100%" }}
+            />
+          </section>
+        )}
+
+        {sweepDimension === "2d" && grid2D && matrix2D && detail && (
+          <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-2">
+              <div>
+                <h2 className="text-xl font-semibold">
+                  2D {surfaceStyle === "contour" ? "Contour" : "Heatmap"}: {METRIC_LABELS[target]}
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  {grid2D.xValues.length} × {grid2D.yValues.length} grid ({matrix2D.validCount} valid cells
+                  {matrix2D.invalidCount > 0
+                    ? `, ${matrix2D.invalidCount} physically impossible optical combinations masked`
+                    : ""}
+                  ). Click any point on the surface to load its coordinates into Current Design.
+                </p>
+              </div>
+              {matrix2D.bestCell && (
+                <button
+                  type="button"
+                  onClick={() => setParameters(matrix2D.bestCell!.parameters)}
+                  className="rounded-lg border border-amber-700 bg-amber-950/50 px-3.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-950"
+                >
+                  Jump to grid optimum ({formatNumber(matrix2D.bestCell.value, 3)})
+                </button>
+              )}
+            </div>
+            <Plot
+              data={chart2D}
+              onClick={handle2DPlotClick}
+              layout={{
+                autosize: true,
+                height: 480,
+                paper_bgcolor: "#0f172a",
+                plot_bgcolor: "#0f172a",
+                font: { color: "#cbd5e1" },
+                margin: { l: 75, r: 40, t: 20, b: 65 },
+                xaxis: {
+                  title: {
+                    text:
+                      VARIABLE_LABELS[xVariable2D as DecisionVariableName] ??
+                      xVariable2D,
+                  },
+                  gridcolor: "#334155",
+                },
+                yaxis: {
+                  title: {
+                    text:
+                      VARIABLE_LABELS[yVariable2D as DecisionVariableName] ??
+                      yVariable2D,
+                  },
+                  gridcolor: "#334155",
+                },
+                legend: { orientation: "h", y: -0.2 },
               }}
               config={{ responsive: true, displaylogo: false }}
               useResizeHandler
@@ -16790,6 +17469,8 @@ import type * as GeoJSON from "geojson";
 import * as maplibregl from "maplibre-gl";
 
 import {
+  type AtlasMapMetric,
+  ATLAS_METRIC_LABELS,
   COOLING_HIGH_RGB,
   COOLING_LOW_RGB,
   NEGATIVE_COLOR,
@@ -16802,11 +17483,17 @@ import type { AtlasCityPrediction } from "@/types/atlas";
 const SOURCE_ID = "atlas-cities";
 const LAYER_ID = "atlas-city-circles";
 
-export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) {
+export default function AtlasMap({
+  cities,
+  metric = "annual_mean_skin_cooling_c",
+}: {
+  cities: AtlasCityPrediction[];
+  metric?: AtlasMapMetric;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const data = useMemo(() => toFeatureCollection(cities), [cities]);
-  const domain = useMemo(() => coolingDomainFor(cities), [cities]);
+  const data = useMemo(() => toFeatureCollection(cities, metric), [cities, metric]);
+  const domain = useMemo(() => coolingDomainFor(cities, metric), [cities, metric]);
   const dataRef = useRef<GeoJSON.FeatureCollection>(data);
 
   useEffect(() => {
@@ -16868,8 +17555,14 @@ export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) 
               <strong style="display:block;font-size:16px">${escapeHtml(String(p.city_name ?? ""))}</strong>
               <div style="color:#475569;font-size:13px">${escapeHtml(String(p.country ?? ""))}</div>
               <hr style="border:0;border-top:1px solid #cbd5e1;margin:8px 0" />
-              <div><strong>Skin cooling:</strong> ${formatNumber(num(p.value), 2, " °C")}
-                [${formatNumber(num(p.lower), 2)}, ${formatNumber(num(p.upper), 2)}]</div>
+              <div><strong>Skin cooling:</strong> ${formatNumber(num(p.skin_value ?? p.value), 2, " °C")}
+                [${formatNumber(num(p.skin_lower ?? p.lower), 2)}, ${formatNumber(num(p.skin_upper ?? p.upper), 2)}]</div>
+              ${
+                num(p.set_value) !== null
+                  ? `<div><strong>SET* cooling:</strong> ${formatNumber(num(p.set_value), 2, " °C")}
+                      [${formatNumber(num(p.set_lower), 2)}, ${formatNumber(num(p.set_upper), 2)}]</div>`
+                  : ""
+              }
               <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
               <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
               <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
@@ -16902,7 +17595,7 @@ export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) 
     <div className="relative">
       <div ref={containerRef} className="h-[32rem] w-full overflow-hidden rounded-2xl" aria-label="Climate atlas map" />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 space-y-2 rounded-lg bg-white/95 px-4 py-3 text-xs text-slate-900 shadow-lg">
-        <p className="font-semibold">Annual mean skin cooling</p>
+        <p className="font-semibold">{ATLAS_METRIC_LABELS[metric] ?? "Annual mean skin cooling"}</p>
         <div className="flex items-center gap-2">
           <span>{formatNumber(domain[0], 2)}</span>
           <span className="h-2 w-32 rounded" style={{ background: gradient }} />
@@ -16934,23 +17627,71 @@ function escapeHtml(value: string): string {
 ```tsx
 "use client";
 
+import { useState } from "react";
+
 import { formatNumber } from "@/lib/format";
 import { MAX_ATLAS_MATERIALS, uniqueLabel } from "@/lib/atlas";
 import { VARIABLE_LABELS } from "@/lib/optimization-labels";
+import {
+  materialPresetToInput,
+  materialToVariableParameters,
+} from "@/lib/simulation-comparison";
+import {
+  FOUR_LITERATURE_ARCHETYPE_SLUGS,
+  clampToVariableBounds,
+} from "@/lib/sweep-2d";
 import type { AtlasMaterial } from "@/types/atlas";
+import type { MaterialListItem, MaterialPresetItem } from "@/types/material";
 import type { DecisionVariable, DecisionVariableName } from "@/types/optimization";
+import type { MaterialInput } from "@/types/simulation";
 
 type Props = {
   variables: DecisionVariable[];
   base: Record<string, number>;
   materials: AtlasMaterial[];
+  presets?: MaterialPresetItem[];
+  libraryMaterials?: MaterialListItem[];
+  onResolveLibraryMaterial?: (materialId: string) => Promise<{
+    label: string;
+    material: MaterialInput;
+  } | null>;
   disabled?: boolean;
   onChange: (materials: AtlasMaterial[]) => void;
 };
 
-export function AtlasMaterialEditor({ variables, base, materials, disabled = false, onChange }: Props) {
+export function AtlasMaterialEditor({
+  variables,
+  base,
+  materials,
+  presets = [],
+  libraryMaterials = [],
+  onResolveLibraryMaterial,
+  disabled = false,
+  onChange,
+}: Props) {
+  const [presetNote, setPresetNote] = useState("");
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+
+  const variableNames = variables.map((v) => v.name);
+
   const update = (index: number, next: AtlasMaterial) =>
     onChange(materials.map((m, i) => (i === index ? next : m)));
+
+  function projectGarment(label: string, garment: MaterialInput, existingLabels: string[]): {
+    entry: AtlasMaterial;
+    clampedNames: string[];
+  } {
+    const projected = materialToVariableParameters(garment, variableNames);
+    const merged = { ...base, ...projected };
+    const { clamped, clampedNames } = clampToVariableBounds(merged, variables);
+    return {
+      entry: {
+        label: uniqueLabel(existingLabels, label.slice(0, 80)),
+        parameters: clamped,
+      },
+      clampedNames,
+    };
+  }
 
   function add() {
     const source = materials.at(-1)?.parameters ?? base;
@@ -16960,8 +17701,123 @@ export function AtlasMaterialEditor({ variables, base, materials, disabled = fal
     ]);
   }
 
+  function handleAddPreset(slug: string) {
+    if (!slug || materials.length >= MAX_ATLAS_MATERIALS) return;
+    const preset = presets.find((p) => p.slug === slug);
+    if (!preset) return;
+    const { entry, clampedNames } = projectGarment(
+      preset.name,
+      materialPresetToInput(preset),
+      materials.map((m) => m.label),
+    );
+    onChange([...materials, entry]);
+    setPresetNote(
+      clampedNames.length > 0
+        ? `Loaded "${entry.label}" (${clampedNames.join(", ")} clamped to model bounds).`
+        : `Loaded literature preset "${entry.label}".`,
+    );
+  }
+
+  function handleLoadFourArchetypes() {
+    const chosen = FOUR_LITERATURE_ARCHETYPE_SLUGS.map((slug) =>
+      presets.find((p) => p.slug === slug),
+    ).filter((p): p is MaterialPresetItem => Boolean(p));
+    if (chosen.length === 0) return;
+
+    const built: AtlasMaterial[] = [];
+    const clampedUnion = new Set<string>();
+    for (const preset of chosen.slice(0, MAX_ATLAS_MATERIALS)) {
+      const { entry, clampedNames } = projectGarment(
+        preset.name,
+        materialPresetToInput(preset),
+        built.map((m) => m.label),
+      );
+      built.push(entry);
+      for (const name of clampedNames) clampedUnion.add(name);
+    }
+    onChange(built);
+    setPresetNote(
+      clampedUnion.size > 0
+        ? `Loaded ${built.length} literature archetypes (${[...clampedUnion].join(", ")} clamped to model domain).`
+        : `Loaded ${built.length} literature archetypes for side-by-side climate query.`,
+    );
+  }
+
+  async function handleAddLibraryMaterial(materialId: string) {
+    if (!materialId || !onResolveLibraryMaterial || materials.length >= MAX_ATLAS_MATERIALS) return;
+    setLoadingLibrary(true);
+    try {
+      const resolved = await onResolveLibraryMaterial(materialId);
+      if (!resolved) return;
+      const { entry, clampedNames } = projectGarment(
+        resolved.label,
+        resolved.material,
+        materials.map((m) => m.label),
+      );
+      onChange([...materials, entry]);
+      setPresetNote(
+        clampedNames.length > 0
+          ? `Loaded library material "${entry.label}" (${clampedNames.join(", ")} clamped to model bounds).`
+          : `Loaded library material "${entry.label}".`,
+      );
+    } finally {
+      setLoadingLibrary(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
+      {(presets.length > 0 || libraryMaterials.length > 0) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs">
+          <span className="font-medium text-slate-300">Quick-load garments:</span>
+          {presets.length > 0 && (
+            <>
+              <select
+                aria-label="Add literature preset to atlas query"
+                value=""
+                disabled={disabled || materials.length >= MAX_ATLAS_MATERIALS}
+                onChange={(e) => handleAddPreset(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200 disabled:opacity-50"
+              >
+                <option value="">+ Add Literature Preset…</option>
+                {presets.map((p) => (
+                  <option key={p.slug} value={p.slug}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={handleLoadFourArchetypes}
+                className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1.5 font-medium text-cyan-300 hover:bg-cyan-950 disabled:opacity-40"
+              >
+                Load 4 Literature Archetypes
+              </button>
+            </>
+          )}
+          {libraryMaterials.length > 0 && onResolveLibraryMaterial && (
+            <select
+              aria-label="Add library material to atlas query"
+              value=""
+              disabled={disabled || loadingLibrary || materials.length >= MAX_ATLAS_MATERIALS}
+              onChange={(e) => void handleAddLibraryMaterial(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-200 disabled:opacity-50"
+            >
+              <option value="">
+                {loadingLibrary ? "Loading library version…" : "+ Add Library Material…"}
+              </option>
+              {libraryMaterials.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} {m.latest_version_number ? `(v${m.latest_version_number})` : ""}
+                </option>
+              ))}
+            </select>
+          )}
+          {presetNote && <span className="text-cyan-300/90">{presetNote}</span>}
+        </div>
+      )}
+
       {materials.map((material, index) => (
         <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
           <div className="mb-4 flex items-center gap-3">
@@ -17089,6 +17945,9 @@ function Cell({ city }: { city: AtlasCityPrediction | undefined }) {
   return (
     <td className={`px-4 py-3 font-mono text-xs ${trusted ? "text-slate-200" : "text-slate-500"}`}>
       <p>ΔT_sk {formatInterval(city.annual_mean_skin_cooling_c)} °C</p>
+      {city.annual_mean_set_cooling_c && (
+        <p className="text-emerald-300/90">ΔSET* {formatInterval(city.annual_mean_set_cooling_c)} °C</p>
+      )}
       <p>
         rate {formatNumber(city.adaptation_rate_percent, 0)} % [{formatNumber(city.adaptation_rate_lower_percent, 0)},{" "}
         {formatNumber(city.adaptation_rate_upper_percent, 0)}]

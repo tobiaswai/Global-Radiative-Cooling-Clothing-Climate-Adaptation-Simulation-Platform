@@ -3,6 +3,7 @@ export const COMPARISON_METRIC_LABELS: Record<string, string> = {
   exposure_coverage_percent: "Exposure coverage (%)",
   annual_average_skin_improvement_c: "Mean skin cooling (°C)",
   annual_average_core_improvement_c: "Mean core cooling (°C)",
+  annual_average_set_improvement_c: "Mean SET* reduction (°C)",
   skin_improvement_p90_c: "P90 skin cooling (°C)",
   skin_excess_degree_hours_avoided: "Skin °C·h above threshold avoided",
   core_excess_degree_hours_avoided: "Core °C·h above threshold avoided",

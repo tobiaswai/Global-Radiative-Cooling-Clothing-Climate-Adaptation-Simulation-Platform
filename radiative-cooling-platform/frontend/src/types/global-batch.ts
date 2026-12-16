@@ -132,6 +132,7 @@ export type DailyAdaptationResult = {
   final_skin_improvement_c: number;
   average_core_improvement_c: number;
   maximum_skin_improvement_c: number;
+  average_set_improvement_c?: number | null;
 
   weather_from_cache: boolean;
   mean_sky_temperature_c?: number | null;
@@ -169,6 +170,10 @@ export type MonthlyAdaptationResult = {
     | null;
 
   average_core_improvement_c:
+    | number
+    | null;
+
+  average_set_improvement_c?:
     | number
     | null;
 
@@ -274,6 +279,10 @@ export type GlobalCityResult = {
     | number
     | null;
 
+  annual_average_set_improvement_c?:
+    | number
+    | null;
+
   maximum_skin_improvement_c:
     | number
     | null;
@@ -331,6 +340,18 @@ export type GlobalCityResult = {
     | null;
 
   core_improvement_p95_c:
+    | number
+    | null;
+
+  set_improvement_p50_c?:
+    | number
+    | null;
+
+  set_improvement_p90_c?:
+    | number
+    | null;
+
+  set_improvement_p95_c?:
     | number
     | null;
 
@@ -513,6 +534,10 @@ export type GeoJsonFeatureProperties = {
     | number
     | null;
 
+  annual_average_set_improvement_c?:
+    | number
+    | null;
+
   maximum_skin_improvement_c:
     | number
     | null;
@@ -558,6 +583,18 @@ export type GeoJsonFeatureProperties = {
     | null;
 
   core_improvement_p95_c:
+    | number
+    | null;
+
+  set_improvement_p50_c?:
+    | number
+    | null;
+
+  set_improvement_p90_c?:
+    | number
+    | null;
+
+  set_improvement_p95_c?:
     | number
     | null;
 

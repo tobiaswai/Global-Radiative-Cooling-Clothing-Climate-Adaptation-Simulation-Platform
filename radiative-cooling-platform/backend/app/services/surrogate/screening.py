@@ -46,7 +46,11 @@ from app.services.surrogate.predictor import bundle_target_mode, is_anchored, pr
 from app.services.surrogate.sampling import sample_materials
 
 METRICS: tuple[str, ...] = get_args(MetricName)
-MAX_AGGREGATED = frozenset({"peak_skin_temperature_c", "peak_core_temperature_c"})
+MAX_AGGREGATED = frozenset({
+    "peak_skin_temperature_c",
+    "peak_core_temperature_c",
+    "peak_set_temperature_c",
+})
 AUDIT_WARNING_FACTOR = 1.5
 BOUND_TOLERANCE = 1e-9
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]

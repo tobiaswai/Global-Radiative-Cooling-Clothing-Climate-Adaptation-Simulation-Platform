@@ -37,6 +37,8 @@ export type RepresentativeClimateScene = {
   cityName: string;
   climateLabel: string;
   elevationM: number;
+  /** Representative summer solar noon altitude angle (deg) for opt-in f_p(γ) preview (Stage 29). */
+  representativeSolarAltitudeDeg: number;
   environment: EnvironmentInput;
 };
 
@@ -46,6 +48,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Guangzhou",
     climateLabel: "Hot-Humid Subtropical",
     elevationM: 21,
+    representativeSolarAltitudeDeg: 81,
     environment: {
       air_temperature_c: 35.0,
       mean_radiant_temperature_c: 47.0,
@@ -66,6 +69,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Singapore",
     climateLabel: "Equatorial Humid",
     elevationM: 15,
+    representativeSolarAltitudeDeg: 68,
     environment: {
       air_temperature_c: 32.5,
       mean_radiant_temperature_c: 44.5,
@@ -86,6 +90,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Dubai",
     climateLabel: "Hot-Arid High-Radiation",
     elevationM: 16,
+    representativeSolarAltitudeDeg: 85,
     environment: {
       air_temperature_c: 41.5,
       mean_radiant_temperature_c: 56.0,
@@ -106,6 +111,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Lhasa",
     climateLabel: "High-Altitude Plateau (3650 m)",
     elevationM: 3650,
+    representativeSolarAltitudeDeg: 80,
     environment: {
       air_temperature_c: 24.5,
       mean_radiant_temperature_c: 41.0,

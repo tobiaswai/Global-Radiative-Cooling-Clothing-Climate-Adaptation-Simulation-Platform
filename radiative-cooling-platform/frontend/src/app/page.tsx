@@ -189,6 +189,8 @@ export default function HomePage() {
   );
   const [previewMetric, setPreviewMetric] =
     useState<PreviewTrajectoryMetric>("skin_cooling_c");
+  const [previewSolarAltitude, setPreviewSolarAltitude] = useState(false);
+  const [previewClothingPumping, setPreviewClothingPumping] = useState(false);
   const [physicsElapsedMs, setPhysicsElapsedMs] = useState<number | null>(null);
   const [runningPhysics, setRunningPhysics] = useState(false);
 
@@ -419,7 +421,13 @@ export default function HomePage() {
             city: scene.cityName,
             duration_minutes: 120,
             output_interval_minutes: 5,
-            environment: scene.environment,
+            environment: {
+              ...scene.environment,
+              solar_altitude_deg: previewSolarAltitude
+                ? scene.representativeSolarAltitudeDeg
+                : null,
+              account_for_clothing_pumping: previewClothingPumping,
+            },
             person: DEFAULT_DEMO_PERSON,
             control_material: DEFAULT_DEMO_CONTROL_MATERIAL,
             rc_material: candidate,
@@ -803,6 +811,37 @@ export default function HomePage() {
                 </div>
               </details>
 
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
+                <span className="block font-medium text-slate-200">
+                  4-Climate ODE Preview Dynamic Physics Switches (opt-in, ADR 0028 / 0029):
+                </span>
+                <div className="mt-2 flex flex-wrap gap-4">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={previewSolarAltitude}
+                      onChange={(e) => setPreviewSolarAltitude(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-cyan-400"
+                    />
+                    <span>Dynamic Solar Altitude f_p(γ) (midday 68°–85°)</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={previewClothingPumping}
+                      onChange={(e) => setPreviewClothingPumping(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-cyan-400"
+                    />
+                    <span>ISO 9920 Clothing Pumping (walking 1.1 m/s)</span>
+                  </label>
+                </div>
+                {(previewSolarAltitude || previewClothingPumping) && (
+                  <p className="mt-1.5 text-[11px] text-amber-300/90">
+                    Note: Precomputed Climate Atlases evaluate under standard baseline assumptions (fixed f_p, intrinsic clo).
+                  </p>
+                )}
+              </div>
+
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
@@ -1168,12 +1207,22 @@ export default function HomePage() {
                     </p>
                   ) : (
                     <>
-                      <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
+                      <dl className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                         <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
-                          <dt className="text-slate-500">Global mean cooling</dt>
+                          <dt className="text-slate-500">Global mean skin cooling</dt>
                           <dd className="mt-1 font-mono text-base font-semibold text-emerald-300">
                             {formatNumber(
                               atlasMaterial.summary?.mean_annual_skin_cooling_c,
+                              2,
+                              " °C",
+                            )}
+                          </dd>
+                        </div>
+                        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+                          <dt className="text-slate-500">Global mean SET* cooling</dt>
+                          <dd className="mt-1 font-mono text-base font-semibold text-cyan-300">
+                            {formatNumber(
+                              atlasMaterial.summary?.mean_annual_set_cooling_c ?? null,
                               2,
                               " °C",
                             )}

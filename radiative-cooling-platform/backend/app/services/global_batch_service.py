@@ -78,6 +78,9 @@ def city_result_to_response(
         annual_average_core_improvement_c=(
             result.annual_average_core_improvement_c
         ),
+        annual_average_set_improvement_c=analytics.get(
+            "annual_average_set_improvement_c"
+        ),
         maximum_skin_improvement_c=(
             result.maximum_skin_improvement_c
         ),
@@ -124,6 +127,9 @@ def city_result_to_response(
         core_improvement_p95_c=(
             result.core_improvement_p95_c
         ),
+        set_improvement_p50_c=analytics.get("set_improvement_p50_c"),
+        set_improvement_p90_c=analytics.get("set_improvement_p90_c"),
+        set_improvement_p95_c=analytics.get("set_improvement_p95_c"),
         heatwave_event_count=(
             result.heatwave_event_count
         ),
@@ -414,6 +420,12 @@ def refresh_batch_status(
             for item in completed_results
         ]
         avoided = [v for v in avoided if v is not None]
+
+        set_values = [
+            (item.analytics_json or {}).get("annual_average_set_improvement_c")
+            for item in completed_results
+        ]
+        set_values = [v for v in set_values if v is not None]
         
         batch.summary_json = {
             "completed_city_count": len(
@@ -443,6 +455,11 @@ def refresh_batch_status(
                     4,
                 )
                 if skin_values
+                else None
+            ),
+            "mean_annual_set_improvement_c": (
+                round(sum(set_values) / len(set_values), 4)
+                if set_values
                 else None
             ),
             "mean_skin_excess_degree_hours_avoided": (

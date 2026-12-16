@@ -1152,12 +1152,19 @@ export const queryAtlas = (id: string, materials: AtlasMaterial[]) =>
   postJson<AtlasQueryResponse>(atlasPath(id, "/query"), { materials }, "Atlas query failed");
 
 /** POST, so it cannot be a plain href like the other exports. */
-export async function exportAtlasQuery(id: string, materials: AtlasMaterial[]): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}${atlasPath(id, "/query/export")}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ materials }),
-  });
+export async function exportAtlasQuery(
+  id: string,
+  materials: AtlasMaterial[],
+  format: "csv" | "json" = "csv",
+): Promise<Blob> {
+  const response = await fetch(
+    `${API_BASE_URL}${atlasPath(id, `/query/export?format=${encodeURIComponent(format)}`)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ materials }),
+    },
+  );
   await ensureOk(response, "Atlas export failed");
   return response.blob();
 }

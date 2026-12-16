@@ -1,0 +1,176 @@
+{
+  "stage": 29,
+  "adr": "ADR 0029",
+  "overall_verdict": "PASS",
+  "AF0_hash_invariance": {
+    "passed": true,
+    "model_version": "0.11.0",
+    "completed_datasets": 14,
+    "completed_models": 25,
+    "completed_atlases": 12,
+    "total_audited_rows": 51,
+    "mismatches": []
+  },
+  "AF1_atlas_set_and_exports": {
+    "passed": true,
+    "atlas_id": "86d07bcd-62f7-4623-8998-fc1b25893b17",
+    "model_id": "a05ea9e7-6955-466f-b3b7-00e9e5ec1044",
+    "elapsed_ms": 344.66,
+    "values_trusted": true,
+    "csv_has_set_columns": true,
+    "json_export_materials": 4,
+    "presets": [
+      {
+        "label": "Conventional Dark Woven Cotton",
+        "valid": true,
+        "mean_annual_skin_cooling_c": -0.773358,
+        "mean_annual_set_cooling_c": -3.604486
+      },
+      {
+        "label": "Conventional Bleached White Cotton",
+        "valid": true,
+        "mean_annual_skin_cooling_c": 0.209089,
+        "mean_annual_set_cooling_c": 0.515113
+      },
+      {
+        "label": "Athletic Polyester Knit Jersey",
+        "valid": true,
+        "mean_annual_skin_cooling_c": -0.521429,
+        "mean_annual_set_cooling_c": -2.662031
+      },
+      {
+        "label": "Nanoporous Polyethylene (NanoPE) IR-Transparent Textile",
+        "valid": true,
+        "mean_annual_skin_cooling_c": 0.689883,
+        "mean_annual_set_cooling_c": 2.29714
+      },
+      {
+        "label": "Hierarchically Porous P(VdF-HFP) Radiative Cooling Textile",
+        "valid": true,
+        "mean_annual_skin_cooling_c": 1.033109,
+        "mean_annual_set_cooling_c": 3.565402
+      },
+      {
+        "label": "Hierarchical TiO2-PLA / PTFE Wearable Metafabric",
+        "valid": true,
+        "mean_annual_skin_cooling_c": 0.527399,
+        "mean_annual_set_cooling_c": 0.74396
+      },
+      {
+        "label": "Selective 8-13 um Atmospheric-Window Emitter Textile",
+        "valid": true,
+        "mean_annual_skin_cooling_c": 1.134258,
+        "mean_annual_set_cooling_c": 5.014403
+      },
+      {
+        "label": "Asymmetric Sky-Emitting / Ground-Shielding Two-Zone Garment",
+        "valid": true,
+        "mean_annual_skin_cooling_c": 1.048859,
+        "mean_annual_set_cooling_c": 3.352353
+      }
+    ]
+  },
+  "AF2_cross_year_djf_atlas_parity": {
+    "passed": true,
+    "official_verification_passed": true,
+    "skin_abs_error_c": 0.01606,
+    "set_abs_error_c": 0.02859,
+    "cities": [
+      {
+        "city_id": "sydney",
+        "source": "physics_required",
+        "in_domain_share": 0.8889,
+        "ordered_months": [
+          12,
+          1,
+          2
+        ],
+        "atlas_skin_c": 0.408463,
+        "physics_skin_c": 0.4758,
+        "skin_abs_error_c": 0.06734,
+        "atlas_set_c": 0.712667,
+        "physics_set_c": 1.1101,
+        "set_abs_error_c": 0.39743
+      },
+      {
+        "city_id": "darwin",
+        "source": "surrogate",
+        "in_domain_share": 1.0,
+        "ordered_months": [
+          12,
+          1,
+          2
+        ],
+        "atlas_skin_c": 0.10994,
+        "physics_skin_c": 0.1192,
+        "skin_abs_error_c": 0.00926,
+        "atlas_set_c": 0.017839,
+        "physics_set_c": -0.0179,
+        "set_abs_error_c": 0.03574
+      },
+      {
+        "city_id": "singapore",
+        "source": "surrogate",
+        "in_domain_share": 1.0,
+        "ordered_months": [
+          12,
+          1,
+          2
+        ],
+        "atlas_skin_c": 0.274649,
+        "physics_skin_c": 0.2974,
+        "skin_abs_error_c": 0.02275,
+        "atlas_set_c": 0.639672,
+        "physics_set_c": 0.6647,
+        "set_abs_error_c": 0.02503
+      },
+      {
+        "city_id": "manaus",
+        "source": "surrogate",
+        "in_domain_share": 1.0,
+        "ordered_months": [
+          12,
+          1,
+          2
+        ],
+        "atlas_skin_c": 0.295866,
+        "physics_skin_c": 0.3004,
+        "skin_abs_error_c": 0.00453,
+        "atlas_set_c": 0.728831,
+        "physics_set_c": 0.748,
+        "set_abs_error_c": 0.01917
+      },
+      {
+        "city_id": "lagos",
+        "source": "surrogate",
+        "in_domain_share": 1.0,
+        "ordered_months": [
+          12,
+          1,
+          2
+        ],
+        "atlas_skin_c": 0.47239,
+        "physics_skin_c": 0.5001,
+        "skin_abs_error_c": 0.02771,
+        "atlas_set_c": 1.086364,
+        "physics_set_c": 1.1208,
+        "set_abs_error_c": 0.03444
+      }
+    ]
+  },
+  "AF3_2d_contour_sweep_and_surrogate_alignment": {
+    "passed": true,
+    "grid_points": 441,
+    "valid_cells": 403,
+    "masked_impossible_optical_cells": 38,
+    "solver_elapsed_ms": 285.81,
+    "http_elapsed_ms": 392.47,
+    "peak_set_max_aggregated_c": 36.4,
+    "equal_city_weight_mean_c": 0.8999999999999999
+  },
+  "AF4_dynamic_fixed_scene_controls": {
+    "passed": true,
+    "baseline_mean_skin_cooling_c": 1.7884,
+    "dynamic_zenith_85deg_pumping_mean_skin_cooling_c": 0.4
+  }
+}

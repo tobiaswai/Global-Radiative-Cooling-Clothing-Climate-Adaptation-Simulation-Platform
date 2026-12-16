@@ -227,6 +227,8 @@ class DailyAdaptationResult(BaseModel):
     final_skin_improvement_c: float
     average_core_improvement_c: float
     maximum_skin_improvement_c: float
+    # Stage 29 (ADR 0029): Time-weighted SET* reduction (control - RC, °C); None on older checkpoints.
+    average_set_improvement_c: float | None = None
 
     weather_from_cache: bool
     
@@ -266,6 +268,8 @@ class MonthlyAdaptationResult(BaseModel):
     average_skin_improvement_c: float | None = None
     average_core_improvement_c: float | None = None
     maximum_skin_improvement_c: float | None = None
+    # Stage 29 (ADR 0029): Exposure-eligible day-weighted mean SET* reduction (°C).
+    average_set_improvement_c: float | None = None
 
     samples: list[DailyAdaptationResult] = Field(default_factory=list)
 
@@ -339,6 +343,7 @@ class GlobalCityResultResponse(BaseModel):
 
     annual_average_skin_improvement_c: float | None
     annual_average_core_improvement_c: float | None
+    annual_average_set_improvement_c: float | None = None
     maximum_skin_improvement_c: float | None
     effective_cooling_hours: float | None
 
@@ -360,6 +365,10 @@ class GlobalCityResultResponse(BaseModel):
     core_improvement_p50_c: float | None = None
     core_improvement_p90_c: float | None = None
     core_improvement_p95_c: float | None = None
+
+    set_improvement_p50_c: float | None = None
+    set_improvement_p90_c: float | None = None
+    set_improvement_p95_c: float | None = None
 
     heatwave_event_count: int | None = None
     longest_heatwave_days: int | None = None

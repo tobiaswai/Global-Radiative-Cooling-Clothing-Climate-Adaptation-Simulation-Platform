@@ -45,8 +45,10 @@ class AtlasCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_atlas(self) -> "AtlasCreate":
-        if self.start_month > self.end_month:
-            raise ValueError("start_month cannot be greater than end_month")
+        # Stage 29 (ADR 0029): start_month > end_month denotes a contiguous cross-year
+        # seasonal window [year-start_month .. (year+1)-end_month], matching GlobalBatchCreate.
+        if self.start_month > self.end_month and self.year >= 2100:
+            raise ValueError("cross-year seasonal span requires year < 2100")
         if self.city_ids is not None:
             ids = [c.strip().lower() for c in self.city_ids]
             if not ids or len(ids) > MAX_ATLAS_CITIES:
@@ -58,10 +60,28 @@ class AtlasCreate(BaseModel):
 
     @property
     def months(self) -> tuple[int, ...]:
-        return tuple(range(self.start_month, self.end_month + 1))
+        if self.start_month <= self.end_month:
+            return tuple(range(self.start_month, self.end_month + 1))
+        return (*range(self.start_month, 13), *range(1, self.end_month + 1))
+
+    @property
+    def ordered_year_months(self) -> tuple[tuple[int, int], ...]:
+        if self.start_month <= self.end_month:
+            return tuple((self.year, m) for m in range(self.start_month, self.end_month + 1))
+        return (
+            *((self.year, m) for m in range(self.start_month, 13)),
+            *((self.year + 1, m) for m in range(1, self.end_month + 1)),
+        )
+
+    @property
+    def spanned_years(self) -> tuple[int, ...]:
+        return (self.year, self.year + 1) if self.start_month > self.end_month else (self.year,)
 
     def samples_per_city(self) -> int:
-        return sum(min(self.sample_days_per_month, calendar.monthrange(self.year, m)[1]) for m in self.months)
+        return sum(
+            min(self.sample_days_per_month, calendar.monthrange(y, m)[1])
+            for y, m in self.ordered_year_months
+        )
 
 
 class AtlasEstimate(BaseModel):
@@ -161,6 +181,7 @@ class AtlasCityPrediction(BaseModel):
     eligible_weighted_days: int
     annual_mean_skin_cooling_c: TargetPrediction | None = None
     annual_mean_core_cooling_c: TargetPrediction | None = None
+    annual_mean_set_cooling_c: TargetPrediction | None = None
     adaptation_rate_percent: float | None = None
     adaptation_rate_lower_percent: float | None = None  # from the lower cooling bound
     adaptation_rate_upper_percent: float | None = None
@@ -173,6 +194,7 @@ class AtlasMaterialSummary(BaseModel):
     surrogate_city_count: int
     physics_required_city_count: int
     mean_annual_skin_cooling_c: float | None
+    mean_annual_set_cooling_c: float | None = None
     best_city_id: str | None
     worst_city_id: str | None
 

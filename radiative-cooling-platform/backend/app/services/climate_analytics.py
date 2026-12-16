@@ -205,6 +205,15 @@ def build_city_analytics(
         for sample in eligible_samples
     ]
 
+    set_values = [
+        (
+            sample.average_set_improvement_c,
+            sample.weight_days,
+        )
+        for sample in eligible_samples
+        if sample.average_set_improvement_c is not None
+    ]
+
     configuration_allows_heatwave = (
         request.enable_heatwave_analysis
         and request.analysis_resolution == "daily"
@@ -283,6 +292,24 @@ def build_city_analytics(
         "core_improvement_p95_c": round_optional(
             weighted_percentile(
                 core_values,
+                95,
+            )
+        ),
+        "set_improvement_p50_c": round_optional(
+            weighted_percentile(
+                set_values,
+                50,
+            )
+        ),
+        "set_improvement_p90_c": round_optional(
+            weighted_percentile(
+                set_values,
+                90,
+            )
+        ),
+        "set_improvement_p95_c": round_optional(
+            weighted_percentile(
+                set_values,
                 95,
             )
         ),

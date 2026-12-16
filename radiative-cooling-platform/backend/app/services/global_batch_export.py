@@ -45,6 +45,16 @@ def heat_stress_of(result: Any) -> dict[str, Any]:
     return analytics.get("heat_stress") or {}
 
 
+def analytics_metric_of(result: Any, name: str) -> Any:
+    direct = get_attribute(result, name, None)
+    if direct is not None:
+        return direct
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if isinstance(analytics, dict):
+        return analytics.get(name)
+    return None
+
+
 def get_heatwave_events(
     result: GlobalCityResult,
 ) -> list[dict[str, Any]]:
@@ -115,6 +125,10 @@ def build_geojson_properties(
                 result,
                 "annual_average_core_improvement_c",
             )
+        ),
+        "annual_average_set_improvement_c": analytics_metric_of(
+            result,
+            "annual_average_set_improvement_c",
         ),
         "maximum_skin_improvement_c": (
             get_attribute(
@@ -312,6 +326,7 @@ def build_city_summary_csv(
             "exposure_coverage_percent",
             "annual_average_skin_improvement_c",
             "annual_average_core_improvement_c",
+            "annual_average_set_improvement_c",
             "maximum_skin_improvement_c",
             "effective_cooling_hours",
             "sampled_day_count",
@@ -421,6 +436,10 @@ def build_city_summary_csv(
                         "annual_average_core_"
                         "improvement_c"
                     ),
+                ),
+                analytics_metric_of(
+                    result,
+                    "annual_average_set_improvement_c",
                 ),
                 get_attribute(
                     result,
@@ -553,6 +572,7 @@ def build_monthly_results_csv(
             "climate_adaptation_rate_percent",
             "average_skin_improvement_c",
             "average_core_improvement_c",
+            "average_set_improvement_c",
             "maximum_skin_improvement_c",
             *MONTHLY_FIELDS,
         ]
@@ -620,6 +640,9 @@ def build_monthly_results_csv(
                             "average_core_"
                             "improvement_c"
                         )
+                    ),
+                    monthly_result.get(
+                        "average_set_improvement_c"
                     ),
                     monthly_result.get(
                         (
@@ -745,6 +768,7 @@ def build_sample_results_csv(
             "average_skin_improvement_c",
             "final_skin_improvement_c",
             "average_core_improvement_c",
+            "average_set_improvement_c",
             "maximum_skin_improvement_c",
             "mean_sky_temperature_c",
             "mean_surround_temperature_c",
@@ -839,6 +863,9 @@ def build_sample_results_csv(
                                 "average_core_"
                                 "improvement_c"
                             )
+                        ),
+                        sample.get(
+                            "average_set_improvement_c"
                         ),
                         sample.get(
                             (
@@ -1031,6 +1058,10 @@ def build_city_result_json(
                 "annual_average_core_improvement_c",
             )
         ),
+        "annual_average_set_improvement_c": analytics_metric_of(
+            result,
+            "annual_average_set_improvement_c",
+        ),
         "maximum_skin_improvement_c": (
             get_attribute(
                 result,
@@ -1107,6 +1138,11 @@ def build_city_result_json(
                 result,
                 "core_improvement_p95_c",
             ),
+        },
+        "set_improvement_percentiles_c": {
+            "p50": analytics_metric_of(result, "set_improvement_p50_c"),
+            "p90": analytics_metric_of(result, "set_improvement_p90_c"),
+            "p95": analytics_metric_of(result, "set_improvement_p95_c"),
         },
         "heatwave_event_count": get_attribute(
             result,

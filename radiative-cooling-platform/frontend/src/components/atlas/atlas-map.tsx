@@ -5,6 +5,8 @@ import type * as GeoJSON from "geojson";
 import * as maplibregl from "maplibre-gl";
 
 import {
+  type AtlasMapMetric,
+  ATLAS_METRIC_LABELS,
   COOLING_HIGH_RGB,
   COOLING_LOW_RGB,
   NEGATIVE_COLOR,
@@ -17,11 +19,17 @@ import type { AtlasCityPrediction } from "@/types/atlas";
 const SOURCE_ID = "atlas-cities";
 const LAYER_ID = "atlas-city-circles";
 
-export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) {
+export default function AtlasMap({
+  cities,
+  metric = "annual_mean_skin_cooling_c",
+}: {
+  cities: AtlasCityPrediction[];
+  metric?: AtlasMapMetric;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const data = useMemo(() => toFeatureCollection(cities), [cities]);
-  const domain = useMemo(() => coolingDomainFor(cities), [cities]);
+  const data = useMemo(() => toFeatureCollection(cities, metric), [cities, metric]);
+  const domain = useMemo(() => coolingDomainFor(cities, metric), [cities, metric]);
   const dataRef = useRef<GeoJSON.FeatureCollection>(data);
 
   useEffect(() => {
@@ -83,8 +91,14 @@ export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) 
               <strong style="display:block;font-size:16px">${escapeHtml(String(p.city_name ?? ""))}</strong>
               <div style="color:#475569;font-size:13px">${escapeHtml(String(p.country ?? ""))}</div>
               <hr style="border:0;border-top:1px solid #cbd5e1;margin:8px 0" />
-              <div><strong>Skin cooling:</strong> ${formatNumber(num(p.value), 2, " °C")}
-                [${formatNumber(num(p.lower), 2)}, ${formatNumber(num(p.upper), 2)}]</div>
+              <div><strong>Skin cooling:</strong> ${formatNumber(num(p.skin_value ?? p.value), 2, " °C")}
+                [${formatNumber(num(p.skin_lower ?? p.lower), 2)}, ${formatNumber(num(p.skin_upper ?? p.upper), 2)}]</div>
+              ${
+                num(p.set_value) !== null
+                  ? `<div><strong>SET* cooling:</strong> ${formatNumber(num(p.set_value), 2, " °C")}
+                      [${formatNumber(num(p.set_lower), 2)}, ${formatNumber(num(p.set_upper), 2)}]</div>`
+                  : ""
+              }
               <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
               <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
               <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
@@ -117,7 +131,7 @@ export default function AtlasMap({ cities }: { cities: AtlasCityPrediction[] }) 
     <div className="relative">
       <div ref={containerRef} className="h-[32rem] w-full overflow-hidden rounded-2xl" aria-label="Climate atlas map" />
       <div className="pointer-events-none absolute bottom-4 left-4 z-10 space-y-2 rounded-lg bg-white/95 px-4 py-3 text-xs text-slate-900 shadow-lg">
-        <p className="font-semibold">Annual mean skin cooling</p>
+        <p className="font-semibold">{ATLAS_METRIC_LABELS[metric] ?? "Annual mean skin cooling"}</p>
         <div className="flex items-center gap-2">
           <span>{formatNumber(domain[0], 2)}</span>
           <span className="h-2 w-32 rounded" style={{ background: gradient }} />

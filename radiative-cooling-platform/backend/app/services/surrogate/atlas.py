@@ -49,6 +49,7 @@ from app.services.surrogate.temporal import IN_TRAINING, temporal_warning
 
 COOLING = "mean_skin_cooling_c"
 CORE = "mean_core_cooling_c"
+SET_COOLING = "mean_set_cooling_c"
 DOSE = "skin_excess_degree_hours"
 BOUND_TOLERANCE = 1e-9
 SHARE_TOLERANCE = 1e-12
@@ -88,6 +89,7 @@ def atlas_window(spec: SurrogateDatasetCreate, request: AtlasCreate, city_id: st
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
         output_interval_minutes=spec.output_interval_minutes, person=spec.person,
         control_material=spec.control_material, environment_assumptions=spec.environment_assumptions,
+        year_months=request.ordered_year_months,
     )
 
 
@@ -257,6 +259,7 @@ def summarize_cities(
 
         cooling = _triple(eligible_weights, eligible, COOLING)
         core = _triple(eligible_weights, eligible, CORE)
+        set_cooling = _triple(eligible_weights, eligible, SET_COOLING)
         rates: list[float | None] = [None, None, None]
         if cooling is not None:
             denominator = float(eligible_weights.sum())
@@ -286,6 +289,7 @@ def summarize_cities(
             in_domain_share=round(share, 4), weighted_days=int(total),
             eligible_weighted_days=int(eligible_weights.sum()),
             annual_mean_skin_cooling_c=cooling, annual_mean_core_cooling_c=core,
+            annual_mean_set_cooling_c=set_cooling,
             adaptation_rate_percent=rates[0], adaptation_rate_lower_percent=rates[1],
             adaptation_rate_upper_percent=rates[2],
             skin_excess_degree_hours_avoided=dose, degree_hours_extrapolated=extrapolated,
@@ -296,10 +300,13 @@ def summarize_cities(
 def material_summary(cities: Sequence[AtlasCityPrediction]) -> AtlasMaterialSummary:
     trusted = {c.city_id: c.annual_mean_skin_cooling_c.value for c in cities
                if c.source == "surrogate" and c.annual_mean_skin_cooling_c is not None}
+    trusted_set = [c.annual_mean_set_cooling_c.value for c in cities
+                   if c.source == "surrogate" and c.annual_mean_set_cooling_c is not None]
     return AtlasMaterialSummary(
         surrogate_city_count=sum(c.source == "surrogate" for c in cities),
         physics_required_city_count=sum(c.source == "physics_required" for c in cities),
         mean_annual_skin_cooling_c=round(float(np.mean(list(trusted.values()))), 6) if trusted else None,
+        mean_annual_set_cooling_c=round(float(np.mean(trusted_set)), 6) if trusted_set else None,
         best_city_id=max(trusted, key=trusted.get) if trusted else None,
         worst_city_id=min(trusted, key=trusted.get) if trusted else None,
     )
@@ -360,7 +367,10 @@ def query_atlas(
     rank_materials(results)
 
     warnings: list[str] = []
-    note = temporal_warning(temporal_status, request.year, training_years)
+    year_label: int | str = (
+        f"{request.year}–{request.year + 1}" if request.start_month > request.end_month else request.year
+    )
+    note = temporal_warning(temporal_status, year_label, training_years)
     if note:
         warnings.append(note)
     if not values_trusted:
@@ -396,6 +406,7 @@ ATLAS_CSV_HEADER = [
     "eligible_weighted_days", "annual_mean_skin_cooling_c", "skin_cooling_lower", "skin_cooling_upper",
     "adaptation_rate_percent", "adaptation_rate_lower_percent", "adaptation_rate_upper_percent",
     "skin_excess_degree_hours_avoided", "degree_hours_extrapolated", "rank",
+    "annual_mean_set_cooling_c", "set_cooling_lower", "set_cooling_upper",
 ]
 
 
@@ -406,6 +417,7 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
     for material in response.materials:
         for c in material.cities:
             cooling, dose = c.annual_mean_skin_cooling_c, c.skin_excess_degree_hours_avoided
+            set_cool = c.annual_mean_set_cooling_c
             writer.writerow([
                 material.label, c.city_id, c.city_name, c.country, c.latitude, c.longitude, c.source,
                 c.in_domain_share, c.eligible_weighted_days,
@@ -413,8 +425,15 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
                 None if cooling is None else cooling.upper, c.adaptation_rate_percent,
                 c.adaptation_rate_lower_percent, c.adaptation_rate_upper_percent,
                 None if dose is None else dose.value, c.degree_hours_extrapolated, c.rank,
+                None if set_cool is None else set_cool.value,
+                None if set_cool is None else set_cool.lower,
+                None if set_cool is None else set_cool.upper,
             ])
     return output.getvalue()
+
+
+def atlas_query_json(response: AtlasQueryResponse) -> str:
+    return response.model_dump_json(indent=2)
 
 
 # --------------------------------------------------------------------------

@@ -20,7 +20,7 @@ from app.schemas.global_batch import (
     RankAgreement,
     RequestDifference,
 )
-from app.services.global_batch_export import heat_stress_of, stored_environment
+from app.services.global_batch_export import analytics_metric_of, heat_stress_of, stored_environment
 from app.services.reproducibility import flatten_snapshot
 from app.services.stored_requests import load_stored_request
 
@@ -39,6 +39,7 @@ COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
     "exposure_coverage_percent": lambda r: r.exposure_coverage_percent,
     "annual_average_skin_improvement_c": lambda r: r.annual_average_skin_improvement_c,
     "annual_average_core_improvement_c": lambda r: r.annual_average_core_improvement_c,
+    "annual_average_set_improvement_c": lambda r: analytics_metric_of(r, "annual_average_set_improvement_c"),
     "skin_improvement_p90_c": lambda r: r.skin_improvement_p90_c,
     "skin_excess_degree_hours_avoided": _stress("skin_excess_degree_hours_avoided"),
     "core_excess_degree_hours_avoided": _stress("core_excess_degree_hours_avoided"),

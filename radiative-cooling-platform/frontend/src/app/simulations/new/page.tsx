@@ -9,6 +9,7 @@ import { TemperatureChart } from "@/components/charts/temperature-chart";
 import { ThermalComfortChart } from "@/components/charts/thermal-comfort-chart";
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentInputFields } from "@/components/simulation/environment-input-fields";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { ModelProvenancePanel } from "@/components/simulation/model-provenance-panel";
 import { ModelQualityPanel } from "@/components/simulation/model-quality-panel";
@@ -242,6 +243,21 @@ export default function NewSimulationPage() {
             <RadiantEnvironmentChart result={result} />
             <ModelQualityPanel result={result} />
             <ModelProvenancePanel result={result} />
+            <ExperimentalOverlayPanel
+              defaultScenarioKey="rc"
+              scenarios={[
+                {
+                  key: "rc",
+                  label: `Radiative Cooling (${result.radiative_cooling.material_name})`,
+                  points: result.radiative_cooling.time_series,
+                },
+                {
+                  key: "control",
+                  label: `Control (${result.control.material_name})`,
+                  points: result.control.time_series,
+                },
+              ]}
+            />
 
             <div className="flex flex-wrap gap-3">
               <button

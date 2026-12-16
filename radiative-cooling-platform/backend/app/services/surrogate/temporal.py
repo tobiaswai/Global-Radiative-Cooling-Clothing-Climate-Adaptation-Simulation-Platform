@@ -43,7 +43,14 @@ def temporal_status(year: int, training_years: Sequence[int], validated: bool) -
     return VALIDATED if validated else UNVALIDATED
 
 
-def temporal_warning(status: str, year: int, training_years: Sequence[int]) -> str | None:
+def span_temporal_status(years: Sequence[int], training_years: Sequence[int], validated: bool) -> str:
+    known = {int(y) for y in training_years}
+    if years and all(int(y) in known for y in years):
+        return IN_TRAINING
+    return VALIDATED if validated else UNVALIDATED
+
+
+def temporal_warning(status: str, year: int | str, training_years: Sequence[int]) -> str | None:
     years = ", ".join(str(y) for y in training_years) or "unknown"
     if status == VALIDATED:
         return (f"{year} is not a training year ({years}); temporal transfer is supported by passing "

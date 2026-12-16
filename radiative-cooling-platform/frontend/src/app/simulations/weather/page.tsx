@@ -31,6 +31,8 @@ import {
 import {
   MAX_COMPARED_SIMULATIONS,
   MIN_COMPARED_SIMULATIONS,
+  effectiveOptimizationCityIds,
+  formatOptimizationCities,
   materialPresetToInput,
   optimizationToWeatherSimulationRequest,
   robustnessToWeatherSimulationRequest,
@@ -211,13 +213,18 @@ function WeatherSimulationForm() {
           const opt = await getOptimization(fromOptimizationId);
           const derived = optimizationToWeatherSimulationRequest(opt);
           if (!cancelled && derived) {
+            const targetCities = effectiveOptimizationCityIds(opt.request);
+            if (targetCities.length >= MIN_COMPARED_SIMULATIONS) {
+              setMode("batch_cities");
+              setBatchCities(targetCities.slice(0, MAX_COMPARED_SIMULATIONS));
+            }
             setRequest({
               ...derived,
               environment_assumptions:
                 derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
             });
             setPrefillBanner(
-              `Pre-filled from inverse-design optimum "${opt.name}" (${opt.city_id}). Submit to verify its 2-hour transient curves.`,
+              `Pre-filled from inverse-design optimum "${opt.name}" (${formatOptimizationCities(opt.request)}). Submit to verify its 2-hour transient curves.`,
             );
           }
         } else if (fromSurrogateModelId) {
@@ -265,13 +272,18 @@ function WeatherSimulationForm() {
           const study = await getRobustnessStudy(fromRobustnessId);
           const derived = robustnessToWeatherSimulationRequest(study);
           if (!cancelled && derived) {
+            const targetCities = effectiveOptimizationCityIds(study.request.base);
+            if (targetCities.length >= MIN_COMPARED_SIMULATIONS) {
+              setMode("batch_cities");
+              setBatchCities(targetCities.slice(0, MAX_COMPARED_SIMULATIONS));
+            }
             setRequest({
               ...derived,
               environment_assumptions:
                 derived.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
             });
             setPrefillBanner(
-              `Closed-loop handoff from Robustness Study "${study.name}" (${derived.rc_material.name}).`,
+              `Closed-loop handoff from Robustness Study "${study.name}" (${formatOptimizationCities(study.request.base)} · ${derived.rc_material.name}).`,
             );
           }
         }

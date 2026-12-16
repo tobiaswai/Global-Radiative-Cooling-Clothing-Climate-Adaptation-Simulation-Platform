@@ -15,6 +15,7 @@ import {
   withElevationPressure,
 } from "@/lib/environment-assumptions";
 import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
+import { formatOptimizationCities } from "@/lib/simulation-comparison";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
 import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
 import type { OptimizationCreate, OptimizationJob } from "@/types/optimization";
@@ -224,7 +225,7 @@ function NewRobustnessContent() {
           <h2 className="mb-5 text-xl font-semibold">Base search</h2>
           <div className="grid gap-5 md:grid-cols-2">
             <SelectField label="Optimization to repeat" value={sourceId ?? ""}
-              options={jobs.length ? jobs.map((j) => ({ value: j.id, label: `${j.name} · ${j.city_id} · ${j.status}` }))
+              options={jobs.length ? jobs.map((j) => ({ value: j.id, label: `${j.name} · ${formatOptimizationCities(j)} · ${j.status}` }))
                                    : [{ value: "", label: "No optimization available" }]}
               onChange={(id) => setSourceId(id || null)} />
             <label className="block">
@@ -235,7 +236,7 @@ function NewRobustnessContent() {
           </div>
           {base && (
             <p className="mt-4 text-sm text-slate-400">
-              {base.city_id} · {base.year} · months {base.months.join(", ")} · {base.objective.sense}{" "}
+              {formatOptimizationCities(base)} · {base.year} · months {base.months.join(", ")} · {base.objective.sense}{" "}
               {OBJECTIVE_LABELS[base.objective.metric]} · variables{" "}
               {base.variables.map((v) => VARIABLE_LABELS[v.name]).join(", ")} · {base.constraints.length} constraint(s)
             </p>

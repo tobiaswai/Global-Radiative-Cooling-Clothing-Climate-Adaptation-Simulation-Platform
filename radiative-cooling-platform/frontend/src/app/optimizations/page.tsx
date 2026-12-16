@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { listOptimizations } from "@/lib/api-client";
 import { TERMINAL_OPTIMIZATION } from "@/lib/optimization-labels";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { formatOptimizationCities } from "@/lib/simulation-comparison";
 import type { OptimizationJob } from "@/types/optimization";
 
 export default function OptimizationListPage() {
@@ -93,7 +94,7 @@ export default function OptimizationListPage() {
                       {job.id.slice(0, 8)}
                     </p>
                   </td>
-                  <td className="px-5 py-4">{job.city_id}</td>
+                  <td className="px-5 py-4">{formatOptimizationCities(job)}</td>
                   <td className="px-5 py-4">{job.status}</td>
                   <td className="px-5 py-4">{job.progress}%</td>
                   <td className="px-5 py-4">{job.evaluation_count}</td>

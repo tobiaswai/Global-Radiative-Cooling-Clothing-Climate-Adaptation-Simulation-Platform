@@ -54,6 +54,9 @@ function Cell({ city }: { city: AtlasCityPrediction | undefined }) {
   return (
     <td className={`px-4 py-3 font-mono text-xs ${trusted ? "text-slate-200" : "text-slate-500"}`}>
       <p>ΔT_sk {formatInterval(city.annual_mean_skin_cooling_c)} °C</p>
+      {city.annual_mean_set_cooling_c && (
+        <p className="text-emerald-300/90">ΔSET* {formatInterval(city.annual_mean_set_cooling_c)} °C</p>
+      )}
       <p>
         rate {formatNumber(city.adaptation_rate_percent, 0)} % [{formatNumber(city.adaptation_rate_lower_percent, 0)},{" "}
         {formatNumber(city.adaptation_rate_upper_percent, 0)}]

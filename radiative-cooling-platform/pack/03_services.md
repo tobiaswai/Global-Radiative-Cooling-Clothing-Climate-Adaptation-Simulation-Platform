@@ -378,7 +378,7 @@ from app.schemas.global_batch import (
     RankAgreement,
     RequestDifference,
 )
-from app.services.global_batch_export import heat_stress_of, stored_environment
+from app.services.global_batch_export import analytics_metric_of, heat_stress_of, stored_environment
 from app.services.reproducibility import flatten_snapshot
 from app.services.stored_requests import load_stored_request
 
@@ -397,6 +397,7 @@ COMPARISON_METRICS: dict[str, Callable[[Any], float | None]] = {
     "exposure_coverage_percent": lambda r: r.exposure_coverage_percent,
     "annual_average_skin_improvement_c": lambda r: r.annual_average_skin_improvement_c,
     "annual_average_core_improvement_c": lambda r: r.annual_average_core_improvement_c,
+    "annual_average_set_improvement_c": lambda r: analytics_metric_of(r, "annual_average_set_improvement_c"),
     "skin_improvement_p90_c": lambda r: r.skin_improvement_p90_c,
     "skin_excess_degree_hours_avoided": _stress("skin_excess_degree_hours_avoided"),
     "core_excess_degree_hours_avoided": _stress("core_excess_degree_hours_avoided"),
@@ -881,6 +882,7 @@ class CityClimateAdaptationSummary(TypedDict):
     exposure_coverage_percent: float
     annual_average_skin_improvement_c: float | None
     annual_average_core_improvement_c: float | None
+    annual_average_set_improvement_c: float | None
     maximum_skin_improvement_c: float | None
     effective_cooling_hours: float
     sampled_day_count: int
@@ -894,6 +896,9 @@ class CityClimateAdaptationSummary(TypedDict):
     core_improvement_p50_c: float | None
     core_improvement_p90_c: float | None
     core_improvement_p95_c: float | None
+    set_improvement_p50_c: float | None
+    set_improvement_p90_c: float | None
+    set_improvement_p95_c: float | None
     heatwave_analysis_available: bool
     heatwave_unavailable_reason: str | None
     heatwave_temperature_basis: str | None
@@ -909,6 +914,15 @@ class CityClimateAdaptationSummary(TypedDict):
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
     """Machine-readable definitions of derived metrics (see docs/metrics.md)."""
     return {
+        "annual_average_set_improvement_c": {
+            "display_name": "Annual mean Standard Effective Temperature (SET*) reduction",
+            "formula": "sum(average_set_improvement_c * weight_days) / sum(weight_days) over exposure-eligible days",
+            "unit": "degC",
+            "interpretation": (
+                "Day-weighted average of the time-weighted ASHRAE 55 two-node SET* "
+                "reduction (control minus radiative-cooling garment) across exposure-eligible days."
+            ),
+        },
         "effective_cooling_hours": {
             "display_name": (
                 "Estimated beneficial exposure hours under the configured "
@@ -1062,6 +1076,15 @@ def summarize_month(
         else None
     )
 
+    set_samples = [s for s in eligible_samples if s.average_set_improvement_c is not None]
+    set_weighted_days = sum(s.weight_days for s in set_samples)
+    average_set_improvement_c = (
+        sum((s.average_set_improvement_c or 0.0) * s.weight_days for s in set_samples)
+        / set_weighted_days
+        if set_weighted_days
+        else None
+    )
+
     maximum_skin_improvement_c = (
         max(s.maximum_skin_improvement_c for s in eligible_samples)
         if eligible_samples
@@ -1087,6 +1110,7 @@ def summarize_month(
         ),
         average_skin_improvement_c=round_optional(average_skin_improvement_c),
         average_core_improvement_c=round_optional(average_core_improvement_c),
+        average_set_improvement_c=round_optional(average_set_improvement_c),
         maximum_skin_improvement_c=round_optional(maximum_skin_improvement_c),
         samples=samples,
         skipped_samples=skipped,
@@ -1316,6 +1340,9 @@ async def analyze_city_climate_adaptation(
                     average_core_improvement_c=round(
                         average_core_improvement_c, 4
                     ),
+                    average_set_improvement_c=round_optional(
+                        paired.average_set_c
+                    ),
                     maximum_skin_improvement_c=round(
                         maximum_skin_improvement_c, 4
                     ),
@@ -1392,6 +1419,17 @@ async def analyze_city_climate_adaptation(
         else None
     )
 
+    annual_set_samples = [
+        s for s in eligible_samples if s.average_set_improvement_c is not None
+    ]
+    annual_set_weighted_days = sum(s.weight_days for s in annual_set_samples)
+    annual_average_set_improvement_c = (
+        sum((s.average_set_improvement_c or 0.0) * s.weight_days for s in annual_set_samples)
+        / annual_set_weighted_days
+        if annual_set_weighted_days
+        else None
+    )
+
     maximum_skin_improvement_c = (
         max(s.maximum_skin_improvement_c for s in eligible_samples)
         if eligible_samples
@@ -1422,6 +1460,9 @@ async def analyze_city_climate_adaptation(
         "annual_average_core_improvement_c": round_optional(
             annual_average_core_improvement_c
         ),
+        "annual_average_set_improvement_c": round_optional(
+            annual_average_set_improvement_c
+        ),
         "maximum_skin_improvement_c": round_optional(
             maximum_skin_improvement_c
         ),
@@ -1438,6 +1479,9 @@ async def analyze_city_climate_adaptation(
         "core_improvement_p50_c": analytics.get("core_improvement_p50_c"),
         "core_improvement_p90_c": analytics.get("core_improvement_p90_c"),
         "core_improvement_p95_c": analytics.get("core_improvement_p95_c"),
+        "set_improvement_p50_c": analytics.get("set_improvement_p50_c"),
+        "set_improvement_p90_c": analytics.get("set_improvement_p90_c"),
+        "set_improvement_p95_c": analytics.get("set_improvement_p95_c"),
         # Heatwave analytics fields (conditional and default keys for a stable response schema).
         "heatwave_analysis_available": analytics.get(
             "heatwave_analysis_available", False
@@ -1689,6 +1733,15 @@ def build_city_analytics(
         for sample in eligible_samples
     ]
 
+    set_values = [
+        (
+            sample.average_set_improvement_c,
+            sample.weight_days,
+        )
+        for sample in eligible_samples
+        if sample.average_set_improvement_c is not None
+    ]
+
     configuration_allows_heatwave = (
         request.enable_heatwave_analysis
         and request.analysis_resolution == "daily"
@@ -1767,6 +1820,24 @@ def build_city_analytics(
         "core_improvement_p95_c": round_optional(
             weighted_percentile(
                 core_values,
+                95,
+            )
+        ),
+        "set_improvement_p50_c": round_optional(
+            weighted_percentile(
+                set_values,
+                50,
+            )
+        ),
+        "set_improvement_p90_c": round_optional(
+            weighted_percentile(
+                set_values,
+                90,
+            )
+        ),
+        "set_improvement_p95_c": round_optional(
+            weighted_percentile(
+                set_values,
                 95,
             )
         ),
@@ -2986,6 +3057,16 @@ def heat_stress_of(result: Any) -> dict[str, Any]:
     return analytics.get("heat_stress") or {}
 
 
+def analytics_metric_of(result: Any, name: str) -> Any:
+    direct = get_attribute(result, name, None)
+    if direct is not None:
+        return direct
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if isinstance(analytics, dict):
+        return analytics.get(name)
+    return None
+
+
 def get_heatwave_events(
     result: GlobalCityResult,
 ) -> list[dict[str, Any]]:
@@ -3056,6 +3137,10 @@ def build_geojson_properties(
                 result,
                 "annual_average_core_improvement_c",
             )
+        ),
+        "annual_average_set_improvement_c": analytics_metric_of(
+            result,
+            "annual_average_set_improvement_c",
         ),
         "maximum_skin_improvement_c": (
             get_attribute(
@@ -3253,6 +3338,7 @@ def build_city_summary_csv(
             "exposure_coverage_percent",
             "annual_average_skin_improvement_c",
             "annual_average_core_improvement_c",
+            "annual_average_set_improvement_c",
             "maximum_skin_improvement_c",
             "effective_cooling_hours",
             "sampled_day_count",
@@ -3362,6 +3448,10 @@ def build_city_summary_csv(
                         "annual_average_core_"
                         "improvement_c"
                     ),
+                ),
+                analytics_metric_of(
+                    result,
+                    "annual_average_set_improvement_c",
                 ),
                 get_attribute(
                     result,
@@ -3494,6 +3584,7 @@ def build_monthly_results_csv(
             "climate_adaptation_rate_percent",
             "average_skin_improvement_c",
             "average_core_improvement_c",
+            "average_set_improvement_c",
             "maximum_skin_improvement_c",
             *MONTHLY_FIELDS,
         ]
@@ -3561,6 +3652,9 @@ def build_monthly_results_csv(
                             "average_core_"
                             "improvement_c"
                         )
+                    ),
+                    monthly_result.get(
+                        "average_set_improvement_c"
                     ),
                     monthly_result.get(
                         (
@@ -3686,6 +3780,7 @@ def build_sample_results_csv(
             "average_skin_improvement_c",
             "final_skin_improvement_c",
             "average_core_improvement_c",
+            "average_set_improvement_c",
             "maximum_skin_improvement_c",
             "mean_sky_temperature_c",
             "mean_surround_temperature_c",
@@ -3780,6 +3875,9 @@ def build_sample_results_csv(
                                 "average_core_"
                                 "improvement_c"
                             )
+                        ),
+                        sample.get(
+                            "average_set_improvement_c"
                         ),
                         sample.get(
                             (
@@ -3972,6 +4070,10 @@ def build_city_result_json(
                 "annual_average_core_improvement_c",
             )
         ),
+        "annual_average_set_improvement_c": analytics_metric_of(
+            result,
+            "annual_average_set_improvement_c",
+        ),
         "maximum_skin_improvement_c": (
             get_attribute(
                 result,
@@ -4048,6 +4150,11 @@ def build_city_result_json(
                 result,
                 "core_improvement_p95_c",
             ),
+        },
+        "set_improvement_percentiles_c": {
+            "p50": analytics_metric_of(result, "set_improvement_p50_c"),
+            "p90": analytics_metric_of(result, "set_improvement_p90_c"),
+            "p95": analytics_metric_of(result, "set_improvement_p95_c"),
         },
         "heatwave_event_count": get_attribute(
             result,
@@ -4447,6 +4554,9 @@ def city_result_to_response(
         annual_average_core_improvement_c=(
             result.annual_average_core_improvement_c
         ),
+        annual_average_set_improvement_c=analytics.get(
+            "annual_average_set_improvement_c"
+        ),
         maximum_skin_improvement_c=(
             result.maximum_skin_improvement_c
         ),
@@ -4493,6 +4603,9 @@ def city_result_to_response(
         core_improvement_p95_c=(
             result.core_improvement_p95_c
         ),
+        set_improvement_p50_c=analytics.get("set_improvement_p50_c"),
+        set_improvement_p90_c=analytics.get("set_improvement_p90_c"),
+        set_improvement_p95_c=analytics.get("set_improvement_p95_c"),
         heatwave_event_count=(
             result.heatwave_event_count
         ),
@@ -4783,6 +4896,12 @@ def refresh_batch_status(
             for item in completed_results
         ]
         avoided = [v for v in avoided if v is not None]
+
+        set_values = [
+            (item.analytics_json or {}).get("annual_average_set_improvement_c")
+            for item in completed_results
+        ]
+        set_values = [v for v in set_values if v is not None]
         
         batch.summary_json = {
             "completed_city_count": len(
@@ -4812,6 +4931,11 @@ def refresh_batch_status(
                     4,
                 )
                 if skin_values
+                else None
+            ),
+            "mean_annual_set_improvement_c": (
+                round(sum(set_values) / len(set_values), 4)
+                if set_values
                 else None
             ),
             "mean_skin_excess_degree_hours_avoided": (
@@ -6722,6 +6846,7 @@ class SampleWindowSpec:
     person: PersonInput
     control_material: MaterialInput
     environment_assumptions: EnvironmentAssumptions
+    year_months: tuple[tuple[int, int], ...] = ()
 
 async def prepare_samples(
     request: OptimizationCreate | SampleWindowSpec,
@@ -6734,25 +6859,29 @@ async def prepare_samples(
         if hasattr(request, "effective_city_ids")
         else (request.city_id,)
     )
+    window_year_months: tuple[tuple[int, int], ...] = (
+        tuple(getattr(request, "year_months", ()) or ())
+        or tuple((request.year, m) for m in request.months)
+    )
     multi_city = len(city_ids) > 1
-    total_chunks = max(1, len(city_ids) * len(request.months))
+    total_chunks = max(1, len(city_ids) * len(window_year_months))
     report = PreparationReport(samples=[])
     chunk_index = 0
 
     for cid in city_ids:
         city = get_city(cid)
-        for month in request.months:
+        for month_year, month in window_year_months:
             if progress:
                 label = (
-                    f"preparing_{cid}_{request.year}-{month:02d}"
+                    f"preparing_{cid}_{month_year}-{month:02d}"
                     if multi_city
-                    else f"preparing_{request.year}-{month:02d}"
+                    else f"preparing_{month_year}-{month:02d}"
                 )
                 progress(1 + round(18 * chunk_index / total_chunks), label)
             chunk_index += 1
 
-            month_start = datetime(request.year, month, 1)
-            prefetch_end = get_next_month_start(year=request.year, month=month) + timedelta(
+            month_start = datetime(month_year, month, 1)
+            prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
                 hours=request.local_start_hour, minutes=request.duration_minutes
             )
             month_weather = await get_historical_weather_range(
@@ -6763,11 +6892,11 @@ async def prepare_samples(
             sha_key = f"{cid}-{month:02d}" if multi_city else f"{month:02d}"
             report.weather_payload_sha256[sha_key] = month_weather.source.payload_sha256
 
-            days_in_month = (get_next_month_start(year=request.year, month=month) - month_start).days
+            days_in_month = (get_next_month_start(year=month_year, month=month) - month_start).days
             for day, weight in build_weighted_sample_days(
                 days_in_month=days_in_month, sample_count=request.sample_days_per_month
             ):
-                start = datetime(request.year, month, day, request.local_start_hour)
+                start = datetime(month_year, month, day, request.local_start_hour)
                 try:
                     sliced = slice_weather_time_series(
                         weather=month_weather, start_time_local=start,
@@ -8906,6 +9035,7 @@ from scipy.optimize import differential_evolution
 from scipy.stats import qmc
 
 from app.schemas.optimization import (
+    CityAggregation,
     EvaluationMetrics,
     GenerationRecord,
     OptimizationCreate,
@@ -8935,7 +9065,7 @@ from app.services.surrogate.features import material_quantities, weather_feature
 from app.services.surrogate.generation import anchor_context_values
 from app.services.surrogate.inference import sample_domain_violations
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
-from app.services.surrogate.screening import Accumulator
+from app.services.surrogate.screening import MAX_AGGREGATED, Accumulator
 
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
 Tick = Callable[[], None]
@@ -9046,17 +9176,59 @@ def _lhs(dimension: int, size: int, seed: int) -> np.ndarray:
 class DayContext:
     weight: float
     values: dict[str, float]
+    city_id: str = ""
+
+
+COOLING_TARGETS = frozenset({"mean_skin_cooling_c", "mean_core_cooling_c", "mean_set_cooling_c"})
+
+
+def aggregate_city_triples(
+    per_city: Sequence[dict[str, Triple]],
+    targets: Sequence[str],
+    mode: CityAggregation = "mean",
+) -> dict[str, Triple]:
+    """Combine per-city aggregated surrogate triples using the same rule as aggregate_city_metrics."""
+    if not per_city:
+        raise ValueError("aggregate_city_triples requires at least one city")
+    if len(per_city) == 1:
+        return dict(per_city[0])
+
+    out: dict[str, Triple] = {}
+    for target in targets:
+        stacked_point = np.vstack([c[target][0] for c in per_city])
+        stacked_lower = np.vstack([c[target][1] for c in per_city])
+        stacked_upper = np.vstack([c[target][2] for c in per_city])
+        if mode == "worst_case":
+            reducer = np.min if target in COOLING_TARGETS else np.max
+        elif target in MAX_AGGREGATED:
+            reducer = np.max
+        else:
+            reducer = np.mean
+        out[target] = (
+            reducer(stacked_point, axis=0),
+            reducer(stacked_lower, axis=0),
+            reducer(stacked_upper, axis=0),
+        )
+    return out
 
 
 class SurrogateMetricModel:
     """Aggregated surrogate metrics of candidate garments over in-domain sample days."""
 
-    def __init__(self, bundle: dict, evaluator: MaterialEvaluator, days: Sequence[DayContext]) -> None:
+    def __init__(
+        self,
+        bundle: dict,
+        evaluator: MaterialEvaluator,
+        days: Sequence[DayContext],
+        *,
+        city_aggregation: CityAggregation = "mean",
+    ) -> None:
         self.bundle = bundle
         self.spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
         self.targets = list(bundle["targets"])
         self.evaluator = evaluator
         self.days = list(days)
+        self.city_aggregation: CityAggregation = city_aggregation
         self.prediction_rows = 0
 
     def predict(self, points: np.ndarray) -> tuple[np.ndarray, dict[str, Triple]]:
@@ -9081,13 +9253,26 @@ class SurrogateMetricModel:
             return valid, out
         table = pd.DataFrame(rows)
         quantity_table = pd.DataFrame(quantities)
-        accumulator = Accumulator(self.targets, len(rows))
-        for day in self.days:
-            frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
-            accumulator.add(day.weight, predict_table(self.bundle, frame))
+        city_order = list(dict.fromkeys(day.city_id for day in self.days if day.city_id))
+        if len(city_order) <= 1:
+            accumulator = Accumulator(self.targets, len(rows))
+            for day in self.days:
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                accumulator.add(day.weight, predict_table(self.bundle, frame))
+            combined = accumulator.result()
+        else:
+            by_city = {cid: Accumulator(self.targets, len(rows)) for cid in city_order}
+            for day in self.days:
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                by_city[day.city_id].add(day.weight, predict_table(self.bundle, frame))
+            combined = aggregate_city_triples(
+                [by_city[cid].result() for cid in city_order],
+                self.targets,
+                mode=self.city_aggregation,
+            )
         self.prediction_rows += len(rows) * len(self.days)
         index = np.flatnonzero(valid)
-        for target, triple in accumulator.result().items():
+        for target, triple in combined.items():
             for full, part in zip(out[target], triple):
                 full[index] = part
         return valid, out
@@ -9398,7 +9583,7 @@ def build_assisted_search(request: OptimizationCreate, evaluator: MaterialEvalua
             continue
         report.in_domain_samples += 1
         inside += sample.weight_days
-        days.append(DayContext(float(sample.weight_days), values))
+        days.append(DayContext(float(sample.weight_days), values, sample.city_id))
 
     share = inside / total if total > 0 else 0.0
     report.in_domain_weight_share = round(share, 4)
@@ -9414,7 +9599,7 @@ def build_assisted_search(request: OptimizationCreate, evaluator: MaterialEvalua
 
     thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
     monitored, _ = map_metric(request)
-    model = SurrogateMetricModel(bundle, evaluator, days)
+    model = SurrogateMetricModel(bundle, evaluator, days, city_aggregation=request.city_aggregation)
     search = AssistedSearch(
         model, assist, report, monitor_threshold=thresholds.get(monitored), tick=tick,
     )
@@ -10449,6 +10634,7 @@ class PairedImprovement:
     minutes: list[float]
     skin_c: list[float]
     core_c: list[float]
+    set_c: list[float] | None = None
 
     @property
     def average_skin_c(self) -> float:
@@ -10459,12 +10645,24 @@ class PairedImprovement:
         return time_weighted_mean(self.minutes, self.core_c)
 
     @property
+    def average_set_c(self) -> float | None:
+        if not self.set_c:
+            return None
+        return time_weighted_mean(self.minutes, self.set_c)
+
+    @property
     def final_skin_c(self) -> float:
         return self.skin_c[-1]
 
     @property
     def final_core_c(self) -> float:
         return self.core_c[-1]
+
+    @property
+    def final_set_c(self) -> float | None:
+        if not self.set_c:
+            return None
+        return self.set_c[-1]
 
     @property
     def maximum_skin_c(self) -> float:
@@ -10487,6 +10685,8 @@ def pair_scenarios(control: ScenarioResult, rc: ScenarioResult) -> PairedImprove
     minutes: list[float] = []
     skin: list[float] = []
     core: list[float] = []
+    set_diffs: list[float] = []
+    has_all_set = True
 
     for index, (c, r) in enumerate(zip(control_points, rc_points, strict=True)):
         if abs(c.minute - r.minute) > PAIRING_TOLERANCE_MINUTES:
@@ -10497,8 +10697,19 @@ def pair_scenarios(control: ScenarioResult, rc: ScenarioResult) -> PairedImprove
         minutes.append(c.minute)
         skin.append(c.skin_temperature_c - r.skin_temperature_c)
         core.append(c.core_temperature_c - r.core_temperature_c)
+        c_set = getattr(c, "set_temperature_c", None)
+        r_set = getattr(r, "set_temperature_c", None)
+        if c_set is not None and r_set is not None:
+            set_diffs.append(c_set - r_set)
+        else:
+            has_all_set = False
 
-    return PairedImprovement(minutes=minutes, skin_c=skin, core_c=core)
+    return PairedImprovement(
+        minutes=minutes,
+        skin_c=skin,
+        core_c=core,
+        set_c=set_diffs if has_all_set and len(set_diffs) == len(minutes) else None,
+    )
 
 
 def build_simulation_summary(
@@ -12229,6 +12440,7 @@ from app.services.surrogate.temporal import IN_TRAINING, temporal_warning
 
 COOLING = "mean_skin_cooling_c"
 CORE = "mean_core_cooling_c"
+SET_COOLING = "mean_set_cooling_c"
 DOSE = "skin_excess_degree_hours"
 BOUND_TOLERANCE = 1e-9
 SHARE_TOLERANCE = 1e-12
@@ -12268,6 +12480,7 @@ def atlas_window(spec: SurrogateDatasetCreate, request: AtlasCreate, city_id: st
         local_start_hour=spec.local_start_hour, duration_minutes=spec.duration_minutes,
         output_interval_minutes=spec.output_interval_minutes, person=spec.person,
         control_material=spec.control_material, environment_assumptions=spec.environment_assumptions,
+        year_months=request.ordered_year_months,
     )
 
 
@@ -12437,6 +12650,7 @@ def summarize_cities(
 
         cooling = _triple(eligible_weights, eligible, COOLING)
         core = _triple(eligible_weights, eligible, CORE)
+        set_cooling = _triple(eligible_weights, eligible, SET_COOLING)
         rates: list[float | None] = [None, None, None]
         if cooling is not None:
             denominator = float(eligible_weights.sum())
@@ -12466,6 +12680,7 @@ def summarize_cities(
             in_domain_share=round(share, 4), weighted_days=int(total),
             eligible_weighted_days=int(eligible_weights.sum()),
             annual_mean_skin_cooling_c=cooling, annual_mean_core_cooling_c=core,
+            annual_mean_set_cooling_c=set_cooling,
             adaptation_rate_percent=rates[0], adaptation_rate_lower_percent=rates[1],
             adaptation_rate_upper_percent=rates[2],
             skin_excess_degree_hours_avoided=dose, degree_hours_extrapolated=extrapolated,
@@ -12476,10 +12691,13 @@ def summarize_cities(
 def material_summary(cities: Sequence[AtlasCityPrediction]) -> AtlasMaterialSummary:
     trusted = {c.city_id: c.annual_mean_skin_cooling_c.value for c in cities
                if c.source == "surrogate" and c.annual_mean_skin_cooling_c is not None}
+    trusted_set = [c.annual_mean_set_cooling_c.value for c in cities
+                   if c.source == "surrogate" and c.annual_mean_set_cooling_c is not None]
     return AtlasMaterialSummary(
         surrogate_city_count=sum(c.source == "surrogate" for c in cities),
         physics_required_city_count=sum(c.source == "physics_required" for c in cities),
         mean_annual_skin_cooling_c=round(float(np.mean(list(trusted.values()))), 6) if trusted else None,
+        mean_annual_set_cooling_c=round(float(np.mean(trusted_set)), 6) if trusted_set else None,
         best_city_id=max(trusted, key=trusted.get) if trusted else None,
         worst_city_id=min(trusted, key=trusted.get) if trusted else None,
     )
@@ -12540,7 +12758,10 @@ def query_atlas(
     rank_materials(results)
 
     warnings: list[str] = []
-    note = temporal_warning(temporal_status, request.year, training_years)
+    year_label: int | str = (
+        f"{request.year}–{request.year + 1}" if request.start_month > request.end_month else request.year
+    )
+    note = temporal_warning(temporal_status, year_label, training_years)
     if note:
         warnings.append(note)
     if not values_trusted:
@@ -12576,6 +12797,7 @@ ATLAS_CSV_HEADER = [
     "eligible_weighted_days", "annual_mean_skin_cooling_c", "skin_cooling_lower", "skin_cooling_upper",
     "adaptation_rate_percent", "adaptation_rate_lower_percent", "adaptation_rate_upper_percent",
     "skin_excess_degree_hours_avoided", "degree_hours_extrapolated", "rank",
+    "annual_mean_set_cooling_c", "set_cooling_lower", "set_cooling_upper",
 ]
 
 
@@ -12586,6 +12808,7 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
     for material in response.materials:
         for c in material.cities:
             cooling, dose = c.annual_mean_skin_cooling_c, c.skin_excess_degree_hours_avoided
+            set_cool = c.annual_mean_set_cooling_c
             writer.writerow([
                 material.label, c.city_id, c.city_name, c.country, c.latitude, c.longitude, c.source,
                 c.in_domain_share, c.eligible_weighted_days,
@@ -12593,8 +12816,15 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
                 None if cooling is None else cooling.upper, c.adaptation_rate_percent,
                 c.adaptation_rate_lower_percent, c.adaptation_rate_upper_percent,
                 None if dose is None else dose.value, c.degree_hours_extrapolated, c.rank,
+                None if set_cool is None else set_cool.value,
+                None if set_cool is None else set_cool.lower,
+                None if set_cool is None else set_cool.upper,
             ])
     return output.getvalue()
+
+
+def atlas_query_json(response: AtlasQueryResponse) -> str:
+    return response.model_dump_json(indent=2)
 
 
 # --------------------------------------------------------------------------
@@ -14479,7 +14709,11 @@ from app.services.surrogate.predictor import bundle_target_mode, is_anchored, pr
 from app.services.surrogate.sampling import sample_materials
 
 METRICS: tuple[str, ...] = get_args(MetricName)
-MAX_AGGREGATED = frozenset({"peak_skin_temperature_c", "peak_core_temperature_c"})
+MAX_AGGREGATED = frozenset({
+    "peak_skin_temperature_c",
+    "peak_core_temperature_c",
+    "peak_set_temperature_c",
+})
 AUDIT_WARNING_FACTOR = 1.5
 BOUND_TOLERANCE = 1e-9
 Triple = tuple[np.ndarray, np.ndarray, np.ndarray]
@@ -14992,7 +15226,14 @@ def temporal_status(year: int, training_years: Sequence[int], validated: bool) -
     return VALIDATED if validated else UNVALIDATED
 
 
-def temporal_warning(status: str, year: int, training_years: Sequence[int]) -> str | None:
+def span_temporal_status(years: Sequence[int], training_years: Sequence[int], validated: bool) -> str:
+    known = {int(y) for y in training_years}
+    if years and all(int(y) in known for y in years):
+        return IN_TRAINING
+    return VALIDATED if validated else UNVALIDATED
+
+
+def temporal_warning(status: str, year: int | str, training_years: Sequence[int]) -> str | None:
     years = ", ".join(str(y) for y in training_years) or "unknown"
     if status == VALIDATED:
         return (f"{year} is not a training year ({years}); temporal transfer is supported by passing "

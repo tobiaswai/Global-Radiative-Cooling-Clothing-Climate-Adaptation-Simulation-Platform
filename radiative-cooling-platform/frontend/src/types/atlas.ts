@@ -104,6 +104,7 @@ export type AtlasCityPrediction = {
   eligible_weighted_days: number;
   annual_mean_skin_cooling_c: TargetPrediction | null;
   annual_mean_core_cooling_c: TargetPrediction | null;
+  annual_mean_set_cooling_c?: TargetPrediction | null;
   adaptation_rate_percent: number | null;
   adaptation_rate_lower_percent: number | null;
   adaptation_rate_upper_percent: number | null;
@@ -116,6 +117,7 @@ export type AtlasMaterialSummary = {
   surrogate_city_count: number;
   physics_required_city_count: number;
   mean_annual_skin_cooling_c: number | null;
+  mean_annual_set_cooling_c?: number | null;
   best_city_id: string | null;
   worst_city_id: string | null;
 };

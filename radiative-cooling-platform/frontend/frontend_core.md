@@ -29,6 +29,7 @@ frontend/src/components/materials/solar-spectrum-panel.tsx
 frontend/src/components/materials/spectrum-band-panel.tsx
 frontend/src/components/simulation/environment-assumptions-fields.tsx
 frontend/src/components/simulation/environment-input-fields.tsx
+frontend/src/components/simulation/experimental-overlay-panel.tsx
 frontend/src/components/simulation/material-input-fields.tsx
 frontend/src/components/simulation/material-version-picker.tsx
 frontend/src/components/simulation/model-provenance-panel.tsx
@@ -45,6 +46,7 @@ frontend/src/lib/client-export.ts
 frontend/src/lib/comparison-labels.ts
 frontend/src/lib/date-defaults.ts
 frontend/src/lib/environment-assumptions.ts
+frontend/src/lib/experimental-overlay.ts
 frontend/src/lib/format.ts
 frontend/src/lib/global-batch-progress.ts
 frontend/src/lib/optimization-assist.ts
@@ -56,6 +58,7 @@ frontend/src/lib/screening.ts
 frontend/src/lib/simulation-comparison.ts
 frontend/src/lib/surrogate-assist.ts
 frontend/src/lib/surrogate-training.ts
+frontend/src/lib/sweep-2d.ts
 frontend/src/lib/temporal.ts
 frontend/src/lib/time-series.ts
 frontend/src/lib/use-global-batch.ts
@@ -1559,7 +1562,7 @@ export function NavBar() {
         className="mx-auto flex min-h-16 max-w-[95rem] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
       >
         <Link
-          href="/simulations/weather"
+          href="/"
           onClick={closeAll}
           className="flex items-center gap-3 text-white transition hover:opacity-90"
         >
@@ -1578,6 +1581,18 @@ export function NavBar() {
 
         {/* Desktop categorized dropdown navigation */}
         <div className="hidden items-center gap-1.5 lg:flex">
+          <Link
+            href="/"
+            aria-current={pathname === "/" ? "page" : undefined}
+            onClick={closeAll}
+            className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+              pathname === "/"
+                ? "bg-cyan-950/70 text-cyan-300 ring-1 ring-cyan-800/70"
+                : "text-slate-300 hover:bg-slate-900 hover:text-white"
+            }`}
+          >
+            Workbench
+          </Link>
           {NAV_GROUPS.map((group) => {
             const isOpen = openGroupId === group.id;
             const isGroupActive = active.groupId === group.id;
@@ -1690,6 +1705,23 @@ export function NavBar() {
       {/* Mobile / tablet grouped drawer */}
       {isMobileMenuOpen && (
         <div className="max-h-[80vh] overflow-y-auto border-t border-slate-800 bg-slate-950 px-4 py-4 lg:hidden">
+          <div className="mb-4">
+            <Link
+              href="/"
+              aria-current={pathname === "/" ? "page" : undefined}
+              onClick={closeAll}
+              className={`block rounded-lg px-3 py-2 text-sm transition ${
+                pathname === "/"
+                  ? "bg-cyan-950/70 font-semibold text-cyan-300"
+                  : "text-slate-200 hover:bg-slate-900 hover:text-white"
+              }`}
+            >
+              Workbench &amp; Canonical Cases
+              <span className="block text-xs font-normal text-slate-500">
+                Fast closed-loop garment preview, 4-climate trajectories, and instant Atlas query
+              </span>
+            </Link>
+          </div>
           <div className="grid gap-5 sm:grid-cols-2">
             {NAV_GROUPS.map((group) => (
               <div key={group.id}>
@@ -3165,9 +3197,397 @@ export function EnvironmentInputFields({
         hint="Optional hypobaric setting (e.g. 64482 Pa for Lhasa 3650 m, ADR 0025)."
         onChange={(value) => update("atmospheric_pressure_pa", value)}
       />
+
+      <OptionalNumberField
+        label="Solar Altitude Angle"
+        suffix="°"
+        value={environment.solar_altitude_deg ?? null}
+        placeholder="Fixed f_p (zenith-independent)"
+        min={0}
+        max={90}
+        step={1}
+        disabled={disabled}
+        hint="Optional ASHRAE 55 Table C-1 posture-projected area f_p(γ) (ADR 0028)."
+        onChange={(value) => update("solar_altitude_deg", value)}
+      />
+
+      <label className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 md:col-span-2 lg:col-span-3">
+        <input
+          type="checkbox"
+          checked={Boolean(environment.account_for_clothing_pumping)}
+          disabled={disabled}
+          onChange={(e) => update("account_for_clothing_pumping", e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-cyan-400"
+        />
+        <span className="text-xs leading-5 text-slate-300">
+          <strong className="block text-sm font-medium text-white">
+            Account for Dynamic Clothing Pumping (ISO 9920)
+          </strong>
+          Adjusts intrinsic thermal and evaporative clothing resistances (R_cl, R_ecl) for walking speed and relative air motion (opt-in, ADR 0028).
+        </span>
+      </label>
     </div>
   );
 }
+```
+
+### File: `frontend/src/components/simulation/experimental-overlay-panel.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import { type ChangeEvent, useMemo, useState } from "react";
+import type { Data } from "plotly.js";
+
+import { triggerTextDownload } from "@/lib/client-export";
+import {
+  OVERLAY_CHANNEL_LABELS,
+  type OverlayChannel,
+  type OverlayScenario,
+  buildSyntheticChamberDemoCsv,
+  evaluateExperimentalOverlay,
+  experimentalCalibrationToCsv,
+  parseExperimentalCsv,
+} from "@/lib/experimental-overlay";
+import { formatNumber, formatSignedNumber } from "@/lib/format";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+type ExperimentalOverlayPanelProps = {
+  scenarios: OverlayScenario[];
+  defaultScenarioKey?: string;
+  title?: string;
+};
+
+export function ExperimentalOverlayPanel({
+  scenarios,
+  defaultScenarioKey,
+  title = "Optional Experimental / Thermal-Manikin CSV Overlay & Bias Calibration",
+}: ExperimentalOverlayPanelProps) {
+  const [scenarioKey, setScenarioKey] = useState<string>(
+    defaultScenarioKey ?? scenarios[0]?.key ?? "",
+  );
+  const [csvText, setCsvText] = useState("");
+  const [channel, setChannel] = useState<OverlayChannel>("skin_temperature_c");
+  const [showBiasCalibrated, setShowBiasCalibrated] = useState(true);
+  const [fileName, setFileName] = useState("");
+
+  const activeScenario =
+    scenarios.find((s) => s.key === scenarioKey) ?? scenarios[0] ?? null;
+
+  const parsed = useMemo(() => {
+    if (!csvText.trim()) return null;
+    return parseExperimentalCsv(csvText);
+  }, [csvText]);
+
+  const effectiveChannel: OverlayChannel = useMemo(() => {
+    if (!parsed || parsed.availableChannels.length === 0) return channel;
+    if (parsed.availableChannels.includes(channel)) return channel;
+    return parsed.availableChannels[0];
+  }, [parsed, channel]);
+
+  const summary = useMemo(() => {
+    if (!activeScenario || !parsed || parsed.error || parsed.rows.length === 0) {
+      return null;
+    }
+    return evaluateExperimentalOverlay(
+      activeScenario.points,
+      parsed.rows,
+      effectiveChannel,
+    );
+  }, [activeScenario, parsed, effectiveChannel]);
+
+  function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCsvText(reader.result);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function handleLoadDemo() {
+    if (!activeScenario) return;
+    setFileName("synthetic-chamber-template.csv");
+    setCsvText(buildSyntheticChamberDemoCsv(activeScenario.points));
+  }
+
+  const chartData: Data[] = useMemo(() => {
+    if (!activeScenario || !summary) return [];
+    const simXs = activeScenario.points.map((p) => p.minute);
+    const simYs = activeScenario.points.map((p) => p[effectiveChannel] ?? null);
+
+    const traces: Data[] = [
+      {
+        type: "scatter",
+        mode: "lines",
+        name: `Simulated (${activeScenario.label})`,
+        x: simXs,
+        y: simYs,
+        line: { color: "#22d3ee", width: 2.8 },
+      },
+      {
+        type: "scatter",
+        mode: "markers",
+        name: "Experimental / Manikin CSV",
+        x: summary.pairs.map((p) => p.minute),
+        y: summary.pairs.map((p) => p.experimental),
+        marker: {
+          color: "#fbbf24",
+          size: 10,
+          symbol: "circle",
+          line: { color: "#0f172a", width: 1.5 },
+        },
+      },
+    ];
+
+    if (showBiasCalibrated) {
+      traces.push({
+        type: "scatter",
+        mode: "lines",
+        name: `Bias-calibrated Sim (Δ = ${formatSignedNumber(-summary.meanBias, 3)} °C)`,
+        x: simXs,
+        y: simYs.map((v) =>
+          typeof v === "number" ? Number((v - summary.meanBias).toFixed(4)) : null,
+        ),
+        line: { color: "#34d399", width: 2.2, dash: "dash" },
+      });
+    }
+
+    return traces;
+  }, [activeScenario, summary, effectiveChannel, showBiasCalibrated]);
+
+  if (!activeScenario) return null;
+
+  return (
+    <details className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <summary className="cursor-pointer list-none">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span className="rounded-full border border-cyan-800/70 bg-cyan-950/60 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300">
+              Optional Calibration Tool (ADR 0029)
+            </span>
+            <h3 className="mt-2 text-lg font-semibold text-white">{title}</h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Upload or paste timestamped thermal-manikin / climate-chamber CSV logs (
+              <span className="font-mono">
+                minute, skin_temperature_c[, core_temperature_c, set_temperature_c]
+              </span>
+              ) to evaluate MAE, RMSE, systematic bias, and constant-offset calibration curves.
+            </p>
+          </div>
+          <span className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300">
+            Expand / Collapse
+          </span>
+        </div>
+      </summary>
+
+      <div className="mt-5 space-y-5 border-t border-slate-800 pt-5">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          {scenarios.length > 1 && (
+            <label className="flex items-center gap-2 text-slate-300">
+              <span>Compare against:</span>
+              <select
+                value={activeScenario.key}
+                onChange={(e) => setScenarioKey(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-slate-200"
+              >
+                {scenarios.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <label className="cursor-pointer rounded-lg border border-cyan-800 bg-cyan-950/50 px-3.5 py-1.5 font-medium text-cyan-300 hover:bg-cyan-950">
+            Upload Measured CSV…
+            <input
+              type="file"
+              accept=".csv,.txt,.tsv,text/csv"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={handleLoadDemo}
+            className="rounded-lg border border-slate-700 px-3.5 py-1.5 text-slate-200 hover:bg-slate-800"
+          >
+            Load Synthetic Chamber Example
+          </button>
+
+          {csvText.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCsvText("");
+                setFileName("");
+              }}
+              className="rounded-lg border border-slate-800 px-3 py-1.5 text-slate-400 hover:text-white"
+            >
+              Clear
+            </button>
+          )}
+
+          {fileName && (
+            <span className="font-mono text-slate-400">Source: {fileName}</span>
+          )}
+        </div>
+
+        <label className="block">
+          <span className="mb-1.5 block text-xs text-slate-400">
+            CSV input (<span className="font-mono">minute,skin_temperature_c,core_temperature_c,set_temperature_c</span>)
+          </span>
+          <textarea
+            rows={5}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder={"minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n30,34.05,36.96\n60,34.28,37.11\n120,34.42,37.25"}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 outline-none focus:border-cyan-600"
+          />
+        </label>
+
+        {parsed?.error && (
+          <div role="alert" className="rounded-lg border border-red-900 bg-red-950/60 p-3 text-xs text-red-300">
+            {parsed.error}
+          </div>
+        )}
+        {parsed?.warnings.map((w) => (
+          <div key={w} className="rounded-lg border border-amber-800 bg-amber-950/40 p-2.5 text-xs text-amber-200">
+            {w}
+          </div>
+        ))}
+
+        {parsed && !parsed.error && (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-400">Channel:</span>
+              {parsed.availableChannels.map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  aria-pressed={effectiveChannel === ch}
+                  onClick={() => setChannel(ch)}
+                  className={`rounded-lg border px-3 py-1.5 ${
+                    effectiveChannel === ch
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-400"
+                  }`}
+                >
+                  {OVERLAY_CHANNEL_LABELS[ch]}
+                </button>
+              ))}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={showBiasCalibrated}
+                onChange={(e) => setShowBiasCalibrated(e.target.checked)}
+                className="h-3.5 w-3.5 accent-cyan-400"
+              />
+              <span>Overlay constant bias-offset calibrated trajectory</span>
+            </label>
+          </div>
+        )}
+
+        {parsed && !parsed.error && !summary && (
+          <p className="text-xs text-amber-300">
+            No CSV timestamps overlap the simulated window ({activeScenario.points[0]?.minute ?? 0}–
+            {activeScenario.points.at(-1)?.minute ?? 0} min) for {OVERLAY_CHANNEL_LABELS[effectiveChannel]}.
+          </p>
+        )}
+
+        {summary && (
+          <>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-6">
+              <StatCard label="Matched Points" value={String(summary.count)} />
+              <StatCard label="MAE" value={`${formatNumber(summary.mae, 3)} °C`} />
+              <StatCard label="RMSE" value={`${formatNumber(summary.rmse, 3)} °C`} />
+              <StatCard
+                label="Mean Bias (Sim − Exp)"
+                value={`${formatSignedNumber(summary.meanBias, 3)} °C`}
+              />
+              <StatCard
+                label="Bias-Calibrated RMSE"
+                value={`${formatNumber(summary.biasCorrectedRmse, 3)} °C`}
+              />
+              <StatCard
+                label="Pearson r"
+                value={summary.pearsonR !== null ? formatNumber(summary.pearsonR, 4) : "—"}
+              />
+            </dl>
+
+            <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950 p-3">
+              <Plot
+                data={chartData}
+                layout={{
+                  autosize: true,
+                  height: 360,
+                  paper_bgcolor: "#020617",
+                  plot_bgcolor: "#020617",
+                  font: { color: "#cbd5e1" },
+                  margin: { l: 65, r: 25, t: 20, b: 55 },
+                  xaxis: { title: { text: "Exposure time (min)" }, gridcolor: "#1e293b" },
+                  yaxis: {
+                    title: { text: OVERLAY_CHANNEL_LABELS[effectiveChannel] },
+                    gridcolor: "#1e293b",
+                  },
+                  legend: { orientation: "h", y: -0.24 },
+                  hovermode: "x unified",
+                }}
+                config={{ responsive: true, displaylogo: false }}
+                useResizeHandler
+                style={{ width: "100%", height: "100%" }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-400">
+                Max |Error|: <span className="font-mono text-slate-200">{formatNumber(summary.maxAbsError, 3)} °C</span>
+                {" · "}
+                Constant calibration shift applied to preview:{" "}
+                <span className="font-mono text-emerald-300">
+                  {formatSignedNumber(-summary.meanBias, 3)} °C
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerTextDownload(
+                    `calibration-${activeScenario.key}-${effectiveChannel}.csv`,
+                    experimentalCalibrationToCsv(activeScenario.label, summary),
+                    "text/csv;charset=utf-8",
+                  )
+                }
+                className="rounded-lg border border-cyan-800 px-3.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-cyan-950"
+              >
+                Export Calibration Report CSV
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function StatCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950 p-3.5">
+      <dt className="text-[11px] uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-1 font-mono text-base font-semibold text-cyan-300">{value}</dd>
+    </div>
+  );
+}
+
 ```
 
 ### File: `frontend/src/components/simulation/material-input-fields.tsx`
@@ -4251,7 +4671,7 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         href: "/simulations",
         label: "Transient Jobs",
-        description: "Browse runs and compare 2-6 multi-material or multi-city curves",
+        description: "Browse runs and compare 2-16 multi-material or multi-city curves",
         extraPrefixes: ["/simulations/compare"],
       },
       {
@@ -5542,12 +5962,19 @@ export const queryAtlas = (id: string, materials: AtlasMaterial[]) =>
   postJson<AtlasQueryResponse>(atlasPath(id, "/query"), { materials }, "Atlas query failed");
 
 /** POST, so it cannot be a plain href like the other exports. */
-export async function exportAtlasQuery(id: string, materials: AtlasMaterial[]): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}${atlasPath(id, "/query/export")}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ materials }),
-  });
+export async function exportAtlasQuery(
+  id: string,
+  materials: AtlasMaterial[],
+  format: "csv" | "json" = "csv",
+): Promise<Blob> {
+  const response = await fetch(
+    `${API_BASE_URL}${atlasPath(id, `/query/export?format=${encodeURIComponent(format)}`)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ materials }),
+    },
+  );
   await ensureOk(response, "Atlas export failed");
   return response.blob();
 }
@@ -5712,8 +6139,11 @@ export const MAX_ATLAS_MATERIALS = 8;
 export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
 export const TERMINAL_ATLAS = new Set<string>(["completed", "failed", "cancelled"]);
 
+export type AtlasMapMetric = "annual_mean_skin_cooling_c" | "annual_mean_set_cooling_c";
+
 export const ATLAS_METRIC_LABELS: Record<string, string> = {
   annual_mean_skin_cooling_c: "Annual mean skin cooling (°C)",
+  annual_mean_set_cooling_c: "Annual mean SET* cooling (°C)",
   adaptation_rate_percent: "Adaptation rate (%)",
   skin_excess_degree_hours_avoided: "Skin °C·h avoided",
 };
@@ -5801,9 +6231,18 @@ export function coolingDomain(values: Array<number | null | undefined>): [number
   return high - low < 1e-9 ? [low, low + 1] : [low, high];
 }
 
-export function coolingDomainFor(cities: AtlasCityPrediction[]): [number, number] {
+export function coolingDomainFor(
+  cities: AtlasCityPrediction[],
+  metric: AtlasMapMetric = "annual_mean_skin_cooling_c",
+): [number, number] {
   return coolingDomain(
-    cities.filter((c) => c.source === "surrogate").map((c) => c.annual_mean_skin_cooling_c?.value),
+    cities
+      .filter((c) => c.source === "surrogate")
+      .map((c) =>
+        metric === "annual_mean_set_cooling_c"
+          ? c.annual_mean_set_cooling_c?.value
+          : c.annual_mean_skin_cooling_c?.value,
+      ),
   );
 }
 
@@ -5845,13 +6284,18 @@ export function duplicateLabels(materials: AtlasMaterial[]): string[] {
 }
 
 /** GeoJSON for MapLibre. Styling is precomputed per feature so the layer needs no domain-dependent expressions. */
-export function toFeatureCollection(cities: AtlasCityPrediction[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const domain = coolingDomainFor(cities);
+export function toFeatureCollection(
+  cities: AtlasCityPrediction[],
+  metric: AtlasMapMetric = "annual_mean_skin_cooling_c",
+): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const domain = coolingDomainFor(cities, metric);
   return {
     type: "FeatureCollection",
     features: cities.map((city) => {
       const trusted = city.source === "surrogate";
       const skin = city.annual_mean_skin_cooling_c;
+      const setCool = city.annual_mean_set_cooling_c ?? null;
+      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
       return {
         type: "Feature",
         geometry: { type: "Point", coordinates: [city.longitude, city.latitude] },
@@ -5860,13 +6304,19 @@ export function toFeatureCollection(cities: AtlasCityPrediction[]): GeoJSON.Feat
           city_name: city.city_name,
           country: city.country,
           source: city.source,
-          value: skin?.value ?? null,
-          lower: skin?.lower ?? null,
-          upper: skin?.upper ?? null,
+          value: active?.value ?? null,
+          lower: active?.lower ?? null,
+          upper: active?.upper ?? null,
+          skin_value: skin?.value ?? null,
+          skin_lower: skin?.lower ?? null,
+          skin_upper: skin?.upper ?? null,
+          set_value: setCool?.value ?? null,
+          set_lower: setCool?.lower ?? null,
+          set_upper: setCool?.upper ?? null,
           adaptation_rate_percent: city.adaptation_rate_percent,
           in_domain_share: city.in_domain_share,
           rank: city.rank,
-          color: trusted ? coolingColor(skin?.value, domain) : "#ffffff",
+          color: trusted ? coolingColor(active?.value, domain) : "#ffffff",
           opacity: trusted ? 0.9 : 0,
           stroke: trusted ? "#ffffff" : "#f59e0b",
           stroke_width: trusted ? 1 : 2.5,
@@ -5946,6 +6396,8 @@ export type RepresentativeClimateScene = {
   cityName: string;
   climateLabel: string;
   elevationM: number;
+  /** Representative summer solar noon altitude angle (deg) for opt-in f_p(γ) preview (Stage 29). */
+  representativeSolarAltitudeDeg: number;
   environment: EnvironmentInput;
 };
 
@@ -5955,6 +6407,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Guangzhou",
     climateLabel: "Hot-Humid Subtropical",
     elevationM: 21,
+    representativeSolarAltitudeDeg: 81,
     environment: {
       air_temperature_c: 35.0,
       mean_radiant_temperature_c: 47.0,
@@ -5975,6 +6428,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Singapore",
     climateLabel: "Equatorial Humid",
     elevationM: 15,
+    representativeSolarAltitudeDeg: 68,
     environment: {
       air_temperature_c: 32.5,
       mean_radiant_temperature_c: 44.5,
@@ -5995,6 +6449,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Dubai",
     climateLabel: "Hot-Arid High-Radiation",
     elevationM: 16,
+    representativeSolarAltitudeDeg: 85,
     environment: {
       air_temperature_c: 41.5,
       mean_radiant_temperature_c: 56.0,
@@ -6015,6 +6470,7 @@ export const FOUR_REPRESENTATIVE_CLIMATE_SCENES: readonly RepresentativeClimateS
     cityName: "Lhasa",
     climateLabel: "High-Altitude Plateau (3650 m)",
     elevationM: 3650,
+    representativeSolarAltitudeDeg: 80,
     environment: {
       air_temperature_c: 24.5,
       mean_radiant_temperature_c: 41.0,
@@ -6547,9 +7003,32 @@ export type CheckpointCell = {
 };
 
 /**
+ * Contiguous execution order of months in [startMonth, endMonth], supporting
+ * cross-year Southern Hemisphere seasonal spans when startMonth > endMonth (e.g. 12..2 -> [12, 1, 2]).
+ */
+export function orderedBatchMonths(startMonth: number, endMonth: number): number[] {
+  const s = Math.min(12, Math.max(1, Math.trunc(startMonth)));
+  const e = Math.min(12, Math.max(1, Math.trunc(endMonth)));
+  if (s <= e) {
+    return Array.from({ length: e - s + 1 }, (_, i) => s + i);
+  }
+  const tail = Array.from({ length: 12 - s + 1 }, (_, i) => s + i);
+  const head = Array.from({ length: e }, (_, i) => i + 1);
+  return [...tail, ...head];
+}
+
+export function isMonthInWindow(month: number, startMonth: number, endMonth: number): boolean {
+  if (startMonth <= endMonth) {
+    return month >= startMonth && month <= endMonth;
+  }
+  return month >= startMonth || month <= endMonth;
+}
+
+/**
  * Twelve cells, one per calendar month. Months outside [startMonth, endMonth]
- * are "outside"; months with a durable checkpoint are "checkpointed"; for a
- * running city the first missing month is "running"; the rest are "pending".
+ * (including cross-year spans where startMonth > endMonth) are "outside";
+ * months with a durable checkpoint are "checkpointed"; for a running city the
+ * first missing month in execution order is "running"; the rest are "pending".
  */
 export function buildCheckpointCells(
   startMonth: number,
@@ -6558,19 +7037,20 @@ export function buildCheckpointCells(
   status: GlobalCityStatus | string,
 ): CheckpointCell[] {
   const done = new Set(checkpointMonths);
-  let runningAssigned = false;
+  const executionOrder = orderedBatchMonths(startMonth, endMonth);
+  const runningMonth =
+    status === "running" ? (executionOrder.find((m) => !done.has(m)) ?? null) : null;
 
   return Array.from({ length: 12 }, (_, index) => {
     const month = index + 1;
 
-    if (month < startMonth || month > endMonth) {
+    if (!isMonthInWindow(month, startMonth, endMonth)) {
       return { month, state: "outside" as const };
     }
     if (done.has(month)) {
       return { month, state: "checkpointed" as const };
     }
-    if (status === "running" && !runningAssigned) {
-      runningAssigned = true;
+    if (runningMonth === month) {
       return { month, state: "running" as const };
     }
     return { month, state: "pending" as const };
@@ -6995,6 +7475,7 @@ export const COMPARISON_METRIC_LABELS: Record<string, string> = {
   exposure_coverage_percent: "Exposure coverage (%)",
   annual_average_skin_improvement_c: "Mean skin cooling (°C)",
   annual_average_core_improvement_c: "Mean core cooling (°C)",
+  annual_average_set_improvement_c: "Mean SET* reduction (°C)",
   skin_improvement_p90_c: "P90 skin cooling (°C)",
   skin_excess_degree_hours_avoided: "Skin °C·h above threshold avoided",
   core_excess_degree_hours_avoided: "Core °C·h above threshold avoided",
@@ -7164,6 +7645,407 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
     if (keys.every((key) => preset[key] === value[key])) return name;
   }
   return "custom";
+}
+
+```
+
+### File: `frontend/src/lib/experimental-overlay.ts`
+```typescript
+/**
+ * Stage 29 (ADR 0029): Optional External Experimental / Thermal-Manikin CSV
+ * Time-Series Overlay & Bias Calibration Evaluator (sysetm_requirement.md §6).
+ *
+ * Pure client-side mathematics: requires zero proprietary data to operate, while
+ * allowing labs with thermal-manikin or climate-chamber CSV logs to quantify
+ * MAE, RMSE, Mean Bias (Sim - Exp), and constant bias-offset calibration curves.
+ */
+
+export type OverlayChannel =
+  | "skin_temperature_c"
+  | "core_temperature_c"
+  | "set_temperature_c";
+
+export const OVERLAY_CHANNEL_LABELS: Record<OverlayChannel, string> = {
+  skin_temperature_c: "Mean Skin Temperature T_sk (°C)",
+  core_temperature_c: "Core Temperature T_cr (°C)",
+  set_temperature_c: "Standard Effective Temperature SET* (°C)",
+};
+
+export type OverlaySimPoint = {
+  minute: number;
+  skin_temperature_c: number;
+  core_temperature_c: number;
+  set_temperature_c?: number | null;
+};
+
+export type OverlayScenario = {
+  key: string;
+  label: string;
+  points: OverlaySimPoint[];
+};
+
+export type ExperimentalPoint = {
+  minute: number;
+  skin_temperature_c: number | null;
+  core_temperature_c: number | null;
+  set_temperature_c: number | null;
+};
+
+export type ParseExperimentalCsvResult = {
+  rows: ExperimentalPoint[];
+  availableChannels: OverlayChannel[];
+  warnings: string[];
+  error: string | null;
+};
+
+export type CalibrationPair = {
+  minute: number;
+  experimental: number;
+  simulated: number;
+  /** simulated - experimental (°C) */
+  error: number;
+  /** simulated - meanBias (°C) */
+  biasCorrected: number;
+};
+
+export type ChannelCalibrationSummary = {
+  channel: OverlayChannel;
+  count: number;
+  mae: number;
+  rmse: number;
+  /** mean(simulated - experimental) in °C */
+  meanBias: number;
+  maxAbsError: number;
+  biasCorrectedRmse: number;
+  pearsonR: number | null;
+  pairs: CalibrationPair[];
+};
+
+const HEADER_ALIASES: Record<"minute" | OverlayChannel, readonly string[]> = {
+  minute: ["minute", "minutes", "time_min", "time_minutes", "t_min", "time"],
+  skin_temperature_c: [
+    "skin_temperature_c",
+    "t_skin_c",
+    "tskin_c",
+    "t_sk_c",
+    "t_sk",
+    "skin_c",
+    "skin_temp_c",
+  ],
+  core_temperature_c: [
+    "core_temperature_c",
+    "t_core_c",
+    "tcore_c",
+    "t_cr_c",
+    "t_cr",
+    "core_c",
+    "core_temp_c",
+  ],
+  set_temperature_c: [
+    "set_temperature_c",
+    "set_c",
+    "set_star_c",
+    "set*",
+    "set_temp_c",
+  ],
+};
+
+function detectDelimiter(headerLine: string): string {
+  if (headerLine.includes("\t")) return "\t";
+  if (headerLine.includes(";") && !headerLine.includes(",")) return ";";
+  return ",";
+}
+
+function normalizeHeader(raw: string): string {
+  return raw.trim().replace(/^["']|["']$/g, "").toLowerCase();
+}
+
+function parseOptionalNumber(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const trimmed = raw.trim().replace(/^["']|["']$/g, "");
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function parseExperimentalCsv(csvText: string): ParseExperimentalCsvResult {
+  const lines = csvText
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("#"));
+
+  if (lines.length < 2) {
+    return {
+      rows: [],
+      availableChannels: [],
+      warnings: [],
+      error: "Provide a CSV header row and at least one timestamped measurement row.",
+    };
+  }
+
+  const delimiter = detectDelimiter(lines[0]);
+  const headers = lines[0].split(delimiter).map(normalizeHeader);
+
+  const findColumn = (aliases: readonly string[]): number =>
+    headers.findIndex((h) => aliases.includes(h));
+
+  const minuteCol = findColumn(HEADER_ALIASES.minute);
+  const skinCol = findColumn(HEADER_ALIASES.skin_temperature_c);
+  const coreCol = findColumn(HEADER_ALIASES.core_temperature_c);
+  const setCol = findColumn(HEADER_ALIASES.set_temperature_c);
+
+  if (minuteCol < 0) {
+    return {
+      rows: [],
+      availableChannels: [],
+      warnings: [],
+      error:
+        "Missing time column. Expected a header named 'minute' (or 'time_min').",
+    };
+  }
+  if (skinCol < 0 && coreCol < 0 && setCol < 0) {
+    return {
+      rows: [],
+      availableChannels: [],
+      warnings: [],
+      error:
+        "Missing measured temperature column. Include at least one of 'skin_temperature_c', 'core_temperature_c', or 'set_temperature_c'.",
+    };
+  }
+
+  const warnings: string[] = [];
+  const rows: ExperimentalPoint[] = [];
+  let skippedRows = 0;
+
+  for (let i = 1; i < lines.length; i += 1) {
+    const cells = lines[i].split(delimiter);
+    const minute = parseOptionalNumber(cells[minuteCol]);
+    if (minute === null || minute < 0) {
+      skippedRows += 1;
+      continue;
+    }
+    const skin = skinCol >= 0 ? parseOptionalNumber(cells[skinCol]) : null;
+    const core = coreCol >= 0 ? parseOptionalNumber(cells[coreCol]) : null;
+    const setVal = setCol >= 0 ? parseOptionalNumber(cells[setCol]) : null;
+    if (skin === null && core === null && setVal === null) {
+      skippedRows += 1;
+      continue;
+    }
+    rows.push({
+      minute,
+      skin_temperature_c: skin,
+      core_temperature_c: core,
+      set_temperature_c: setVal,
+    });
+  }
+
+  if (skippedRows > 0) {
+    warnings.push(`Skipped ${skippedRows} malformed or empty CSV row(s).`);
+  }
+  if (rows.length === 0) {
+    return {
+      rows: [],
+      availableChannels: [],
+      warnings,
+      error: "No valid numeric measurement rows were found in the CSV.",
+    };
+  }
+
+  rows.sort((a, b) => a.minute - b.minute);
+
+  const availableChannels: OverlayChannel[] = [];
+  if (rows.some((r) => r.skin_temperature_c !== null)) {
+    availableChannels.push("skin_temperature_c");
+  }
+  if (rows.some((r) => r.core_temperature_c !== null)) {
+    availableChannels.push("core_temperature_c");
+  }
+  if (rows.some((r) => r.set_temperature_c !== null)) {
+    availableChannels.push("set_temperature_c");
+  }
+
+  return { rows, availableChannels, warnings, error: null };
+}
+
+export function interpolateSimSeries(
+  points: readonly OverlaySimPoint[],
+  minute: number,
+  channel: OverlayChannel,
+): number | null {
+  if (points.length === 0) return null;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const tol = 1e-6;
+  if (minute < first.minute - tol || minute > last.minute + tol) {
+    return null;
+  }
+
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i];
+    if (Math.abs(p.minute - minute) <= tol) {
+      const val = p[channel];
+      return typeof val === "number" && Number.isFinite(val) ? val : null;
+    }
+    if (i + 1 < points.length) {
+      const next = points[i + 1];
+      if (minute >= p.minute && minute <= next.minute) {
+        const y0 = p[channel];
+        const y1 = next[channel];
+        if (
+          typeof y0 !== "number" ||
+          typeof y1 !== "number" ||
+          !Number.isFinite(y0) ||
+          !Number.isFinite(y1)
+        ) {
+          return null;
+        }
+        const dt = next.minute - p.minute;
+        if (dt <= 0) return y0;
+        const frac = (minute - p.minute) / dt;
+        return y0 + frac * (y1 - y0);
+      }
+    }
+  }
+  return null;
+}
+
+export function evaluateExperimentalOverlay(
+  simPoints: readonly OverlaySimPoint[],
+  expRows: readonly ExperimentalPoint[],
+  channel: OverlayChannel,
+): ChannelCalibrationSummary | null {
+  const rawPairs: Array<{ minute: number; experimental: number; simulated: number }> = [];
+
+  for (const row of expRows) {
+    const expVal = row[channel];
+    if (expVal === null) continue;
+    const simVal = interpolateSimSeries(simPoints, row.minute, channel);
+    if (simVal === null) continue;
+    rawPairs.push({ minute: row.minute, experimental: expVal, simulated: simVal });
+  }
+
+  if (rawPairs.length === 0) return null;
+
+  const n = rawPairs.length;
+  const errors = rawPairs.map((p) => p.simulated - p.experimental);
+  const meanBias = errors.reduce((acc, e) => acc + e, 0) / n;
+  const mae = errors.reduce((acc, e) => acc + Math.abs(e), 0) / n;
+  const rmse = Math.sqrt(errors.reduce((acc, e) => acc + e * e, 0) / n);
+  const maxAbsError = Math.max(...errors.map((e) => Math.abs(e)));
+
+  const pairs: CalibrationPair[] = rawPairs.map((p, idx) => ({
+    minute: p.minute,
+    experimental: p.experimental,
+    simulated: Number(p.simulated.toFixed(5)),
+    error: Number(errors[idx].toFixed(5)),
+    biasCorrected: Number((p.simulated - meanBias).toFixed(5)),
+  }));
+
+  const biasCorrectedRmse = Math.sqrt(
+    pairs.reduce((acc, p) => {
+      const diff = p.biasCorrected - p.experimental;
+      return acc + diff * diff;
+    }, 0) / n,
+  );
+
+  let pearsonR: number | null = null;
+  if (n >= 2) {
+    const meanExp = rawPairs.reduce((a, p) => a + p.experimental, 0) / n;
+    const meanSim = rawPairs.reduce((a, p) => a + p.simulated, 0) / n;
+    let cov = 0;
+    let varExp = 0;
+    let varSim = 0;
+    for (const p of rawPairs) {
+      const dx = p.experimental - meanExp;
+      const dy = p.simulated - meanSim;
+      cov += dx * dy;
+      varExp += dx * dx;
+      varSim += dy * dy;
+    }
+    if (varExp > 1e-12 && varSim > 1e-12) {
+      pearsonR = Number((cov / Math.sqrt(varExp * varSim)).toFixed(4));
+    }
+  }
+
+  return {
+    channel,
+    count: n,
+    mae: Number(mae.toFixed(4)),
+    rmse: Number(rmse.toFixed(4)),
+    meanBias: Number(meanBias.toFixed(4)),
+    maxAbsError: Number(maxAbsError.toFixed(4)),
+    biasCorrectedRmse: Number(biasCorrectedRmse.toFixed(4)),
+    pearsonR,
+    pairs,
+  };
+}
+
+/**
+ * Build a deterministic synthetic thermal-manikin / climate-chamber CSV template
+ * from the active simulated trajectory so users can inspect the overlay and
+ * constant-offset calibration workflow without requiring proprietary lab logs.
+ */
+export function buildSyntheticChamberDemoCsv(
+  simPoints: readonly OverlaySimPoint[],
+  skinBiasOffsetC = 0.14,
+): string {
+  if (simPoints.length === 0) {
+    return "minute,skin_temperature_c,core_temperature_c\n0,33.70,36.80\n60,34.15,37.12\n";
+  }
+  const hasSet = simPoints.every((p) => typeof p.set_temperature_c === "number");
+  const sampleCount = Math.min(9, simPoints.length);
+  const indices = Array.from({ length: sampleCount }, (_, k) =>
+    sampleCount === 1
+      ? 0
+      : Math.round((k * (simPoints.length - 1)) / (sampleCount - 1)),
+  );
+  const uniqueIndices = [...new Set(indices)];
+
+  const header = hasSet
+    ? "minute,skin_temperature_c,core_temperature_c,set_temperature_c"
+    : "minute,skin_temperature_c,core_temperature_c";
+  const lines = [
+    "# Synthetic thermal-manikin / climate-chamber illustration template (replace with measured lab CSV)",
+    header,
+  ];
+
+  uniqueIndices.forEach((idx, j) => {
+    const p = simPoints[idx];
+    const ripple = ((j % 3) - 1) * 0.04;
+    const expSkin = (p.skin_temperature_c - skinBiasOffsetC + ripple).toFixed(3);
+    const expCore = (p.core_temperature_c - skinBiasOffsetC * 0.35 + ripple * 0.3).toFixed(3);
+    if (hasSet && typeof p.set_temperature_c === "number") {
+      const expSet = (p.set_temperature_c - skinBiasOffsetC * 1.1 + ripple).toFixed(3);
+      lines.push(`${p.minute},${expSkin},${expCore},${expSet}`);
+    } else {
+      lines.push(`${p.minute},${expSkin},${expCore}`);
+    }
+  });
+
+  return lines.join("\n");
+}
+
+export function experimentalCalibrationToCsv(
+  scenarioLabel: string,
+  summary: ChannelCalibrationSummary,
+): string {
+  const lines = [
+    `# Scenario: ${scenarioLabel}`,
+    `# Channel: ${summary.channel}`,
+    `# Matched_Points: ${summary.count}`,
+    `# MAE_C: ${summary.mae}`,
+    `# RMSE_C: ${summary.rmse}`,
+    `# Mean_Bias_Sim_Minus_Exp_C: ${summary.meanBias}`,
+    `# Bias_Corrected_RMSE_C: ${summary.biasCorrectedRmse}`,
+    `# Pearson_r: ${summary.pearsonR ?? ""}`,
+    "minute,experimental_c,simulated_c,error_sim_minus_exp_c,bias_corrected_sim_c",
+    ...summary.pairs.map(
+      (p) =>
+        `${p.minute},${p.experimental},${p.simulated},${p.error},${p.biasCorrected}`,
+    ),
+  ];
+  return lines.join("\n");
 }
 
 ```
@@ -7803,6 +8685,106 @@ export function materialPresetToInput(preset: MaterialPresetItem): MaterialInput
 }
 
 /**
+ * Stage 29 (ADR 0029): Project a MaterialInput onto the decision-variable space
+ * of a surrogate model or Climate Atlas, deriving virtual infrared_emissivity_outside_window
+ * via Planck 8-13 um window decomposition when needed.
+ */
+export function materialToVariableParameters(
+  material: MaterialInput,
+  variableNames: readonly string[],
+): Record<string, number> {
+  const windowEps = material.infrared_emissivity_window ?? material.infrared_emissivity;
+  const outsideEps =
+    material.infrared_emissivity_window != null
+      ? outsideWindowEmissivity(material.infrared_emissivity, material.infrared_emissivity_window)
+      : material.infrared_emissivity;
+
+  const allValues: Record<string, number> = {
+    solar_reflectance: material.solar_reflectance,
+    solar_transmittance: material.solar_transmittance,
+    infrared_emissivity: material.infrared_emissivity,
+    infrared_emissivity_window: Number(windowEps.toFixed(5)),
+    infrared_emissivity_outside_window: Number(Math.min(1, Math.max(0, outsideEps)).toFixed(5)),
+    infrared_transmittance: material.infrared_transmittance ?? 0,
+    clothing_insulation_clo: material.clothing_insulation_clo,
+    evaporative_resistance_m2pa_w:
+      material.evaporative_resistance_m2pa_w ??
+      Number(((0.155 / (0.0165 * 0.34)) * material.clothing_insulation_clo).toFixed(2)),
+    infrared_emissivity_ground_facing:
+      material.infrared_emissivity_ground_facing ?? material.infrared_emissivity,
+  };
+
+  if (variableNames.length === 0) {
+    return {
+      solar_reflectance: material.solar_reflectance,
+      infrared_emissivity: material.infrared_emissivity,
+    };
+  }
+  const out: Record<string, number> = {};
+  for (const name of variableNames) {
+    if (name in allValues) {
+      out[name] = allValues[name];
+    }
+  }
+  return out;
+}
+
+/** Effective target city IDs of a single-city or multi-city optimization request (Stage 29). */
+export function effectiveOptimizationCityIds(req: {
+  city_id: string;
+  city_ids?: readonly string[] | null;
+}): string[] {
+  if (req.city_ids && req.city_ids.length > 0) {
+    return [...req.city_ids];
+  }
+  return [req.city_id];
+}
+
+/** Human-readable city label for single-city or multi-city optimization jobs (Stage 29). */
+export function formatOptimizationCities(job: {
+  city_id: string;
+  city_ids?: readonly string[] | null;
+  city_aggregation?: string | null;
+}): string {
+  const ids = effectiveOptimizationCityIds(job);
+  if (ids.length <= 1) return ids[0] ?? job.city_id;
+  const agg = job.city_aggregation === "worst_case" ? "worst-case" : "mean";
+  return `${ids[0]} +${ids.length - 1} cities (${agg})`;
+}
+
+/**
+ * Infer the tightest contiguous [startMonth, endMonth] span on the 12-month circle,
+ * preserving cross-year Southern Hemisphere windows such as [12, 1, 2] -> { startMonth: 12, endMonth: 2 }.
+ */
+export function inferContiguousMonthSpan(months: readonly number[]): {
+  startMonth: number;
+  endMonth: number;
+} {
+  const unique = [...new Set(months.filter((m) => m >= 1 && m <= 12))].sort((a, b) => a - b);
+  if (unique.length === 0 || unique.length === 12) {
+    return { startMonth: 1, endMonth: 12 };
+  }
+  if (unique.length === 1) {
+    return { startMonth: unique[0], endMonth: unique[0] };
+  }
+  let bestGap = -1;
+  let bestGapIndex = 0;
+  for (let i = 0; i < unique.length; i += 1) {
+    const current = unique[i];
+    const next = i + 1 < unique.length ? unique[i + 1] : unique[0] + 12;
+    const gap = next - current;
+    // Tie-break in favor of wrap-around index (unique.length - 1) so [1..6] keeps start=1, end=6.
+    if (gap > bestGap || (gap === bestGap && i === unique.length - 1)) {
+      bestGap = gap;
+      bestGapIndex = i;
+    }
+  }
+  const startMonth = unique[(bestGapIndex + 1) % unique.length];
+  const endMonth = unique[bestGapIndex];
+  return { startMonth, endMonth };
+}
+
+/**
  * Mirror of backend app/services/optimization/variables.py::candidate_material.
  * Converts virtual infrared_emissivity_outside_window into broadband infrared_emissivity
  * and detaches library version ids so the resolved candidate validates cleanly.
@@ -8101,14 +9083,15 @@ export function optimizationToGlobalBatchCreate(
     detail.result.best.parameters,
     `${detail.name} (best candidate)`.slice(0, 100),
   );
-  const sortedMonths = [...req.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(req.months);
+  const targetCities = effectiveOptimizationCityIds(req);
   return {
     ...base,
     name: `Global confirmation: ${detail.name}`.slice(0, 200),
-    city_ids: allCityIds.length > 0 ? allCityIds : [req.city_id],
+    city_ids: allCityIds.length > 0 ? allCityIds : targetCities,
     year: req.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: req.local_start_hour,
     duration_minutes: req.duration_minutes,
     skin_threshold_c: req.skin_threshold_c,
@@ -8131,14 +9114,14 @@ export function surrogateSweepToGlobalBatchCreate(
     parameters,
     `${context.name} (sweep candidate)`.slice(0, 100),
   );
-  const sortedMonths = [...context.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(context.months);
   return {
     ...base,
     name: `Global confirmation: ${context.name} sweep`.slice(0, 200),
     city_ids: allCityIds.length > 0 ? allCityIds : context.city_ids,
     year: context.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: context.local_start_hour,
     duration_minutes: context.duration_minutes,
     skin_threshold_c: context.skin_threshold_c,
@@ -8163,14 +9146,14 @@ export function screeningToGlobalBatchCreate(
     recommended.parameters,
     `${screening.name} (rank-1 candidate)`.slice(0, 100),
   );
-  const sortedMonths = [...screening.request.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(screening.request.months);
   return {
     ...base,
     name: `Global confirmation: ${screening.name}`.slice(0, 200),
     city_ids: allCityIds.length > 0 ? allCityIds : screening.request.city_ids,
     year: screening.request.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: context.local_start_hour,
     duration_minutes: context.duration_minutes,
     skin_threshold_c: context.skin_threshold_c,
@@ -8190,14 +9173,15 @@ export function robustnessToGlobalBatchCreate(
   const simReq = robustnessToWeatherSimulationRequest(study);
   if (!simReq) return null;
   const baseOpt = study.request.base;
-  const sortedMonths = [...baseOpt.months].sort((a, b) => a - b);
+  const { startMonth, endMonth } = inferContiguousMonthSpan(baseOpt.months);
+  const targetCities = effectiveOptimizationCityIds(baseOpt);
   return {
     ...base,
     name: `Global confirmation: ${study.name}`.slice(0, 200),
-    city_ids: allCityIds.length > 0 ? allCityIds : [baseOpt.city_id],
+    city_ids: allCityIds.length > 0 ? allCityIds : targetCities,
     year: baseOpt.year,
-    start_month: sortedMonths[0] ?? 1,
-    end_month: sortedMonths.at(-1) ?? 12,
+    start_month: startMonth,
+    end_month: endMonth,
     local_start_hour: baseOpt.local_start_hour,
     duration_minutes: baseOpt.duration_minutes,
     skin_threshold_c: baseOpt.skin_threshold_c,
@@ -8631,6 +9615,241 @@ export function stateAnchorProgress(
     total: relevant.length,
     complete: relevant.length > 0 && ready === relevant.length,
   };
+}
+
+```
+
+### File: `frontend/src/lib/sweep-2d.ts`
+```typescript
+/**
+ * Stage 29 (ADR 0029): Pure helpers for 2D Contour / Heatmap Surrogate Sweeps,
+ * variable-bound clamping when loading Literature Presets or Material Library
+ * garments, and 2D CSV grid export.
+ */
+import type { DecisionVariable, MetricName } from "@/types/optimization";
+import type { MaterialPrediction } from "@/types/surrogate";
+
+export const FOUR_LITERATURE_ARCHETYPE_SLUGS = [
+  "conventional-white-cotton",
+  "nanope-ir-transparent",
+  "tio2-pla-ptfe-metafabric",
+  "selective-mir-window-emitter",
+] as const;
+
+/** 1 + 21*21 = 442 <= MAX_PREDICTION_MATERIALS (500). */
+export const SWEEP_2D_FAST_RESOLUTION = 21;
+
+/** 1 + 7*7 = 50 <= PHYSICS_LIMIT_PER_REQUEST (64). */
+export const SWEEP_2D_FALLBACK_RESOLUTION = 7;
+
+export function linspace2D(lower: number, upper: number, count: number): number[] {
+  if (count <= 1) return [lower];
+  return Array.from({ length: count }, (_, i) =>
+    Number((lower + ((upper - lower) * i) / (count - 1)).toFixed(6)),
+  );
+}
+
+/**
+ * Clamp projected garment parameters into the surrogate model's [lower, upper]
+ * training domain so loaded presets never fail out-of-range checks unintentionally.
+ */
+export function clampToVariableBounds(
+  parameters: Record<string, number>,
+  variables: readonly DecisionVariable[],
+): { clamped: Record<string, number>; clampedNames: string[] } {
+  const clamped: Record<string, number> = { ...parameters };
+  const clampedNames: string[] = [];
+  for (const v of variables) {
+    const raw = parameters[v.name];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+    if (raw < v.lower - 1e-9) {
+      clamped[v.name] = v.lower;
+      clampedNames.push(v.name);
+    } else if (raw > v.upper + 1e-9) {
+      clamped[v.name] = v.upper;
+      clampedNames.push(v.name);
+    }
+  }
+  return { clamped, clampedNames };
+}
+
+export function build2DSweepGrid(options: {
+  baseParameters: Record<string, number>;
+  xVar: DecisionVariable;
+  yVar: DecisionVariable;
+  resolution: number;
+}): {
+  xValues: number[];
+  yValues: number[];
+  materials: Record<string, number>[];
+} {
+  const res = Math.max(2, Math.trunc(options.resolution));
+  const xValues = linspace2D(options.xVar.lower, options.xVar.upper, res);
+  const yValues = linspace2D(options.yVar.lower, options.yVar.upper, res);
+  const materials: Record<string, number>[] = [];
+
+  for (const y of yValues) {
+    for (const x of xValues) {
+      materials.push({
+        ...options.baseParameters,
+        [options.xVar.name]: x,
+        [options.yVar.name]: y,
+      });
+    }
+  }
+
+  return { xValues, yValues, materials };
+}
+
+export type Best2DCell = {
+  xIndex: number;
+  yIndex: number;
+  x: number;
+  y: number;
+  value: number;
+  parameters: Record<string, number>;
+};
+
+const LOWER_IS_BETTER_TARGETS = new Set<MetricName>([
+  "mean_skin_temperature_c",
+  "peak_skin_temperature_c",
+  "peak_core_temperature_c",
+  "skin_exceedance_fraction",
+  "core_exceedance_fraction",
+  "skin_excess_degree_hours",
+  "core_excess_degree_hours",
+  "mean_set_temperature_c",
+  "peak_set_temperature_c",
+]);
+
+export function extractPredictionMetric(
+  prediction: MaterialPrediction | undefined,
+  target: MetricName,
+): number | null {
+  if (!prediction || !prediction.valid) return null;
+  if (prediction.source === "physics" && prediction.physics?.[target] !== undefined) {
+    const val = prediction.physics[target];
+    return typeof val === "number" && Number.isFinite(val) ? val : null;
+  }
+  const sur = prediction.surrogate?.[target]?.value;
+  if (typeof sur === "number" && Number.isFinite(sur)) return sur;
+  const phy = prediction.physics?.[target];
+  return typeof phy === "number" && Number.isFinite(phy) ? phy : null;
+}
+
+export function reshape2DSweepMatrix(options: {
+  predictions: readonly MaterialPrediction[];
+  xValues: readonly number[];
+  yValues: readonly number[];
+  target: MetricName;
+}): {
+  z: (number | null)[][];
+  validCount: number;
+  invalidCount: number;
+  bestCell: Best2DCell | null;
+} {
+  const { predictions, xValues, yValues, target } = options;
+  const nx = xValues.length;
+  const ny = yValues.length;
+  const z: (number | null)[][] = [];
+  const minimize = LOWER_IS_BETTER_TARGETS.has(target);
+
+  let validCount = 0;
+  let invalidCount = 0;
+  let bestCell: Best2DCell | null = null;
+
+  for (let iy = 0; iy < ny; iy += 1) {
+    const row: (number | null)[] = [];
+    for (let ix = 0; ix < nx; ix += 1) {
+      const idx = iy * nx + ix;
+      const pred = predictions[idx];
+      if (!pred || !pred.valid) {
+        invalidCount += 1;
+        row.push(null);
+        continue;
+      }
+      const val = extractPredictionMetric(pred, target);
+      if (val === null) {
+        row.push(null);
+        continue;
+      }
+      validCount += 1;
+      row.push(val);
+      if (
+        bestCell === null ||
+        (minimize ? val < bestCell.value : val > bestCell.value)
+      ) {
+        bestCell = {
+          xIndex: ix,
+          yIndex: iy,
+          x: xValues[ix],
+          y: yValues[iy],
+          value: val,
+          parameters: pred.parameters,
+        };
+      }
+    }
+    z.push(row);
+  }
+
+  return { z, validCount, invalidCount, bestCell };
+}
+
+function csvCell(v: string | number | boolean | null | undefined): string {
+  if (v === null || v === undefined) return "";
+  const s = String(v);
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export function sweep2DToCsv(options: {
+  xName: string;
+  yName: string;
+  target: MetricName;
+  xValues: readonly number[];
+  yValues: readonly number[];
+  predictions: readonly MaterialPrediction[];
+}): string {
+  const { xName, yName, target, xValues, yValues, predictions } = options;
+  const header = [
+    xName,
+    yName,
+    "valid",
+    "source",
+    "within_domain",
+    `${target}_value`,
+    `${target}_surrogate_lower`,
+    `${target}_surrogate_upper`,
+    `${target}_physics`,
+    "message",
+  ];
+  const lines = [header.join(",")];
+  const nx = xValues.length;
+  for (let iy = 0; iy < yValues.length; iy += 1) {
+    for (let ix = 0; ix < nx; ix += 1) {
+      const pred = predictions[iy * nx + ix];
+      const sur = pred?.surrogate?.[target];
+      const phy = pred?.physics?.[target];
+      const val = extractPredictionMetric(pred, target);
+      lines.push(
+        [
+          csvCell(xValues[ix]),
+          csvCell(yValues[iy]),
+          csvCell(pred?.valid ?? false),
+          csvCell(pred?.source ?? "none"),
+          csvCell(pred?.within_domain ?? false),
+          csvCell(val),
+          csvCell(sur?.lower ?? null),
+          csvCell(sur?.upper ?? null),
+          csvCell(phy ?? null),
+          csvCell(pred?.message ?? null),
+        ].join(","),
+      );
+    }
+  }
+  return lines.join("\n");
 }
 
 ```
@@ -9435,6 +10654,7 @@ export type AtlasCityPrediction = {
   eligible_weighted_days: number;
   annual_mean_skin_cooling_c: TargetPrediction | null;
   annual_mean_core_cooling_c: TargetPrediction | null;
+  annual_mean_set_cooling_c?: TargetPrediction | null;
   adaptation_rate_percent: number | null;
   adaptation_rate_lower_percent: number | null;
   adaptation_rate_upper_percent: number | null;
@@ -9447,6 +10667,7 @@ export type AtlasMaterialSummary = {
   surrogate_city_count: number;
   physics_required_city_count: number;
   mean_annual_skin_cooling_c: number | null;
+  mean_annual_set_cooling_c?: number | null;
   best_city_id: string | null;
   worst_city_id: string | null;
 };
@@ -9831,6 +11052,7 @@ export type DailyAdaptationResult = {
   final_skin_improvement_c: number;
   average_core_improvement_c: number;
   maximum_skin_improvement_c: number;
+  average_set_improvement_c?: number | null;
 
   weather_from_cache: boolean;
   mean_sky_temperature_c?: number | null;
@@ -9868,6 +11090,10 @@ export type MonthlyAdaptationResult = {
     | null;
 
   average_core_improvement_c:
+    | number
+    | null;
+
+  average_set_improvement_c?:
     | number
     | null;
 
@@ -9973,6 +11199,10 @@ export type GlobalCityResult = {
     | number
     | null;
 
+  annual_average_set_improvement_c?:
+    | number
+    | null;
+
   maximum_skin_improvement_c:
     | number
     | null;
@@ -10030,6 +11260,18 @@ export type GlobalCityResult = {
     | null;
 
   core_improvement_p95_c:
+    | number
+    | null;
+
+  set_improvement_p50_c?:
+    | number
+    | null;
+
+  set_improvement_p90_c?:
+    | number
+    | null;
+
+  set_improvement_p95_c?:
     | number
     | null;
 
@@ -10212,6 +11454,10 @@ export type GeoJsonFeatureProperties = {
     | number
     | null;
 
+  annual_average_set_improvement_c?:
+    | number
+    | null;
+
   maximum_skin_improvement_c:
     | number
     | null;
@@ -10257,6 +11503,18 @@ export type GeoJsonFeatureProperties = {
     | null;
 
   core_improvement_p95_c:
+    | number
+    | null;
+
+  set_improvement_p50_c?:
+    | number
+    | null;
+
+  set_improvement_p90_c?:
+    | number
+    | null;
+
+  set_improvement_p95_c?:
     | number
     | null;
 

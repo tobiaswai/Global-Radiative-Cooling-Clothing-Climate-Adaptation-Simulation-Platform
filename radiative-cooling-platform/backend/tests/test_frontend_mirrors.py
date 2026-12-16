@@ -332,3 +332,25 @@ def test_stage28_multicity_set_metrics_comparison_and_physics_switches_are_mirro
         assert metric in opt_text, f"{metric} missing in optimization-labels.ts"
         assert f'"{metric}"' in train_text, f"{metric} missing in surrogate-training.ts"
 
+
+@pytest.mark.unit
+def test_stage29_peak_set_batch_comparison_and_2d_sweep_limits_are_mirrored():
+    """Stage 29 (ADR 0029): peak_set max aggregation, batch comparison SET* label, and 2D sweep bounds."""
+    from app.schemas.surrogate import MAX_PREDICTION_MATERIALS
+    from app.services.batch_comparison import COMPARISON_METRICS
+    from app.services.surrogate.inference import PHYSICS_LIMIT_PER_REQUEST
+    from app.services.surrogate.screening import MAX_AGGREGATED
+
+    assert "peak_set_temperature_c" in MAX_AGGREGATED
+    assert "annual_average_set_improvement_c" in COMPARISON_METRICS
+
+    labels_text = _read("comparison-labels.ts")
+    assert "annual_average_set_improvement_c" in labels_text
+
+    sweep2d_text = _read("sweep-2d.ts")
+    fast_res = re.search(r"export const SWEEP_2D_FAST_RESOLUTION = (\d+)", sweep2d_text)
+    fallback_res = re.search(r"export const SWEEP_2D_FALLBACK_RESOLUTION = (\d+)", sweep2d_text)
+    assert fast_res and (1 + int(fast_res.group(1)) ** 2) <= MAX_PREDICTION_MATERIALS
+    assert fallback_res and (1 + int(fallback_res.group(1)) ** 2) <= PHYSICS_LIMIT_PER_REQUEST
+
+

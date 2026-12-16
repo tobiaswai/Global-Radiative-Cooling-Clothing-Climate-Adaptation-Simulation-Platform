@@ -17,6 +17,7 @@ import {
   getGlobalBatchGeoJson,
   retryFailedGlobalBatchCities,
 } from "@/lib/api-client";
+import { orderedBatchMonths } from "@/lib/checkpoint-cells";
 import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
 import { useGlobalBatch } from "@/lib/use-global-batch";
 import type {
@@ -95,6 +96,7 @@ export default function GlobalBatchPage() {
       meanExposureCoverage: calculateMean(completedResults.map((r) => r.exposure_coverage_percent)),
       meanAdaptationRate: calculateMean(completedResults.map((r) => r.climate_adaptation_rate_percent)),
       meanSkinCooling: calculateMean(completedResults.map((r) => r.annual_average_skin_improvement_c)),
+      meanSetCooling: calculateMean(completedResults.map((r) => r.annual_average_set_improvement_c ?? null)),
       meanSkinP90: calculateMean(completedResults.map((r) => r.skin_improvement_p90_c)),
       totalHeatwaveEvents: completedResults.reduce((t, r) => t + (r.heatwave_event_count ?? 0), 0),
     }),
@@ -248,10 +250,11 @@ export default function GlobalBatchPage() {
 
         <BatchReliabilityPanel batch={batch} transport={transport} />
 
-        <section className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+        <section className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-6">
           <Metric label="Mean Exposure Coverage" value={formatNumber(aggregateMetrics.meanExposureCoverage, "%")} />
           <Metric label="Mean Adaptation Rate" value={formatNumber(aggregateMetrics.meanAdaptationRate, "%")} />
           <Metric label="Mean Skin Cooling" value={formatNumber(aggregateMetrics.meanSkinCooling, " °C")} />
+          <Metric label="Mean SET* Reduction" value={formatNumber(aggregateMetrics.meanSetCooling, " °C")} />
           <Metric label="Mean P90 Skin Cooling" value={formatNumber(aggregateMetrics.meanSkinP90, " °C")} />
           <Metric
             label="Detected Heatwaves"
@@ -305,6 +308,7 @@ export default function GlobalBatchPage() {
                   <th className="px-4 py-4">Exposure</th>
                   <th className="px-4 py-4">Adaptation</th>
                   <th className="px-4 py-4">Mean Skin</th>
+                  <th className="px-4 py-4">Mean SET*</th>
                   <th className="px-4 py-4">P90 Skin</th>
                   <th className="px-4 py-4">P95 Skin</th>
                   <th className="px-4 py-4">Skin °C·h avoided</th>
@@ -399,7 +403,7 @@ function CityResultRow({
           compact
         />
         <p className="mt-2 text-xs text-slate-500">
-          {result.completed_month_count} / {endMonth - startMonth + 1} month(s)
+          {result.completed_month_count} / {orderedBatchMonths(startMonth, endMonth).length} month(s)
           {result.last_checkpoint_month ? ` · last ${result.last_checkpoint_month}` : ""}
         </p>
         {result.resumed_from_checkpoint && (
@@ -432,6 +436,7 @@ function CityResultRow({
       </td>
 
       <td className="px-4 py-4">{formatNumber(result.annual_average_skin_improvement_c, " °C")}</td>
+      <td className="px-4 py-4">{formatNumber(result.annual_average_set_improvement_c ?? null, " °C")}</td>
       <td className="px-4 py-4">{formatNumber(result.skin_improvement_p90_c, " °C")}</td>
       <td className="px-4 py-4">{formatNumber(result.skin_improvement_p95_c, " °C")}</td>
 
@@ -519,6 +524,10 @@ function CityDetailPanel({
         <Metric label="Core Cooling P90" value={formatNumber(result.core_improvement_p90_c, " °C")} />
         <Metric label="Core Cooling P95" value={formatNumber(result.core_improvement_p95_c, " °C")} />
         <Metric label="Effective Cooling" value={formatNumber(result.effective_cooling_hours, " hours")} />
+        <Metric label="Mean SET* Reduction" value={formatNumber(result.annual_average_set_improvement_c ?? null, " °C")} />
+        <Metric label="SET* Reduction P50" value={formatNumber(result.set_improvement_p50_c ?? null, " °C")} />
+        <Metric label="SET* Reduction P90" value={formatNumber(result.set_improvement_p90_c ?? null, " °C")} />
+        <Metric label="SET* Reduction P95" value={formatNumber(result.set_improvement_p95_c ?? null, " °C")} />
       </div>
 
       <MonthlyResultsTable result={result} />
@@ -595,6 +604,10 @@ function MonthlyResultsTable({
                 </th>
 
                 <th className="px-4 py-3">
+                  Average SET*
+                </th>
+
+                <th className="px-4 py-3">
                   Maximum Skin
                 </th>
 
@@ -660,6 +673,13 @@ function MonthlyResultsTable({
                       {formatNumber(
                         month
                           .average_core_improvement_c,
+                        " °C",
+                      )}
+                    </td>
+
+                    <td className="px-4 py-3">
+                      {formatNumber(
+                        month.average_set_improvement_c ?? null,
                         " °C",
                       )}
                     </td>

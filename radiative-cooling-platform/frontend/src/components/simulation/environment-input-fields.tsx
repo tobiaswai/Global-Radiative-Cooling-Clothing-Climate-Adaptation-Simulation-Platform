@@ -153,6 +153,35 @@ export function EnvironmentInputFields({
         hint="Optional hypobaric setting (e.g. 64482 Pa for Lhasa 3650 m, ADR 0025)."
         onChange={(value) => update("atmospheric_pressure_pa", value)}
       />
+
+      <OptionalNumberField
+        label="Solar Altitude Angle"
+        suffix="°"
+        value={environment.solar_altitude_deg ?? null}
+        placeholder="Fixed f_p (zenith-independent)"
+        min={0}
+        max={90}
+        step={1}
+        disabled={disabled}
+        hint="Optional ASHRAE 55 Table C-1 posture-projected area f_p(γ) (ADR 0028)."
+        onChange={(value) => update("solar_altitude_deg", value)}
+      />
+
+      <label className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 md:col-span-2 lg:col-span-3">
+        <input
+          type="checkbox"
+          checked={Boolean(environment.account_for_clothing_pumping)}
+          disabled={disabled}
+          onChange={(e) => update("account_for_clothing_pumping", e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-cyan-400"
+        />
+        <span className="text-xs leading-5 text-slate-300">
+          <strong className="block text-sm font-medium text-white">
+            Account for Dynamic Clothing Pumping (ISO 9920)
+          </strong>
+          Adjusts intrinsic thermal and evaporative clothing resistances (R_cl, R_ecl) for walking speed and relative air motion (opt-in, ADR 0028).
+        </span>
+      </label>
     </div>
   );
 }

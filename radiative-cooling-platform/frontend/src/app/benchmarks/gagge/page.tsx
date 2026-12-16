@@ -5,6 +5,7 @@ import { type FormEvent, useState } from "react";
 import { BenchmarkChart } from "@/components/charts/benchmark-chart";
 import { NumberField } from "@/components/forms/number-field";
 import { EnvironmentInputFields } from "@/components/simulation/environment-input-fields";
+import { ExperimentalOverlayPanel } from "@/components/simulation/experimental-overlay-panel";
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { compareWithGagge } from "@/lib/api-client";
@@ -265,6 +266,30 @@ export default function GaggeBenchmarkPage() {
               <AlignmentList items={result.alignment_applied} />
               <PortParityPanel result={result} />
             </div>
+
+            <ExperimentalOverlayPanel
+              defaultScenarioKey="prototype"
+              scenarios={[
+                {
+                  key: "prototype",
+                  label: "Platform 2-Node Solver",
+                  points: result.time_series.map((p) => ({
+                    minute: p.minute,
+                    skin_temperature_c: p.prototype_skin_temperature_c,
+                    core_temperature_c: p.prototype_core_temperature_c,
+                  })),
+                },
+                {
+                  key: "reference",
+                  label: `Reference (${result.reference_model})`,
+                  points: result.time_series.map((p) => ({
+                    minute: p.minute,
+                    skin_temperature_c: p.reference_skin_temperature_c,
+                    core_temperature_c: p.reference_core_temperature_c,
+                  })),
+                },
+              ]}
+            />
 
             <div className="rounded-xl border border-amber-800 bg-amber-950/50 p-4 text-sm text-amber-200">
               <p>{result.warning}</p>

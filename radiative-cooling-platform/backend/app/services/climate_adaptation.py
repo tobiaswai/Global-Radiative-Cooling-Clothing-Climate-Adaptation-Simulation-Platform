@@ -89,6 +89,7 @@ class CityClimateAdaptationSummary(TypedDict):
     exposure_coverage_percent: float
     annual_average_skin_improvement_c: float | None
     annual_average_core_improvement_c: float | None
+    annual_average_set_improvement_c: float | None
     maximum_skin_improvement_c: float | None
     effective_cooling_hours: float
     sampled_day_count: int
@@ -102,6 +103,9 @@ class CityClimateAdaptationSummary(TypedDict):
     core_improvement_p50_c: float | None
     core_improvement_p90_c: float | None
     core_improvement_p95_c: float | None
+    set_improvement_p50_c: float | None
+    set_improvement_p90_c: float | None
+    set_improvement_p95_c: float | None
     heatwave_analysis_available: bool
     heatwave_unavailable_reason: str | None
     heatwave_temperature_basis: str | None
@@ -117,6 +121,15 @@ class CityClimateAdaptationSummary(TypedDict):
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
     """Machine-readable definitions of derived metrics (see docs/metrics.md)."""
     return {
+        "annual_average_set_improvement_c": {
+            "display_name": "Annual mean Standard Effective Temperature (SET*) reduction",
+            "formula": "sum(average_set_improvement_c * weight_days) / sum(weight_days) over exposure-eligible days",
+            "unit": "degC",
+            "interpretation": (
+                "Day-weighted average of the time-weighted ASHRAE 55 two-node SET* "
+                "reduction (control minus radiative-cooling garment) across exposure-eligible days."
+            ),
+        },
         "effective_cooling_hours": {
             "display_name": (
                 "Estimated beneficial exposure hours under the configured "
@@ -270,6 +283,15 @@ def summarize_month(
         else None
     )
 
+    set_samples = [s for s in eligible_samples if s.average_set_improvement_c is not None]
+    set_weighted_days = sum(s.weight_days for s in set_samples)
+    average_set_improvement_c = (
+        sum((s.average_set_improvement_c or 0.0) * s.weight_days for s in set_samples)
+        / set_weighted_days
+        if set_weighted_days
+        else None
+    )
+
     maximum_skin_improvement_c = (
         max(s.maximum_skin_improvement_c for s in eligible_samples)
         if eligible_samples
@@ -295,6 +317,7 @@ def summarize_month(
         ),
         average_skin_improvement_c=round_optional(average_skin_improvement_c),
         average_core_improvement_c=round_optional(average_core_improvement_c),
+        average_set_improvement_c=round_optional(average_set_improvement_c),
         maximum_skin_improvement_c=round_optional(maximum_skin_improvement_c),
         samples=samples,
         skipped_samples=skipped,
@@ -524,6 +547,9 @@ async def analyze_city_climate_adaptation(
                     average_core_improvement_c=round(
                         average_core_improvement_c, 4
                     ),
+                    average_set_improvement_c=round_optional(
+                        paired.average_set_c
+                    ),
                     maximum_skin_improvement_c=round(
                         maximum_skin_improvement_c, 4
                     ),
@@ -600,6 +626,17 @@ async def analyze_city_climate_adaptation(
         else None
     )
 
+    annual_set_samples = [
+        s for s in eligible_samples if s.average_set_improvement_c is not None
+    ]
+    annual_set_weighted_days = sum(s.weight_days for s in annual_set_samples)
+    annual_average_set_improvement_c = (
+        sum((s.average_set_improvement_c or 0.0) * s.weight_days for s in annual_set_samples)
+        / annual_set_weighted_days
+        if annual_set_weighted_days
+        else None
+    )
+
     maximum_skin_improvement_c = (
         max(s.maximum_skin_improvement_c for s in eligible_samples)
         if eligible_samples
@@ -630,6 +667,9 @@ async def analyze_city_climate_adaptation(
         "annual_average_core_improvement_c": round_optional(
             annual_average_core_improvement_c
         ),
+        "annual_average_set_improvement_c": round_optional(
+            annual_average_set_improvement_c
+        ),
         "maximum_skin_improvement_c": round_optional(
             maximum_skin_improvement_c
         ),
@@ -646,6 +686,9 @@ async def analyze_city_climate_adaptation(
         "core_improvement_p50_c": analytics.get("core_improvement_p50_c"),
         "core_improvement_p90_c": analytics.get("core_improvement_p90_c"),
         "core_improvement_p95_c": analytics.get("core_improvement_p95_c"),
+        "set_improvement_p50_c": analytics.get("set_improvement_p50_c"),
+        "set_improvement_p90_c": analytics.get("set_improvement_p90_c"),
+        "set_improvement_p95_c": analytics.get("set_improvement_p95_c"),
         # Heatwave analytics fields (conditional and default keys for a stable response schema).
         "heatwave_analysis_available": analytics.get(
             "heatwave_analysis_available", False

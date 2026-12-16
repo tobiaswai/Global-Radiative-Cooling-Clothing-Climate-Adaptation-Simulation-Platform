@@ -13,11 +13,16 @@ import {
   cancelAtlas,
   exportAtlasQuery,
   getAtlas,
+  getMaterial,
+  getMaterialPresets,
+  getMaterialSimulationInput,
+  getMaterials,
   getSurrogateModel,
   queryAtlas,
   verifyAtlasMaterial,
 } from "@/lib/api-client";
 import {
+  type AtlasMapMetric,
   TERMINAL_ATLAS,
   aggregateRuleMismatch,
   describeAggregateRule,
@@ -26,6 +31,8 @@ import {
 } from "@/lib/atlas";
 import { formatNumber } from "@/lib/format";
 import type { AtlasDetail, AtlasMaterial, AtlasQueryResponse } from "@/types/atlas";
+import type { MaterialListItem, MaterialPresetItem } from "@/types/material";
+import type { MaterialInput } from "@/types/simulation";
 import type { SurrogateModelDetail } from "@/types/surrogate";
 
 const AtlasMap = dynamic(() => import("@/components/atlas/atlas-map"), {
@@ -42,11 +49,44 @@ export default function AtlasDetailPage() {
   const [detail, setDetail] = useState<AtlasDetail | null>(null);
   const [model, setModel] = useState<SurrogateModelDetail | null>(null);
   const [materials, setMaterials] = useState<AtlasMaterial[]>([]);
+  const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+  const [libraryMaterials, setLibraryMaterials] = useState<MaterialListItem[]>([]);
+  const [mapMetric, setMapMetric] = useState<AtlasMapMetric>("annual_mean_skin_cooling_c");
   const [result, setResult] = useState<AtlasQueryResponse | null>(null);
   const [shown, setShown] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let disposed = false;
+    Promise.all([
+      getMaterialPresets().catch(() => [] as MaterialPresetItem[]),
+      getMaterials("", false)
+        .then((r) => r.items)
+        .catch(() => [] as MaterialListItem[]),
+    ]).then(([presetItems, libItems]) => {
+      if (disposed) return;
+      setPresets(presetItems);
+      setLibraryMaterials(libItems);
+    });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  async function resolveLibraryMaterial(
+    materialId: string,
+  ): Promise<{ label: string; material: MaterialInput } | null> {
+    const mat = await getMaterial(materialId);
+    const latest = [...mat.versions].sort((a, b) => b.version_number - a.version_number)[0];
+    if (!latest) return null;
+    const simInput = await getMaterialSimulationInput(latest.id);
+    return {
+      label: `${mat.name} (v${latest.version_number})`,
+      material: simInput,
+    };
+  }
 
   useEffect(() => {
     let disposed = false;
@@ -113,9 +153,14 @@ export default function AtlasDetailPage() {
     setResult(await queryAtlas(atlasId, materials));
     setShown(0);
   });
-  const runExport = () => checkLabels() && run("export", async () => {
-    downloadBlob(await exportAtlasQuery(atlasId, materials), `atlas-${atlasId.slice(0, 8)}.csv`);
-  });
+  const runExport = (format: "csv" | "json" = "csv") =>
+    checkLabels() &&
+    run(`export:${format}`, async () => {
+      downloadBlob(
+        await exportAtlasQuery(atlasId, materials, format),
+        `atlas-${atlasId.slice(0, 8)}.${format}`,
+      );
+    });
   const runVerify = (material: AtlasMaterial) => run(`verify:${material.label}`, async () => {
     await verifyAtlasMaterial(atlasId, material);
     setRevision((r) => r + 1);
@@ -155,8 +200,10 @@ export default function AtlasDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{detail.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {detail.request.year} · months {detail.request.start_month}–{detail.request.end_month} ·{" "}
-                {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
+                {detail.request.start_month > detail.request.end_month
+                  ? `${detail.request.year} (month ${detail.request.start_month}) – ${detail.request.year + 1} (month ${detail.request.end_month})`
+                  : `${detail.request.year} · months ${detail.request.start_month}–${detail.request.end_month}`}{" "}
+                · {detail.request.sample_days_per_month} day(s)/month · model {model?.name ?? detail.model_id?.slice(0, 8) ?? "deleted"} ·{" "}
                 <span className="font-mono">{detail.model_version}</span>
               </p>
             </div>
@@ -226,16 +273,28 @@ export default function AtlasDetailPage() {
                 <span className="font-mono">{mismatch.join(", ")}</span>. Query results will carry a warning.
               </p>
             )}
-            <AtlasMaterialEditor variables={model.variables} base={model.base_parameters}
-              materials={materials} disabled={busy !== null} onChange={setMaterials} />
+            <AtlasMaterialEditor
+              variables={model.variables}
+              base={model.base_parameters}
+              materials={materials}
+              presets={presets}
+              libraryMaterials={libraryMaterials}
+              onResolveLibraryMaterial={resolveLibraryMaterial}
+              disabled={busy !== null}
+              onChange={setMaterials}
+            />
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" onClick={runQuery} disabled={busy !== null || materials.length === 0}
                 className="rounded-xl bg-cyan-400 px-6 py-2.5 font-semibold text-slate-950 disabled:opacity-50">
                 {busy === "query" ? "Querying…" : "Query atlas"}
               </button>
-              <button type="button" onClick={runExport} disabled={busy !== null || materials.length === 0}
+              <button type="button" onClick={() => runExport("csv")} disabled={busy !== null || materials.length === 0}
                 className="rounded-xl border border-cyan-700 px-6 py-2.5 text-cyan-300 disabled:opacity-50">
-                {busy === "export" ? "Exporting…" : "Export CSV"}
+                {busy === "export:csv" ? "Exporting CSV…" : "Export CSV"}
+              </button>
+              <button type="button" onClick={() => runExport("json")} disabled={busy !== null || materials.length === 0}
+                className="rounded-xl border border-slate-700 px-6 py-2.5 text-slate-200 hover:bg-slate-800 disabled:opacity-50">
+                {busy === "export:json" ? "Exporting JSON…" : "Export JSON"}
               </button>
             </div>
           </section>
@@ -286,13 +345,53 @@ export default function AtlasDetailPage() {
               {current && current.cities.length > 0 && (
                 <>
                   {current.message && <p className="mb-3 text-sm text-amber-300">{current.message}</p>}
-                  <AtlasMap cities={current.cities} />
+                  {current.cities.some((c) => c.annual_mean_set_cooling_c != null) && (
+                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-slate-400">Map metric:</span>
+                      <button
+                        type="button"
+                        aria-pressed={mapMetric === "annual_mean_skin_cooling_c"}
+                        onClick={() => setMapMetric("annual_mean_skin_cooling_c")}
+                        className={`rounded-lg border px-3 py-1 ${
+                          mapMetric === "annual_mean_skin_cooling_c"
+                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                            : "border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        Skin cooling (°C)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={mapMetric === "annual_mean_set_cooling_c"}
+                        onClick={() => setMapMetric("annual_mean_set_cooling_c")}
+                        className={`rounded-lg border px-3 py-1 ${
+                          mapMetric === "annual_mean_set_cooling_c"
+                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                            : "border-slate-700 text-slate-400"
+                        }`}
+                      >
+                        SET* cooling (°C)
+                      </button>
+                    </div>
+                  )}
+                  <AtlasMap
+                    cities={current.cities}
+                    metric={
+                      current.cities.some((c) => c.annual_mean_set_cooling_c != null)
+                        ? mapMetric
+                        : "annual_mean_skin_cooling_c"
+                    }
+                  />
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
                     {current.summary && (
-                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
                         <Stat label="Cities predicted" value={String(current.summary.surrogate_city_count)} />
                         <Stat label="Physics required" value={String(current.summary.physics_required_city_count)} />
                         <Stat label="Mean skin cooling" value={formatNumber(current.summary.mean_annual_skin_cooling_c, 2, " °C")} />
+                        <Stat
+                          label="Mean SET* cooling"
+                          value={formatNumber(current.summary.mean_annual_set_cooling_c ?? null, 2, " °C")}
+                        />
                         <Stat label="Best / worst"
                           value={`${cityName(current.summary.best_city_id)} / ${cityName(current.summary.worst_city_id)}`} />
                       </dl>

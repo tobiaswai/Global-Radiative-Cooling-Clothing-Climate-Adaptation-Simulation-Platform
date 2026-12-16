@@ -40,7 +40,7 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         href: "/simulations",
         label: "Transient Jobs",
-        description: "Browse runs and compare 2-6 multi-material or multi-city curves",
+        description: "Browse runs and compare 2-16 multi-material or multi-city curves",
         extraPrefixes: ["/simulations/compare"],
       },
       {

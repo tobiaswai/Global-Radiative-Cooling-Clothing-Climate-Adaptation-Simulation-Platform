@@ -18,8 +18,11 @@ export const MAX_ATLAS_MATERIALS = 8;
 export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
 export const TERMINAL_ATLAS = new Set<string>(["completed", "failed", "cancelled"]);
 
+export type AtlasMapMetric = "annual_mean_skin_cooling_c" | "annual_mean_set_cooling_c";
+
 export const ATLAS_METRIC_LABELS: Record<string, string> = {
   annual_mean_skin_cooling_c: "Annual mean skin cooling (°C)",
+  annual_mean_set_cooling_c: "Annual mean SET* cooling (°C)",
   adaptation_rate_percent: "Adaptation rate (%)",
   skin_excess_degree_hours_avoided: "Skin °C·h avoided",
 };
@@ -107,9 +110,18 @@ export function coolingDomain(values: Array<number | null | undefined>): [number
   return high - low < 1e-9 ? [low, low + 1] : [low, high];
 }
 
-export function coolingDomainFor(cities: AtlasCityPrediction[]): [number, number] {
+export function coolingDomainFor(
+  cities: AtlasCityPrediction[],
+  metric: AtlasMapMetric = "annual_mean_skin_cooling_c",
+): [number, number] {
   return coolingDomain(
-    cities.filter((c) => c.source === "surrogate").map((c) => c.annual_mean_skin_cooling_c?.value),
+    cities
+      .filter((c) => c.source === "surrogate")
+      .map((c) =>
+        metric === "annual_mean_set_cooling_c"
+          ? c.annual_mean_set_cooling_c?.value
+          : c.annual_mean_skin_cooling_c?.value,
+      ),
   );
 }
 
@@ -151,13 +163,18 @@ export function duplicateLabels(materials: AtlasMaterial[]): string[] {
 }
 
 /** GeoJSON for MapLibre. Styling is precomputed per feature so the layer needs no domain-dependent expressions. */
-export function toFeatureCollection(cities: AtlasCityPrediction[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const domain = coolingDomainFor(cities);
+export function toFeatureCollection(
+  cities: AtlasCityPrediction[],
+  metric: AtlasMapMetric = "annual_mean_skin_cooling_c",
+): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const domain = coolingDomainFor(cities, metric);
   return {
     type: "FeatureCollection",
     features: cities.map((city) => {
       const trusted = city.source === "surrogate";
       const skin = city.annual_mean_skin_cooling_c;
+      const setCool = city.annual_mean_set_cooling_c ?? null;
+      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
       return {
         type: "Feature",
         geometry: { type: "Point", coordinates: [city.longitude, city.latitude] },
@@ -166,13 +183,19 @@ export function toFeatureCollection(cities: AtlasCityPrediction[]): GeoJSON.Feat
           city_name: city.city_name,
           country: city.country,
           source: city.source,
-          value: skin?.value ?? null,
-          lower: skin?.lower ?? null,
-          upper: skin?.upper ?? null,
+          value: active?.value ?? null,
+          lower: active?.lower ?? null,
+          upper: active?.upper ?? null,
+          skin_value: skin?.value ?? null,
+          skin_lower: skin?.lower ?? null,
+          skin_upper: skin?.upper ?? null,
+          set_value: setCool?.value ?? null,
+          set_lower: setCool?.lower ?? null,
+          set_upper: setCool?.upper ?? null,
           adaptation_rate_percent: city.adaptation_rate_percent,
           in_domain_share: city.in_domain_share,
           rank: city.rank,
-          color: trusted ? coolingColor(skin?.value, domain) : "#ffffff",
+          color: trusted ? coolingColor(active?.value, domain) : "#ffffff",
           opacity: trusted ? 0.9 : 0,
           stroke: trusted ? "#ffffff" : "#f59e0b",
           stroke_width: trusted ? 1 : 2.5,

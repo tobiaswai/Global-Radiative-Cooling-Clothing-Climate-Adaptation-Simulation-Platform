@@ -51,7 +51,7 @@ export function NavBar() {
         className="mx-auto flex min-h-16 max-w-[95rem] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"
       >
         <Link
-          href="/simulations/weather"
+          href="/"
           onClick={closeAll}
           className="flex items-center gap-3 text-white transition hover:opacity-90"
         >
@@ -70,6 +70,18 @@ export function NavBar() {
 
         {/* Desktop categorized dropdown navigation */}
         <div className="hidden items-center gap-1.5 lg:flex">
+          <Link
+            href="/"
+            aria-current={pathname === "/" ? "page" : undefined}
+            onClick={closeAll}
+            className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
+              pathname === "/"
+                ? "bg-cyan-950/70 text-cyan-300 ring-1 ring-cyan-800/70"
+                : "text-slate-300 hover:bg-slate-900 hover:text-white"
+            }`}
+          >
+            Workbench
+          </Link>
           {NAV_GROUPS.map((group) => {
             const isOpen = openGroupId === group.id;
             const isGroupActive = active.groupId === group.id;
@@ -182,6 +194,23 @@ export function NavBar() {
       {/* Mobile / tablet grouped drawer */}
       {isMobileMenuOpen && (
         <div className="max-h-[80vh] overflow-y-auto border-t border-slate-800 bg-slate-950 px-4 py-4 lg:hidden">
+          <div className="mb-4">
+            <Link
+              href="/"
+              aria-current={pathname === "/" ? "page" : undefined}
+              onClick={closeAll}
+              className={`block rounded-lg px-3 py-2 text-sm transition ${
+                pathname === "/"
+                  ? "bg-cyan-950/70 font-semibold text-cyan-300"
+                  : "text-slate-200 hover:bg-slate-900 hover:text-white"
+              }`}
+            >
+              Workbench &amp; Canonical Cases
+              <span className="block text-xs font-normal text-slate-500">
+                Fast closed-loop garment preview, 4-climate trajectories, and instant Atlas query
+              </span>
+            </Link>
+          </div>
           <div className="grid gap-5 sm:grid-cols-2">
             {NAV_GROUPS.map((group) => (
               <div key={group.id}>

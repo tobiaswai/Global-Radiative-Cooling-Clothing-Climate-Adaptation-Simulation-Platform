@@ -34,6 +34,7 @@ class PairedImprovement:
     minutes: list[float]
     skin_c: list[float]
     core_c: list[float]
+    set_c: list[float] | None = None
 
     @property
     def average_skin_c(self) -> float:
@@ -44,12 +45,24 @@ class PairedImprovement:
         return time_weighted_mean(self.minutes, self.core_c)
 
     @property
+    def average_set_c(self) -> float | None:
+        if not self.set_c:
+            return None
+        return time_weighted_mean(self.minutes, self.set_c)
+
+    @property
     def final_skin_c(self) -> float:
         return self.skin_c[-1]
 
     @property
     def final_core_c(self) -> float:
         return self.core_c[-1]
+
+    @property
+    def final_set_c(self) -> float | None:
+        if not self.set_c:
+            return None
+        return self.set_c[-1]
 
     @property
     def maximum_skin_c(self) -> float:
@@ -72,6 +85,8 @@ def pair_scenarios(control: ScenarioResult, rc: ScenarioResult) -> PairedImprove
     minutes: list[float] = []
     skin: list[float] = []
     core: list[float] = []
+    set_diffs: list[float] = []
+    has_all_set = True
 
     for index, (c, r) in enumerate(zip(control_points, rc_points, strict=True)):
         if abs(c.minute - r.minute) > PAIRING_TOLERANCE_MINUTES:
@@ -82,8 +97,19 @@ def pair_scenarios(control: ScenarioResult, rc: ScenarioResult) -> PairedImprove
         minutes.append(c.minute)
         skin.append(c.skin_temperature_c - r.skin_temperature_c)
         core.append(c.core_temperature_c - r.core_temperature_c)
+        c_set = getattr(c, "set_temperature_c", None)
+        r_set = getattr(r, "set_temperature_c", None)
+        if c_set is not None and r_set is not None:
+            set_diffs.append(c_set - r_set)
+        else:
+            has_all_set = False
 
-    return PairedImprovement(minutes=minutes, skin_c=skin, core_c=core)
+    return PairedImprovement(
+        minutes=minutes,
+        skin_c=skin,
+        core_c=core,
+        set_c=set_diffs if has_all_set and len(set_diffs) == len(minutes) else None,
+    )
 
 
 def build_simulation_summary(

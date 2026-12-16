@@ -98,7 +98,7 @@ function NewAtlasContent() {
 
   const valid =
     request !== null &&
-    request.start_month <= request.end_month &&
+    !(request.start_month > request.end_month && request.year >= 2100) &&
     (request.city_ids === null || request.city_ids.length > 0);
   const requestKey = request ? JSON.stringify(request) : "";
 
@@ -214,7 +214,10 @@ function NewAtlasContent() {
               onChange={(v) => update("minimum_in_domain_share", v)} />
           </div>
           {request.start_month > request.end_month && (
-            <p className="mt-3 text-sm text-amber-300">Start month must not be after end month.</p>
+            <p className="mt-3 text-sm text-cyan-300">
+              Cross-year seasonal window: month {request.start_month} ({request.year}) through month{" "}
+              {request.end_month} ({request.year + 1}) — e.g. Southern Hemisphere DJF summer (ADR 0029).
+            </p>
           )}
           {!trustsAggregateValues(detail) && (
             <p className="mt-4 rounded-lg border border-amber-800 bg-amber-950/40 p-3 text-sm text-amber-200">

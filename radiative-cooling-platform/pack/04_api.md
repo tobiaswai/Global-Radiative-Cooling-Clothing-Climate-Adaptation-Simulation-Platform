@@ -32,6 +32,8 @@ backend/app/api/weather.py
 ```python
 """Surrogate climate atlas API (Stage 18, ADR 0018)."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy import func, select
@@ -49,23 +51,23 @@ from app.schemas.atlas import (
 )
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.surrogate.atlas import (
-    atlas_query_csv, atlas_to_detail, atlas_to_response, compare_with_batch, cooling_threshold_of,
-    load_atlas_context, query_atlas, resolve_atlas_material, verification_batch_request,
+    atlas_query_csv, atlas_query_json, atlas_to_detail, atlas_to_response, compare_with_batch,
+    cooling_threshold_of, load_atlas_context, query_atlas, resolve_atlas_material, verification_batch_request,
 )
 from app.services.surrogate.jobs import model_accepted_uses, model_is_stale, model_is_usable, model_target_mode
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.training import ANCHORED
 from app.services.two_node import MODEL_VERSION
 from app.worker.atlas_tasks import build_atlas_task
-from app.services.surrogate.temporal import UNVALIDATED, model_temporal, temporal_status
+from app.services.surrogate.temporal import UNVALIDATED, model_temporal, span_temporal_status
 
 router = APIRouter(prefix="/api/v1/surrogate/atlases", tags=["surrogate-atlas"])
 SURROGATE_QUEUE = "surrogate"
 
 
-def _temporal(model: SurrogateModel, year: int, use: str = "aggregate") -> tuple[str, list[int]]:
+def _temporal(model: SurrogateModel, request: AtlasCreate, use: str = "aggregate") -> tuple[str, list[int]]:
     years, validated = model_temporal(model, use)
-    return temporal_status(year, years, validated), years
+    return span_temporal_status(request.spanned_years, years, validated), years
 
 
 def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, SurrogateModel]:
@@ -117,7 +119,7 @@ def _query_inputs(session: Session, atlas_id: str):
 def _run_query(session: Session, atlas_id: str, items: list[AtlasMaterial]) -> AtlasQueryResponse:
     atlas, model, bundle, context = _query_inputs(session, atlas_id)
     request = AtlasCreate.model_validate(atlas.request_json)
-    status, years = _temporal(model, request.year)
+    status, years = _temporal(model, request)
     trusted = model_is_usable(model, "aggregate") and status != UNVALIDATED
     return query_atlas(
         bundle, context, request, items,
@@ -132,7 +134,7 @@ def estimate_atlas(request: AtlasCreate, session: Session = Depends(get_db)) -> 
     anchored = model_target_mode(model) == ANCHORED
     samples = request.samples_per_city() * len(request.city_ids)
     training = set(((model.report_json or {}).get("training_cities")) or [])
-    status, years = _temporal(model, request.year)
+    status, years = _temporal(model, request)
     return AtlasEstimate(
         city_count=len(request.city_ids), sample_count=samples, anchored=anchored,
         context_simulations=samples * (2 if anchored else 1),
@@ -195,8 +197,21 @@ def query(atlas_id: str, body: AtlasQueryRequest, session: Session = Depends(get
 
 
 @router.post("/{atlas_id}/query/export")
-def export_query(atlas_id: str, body: AtlasQueryRequest, session: Session = Depends(get_db)) -> Response:
-    content = atlas_query_csv(_run_query(session, atlas_id, body.materials))
+def export_query(
+    atlas_id: str,
+    body: AtlasQueryRequest,
+    format: Literal["csv", "json"] = Query("csv"),
+    session: Session = Depends(get_db),
+) -> Response:
+    result = _run_query(session, atlas_id, body.materials)
+    if format == "json":
+        content = atlas_query_json(result)
+        return Response(
+            content=content.encode("utf-8"),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="atlas-{atlas_id}.json"'},
+        )
+    content = atlas_query_csv(result)
     return Response(content=content.encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="atlas-{atlas_id}.csv"'})
 

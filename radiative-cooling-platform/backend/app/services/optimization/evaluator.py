@@ -57,6 +57,7 @@ class SampleWindowSpec:
     person: PersonInput
     control_material: MaterialInput
     environment_assumptions: EnvironmentAssumptions
+    year_months: tuple[tuple[int, int], ...] = ()
 
 async def prepare_samples(
     request: OptimizationCreate | SampleWindowSpec,
@@ -69,25 +70,29 @@ async def prepare_samples(
         if hasattr(request, "effective_city_ids")
         else (request.city_id,)
     )
+    window_year_months: tuple[tuple[int, int], ...] = (
+        tuple(getattr(request, "year_months", ()) or ())
+        or tuple((request.year, m) for m in request.months)
+    )
     multi_city = len(city_ids) > 1
-    total_chunks = max(1, len(city_ids) * len(request.months))
+    total_chunks = max(1, len(city_ids) * len(window_year_months))
     report = PreparationReport(samples=[])
     chunk_index = 0
 
     for cid in city_ids:
         city = get_city(cid)
-        for month in request.months:
+        for month_year, month in window_year_months:
             if progress:
                 label = (
-                    f"preparing_{cid}_{request.year}-{month:02d}"
+                    f"preparing_{cid}_{month_year}-{month:02d}"
                     if multi_city
-                    else f"preparing_{request.year}-{month:02d}"
+                    else f"preparing_{month_year}-{month:02d}"
                 )
                 progress(1 + round(18 * chunk_index / total_chunks), label)
             chunk_index += 1
 
-            month_start = datetime(request.year, month, 1)
-            prefetch_end = get_next_month_start(year=request.year, month=month) + timedelta(
+            month_start = datetime(month_year, month, 1)
+            prefetch_end = get_next_month_start(year=month_year, month=month) + timedelta(
                 hours=request.local_start_hour, minutes=request.duration_minutes
             )
             month_weather = await get_historical_weather_range(
@@ -98,11 +103,11 @@ async def prepare_samples(
             sha_key = f"{cid}-{month:02d}" if multi_city else f"{month:02d}"
             report.weather_payload_sha256[sha_key] = month_weather.source.payload_sha256
 
-            days_in_month = (get_next_month_start(year=request.year, month=month) - month_start).days
+            days_in_month = (get_next_month_start(year=month_year, month=month) - month_start).days
             for day, weight in build_weighted_sample_days(
                 days_in_month=days_in_month, sample_count=request.sample_days_per_month
             ):
-                start = datetime(request.year, month, day, request.local_start_hour)
+                start = datetime(month_year, month, day, request.local_start_hour)
                 try:
                     sliced = slice_weather_time_series(
                         weather=month_weather, start_time_local=start,
