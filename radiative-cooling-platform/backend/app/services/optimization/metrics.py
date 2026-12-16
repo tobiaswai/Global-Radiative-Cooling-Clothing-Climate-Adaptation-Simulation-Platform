@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from app.schemas.optimization import EvaluationMetrics
+from app.schemas.optimization import CityAggregation, EvaluationMetrics
 from app.schemas.simulation import ScenarioResult
 from app.services.exposure_statistics import time_weighted_mean
 from app.services.scenario_summary import pair_scenarios
@@ -65,9 +65,11 @@ def compute_metrics(
     weights = np.asarray([w for w, _, _ in pairs], dtype=float)
     mean_skin, skin_exc, core_exc = [], [], []
     skin_dh, core_dh, cooling_skin, cooling_core = [], [], [], []
+    mean_set, cooling_set, set_weights = [], [], []
     peak_skin = peak_core = -np.inf
+    peak_set: float | None = None
 
-    for _, control, candidate in pairs:
+    for w, control, candidate in pairs:
         minutes = [p.minute for p in candidate.time_series]
         skin = [p.skin_temperature_c for p in candidate.time_series]
         core = [p.core_temperature_c for p in candidate.time_series]
@@ -85,8 +87,37 @@ def compute_metrics(
         peak_skin = max(peak_skin, candidate.peak_skin_temperature_c)
         peak_core = max(peak_core, candidate.peak_core_temperature_c)
 
+        cand_set_vals = [p.set_temperature_c for p in candidate.time_series]
+        ctrl_set_vals = [p.set_temperature_c for p in control.time_series]
+        if (
+            len(cand_set_vals) == len(minutes)
+            and len(ctrl_set_vals) == len(minutes)
+            and all(v is not None for v in cand_set_vals)
+            and all(v is not None for v in ctrl_set_vals)
+        ):
+            c_sets = [float(v) for v in cand_set_vals if v is not None]
+            k_sets = [float(v) for v in ctrl_set_vals if v is not None]
+            mean_set.append(time_weighted_mean(minutes, c_sets))
+            cooling_set.append(
+                time_weighted_mean(minutes, [k - c for k, c in zip(k_sets, c_sets, strict=True)])
+            )
+            set_weights.append(float(w))
+            cand_max_set = max(c_sets)
+            peak_set = cand_max_set if peak_set is None else max(peak_set, cand_max_set)
+
     def weighted(values: list[float]) -> float:
         return float(np.average(values, weights=weights))
+
+    mean_set_c = (
+        round(float(np.average(mean_set, weights=np.asarray(set_weights, dtype=float))), 5)
+        if set_weights
+        else None
+    )
+    mean_set_cool_c = (
+        round(float(np.average(cooling_set, weights=np.asarray(set_weights, dtype=float))), 5)
+        if set_weights
+        else None
+    )
 
     return EvaluationMetrics(
         sample_count=len(pairs),
@@ -99,4 +130,56 @@ def compute_metrics(
         core_excess_degree_hours=round(weighted(core_dh), 6),
         mean_skin_cooling_c=round(weighted(cooling_skin), 5),
         mean_core_cooling_c=round(weighted(cooling_core), 5),
+        mean_set_temperature_c=mean_set_c,
+        peak_set_temperature_c=None if peak_set is None else round(float(peak_set), 5),
+        mean_set_cooling_c=mean_set_cool_c,
+    )
+
+
+def aggregate_city_metrics(
+    by_city: Mapping[str, EvaluationMetrics],
+    mode: CityAggregation = "mean",
+) -> EvaluationMetrics:
+    """Combine per-city EvaluationMetrics across multiple target cities (Stage 28, ADR 0028).
+
+    - ``mean``: equal-weight city average for mean/exceedance/degree-hour/cooling metrics and
+      maximum across cities for peak temperatures.
+    - ``worst_case``: worst city value on every metric (``max`` for temperatures, exceedances,
+      and excess degree-hours; ``min`` for cooling improvements), ensuring all constraints hold
+      simultaneously in every target city.
+    """
+    items = list(by_city.values())
+    if not items:
+        raise ValueError("aggregate_city_metrics requires at least one city")
+    if len(items) == 1:
+        return items[0]
+
+    total_samples = sum(m.sample_count for m in items)
+
+    def _agg(field: str, *, worse: str, digits: int = 5) -> float | None:
+        vals = [float(getattr(m, field)) for m in items if getattr(m, field) is not None]
+        if not vals:
+            return None
+        if mode == "worst_case":
+            chosen = max(vals) if worse == "max" else min(vals)
+        elif field.startswith("peak_"):
+            chosen = max(vals)
+        else:
+            chosen = float(np.mean(vals))
+        return round(chosen, digits)
+
+    return EvaluationMetrics(
+        sample_count=total_samples,
+        mean_skin_temperature_c=_agg("mean_skin_temperature_c", worse="max", digits=5) or 0.0,
+        peak_skin_temperature_c=_agg("peak_skin_temperature_c", worse="max", digits=5) or 0.0,
+        peak_core_temperature_c=_agg("peak_core_temperature_c", worse="max", digits=5) or 0.0,
+        skin_exceedance_fraction=_agg("skin_exceedance_fraction", worse="max", digits=6) or 0.0,
+        core_exceedance_fraction=_agg("core_exceedance_fraction", worse="max", digits=6) or 0.0,
+        skin_excess_degree_hours=_agg("skin_excess_degree_hours", worse="max", digits=6),
+        core_excess_degree_hours=_agg("core_excess_degree_hours", worse="max", digits=6),
+        mean_skin_cooling_c=_agg("mean_skin_cooling_c", worse="min", digits=5) or 0.0,
+        mean_core_cooling_c=_agg("mean_core_cooling_c", worse="min", digits=5) or 0.0,
+        mean_set_temperature_c=_agg("mean_set_temperature_c", worse="max", digits=5),
+        peak_set_temperature_c=_agg("peak_set_temperature_c", worse="max", digits=5),
+        mean_set_cooling_c=_agg("mean_set_cooling_c", worse="min", digits=5),
     )

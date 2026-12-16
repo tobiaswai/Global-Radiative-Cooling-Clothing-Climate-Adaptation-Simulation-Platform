@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field, model_validator
 from app.schemas.environment import EnvironmentAssumptions, WeatherSourceId
 from app.schemas.weather import CityResponse
 
-MAX_COMPARISON_DAYS = 62
+# Stage 28 (ADR 0028): raised from 62 to 366 days so full-year (8,760-hour) seasonal
+# cross-source meteorology and sky-longwave checks run directly on /weather/compare.
+MAX_COMPARISON_DAYS = 366
 
 
 class WeatherComparisonCreate(BaseModel):

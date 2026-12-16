@@ -118,6 +118,7 @@ def load_resume_state(
     *,
     start_month: int,
     provenance: CheckpointProvenance,
+    end_month: int | None = None,
 ) -> ResumeState:
     """Trusted contiguous prefix of checkpoints starting at ``start_month``.
 
@@ -125,6 +126,7 @@ def load_resume_state(
     that is discarded; each one reports its *own* reason (provenance first,
     then contiguity) so the operator sees why a month was recomputed instead
     of a cascade of "hole" messages.
+    Stage 28 (ADR 0028): supports cross-year seasonal windows when ``end_month < start_month``.
     """
     rows = session.scalars(
         select(GlobalCityCheckpoint)
@@ -132,11 +134,48 @@ def load_resume_state(
         .order_by(GlobalCityCheckpoint.month)
     ).all()
 
+    if end_month is not None and start_month > end_month:
+        ordered = [*range(start_month, 13), *range(1, end_month + 1)]
+        order_index = {m: idx for idx, m in enumerate(ordered)}
+        state = ResumeState(next_month=start_month)
+        prefix_open = True
+        cursor = 0
+
+        outside_rows = [r for r in rows if r.month not in order_index]
+        for row in outside_rows:
+            state.discarded.append({"month": row.month, "reason": "outside requested range"})
+
+        inside_rows = sorted(
+            (r for r in rows if r.month in order_index),
+            key=lambda r: order_index[r.month],
+        )
+        for row in inside_rows:
+            reason = provenance.mismatch_reason(row)
+            if reason is not None:
+                state.discarded.append({"month": row.month, "reason": reason})
+                prefix_open = False
+                continue
+
+            expected_month = ordered[cursor] if cursor < len(ordered) else None
+            if not prefix_open or row.month != expected_month:
+                state.discarded.append({
+                    "month": row.month,
+                    "reason": f"not contiguous with the resumable prefix (resume restarts at month {state.next_month})",
+                })
+                prefix_open = False
+                continue
+
+            state.payloads.append(row.payload_json)
+            cursor += 1
+            state.next_month = ordered[cursor] if cursor < len(ordered) else (end_month + 1)
+
+        return state
+
     state = ResumeState(next_month=start_month)
     prefix_open = True
 
     for row in rows:
-        if row.month < start_month:
+        if row.month < start_month or (end_month is not None and row.month > end_month):
             state.discarded.append({"month": row.month, "reason": "outside requested range"})
             continue
 

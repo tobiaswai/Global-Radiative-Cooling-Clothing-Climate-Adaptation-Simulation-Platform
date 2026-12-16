@@ -20,10 +20,12 @@ from app.schemas.material import (
 )
 from app.schemas.provenance import ParameterSource
 from app.schemas.simulation import _check_spectral_emissivity
+from app.services.environment_model import SEA_LEVEL_PRESSURE_PA, barometric_pressure_pa
 from app.services.planck import EMISSIVITY_REFERENCE_K, broadband_emissivity
 from app.services.spectral_summary import summarize_ir_spectrum
 
 REFERENCE_SPECTRUM_NAME = "ASTM G173-03 AM1.5 Global Tilt"
+REFERENCE_AIR_MASS = 1.5
 SOLAR_LOWER_UM = 0.28
 UV_UPPER_UM = 0.40
 VIS_UPPER_UM = 0.70
@@ -120,17 +122,36 @@ class SolarBandIntegral:
         return min(1.0, max(0.0, self.covered_irradiance / self.total_band_irradiance))
 
 
-def am15g_irradiance(wavelengths_um: np.ndarray) -> np.ndarray:
-    """Piecewise-linear ASTM G173-03 AM1.5G spectral irradiance (W / (m^2 um))."""
-    return np.interp(wavelengths_um, _REF_WAVELENGTHS, _REF_IRRADIANCE, left=0.0, right=0.0)
+def _rayleigh_vertical_optical_depth(wavelengths_um: np.ndarray) -> np.ndarray:
+    """Hansen & Travis (1974) / Bucholtz (1995) sea-level Rayleigh optical depth tau_R(lambda)."""
+    w2 = np.maximum(wavelengths_um, 0.25) ** 2
+    w4 = w2 * w2
+    return 0.008569 / w4 * (1.0 + 0.0113 / w2 + 0.00013 / w4)
 
 
-def _reference_band_irradiance(lower_um: float, upper_um: float) -> float:
+def am15g_irradiance(wavelengths_um: np.ndarray, *, elevation_m: float = 0.0) -> np.ndarray:
+    """Piecewise-linear ASTM G173-03 AM1.5G spectral irradiance (W / (m^2 um)).
+
+    When ``elevation_m > 0`` (Stage 28, ADR 0028, e.g. Lhasa 3650 m), scales direct/scattered
+    shortwave attenuation by reduced atmospheric column pressure P(z)/P0, capturing high-altitude
+    UV enhancement while remaining bit-identical to tabulated AM1.5G at ``elevation_m == 0``.
+    """
+    base = np.interp(wavelengths_um, _REF_WAVELENGTHS, _REF_IRRADIANCE, left=0.0, right=0.0)
+    if elevation_m <= 0.0:
+        return base
+    pressure_ratio = barometric_pressure_pa(elevation_m) / SEA_LEVEL_PRESSURE_PA
+    tau_r = _rayleigh_vertical_optical_depth(np.asarray(wavelengths_um, dtype=float))
+    # Limit enhancement factor to physically bounded range (especially below 0.31 um ozone cutoff).
+    enhancement = np.exp(np.minimum(1.2, tau_r * REFERENCE_AIR_MASS * max(0.0, 1.0 - pressure_ratio)))
+    return base * enhancement
+
+
+def _reference_band_irradiance(lower_um: float, upper_um: float, *, elevation_m: float = 0.0) -> float:
     if upper_um <= lower_um:
         return 0.0
     inside = _REF_WAVELENGTHS[(_REF_WAVELENGTHS > lower_um) & (_REF_WAVELENGTHS < upper_um)]
     grid = np.unique(np.concatenate([np.linspace(lower_um, upper_um, SOLAR_SUBGRID_POINTS), inside]))
-    return float(np.trapezoid(am15g_irradiance(grid), grid))
+    return float(np.trapezoid(am15g_irradiance(grid, elevation_m=elevation_m), grid))
 
 
 def solar_band_integral(
@@ -138,8 +159,10 @@ def solar_band_integral(
     values: np.ndarray,
     lower_um: float,
     upper_um: float,
+    *,
+    elevation_m: float = 0.0,
 ) -> SolarBandIntegral:
-    total = _reference_band_irradiance(lower_um, upper_um)
+    total = _reference_band_irradiance(lower_um, upper_um, elevation_m=elevation_m)
     lo = max(lower_um, float(wavelengths[0]))
     hi = min(upper_um, float(wavelengths[-1]))
     if hi <= lo or total <= 0.0:
@@ -151,7 +174,7 @@ def solar_band_integral(
         np.concatenate([np.linspace(lo, hi, SOLAR_SUBGRID_POINTS), sample_knots, ref_knots])
     )
     optical = np.interp(grid, wavelengths, values)
-    irradiance = am15g_irradiance(grid)
+    irradiance = am15g_irradiance(grid, elevation_m=elevation_m)
 
     weighted = float(np.trapezoid(optical * irradiance, grid))
     covered = float(np.trapezoid(irradiance, grid))
@@ -166,24 +189,31 @@ def _rounded(value: float | None, digits: int = 5) -> float | None:
     return None if value is None else round(float(value), digits)
 
 
+def _reference_spectrum_label(elevation_m: float) -> str:
+    if elevation_m <= 0.0:
+        return REFERENCE_SPECTRUM_NAME
+    return f"{REFERENCE_SPECTRUM_NAME} (altitude-adjusted {elevation_m:.0f} m)"
+
+
 def summarize_solar_spectrum(
     points: list[dict],
     *,
     spectrum_type: SolarSpectrumType,
+    elevation_m: float = 0.0,
 ) -> SolarSpectrumBandSummary:
     wavelengths = np.asarray([p["wavelength_um"] for p in points], dtype=float)
     values = np.asarray([p["value"] for p in points], dtype=float)
 
-    full = solar_band_integral(wavelengths, values, SOLAR_LOWER_UM, SOLAR_UPPER_UM)
-    uv = solar_band_integral(wavelengths, values, SOLAR_LOWER_UM, UV_UPPER_UM)
-    visible = solar_band_integral(wavelengths, values, UV_UPPER_UM, VIS_UPPER_UM)
-    nir = solar_band_integral(wavelengths, values, VIS_UPPER_UM, SOLAR_UPPER_UM)
+    full = solar_band_integral(wavelengths, values, SOLAR_LOWER_UM, SOLAR_UPPER_UM, elevation_m=elevation_m)
+    uv = solar_band_integral(wavelengths, values, SOLAR_LOWER_UM, UV_UPPER_UM, elevation_m=elevation_m)
+    visible = solar_band_integral(wavelengths, values, UV_UPPER_UM, VIS_UPPER_UM, elevation_m=elevation_m)
+    nir = solar_band_integral(wavelengths, values, VIS_UPPER_UM, SOLAR_UPPER_UM, elevation_m=elevation_m)
 
     usable = full.average is not None and full.coverage >= MINIMUM_SOLAR_COVERAGE
 
     return SolarSpectrumBandSummary(
         spectrum_type=spectrum_type,
-        reference_spectrum=REFERENCE_SPECTRUM_NAME,
+        reference_spectrum=_reference_spectrum_label(elevation_m),
         solar_lower_um=SOLAR_LOWER_UM,
         solar_upper_um=SOLAR_UPPER_UM,
         measured_lower_um=float(wavelengths[0]),
@@ -206,6 +236,7 @@ def derive_version_optical_parameters(
     material_version_id: str,
     version_number: int,
     temperature_k: float = EMISSIVITY_REFERENCE_K,
+    elevation_m: float = 0.0,
     existing_solar_reflectance: float = 0.5,
     existing_solar_transmittance: float = 0.0,
     existing_infrared_emissivity: float = 0.9,
@@ -220,18 +251,21 @@ def derive_version_optical_parameters(
     derived_fields: dict[str, float] = {}
     derived_provenance: dict[str, ParameterSource] = {}
     warnings: list[str] = []
+    ref_spec_name = _reference_spectrum_label(elevation_m)
+    ver_label = f"v{version_number}" if version_number > 0 else "uploaded"
 
     if "solar_reflectance" in spectra_points_by_type:
         solar_refl_summary = summarize_solar_spectrum(
             spectra_points_by_type["solar_reflectance"],
             spectrum_type="solar_reflectance",
+            elevation_m=elevation_m,
         )
         if solar_refl_summary.usable_for_version and solar_refl_summary.solar_weighted_average is not None:
             derived_fields["solar_reflectance"] = round(solar_refl_summary.solar_weighted_average, 4)
             derived_provenance["solar_reflectance"] = ParameterSource(
                 source_type="derived",
                 reference=(
-                    f"{REFERENCE_SPECTRUM_NAME} weighted integral of v{version_number} "
+                    f"{ref_spec_name} weighted integral of {ver_label} "
                     f"solar_reflectance ({SOLAR_LOWER_UM}-{SOLAR_UPPER_UM} um, "
                     f"coverage {solar_refl_summary.solar_coverage * 100:.1f}%)"
                 ),
@@ -246,13 +280,14 @@ def derive_version_optical_parameters(
         solar_trans_summary = summarize_solar_spectrum(
             spectra_points_by_type["solar_transmittance"],
             spectrum_type="solar_transmittance",
+            elevation_m=elevation_m,
         )
         if solar_trans_summary.usable_for_version and solar_trans_summary.solar_weighted_average is not None:
             derived_fields["solar_transmittance"] = round(solar_trans_summary.solar_weighted_average, 4)
             derived_provenance["solar_transmittance"] = ParameterSource(
                 source_type="derived",
                 reference=(
-                    f"{REFERENCE_SPECTRUM_NAME} weighted integral of v{version_number} "
+                    f"{ref_spec_name} weighted integral of {ver_label} "
                     f"solar_transmittance ({SOLAR_LOWER_UM}-{SOLAR_UPPER_UM} um, "
                     f"coverage {solar_trans_summary.solar_coverage * 100:.1f}%)"
                 ),
@@ -284,7 +319,7 @@ def derive_version_optical_parameters(
                 4,
             )
             ref = (
-                f"Planck-weighted band average of v{version_number} mir_emissivity "
+                f"Planck-weighted band average of {ver_label} mir_emissivity "
                 f"at {temperature_k} K (8-13 um coverage {mir_emis_summary.window_coverage * 100:.1f}%)"
             )
             derived_fields["infrared_emissivity_window"] = eps_w
@@ -316,7 +351,7 @@ def derive_version_optical_parameters(
             derived_provenance["infrared_transmittance"] = ParameterSource(
                 source_type="derived",
                 reference=(
-                    f"Planck-weighted 8-13 um average of v{version_number} mir_transmittance "
+                    f"Planck-weighted 8-13 um average of {ver_label} mir_transmittance "
                     f"at {temperature_k} K"
                 ),
             )

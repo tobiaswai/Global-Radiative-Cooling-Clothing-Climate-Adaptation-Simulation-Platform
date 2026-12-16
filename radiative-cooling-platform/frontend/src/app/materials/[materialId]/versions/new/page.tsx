@@ -38,8 +38,12 @@ function applySpectralQueryOverrides(
   query: URLSearchParams,
 ): MaterialVersionInput {
   const fromVer = query.get("from_version") ?? "previous";
+  const fromVerId = query.get("from_version_id");
   const tempK = query.get("t") ?? "305";
-  let next = { ...base };
+  let next = {
+    ...base,
+    ...(fromVerId ? { copy_spectra_from_version_id: fromVerId } : {}),
+  };
   const sources: Record<string, ParameterSource> = { ...(next.parameter_sources ?? {}) };
   const notes: string[] = [];
 
@@ -178,8 +182,24 @@ function NewVersionContent({ materialId }: { materialId: string }) {
         <p className="mt-3 text-slate-400">
           Pre-filled from v{base?.version_number}. Existing versions are immutable because
           simulations reference them; saving creates v{(base?.version_number ?? 0) + 1}.
-          Spectra are not copied.
         </p>
+        {base && base.spectra.length > 0 && (
+          <label className="mt-4 flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={Boolean(draft.copy_spectra_from_version_id)}
+              disabled={submitting}
+              onChange={(e) =>
+                update("copy_spectra_from_version_id", e.target.checked ? base.id : null)
+              }
+              className="h-4 w-4 accent-cyan-400"
+            />
+            <span>
+              Carry forward {base.spectra.length} uploaded spectrum curve(s) from v{base.version_number} onto v
+              {base.version_number + 1}
+            </span>
+          </label>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-8">
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">

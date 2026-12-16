@@ -39,7 +39,13 @@ from app.schemas.surrogate import (
 )
 from app.services.surrogate.aggregate import MIN_AGGREGATE_UNITS, aggregate_metrics, error_breakdown
 from app.services.surrogate.anchors import (
-    ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, REGIME_FEATURE_SET, anchor_column,
+    ALL_ANCHOR_COLUMNS,
+    ANCHOR_COLUMNS,
+    ANCHOR_KEYS,
+    ANCHOR_STATE_COLUMNS,
+    OPTIONAL_SET_ANCHOR_METRICS,
+    REGIME_FEATURE_SET,
+    anchor_column,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import ContextDomain, box_mask, day_keys, day_table, fit_context_domain
@@ -75,8 +81,13 @@ def season_label(month: int, latitude: float) -> str:
     return SEASON_BY_MONTH[equivalent]
 
 
-def anchor_columns_for(feature_set: str) -> list[str]:
+def anchor_columns_for(feature_set: str, targets: Sequence[str] = ()) -> list[str]:
     columns = list(ANCHOR_COLUMNS)
+    for metric in OPTIONAL_SET_ANCHOR_METRICS:
+        if metric in targets:
+            col = anchor_column(metric)
+            if col not in columns:
+                columns.append(col)
     if feature_set == REGIME_FEATURE_SET:
         columns += list(ANCHOR_STATE_COLUMNS)
     return columns
@@ -86,11 +97,12 @@ def context_columns(
     target_mode: str = "absolute",
     feature_set: str = "base",
     assumptions: EnvironmentAssumptions | None = None,
+    targets: Sequence[str] = (),
 ) -> list[str]:
     """Day-level context: what the domain box and the context domain cover."""
     columns = list(weather_feature_names(assumptions))
     if target_mode == ANCHORED:
-        columns += anchor_columns_for(feature_set)
+        columns += anchor_columns_for(feature_set, targets)
     return columns
 
 
@@ -100,14 +112,17 @@ def target_maximized(target: str) -> bool:
 
 
 def feature_columns_for(
-    spec: SurrogateDatasetCreate, feature_set: str = "base", target_mode: str = "absolute"
+    spec: SurrogateDatasetCreate,
+    feature_set: str = "base",
+    target_mode: str = "absolute",
+    targets: Sequence[str] = (),
 ) -> list[str]:
     assumptions = getattr(spec, "environment_assumptions", None)
     columns = [*weather_feature_names(assumptions), *spec.variable_names]
     if feature_set in DERIVED_FEATURE_SETS:
         columns += list(DERIVED_FEATURES)
     if target_mode == ANCHORED:
-        columns += anchor_columns_for(feature_set)
+        columns += anchor_columns_for(feature_set, targets)
     return columns
 
 
@@ -143,7 +158,7 @@ def attach_anchors(frame: pd.DataFrame, anchors: pd.DataFrame | None,
             "dataset has no anchor rows; run POST /api/v1/surrogate/datasets/{id}/backfill-anchors first"
         )
     anchor_columns = list(columns)
-    frame = frame.drop(columns=[c for c in ANCHOR_COLUMNS + ANCHOR_STATE_COLUMNS if c in frame.columns])
+    frame = frame.drop(columns=[c for c in ALL_ANCHOR_COLUMNS + ANCHOR_STATE_COLUMNS if c in frame.columns])
     keys = list(ANCHOR_KEYS)
     available = [c for c in anchor_columns if c in anchors.columns]
     missing_columns = sorted(set(anchor_columns) - set(available))
@@ -598,11 +613,16 @@ def accepted_uses(checks: list[AcceptanceCheck]) -> list[str]:
     return uses
 
 
-def feature_ranges(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
-                   target_mode: str = "absolute", feature_set: str = "base") -> dict[str, tuple[float, float]]:
+def feature_ranges(
+    frame: pd.DataFrame,
+    spec: SurrogateDatasetCreate,
+    target_mode: str = "absolute",
+    feature_set: str = "base",
+    targets: Sequence[str] = (),
+) -> dict[str, tuple[float, float]]:
     ranges: dict[str, tuple[float, float]] = {}
     assumptions = getattr(spec, "environment_assumptions", None)
-    for column in context_columns(target_mode, feature_set, assumptions):
+    for column in context_columns(target_mode, feature_set, assumptions, targets):
         if column in frame.columns:
             values = frame[column].dropna()
             if len(values):
@@ -640,21 +660,22 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
                        anchors: pd.DataFrame | None = None,
                        physics_seconds_per_simulation: float | None = None) -> TrainingOutcome:
     started = perf_counter()
+    targets = list(training.targets)
     if training.target_mode == ANCHORED:
-        frame = attach_anchors(frame, anchors, anchor_columns_for(training.feature_set))
+        frame = attach_anchors(frame, anchors, anchor_columns_for(training.feature_set, targets))
     frame = add_feature_set(prepare_frame(frame, spec, training), spec, training.feature_set)
-    columns = feature_columns_for(spec, training.feature_set, training.target_mode)
+    columns = feature_columns_for(spec, training.feature_set, training.target_mode, targets)
     domain_columns = [
         c
         for c in context_columns(
             training.target_mode,
             training.feature_set,
             getattr(spec, "environment_assumptions", None),
+            targets,
         )
         if c in frame.columns
     ]
     features = frame[columns].to_numpy(dtype=float)
-    targets = list(training.targets)
     offsets = target_offsets(frame, targets, training.target_mode)
 
     splits = [
@@ -701,9 +722,14 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         training_years=training_years_of(frame),
         temporal_validation=any(s.split == "leave_one_year" for s in splits),
     )
-    return TrainingOutcome(report, estimators, columns,
-                           feature_ranges(frame, spec, training.target_mode, training.feature_set),
-                           training.target_mode, context_domain)
+    return TrainingOutcome(
+        report,
+        estimators,
+        columns,
+        feature_ranges(frame, spec, training.target_mode, training.feature_set, targets),
+        training.target_mode,
+        context_domain,
+    )
 
 
 def evaluate_estimators(estimators: dict[str, SurrogateTargetEstimator], columns: list[str],

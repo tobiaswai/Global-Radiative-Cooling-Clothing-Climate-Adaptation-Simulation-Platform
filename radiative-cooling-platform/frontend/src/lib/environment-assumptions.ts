@@ -61,6 +61,37 @@ export function withElevationPressure(
 }
 
 /**
+ * Toggle Stage 28 ASHRAE 55 Table C-1 solar-altitude projected area f_p(beta) while
+ * omitting the key when disabled so default payloads remain byte-identical.
+ */
+export function withSolarAltitude(
+  current: EnvironmentAssumptions,
+  enabled: boolean,
+): EnvironmentAssumptions {
+  if (enabled) {
+    return { ...current, account_for_solar_altitude: true };
+  }
+  const rest = { ...current };
+  delete rest.account_for_solar_altitude;
+  return rest;
+}
+
+/**
+ * Toggle Stage 28 ISO 9920 dynamic clothing pumping while omitting the key when disabled.
+ */
+export function withClothingPumping(
+  current: EnvironmentAssumptions,
+  enabled: boolean,
+): EnvironmentAssumptions {
+  if (enabled) {
+    return { ...current, account_for_clothing_pumping: true };
+  }
+  const rest = { ...current };
+  delete rest.account_for_clothing_pumping;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -74,7 +105,13 @@ export function applyPreset(
 
 /** Only preset keys are compared, so `weather_source` never makes a preset "custom". */
 export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetName | "custom" {
-  if (value.account_for_elevation_pressure) return "custom";
+  if (
+    value.account_for_elevation_pressure ||
+    value.account_for_solar_altitude ||
+    value.account_for_clothing_pumping
+  ) {
+    return "custom";
+  }
   for (const name of Object.keys(ENVIRONMENT_PRESETS) as EnvironmentPresetName[]) {
     const preset = presetAssumptions(name);
     const keys = Object.keys(preset) as (keyof EnvironmentAssumptions)[];

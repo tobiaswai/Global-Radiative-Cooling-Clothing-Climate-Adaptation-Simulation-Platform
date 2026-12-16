@@ -17,6 +17,7 @@ from app.services.psychrometrics import vapor_pressure_kpa
 from app.services.weather_interpolation import WeatherInterpolator
 
 PRESSURE_FEATURE = "atmospheric_pressure_mean_pa"
+SOLAR_ALTITUDE_FEATURE = "solar_altitude_mean_deg"
 
 WEATHER_FEATURES: tuple[str, ...] = (
     "air_temperature_mean_c",
@@ -37,10 +38,14 @@ WEATHER_FEATURES: tuple[str, ...] = (
 def weather_feature_names(
     assumptions: EnvironmentAssumptions | None = None,
 ) -> tuple[str, ...]:
-    """Return weather feature columns; includes barometric pressure only when hypobaric physics is active."""
-    if assumptions is not None and assumptions.account_for_elevation_pressure:
-        return (*WEATHER_FEATURES, PRESSURE_FEATURE)
-    return WEATHER_FEATURES
+    """Return weather feature columns; includes optional physics features only when active."""
+    cols = list(WEATHER_FEATURES)
+    if assumptions is not None:
+        if assumptions.account_for_elevation_pressure:
+            cols.append(PRESSURE_FEATURE)
+        if assumptions.account_for_solar_altitude:
+            cols.append(SOLAR_ALTITUDE_FEATURE)
+    return tuple(cols)
 
 FEATURE_STEP_SECONDS = 300.0
 
@@ -95,6 +100,10 @@ def weather_features(interpolator: WeatherInterpolator, duration_minutes: int) -
                 if e.atmospheric_pressure_pa is None
                 else e.atmospheric_pressure_pa
             )
+        )
+    if interpolator.assumptions.account_for_solar_altitude:
+        out[SOLAR_ALTITUDE_FEATURE] = mean(
+            series(lambda e: 0.0 if e.solar_altitude_deg is None else e.solar_altitude_deg)
         )
     return out
 

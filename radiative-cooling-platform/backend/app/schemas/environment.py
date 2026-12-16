@@ -188,6 +188,26 @@ class EnvironmentAssumptions(BaseModel):
         json_schema_extra={"source_type": "literature", "reference": "Nishi & Gagge 1977; ADR 0025"},
     )
 
+    # Stage 28 (ADR 0028). Opt-in dynamic solar-altitude projected area factor f_p(beta)
+    # and ISO 9920 walking/wind clothing pumping reduction. Omitted when False so default
+    # request hashes, parameter fingerprints, and stored surrogate hashes stay byte-identical.
+    account_for_solar_altitude: bool = Field(
+        default=False,
+        description=(
+            "Derive instantaneous solar altitude from site latitude, longitude and time to "
+            "evaluate posture-dependent ASHRAE 55 Table C-1 projected area factor f_p(beta)"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "ASHRAE 55-2020 Appendix C; ADR 0028"},
+    )
+    account_for_clothing_pumping: bool = Field(
+        default=False,
+        description=(
+            "Apply ISO 9920:2007 dynamic walking and wind pumping reduction to intrinsic "
+            "clothing thermal insulation (I_cl) and evaporative resistance (Re,cl)"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "ISO 9920:2007 Annex C; ADR 0028"},
+    )
+
     @model_serializer(mode="wrap")
     def _omit_default_optional_assumptions(self, handler):
         data = handler(self)
@@ -196,6 +216,10 @@ class EnvironmentAssumptions(BaseModel):
                 data.pop("weather_source", None)
             if data.get("account_for_elevation_pressure") is False:
                 data.pop("account_for_elevation_pressure", None)
+            if data.get("account_for_solar_altitude") is False:
+                data.pop("account_for_solar_altitude", None)
+            if data.get("account_for_clothing_pumping") is False:
+                data.pop("account_for_clothing_pumping", None)
         return data
 
     def describe(self) -> list[str]:
@@ -281,6 +305,16 @@ class EnvironmentAssumptions(BaseModel):
                 "Elevation barometric pressure correction enabled: P(z) from the ISA troposphere "
                 "formula scales convective heat transfer by (P/P0)^0.55 and evaporative mass "
                 "transfer via LR(P) = LR0 * (P0/P) (Nishi & Gagge 1977, ADR 0025)."
+            )
+        if self.account_for_solar_altitude:
+            notes.append(
+                "Dynamic solar-altitude geometry enabled: direct-beam projected area factor f_p(beta) "
+                "follows ASHRAE Standard 55-2020 Table C-1 from instantaneous site solar elevation (ADR 0028)."
+            )
+        if self.account_for_clothing_pumping:
+            notes.append(
+                "Clothing pumping enabled: walking speed and relative air motion dynamically reduce "
+                "effective dry thermal insulation and evaporative resistance per ISO 9920:2007 (ADR 0028)."
             )
         return notes
 

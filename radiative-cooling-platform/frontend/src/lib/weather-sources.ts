@@ -270,4 +270,4 @@ export function daySpan(start: string, end: string): number {
   return Math.round((b - a) / 86_400_000) + 1;
 }
 
-export const COMPARISON_MAX_DAYS = 62;
+export const COMPARISON_MAX_DAYS = 366;

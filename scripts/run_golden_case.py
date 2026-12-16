@@ -52,9 +52,17 @@ async def main(fixture_dir: Path, out_dir: Path) -> None:
 
     weather_service.request_open_meteo = offline_request  # type: ignore[assignment]
 
-    request = WeatherSimulationRequest.model_validate(
-        json.loads((fixture_dir / "request.json").read_text(encoding="utf-8"))
-    )
+    raw_request = json.loads((fixture_dir / "request.json").read_text(encoding="utf-8"))
+    request = WeatherSimulationRequest.model_validate(raw_request)
+    if (
+        "environment_assumptions" not in raw_request
+        and "cloud_cover" not in payload.get("hourly", {})
+    ):
+        from app.schemas.environment import LEGACY_PRESET, preset_assumptions
+
+        request = request.model_copy(
+            update={"environment_assumptions": preset_assumptions(LEGACY_PRESET)}
+        )
 
     result = await execute_weather_simulation(request)
 

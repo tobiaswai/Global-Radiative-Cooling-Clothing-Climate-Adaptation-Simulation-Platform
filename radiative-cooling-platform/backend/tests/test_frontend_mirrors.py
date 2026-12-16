@@ -305,3 +305,30 @@ def test_stage27_point_loss_weather_limits_and_robustness_presets_are_mirrored()
     poll_sec = re.search(r"export const WEATHER_BEAT_POLL_SECONDS = (\d+)", weather_types_text)
     assert poll_sec and int(poll_sec.group(1)) == WEATHER_BEAT_POLL_SECONDS
 
+
+@pytest.mark.unit
+def test_stage28_multicity_set_metrics_comparison_and_physics_switches_are_mirrored():
+    """Stage 28 (ADR 0028): 16-run comparison, 366-day weather compare, SET* metrics, and opt-in physics."""
+    from app.schemas.robustness import VARIANT_PRESETS
+    from app.schemas.simulation_comparison import MAX_COMPARED_SIMULATIONS
+    from app.schemas.weather_comparison import MAX_COMPARISON_DAYS
+
+    assert MAX_COMPARED_SIMULATIONS == 16
+    assert MAX_COMPARISON_DAYS == 366
+    assert "solar-altitude" in VARIANT_PRESETS
+    assert "clothing-pumping" in VARIANT_PRESETS
+
+    comp_text = _read("simulation-comparison.ts")
+    for ch in ("control_core_temperature_c", "rc_thermal_discomfort"):
+        assert f'"{ch}"' in comp_text, f"{ch} missing in simulation-comparison.ts"
+
+    ws_text = _read("weather-sources.ts")
+    match = re.search(r"export const COMPARISON_MAX_DAYS = (\d+)", ws_text)
+    assert match and int(match.group(1)) == MAX_COMPARISON_DAYS
+
+    opt_text = _read("optimization-labels.ts")
+    train_text = _read("surrogate-training.ts")
+    for metric in ("mean_set_temperature_c", "peak_set_temperature_c", "mean_set_cooling_c"):
+        assert metric in opt_text, f"{metric} missing in optimization-labels.ts"
+        assert f'"{metric}"' in train_text, f"{metric} missing in surrogate-training.ts"
+

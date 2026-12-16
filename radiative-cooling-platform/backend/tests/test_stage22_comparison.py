@@ -62,8 +62,8 @@ def request(**overrides) -> WeatherComparisonCreate:
 
 @pytest.mark.unit
 def test_request_validation():
-    with pytest.raises(ValidationError, match="62 days"):
-        request(end_date=date(2023, 9, 30))
+    with pytest.raises(ValidationError, match="366 days"):
+        request(start_date=date(2023, 1, 1), end_date=date(2024, 1, 10))
     with pytest.raises(ValidationError, match="two different"):
         request(sources=["nasa_power", "nasa_power"])
     with pytest.raises(ValidationError, match="before"):

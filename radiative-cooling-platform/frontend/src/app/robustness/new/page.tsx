@@ -7,8 +7,13 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import {
-  createRobustnessStudy, estimateRobustnessStudy, getOptimization, getVariantPresets, listOptimizations,
+  createRobustnessStudy, estimateRobustnessStudy, getCities, getOptimization, getVariantPresets, listOptimizations,
 } from "@/lib/api-client";
+import { HIGH_ALTITUDE_PRESSURE_THRESHOLD_M } from "@/lib/canonical-cases";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
 import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
@@ -19,7 +24,7 @@ import type {
   RobustnessStudyCreate,
   VariantPresetCatalog,
 } from "@/types/robustness";
-import type { SkyTemperatureMethod } from "@/types/simulation";
+import type { City, SkyTemperatureMethod } from "@/types/simulation";
 import type { WeatherSourceId } from "@/types/weather";
 
 export default function NewRobustnessPage() {
@@ -34,6 +39,7 @@ function NewRobustnessContent() {
   const router = useRouter();
   const requested = useSearchParams().get("from");
   const [jobs, setJobs] = useState<OptimizationJob[]>([]);
+  const [cities, setCities] = useState<City[]>([]);
   const [catalog, setCatalog] = useState<VariantPresetCatalog | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(requested);
   const [base, setBase] = useState<OptimizationCreate | null>(null);
@@ -55,11 +61,12 @@ function NewRobustnessContent() {
 
   useEffect(() => {
     let disposed = false;
-    Promise.all([listOptimizations(50, 0), getVariantPresets()])
-      .then(([list, presets]) => {
+    Promise.all([listOptimizations(50, 0), getVariantPresets(), getCities()])
+      .then(([list, presets, cityList]) => {
         if (disposed) return;
         const standalone = list.items.filter((job) => !job.robustness_study_id);
         setJobs(standalone);
+        setCities(cityList);
         setCatalog(presets);
         setSelected(presets.default_keys);
         setSourceId((current) => current ?? standalone[0]?.id ?? null);
@@ -233,6 +240,49 @@ function NewRobustnessContent() {
               {base.variables.map((v) => VARIABLE_LABELS[v.name]).join(", ")} · {base.constraints.length} constraint(s)
             </p>
           )}
+          {base &&
+            (() => {
+              const targetIds =
+                base.city_ids && base.city_ids.length > 0 ? base.city_ids : [base.city_id];
+              const plateau = cities.filter(
+                (c) =>
+                  targetIds.includes(c.id) &&
+                  c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+              );
+              const enabled = Boolean(
+                base.environment_assumptions?.account_for_elevation_pressure,
+              );
+              if (plateau.length === 0 || enabled) return null;
+              return (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-3.5 text-xs text-amber-200">
+                  <span>
+                    Base optimization targets high-altitude plateau site(s) (
+                    {plateau.map((c) => `${c.name} ${c.elevation_m} m`).join(", ")}
+                    ), while baseline ISA barometric pressure correction is disabled.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBase((curr) =>
+                        curr
+                          ? {
+                              ...curr,
+                              environment_assumptions: withElevationPressure(
+                                curr.environment_assumptions ??
+                                  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                                true,
+                              ),
+                            }
+                          : curr,
+                      )
+                    }
+                    className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+                  >
+                    Enable Baseline ISA Elevation Pressure
+                  </button>
+                </div>
+              );
+            })()}
           {convertedFromAssisted && (
             <p className="mt-3 text-sm text-amber-300">
               The source used the surrogate. Every variant runs plain physics differential evolution from a Latin

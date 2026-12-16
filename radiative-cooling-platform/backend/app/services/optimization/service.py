@@ -58,6 +58,9 @@ EFFECT_METRICS: tuple[str, ...] = (
     "core_excess_degree_hours",
     "mean_skin_cooling_c",
     "mean_core_cooling_c",
+    "mean_set_temperature_c",
+    "peak_set_temperature_c",
+    "mean_set_cooling_c",
 )
 
 
@@ -88,7 +91,8 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
     grid = request.requirement_map.resolution ** 2 if request.requirement_map else 0
     corners = 2 ** n
     sensitivity = 2 * n
-    samples = sum(request.samples_per_month(m) for m in request.months)
+    city_count = len(request.effective_city_ids)
+    samples = city_count * sum(request.samples_per_month(m) for m in request.months)
     context = samples if assisted else 0
     candidates = optimizer + grid + corners + sensitivity + 2
     return OptimizationEstimate(
@@ -98,7 +102,7 @@ def estimate_optimization(request: OptimizationCreate) -> OptimizationEstimate:
         requirement_map_evaluations=grid,
         sample_count=samples,
         thermal_simulation_budget=candidates * samples + samples + context,
-        weather_requests=len(request.months),
+        weather_requests=city_count * len(request.months),
         corner_evaluations=corners,
         sensitivity_evaluations=sensitivity,
         search_mode=request.search_mode,
@@ -115,6 +119,8 @@ def candidate_from(
     parameters: dict[str, float],
     metrics: EvaluationMetrics | None,
     request: OptimizationCreate,
+    *,
+    per_city_metrics: dict[str, EvaluationMetrics] | None = None,
 ) -> CandidateEvaluation:
     rounded = {k: round(float(v), 6) for k, v in parameters.items()}
     demand = round(material_demand(parameters, request), 6)
@@ -131,6 +137,7 @@ def candidate_from(
         feasible=is_feasible(metrics, request),
         constraint_excess=constraint_excess(metrics, request.constraints),
         material_demand=demand,
+        per_city_metrics=per_city_metrics,
     )
 
 
@@ -139,7 +146,13 @@ def evaluate_candidate(
     request: OptimizationCreate,
     parameters: dict[str, float],
 ) -> CandidateEvaluation:
-    return candidate_from(parameters, evaluator.evaluate(evaluator.vector(parameters)), request)
+    metrics = evaluator.evaluate(evaluator.vector(parameters))
+    return candidate_from(
+        parameters,
+        metrics,
+        request,
+        per_city_metrics=evaluator.per_city_metrics(parameters) if metrics is not None else None,
+    )
 
 
 def candidate_rank(candidate: CandidateEvaluation, request: OptimizationCreate) -> tuple:
@@ -165,7 +178,12 @@ def rank_points(
 
 
 def best_evaluated(evaluator: MaterialEvaluator, request: OptimizationCreate) -> CandidateEvaluation | None:
-    return rank_points(evaluator.cached_points(), request)
+    chosen = rank_points(evaluator.cached_points(), request)
+    if chosen is not None and chosen.metrics is not None and chosen.per_city_metrics is None:
+        per_city = evaluator.per_city_metrics(chosen.parameters)
+        if per_city is not None:
+            chosen = chosen.model_copy(update={"per_city_metrics": per_city})
+    return chosen
 
 
 def corner_parameters(space: SearchSpace) -> list[dict[str, float]]:

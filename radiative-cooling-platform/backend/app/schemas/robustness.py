@@ -144,6 +144,17 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
             label="High-altitude ISA barometric pressure scaling (convection & Lewis)",
             environment_overrides={"account_for_elevation_pressure": True},
         ),
+        # Stage 28 (ADR 0028): dynamic solar-altitude f_p(beta) & ISO 9920 clothing pumping.
+        AssumptionVariant(
+            key="solar-altitude",
+            label="Dynamic solar-altitude projected area factor f_p(beta) (ASHRAE 55 Table C-1)",
+            environment_overrides={"account_for_solar_altitude": True},
+        ),
+        AssumptionVariant(
+            key="clothing-pumping",
+            label="ISO 9920 walking & wind clothing pumping reduction (I_cl & Re,cl)",
+            environment_overrides={"account_for_clothing_pumping": True},
+        ),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")

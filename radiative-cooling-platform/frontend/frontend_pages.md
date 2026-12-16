@@ -2552,7 +2552,10 @@ function GlobalAnalysisForm() {
 
   const canEstimate =
     request.city_ids.length > 0 &&
-    request.start_month <= request.end_month;
+    request.start_month >= 1 &&
+    request.start_month <= 12 &&
+    request.end_month >= 1 &&
+    request.end_month <= 12;
 
   const estimateRequestKey =
     JSON.stringify(request);
@@ -2826,6 +2829,45 @@ function GlobalAnalysisForm() {
             General Settings
           </h2>
 
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Seasonal window presets:</span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 1, end_month: 12 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              Full Year (Jan–Dec)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 6, end_month: 8 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              NH Summer (Jun–Aug)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 12, end_month: 2 }))
+              }
+              className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1 text-cyan-300 hover:border-cyan-500"
+            >
+              SH Cross-Year Summer (Dec–Feb, {request.year}→{request.year + 1})
+            </button>
+          </div>
+
+          {request.start_month > request.end_month && (
+            <p className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/40 px-3.5 py-2 text-xs text-cyan-200">
+              Cross-year seasonal span enabled (Stage 28): months {request.start_month}–12 use{" "}
+              {request.year} weather and months 1–{request.end_month} wrap seamlessly into{" "}
+              {request.year + 1}.
+            </p>
+          )}
+
           <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <TextField
               label="Batch Name"
@@ -3050,6 +3092,45 @@ function GlobalAnalysisForm() {
             exposure criteria are excluded from
             the climate adaptation rate.
           </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Seasonal window presets:</span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 1, end_month: 12 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              Full Year (Jan–Dec)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 6, end_month: 8 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              NH Summer (Jun–Aug)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 12, end_month: 2 }))
+              }
+              className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1 text-cyan-300 hover:border-cyan-500"
+            >
+              SH Cross-Year Summer (Dec–Feb, {request.year}→{request.year + 1})
+            </button>
+          </div>
+
+          {request.start_month > request.end_month && (
+            <p className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/40 px-3.5 py-2 text-xs text-cyan-200">
+              Cross-year seasonal span enabled (Stage 28): months {request.start_month}–12 use{" "}
+              {request.year} weather and months 1–{request.end_month} wrap seamlessly into{" "}
+              {request.year + 1}.
+            </p>
+          )}
 
           <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <NumberField
@@ -3614,13 +3695,12 @@ function validateRequest(
   }
 
   if (
-    request.start_month >
-    request.end_month
+    request.start_month < 1 ||
+    request.start_month > 12 ||
+    request.end_month < 1 ||
+    request.end_month > 12
   ) {
-    return (
-      "Start month must be less than " +
-      "or equal to end month."
-    );
+    return "Start month and end month must be between 1 and 12.";
   }
 
   if (
@@ -4386,8 +4466,12 @@ function applySpectralQueryOverrides(
   query: URLSearchParams,
 ): MaterialVersionInput {
   const fromVer = query.get("from_version") ?? "previous";
+  const fromVerId = query.get("from_version_id");
   const tempK = query.get("t") ?? "305";
-  let next = { ...base };
+  let next = {
+    ...base,
+    ...(fromVerId ? { copy_spectra_from_version_id: fromVerId } : {}),
+  };
   const sources: Record<string, ParameterSource> = { ...(next.parameter_sources ?? {}) };
   const notes: string[] = [];
 
@@ -4526,8 +4610,24 @@ function NewVersionContent({ materialId }: { materialId: string }) {
         <p className="mt-3 text-slate-400">
           Pre-filled from v{base?.version_number}. Existing versions are immutable because
           simulations reference them; saving creates v{(base?.version_number ?? 0) + 1}.
-          Spectra are not copied.
         </p>
+        {base && base.spectra.length > 0 && (
+          <label className="mt-4 flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={Boolean(draft.copy_spectra_from_version_id)}
+              disabled={submitting}
+              onChange={(e) =>
+                update("copy_spectra_from_version_id", e.target.checked ? base.id : null)
+              }
+              className="h-4 w-4 accent-cyan-400"
+            />
+            <span>
+              Carry forward {base.spectra.length} uploaded spectrum curve(s) from v{base.version_number} onto v
+              {base.version_number + 1}
+            </span>
+          </label>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-8">
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -4614,9 +4714,15 @@ function NewVersionContent({ materialId }: { materialId: string }) {
 
 import { type FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import {ProvenanceEditor} from "@/components/materials/provenance-editor";
-import { createMaterial } from "@/lib/api-client";
-import type { MaterialCreate, MaterialVersionInput } from "@/types/material";
+import { ProvenanceEditor } from "@/components/materials/provenance-editor";
+import { createMaterial, deriveStandaloneSpectra } from "@/lib/api-client";
+import type {
+  MaterialCreate,
+  MaterialMode,
+  MaterialVersionInput,
+  SpectralOpticalDerivation,
+  SpectrumType,
+} from "@/types/material";
 import { MaterialVersionFields } from "@/components/materials/material-version-fields";
 
 
@@ -4655,6 +4761,66 @@ export default function NewMaterialPage() {
 
   const [error, setError] =
     useState("");
+
+  const [spectrumFiles, setSpectrumFiles] = useState<Partial<Record<SpectrumType, File>>>({});
+  const [spectrumElevationM, setSpectrumElevationM] = useState<number>(0);
+  const [derivingSpectra, setDerivingSpectra] = useState(false);
+  const [spectralPreview, setSpectralPreview] = useState<SpectralOpticalDerivation | null>(null);
+  const [spectralError, setSpectralError] = useState("");
+
+  async function handleDeriveSpectra() {
+    if (Object.values(spectrumFiles).filter(Boolean).length === 0) {
+      setSpectralError("Select at least one CSV spectrum file before deriving.");
+      return;
+    }
+    setDerivingSpectra(true);
+    setSpectralError("");
+    try {
+      const res = await deriveStandaloneSpectra({
+        files: spectrumFiles,
+        elevationM: spectrumElevationM,
+        existingSolarReflectance: material.initial_version.solar_reflectance,
+        existingSolarTransmittance: material.initial_version.solar_transmittance,
+        existingInfraredEmissivity: material.initial_version.infrared_emissivity,
+        existingInfraredTransmittance: material.initial_version.infrared_transmittance,
+      });
+      setSpectralPreview(res.derivation);
+      const d = res.derivation.derived_fields;
+      const nextVersion: MaterialVersionInput = {
+        ...material.initial_version,
+        ...(d.solar_reflectance != null ? { solar_reflectance: Number(d.solar_reflectance.toFixed(4)) } : {}),
+        ...(d.solar_transmittance != null ? { solar_transmittance: Number(d.solar_transmittance.toFixed(4)) } : {}),
+        ...(d.infrared_emissivity != null ? { infrared_emissivity: Number(d.infrared_emissivity.toFixed(4)) } : {}),
+        ...(d.infrared_emissivity_window != null
+          ? { infrared_emissivity_window: Number(d.infrared_emissivity_window.toFixed(4)) }
+          : {}),
+        ...(d.infrared_transmittance != null
+          ? { infrared_transmittance: Number(d.infrared_transmittance.toFixed(4)) }
+          : {}),
+        source_type: "derived",
+        parameter_sources: {
+          ...(material.initial_version.parameter_sources ?? {}),
+          ...res.derivation.derived_provenance,
+        },
+      };
+      let nextMode: MaterialMode = nextVersion.mode;
+      if (nextVersion.infrared_transmittance > 0.2) {
+        nextMode = "infrared_transparent";
+      } else if (nextVersion.infrared_emissivity_window != null) {
+        nextMode = "hybrid";
+      }
+      nextVersion.mode = nextMode;
+      setMaterial({
+        ...material,
+        initial_version: nextVersion,
+        initial_spectra: res.spectra,
+      });
+    } catch (caught) {
+      setSpectralError(caught instanceof Error ? caught.message : "Spectral derivation failed.");
+    } finally {
+      setDerivingSpectra(false);
+    }
+  }
 
   async function handleSubmit(
     event: FormEvent,
@@ -4738,6 +4904,7 @@ export default function NewMaterialPage() {
 
               <TextInput
                 label="Institution"
+                required={false}
                 value={
                   material.institution ?? ""
                 }
@@ -4751,6 +4918,7 @@ export default function NewMaterialPage() {
 
               <TextInput
                 label="Source Reference"
+                required={false}
                 value={
                   material.initial_version
                     .source_reference ?? ""
@@ -4763,6 +4931,97 @@ export default function NewMaterialPage() {
                 }
               />
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-cyan-900/60 bg-slate-900 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">
+                  1-Step Spectral CSV Upload &amp; Auto-Derive (Optional, Stage 28)
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Upload UV–Vis–NIR (0.28–2.5 µm) and/or MIR (4–25 µm) CSV curves to automatically
+                  integrate ASTM G173-03 AM1.5G and 305 K Planck band parameters and attach the raw
+                  spectra directly to Version 1 in a single save.
+                </p>
+              </div>
+              <select
+                value={spectrumElevationM}
+                onChange={(e) => setSpectrumElevationM(Number(e.target.value))}
+                disabled={loading || derivingSpectra}
+                aria-label="Solar spectrum elevation"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+              >
+                <option value={0}>Sea Level AM1.5G (0 m)</option>
+                <option value={3650}>Lhasa Plateau UV-Enhanced AM1.5G (3650 m)</option>
+              </select>
+            </div>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  ["solar_reflectance", "Solar reflectance R(λ) CSV (0.28–2.5 µm)"],
+                  ["solar_transmittance", "Solar transmittance τ_sol(λ) CSV (0.28–2.5 µm)"],
+                  ["mir_emissivity", "MIR emissivity ε(λ) CSV (4–25 µm)"],
+                  ["mir_transmittance", "MIR transmittance τ_IR(λ) CSV (4–25 µm)"],
+                ] as const
+              ).map(([specType, specLabel]) => (
+                <label key={specType} className="block rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
+                  <span className="mb-1.5 block font-medium text-slate-300">{specLabel}</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    disabled={loading || derivingSpectra}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      setSpectrumFiles((prev) => ({ ...prev, [specType]: file }));
+                    }}
+                    className="w-full text-slate-400 file:mr-3 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:text-cyan-300"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleDeriveSpectra()}
+                disabled={loading || derivingSpectra}
+                className="rounded-lg border border-cyan-700 bg-cyan-950/50 px-4 py-2 text-sm font-medium text-cyan-200 hover:border-cyan-500 disabled:opacity-50"
+              >
+                {derivingSpectra
+                  ? "Integrating spectra…"
+                  : "Parse CSVs & Auto-Fill Version 1 Parameters"}
+              </button>
+              {material.initial_spectra && material.initial_spectra.length > 0 && (
+                <span className="text-xs text-emerald-300">
+                  {material.initial_spectra.length} spectrum curve(s) staged for Version 1 (
+                  {material.initial_spectra.map((s) => s.spectrum_type).join(", ")})
+                </span>
+              )}
+            </div>
+
+            {spectralError && (
+              <p className="mt-3 text-sm text-red-300">{spectralError}</p>
+            )}
+
+            {spectralPreview && (
+              <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs text-slate-300">
+                <p className="font-medium text-cyan-300">
+                  Derived optical fields applied to Version 1:{" "}
+                  {Object.entries(spectralPreview.derived_fields)
+                    .map(([k, v]) => `${k} = ${v.toFixed(4)}`)
+                    .join(" · ") || "none (check coverage warnings)"}
+                </p>
+                {spectralPreview.warnings.length > 0 && (
+                  <ul className="mt-1.5 list-inside list-disc text-amber-300">
+                    {spectralPreview.warnings.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -4819,10 +5078,12 @@ export default function NewMaterialPage() {
 function TextInput({
   label,
   value,
+  required = true,
   onChange,
 }: {
   label: string;
   value: string;
+  required?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -4832,7 +5093,7 @@ function TextInput({
       </span>
 
       <input
-        required
+        required={required}
         value={value}
         onChange={(event) =>
           onChange(event.target.value)
@@ -5313,6 +5574,7 @@ import {
 import type {
   CandidateEvaluation,
   DecisionVariableName,
+  EvaluationMetrics,
   InitializationReport,
   MetricName,
   OptimizationCreate,
@@ -5408,7 +5670,10 @@ export default function OptimizationDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{job.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {job.city_id} · months {job.request.months.join(", ")} ·{" "}
+                {job.city_ids && job.city_ids.length > 1
+                  ? `${job.city_ids.join(" + ")} (${job.city_aggregation ?? "mean"})`
+                  : job.city_id}{" "}
+                · months {job.request.months.join(", ")} ·{" "}
                 {job.request.variables.length} variable(s) · objective:{" "}
                 {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
                 {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
@@ -5517,6 +5782,13 @@ export default function OptimizationDetailPage() {
         {result && (
           <CandidateTable result={result} request={job.request} />
         )}
+        {result?.best.per_city_metrics &&
+          Object.keys(result.best.per_city_metrics).length > 1 && (
+            <PerCityMetricsTable
+              perCity={result.best.per_city_metrics}
+              request={job.request}
+            />
+          )}
         {result && (result.sensitivities?.length ?? 0) > 0 && (
           <SensitivityTable result={result} request={job.request} />
         )}
@@ -5746,6 +6018,63 @@ function CandidateTable({
   );
 }
 
+function PerCityMetricsTable({
+  perCity,
+  request,
+}: {
+  perCity: Record<string, EvaluationMetrics>;
+  request: OptimizationCreate;
+}) {
+  const cityIds = Object.keys(perCity);
+  const metricNames = Object.keys(METRIC_LABELS) as MetricName[];
+  const highlighted = new Set<string>([
+    request.objective.metric,
+    ...request.constraints.map((c) => c.metric),
+  ]);
+
+  return (
+    <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xl font-semibold">
+          Best Candidate — Per-City Climate Breakdown
+        </h2>
+        <span className="text-xs text-slate-400">
+          Aggregation mode: {request.city_aggregation ?? "mean"} across {cityIds.length} cities
+        </span>
+      </div>
+      <table className="mt-4 w-full min-w-[48rem] text-left text-sm">
+        <thead className="border-b border-slate-700 text-slate-400">
+          <tr>
+            <th className="px-3 py-2">Metric</th>
+            {cityIds.map((cid) => (
+              <th key={cid} className="px-3 py-2 font-mono">
+                {cid}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {metricNames.map((name) => (
+            <tr
+              key={name}
+              className={`border-b border-slate-800 ${
+                highlighted.has(name) ? "bg-cyan-950/30" : ""
+              }`}
+            >
+              <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
+              {cityIds.map((cid) => (
+                <td key={cid} className="px-3 py-2 font-mono">
+                  {formatNumber(perCity[cid]?.[name], 3)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function SensitivityTable({
   result,
   request,
@@ -5802,7 +6131,6 @@ function SensitivityTable({
     </section>
   );
 }
-
 
 function InitializationPanel({
   report,
@@ -5906,10 +6234,18 @@ import {
   getSurrogateModelContext,
   listSurrogateModels,
 } from "@/lib/api-client";
-import { applyOptimizationCanonicalCase } from "@/lib/canonical-cases";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  FOUR_TYPICAL_CLIMATE_CITIES,
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  applyOptimizationCanonicalCase,
+} from "@/lib/canonical-cases";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import { DEFAULT_SURROGATE_ASSIST } from "@/lib/optimization-assist";
 import {
+  CITY_AGGREGATION_LABELS,
   DEFAULT_DEMAND_DIRECTION,
   EMISSIVITY_BAND_VARIABLES,
   METRIC_OPTIONS,
@@ -5926,6 +6262,7 @@ import {
   withSearchMode,
 } from "@/lib/surrogate-assist";
 import type {
+  CityAggregationMode,
   DecisionVariable,
   DecisionVariableName,
   DemandDirection,
@@ -6180,6 +6517,46 @@ function NewOptimizationContent() {
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
   const assisted = searchModeOf(request) === "surrogate_assisted";
   const assistProblem = assisted ? validateAssist(assistOf(request)) : null;
+  const activeCityIds =
+    request.city_ids && request.city_ids.length > 0
+      ? request.city_ids
+      : [request.city_id];
+  const highAltitudeCities = cities.filter(
+    (c) =>
+      activeCityIds.includes(c.id) &&
+      c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  );
+  const elevationPressureEnabled = Boolean(
+    request.environment_assumptions?.account_for_elevation_pressure,
+  );
+
+  function setSelectedCities(nextIds: string[]) {
+    const deduped = Array.from(new Set(nextIds)).slice(0, 8);
+    if (deduped.length === 0) return;
+    setRequest((current) => {
+      const next: OptimizationCreate = {
+        ...current,
+        city_id: deduped[0],
+      };
+      if (deduped.length === 1) {
+        delete next.city_ids;
+        delete next.city_aggregation;
+      } else {
+        next.city_ids = deduped;
+        next.city_aggregation = current.city_aggregation ?? "mean";
+      }
+      return next;
+    });
+  }
+
+  function toggleMultiCity(cityId: string) {
+    if (activeCityIds.includes(cityId)) {
+      if (activeCityIds.length <= 1) return;
+      setSelectedCities(activeCityIds.filter((id) => id !== cityId));
+    } else {
+      setSelectedCities([...activeCityIds, cityId]);
+    }
+  }
 
   function update<K extends keyof OptimizationCreate>(
     key: K,
@@ -6356,6 +6733,33 @@ function NewOptimizationContent() {
         )}
 
         <Section title="Scenario">
+          {highAltitudeCities.length > 0 && !elevationPressureEnabled && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-3.5 text-xs text-amber-200">
+              <span>
+                Selected target site(s) include high-altitude plateau location(s) (
+                {highAltitudeCities
+                  .map((c) => `${c.name} ${c.elevation_m} m`)
+                  .join(", ")}
+                ), while ISA barometric pressure correction is currently disabled.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  update(
+                    "environment_assumptions",
+                    withElevationPressure(
+                      request.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                      true,
+                    ),
+                  )
+                }
+                className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+              >
+                Enable ISA Elevation Pressure
+              </button>
+            </div>
+          )}
+
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <label className="block md:col-span-2">
               <span className="mb-2 block text-sm text-slate-300">Name</span>
@@ -6366,7 +6770,7 @@ function NewOptimizationContent() {
               />
             </label>
             <SelectField
-              label="City"
+              label="Primary city"
               value={request.city_id}
               options={
                 cities.length
@@ -6376,7 +6780,13 @@ function NewOptimizationContent() {
                     }))
                   : [{ value: request.city_id, label: request.city_id }]
               }
-              onChange={(v) => update("city_id", v)}
+              onChange={(v) => {
+                if (activeCityIds.length <= 1) {
+                  setSelectedCities([v]);
+                } else {
+                  setSelectedCities([v, ...activeCityIds.filter((id) => id !== v)]);
+                }
+              }}
             />
             <NumberField
               label="Weather year"
@@ -6435,6 +6845,75 @@ function NewOptimizationContent() {
               onChange={(v) => update("core_threshold_c", v)}
             />
           </div>
+          <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-300">
+                Multi-city joint inverse design ({activeCityIds.length} city/cities selected, max 8; Stage 28)
+              </p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCities([...FOUR_TYPICAL_CLIMATE_CITIES])}
+                  className="rounded-lg border border-cyan-800 px-3 py-1 text-cyan-300 hover:bg-cyan-950"
+                >
+                  4 Typical Climates (Joint Trade-Off)
+                </button>
+                {activeCityIds.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCities([request.city_id])}
+                    className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-slate-500"
+                  >
+                    Single City ({request.city_id})
+                  </button>
+                )}
+              </div>
+            </div>
+            {cities.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {cities.map((c) => {
+                  const selected = activeCityIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleMultiCity(c.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs ${
+                        selected
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600"
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {activeCityIds.length > 1 && (
+              <div className="mt-4 max-w-md">
+                <SelectField<CityAggregationMode>
+                  label="Multi-city aggregation rule"
+                  value={request.city_aggregation ?? "mean"}
+                  options={(Object.keys(CITY_AGGREGATION_LABELS) as CityAggregationMode[]).map(
+                    (mode) => ({ value: mode, label: CITY_AGGREGATION_LABELS[mode] }),
+                  )}
+                  hint="Worst-case guarantees every selected city satisfies constraints and optimizes the hardest climate (uses physics search)."
+                  onChange={(mode) =>
+                    setRequest((current) => {
+                      const next = { ...current, city_aggregation: mode };
+                      if (mode === "worst_case" && searchModeOf(next) === "surrogate_assisted") {
+                        return withSearchMode(next, "physics", null);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              </div>
+            )}
+          </div>
+
           <div className="mt-5 flex flex-wrap gap-2">
             {MONTHS.map((label, index) => {
               const month = index + 1;
@@ -7110,7 +7589,9 @@ export default function OptimizationListPage() {
 ```tsx
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
+import type { Data } from "plotly.js";
 import { useEffect, useState } from "react";
 
 import { OptionalNumberField } from "@/components/forms/number-field";
@@ -7140,12 +7621,43 @@ import {
   triggerTextDownload,
 } from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
-import { bandFraction, checkSpectralEmissivity, outsideWindowEmissivity } from "@/lib/planck";
+import {
+  bandFraction,
+  broadbandEmissivity,
+  checkSpectralEmissivity,
+  outsideWindowEmissivity,
+} from "@/lib/planck";
 import { materialPresetToInput } from "@/lib/simulation-comparison";
 import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
 import type { MaterialPresetItem } from "@/types/material";
 import type { MaterialInput, SimulationResponse } from "@/types/simulation";
 import type { SurrogateModelContext } from "@/types/surrogate";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+type PreviewTrajectoryMetric =
+  | "skin_cooling_c"
+  | "rc_skin_temperature_c"
+  | "rc_core_temperature_c"
+  | "rc_set_temperature_c";
+
+const PREVIEW_TRAJECTORY_OPTIONS: {
+  value: PreviewTrajectoryMetric;
+  label: string;
+  yTitle: string;
+}[] = [
+  { value: "skin_cooling_c", label: "Skin Cooling ΔT (°C)", yTitle: "Skin cooling vs control (°C)" },
+  { value: "rc_skin_temperature_c", label: "RC Skin Temp (°C)", yTitle: "Skin temperature (°C)" },
+  { value: "rc_core_temperature_c", label: "RC Core Temp (°C)", yTitle: "Core temperature (°C)" },
+  { value: "rc_set_temperature_c", label: "RC SET* (°C)", yTitle: "SET* comfort temperature (°C)" },
+];
+
+const CLIMATE_LINE_COLORS: Record<string, string> = {
+  guangzhou: "#22d3ee",
+  singapore: "#34d399",
+  dubai: "#fbbf24",
+  lhasa: "#c084fc",
+};
 
 type PhysicsPreviewRow = {
   scene: RepresentativeClimateScene;
@@ -7220,7 +7732,8 @@ function buildAtlasParameters(
     infrared_transmittance: material.infrared_transmittance ?? 0,
     clothing_insulation_clo: material.clothing_insulation_clo,
     evaporative_resistance_m2pa_w:
-      material.evaporative_resistance_m2pa_w ?? 14.0,
+      material.evaporative_resistance_m2pa_w ??
+      Number(((0.155 / (0.0165 * 0.34)) * material.clothing_insulation_clo).toFixed(2)),
     infrared_emissivity_ground_facing:
       material.infrared_emissivity_ground_facing ?? material.infrared_emissivity,
   };
@@ -7263,6 +7776,8 @@ export default function HomePage() {
   const [physicsRows, setPhysicsRows] = useState<PhysicsPreviewRow[] | null>(
     null,
   );
+  const [previewMetric, setPreviewMetric] =
+    useState<PreviewTrajectoryMetric>("skin_cooling_c");
   const [physicsElapsedMs, setPhysicsElapsedMs] = useState<number | null>(null);
   const [runningPhysics, setRunningPhysics] = useState(false);
 
@@ -7412,6 +7927,71 @@ export default function HomePage() {
         infrared_emissivity: clamped,
         infrared_emissivity_window:
           spectral.error === null ? prev.infrared_emissivity_window : null,
+      };
+    });
+  }
+
+  function handleInfraredTransmittanceChange(nextTauIr: number) {
+    setCandidate((prev) => {
+      const clampedTau = Number(Math.min(0.9, Math.max(0, nextTauIr)).toFixed(2));
+      const maxE = Number(Math.max(0.01, 1 - clampedTau).toFixed(4));
+      const nextBroadband = Math.min(prev.infrared_emissivity, maxE);
+      let nextWindow =
+        prev.infrared_emissivity_window != null
+          ? Math.min(prev.infrared_emissivity_window, maxE)
+          : null;
+      if (nextWindow != null) {
+        const check = checkSpectralEmissivity(nextBroadband, nextWindow, clampedTau);
+        if (check.error !== null) nextWindow = null;
+      }
+      const nextGround =
+        prev.infrared_emissivity_ground_facing != null
+          ? Math.min(prev.infrared_emissivity_ground_facing, maxE)
+          : null;
+      return {
+        ...prev,
+        infrared_transmittance: clampedTau,
+        infrared_emissivity: nextBroadband,
+        infrared_emissivity_window: nextWindow,
+        infrared_emissivity_ground_facing: nextGround,
+      };
+    });
+  }
+
+  function handleSolarTransmittanceChange(nextTauSol: number) {
+    setCandidate((prev) => {
+      const clampedTau = Number(Math.min(0.5, Math.max(0, nextTauSol)).toFixed(2));
+      const maxR = Number(Math.max(0.05, 1 - clampedTau).toFixed(4));
+      return {
+        ...prev,
+        solar_transmittance: clampedTau,
+        solar_reflectance: Math.min(prev.solar_reflectance, maxR),
+      };
+    });
+  }
+
+  function handleSelectiveWindowChange(nextWindowEps: number | null) {
+    setCandidate((prev) => {
+      if (nextWindowEps == null) {
+        return { ...prev, infrared_emissivity_window: null };
+      }
+      const currentTau = prev.infrared_transmittance ?? 0;
+      const maxE = Math.max(0.01, 1 - currentTau);
+      const win = Number(Math.min(maxE, Math.max(0.05, nextWindowEps)).toFixed(2));
+      const currentOutside =
+        prev.infrared_emissivity_window != null
+          ? Math.min(
+              maxE,
+              Math.max(0, outsideWindowEmissivity(prev.infrared_emissivity, prev.infrared_emissivity_window)),
+            )
+          : Math.min(maxE, Math.max(0, Math.min(prev.infrared_emissivity, 0.35)));
+      const nextBroadband = Number(
+        Math.min(maxE, broadbandEmissivity(win, currentOutside)).toFixed(4),
+      );
+      return {
+        ...prev,
+        infrared_emissivity_window: win,
+        infrared_emissivity: nextBroadband,
       };
     });
   }
@@ -7720,6 +8300,98 @@ export default function HomePage() {
                 }
               />
 
+              <details className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 text-xs">
+                <summary className="cursor-pointer font-medium text-cyan-300">
+                  Advanced Optical Architecture (Selective 8–13 µm · IR-Transparent · 2-Zone)
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <SliderControl
+                    label="Mid-IR transmittance (NanoPE)"
+                    symbol="tau_IR"
+                    value={tauIr}
+                    min={0}
+                    max={0.9}
+                    step={0.01}
+                    onChange={handleInfraredTransmittanceChange}
+                  />
+                  <SliderControl
+                    label="Solar transmittance"
+                    symbol="tau_sol"
+                    value={tauSol}
+                    min={0}
+                    max={0.5}
+                    step={0.01}
+                    onChange={handleSolarTransmittanceChange}
+                  />
+                  <div className="border-t border-slate-800 pt-2.5">
+                    <label className="flex items-center gap-2 text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={candidate.infrared_emissivity_window != null}
+                        onChange={(e) =>
+                          handleSelectiveWindowChange(
+                            e.target.checked
+                              ? Math.min(1 - tauIr, Math.max(0.85, candidate.infrared_emissivity))
+                              : null,
+                          )
+                        }
+                        className="h-3.5 w-3.5 accent-cyan-400"
+                      />
+                      <span>Enable selective atmospheric window emissivity (8–13 µm)</span>
+                    </label>
+                    {candidate.infrared_emissivity_window != null && (
+                      <div className="mt-2">
+                        <SliderControl
+                          label="Window emissivity (8-13 um)"
+                          symbol="eps_W"
+                          value={candidate.infrared_emissivity_window}
+                          min={0.05}
+                          max={Number(Math.max(0.05, 1 - tauIr).toFixed(2))}
+                          step={0.01}
+                          onChange={(v) => handleSelectiveWindowChange(v)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="border-t border-slate-800 pt-2.5">
+                    <label className="flex items-center gap-2 text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={candidate.infrared_emissivity_ground_facing != null}
+                        onChange={(e) =>
+                          setCandidate((prev) => ({
+                            ...prev,
+                            infrared_emissivity_ground_facing: e.target.checked
+                              ? Math.min(1 - tauIr, 0.25)
+                              : null,
+                          }))
+                        }
+                        className="h-3.5 w-3.5 accent-cyan-400"
+                      />
+                      <span>Enable asymmetric ground-facing IR shielding (2-zone)</span>
+                    </label>
+                    {candidate.infrared_emissivity_ground_facing != null && (
+                      <div className="mt-2">
+                        <SliderControl
+                          label="Ground-facing emissivity"
+                          symbol="eps_g"
+                          value={candidate.infrared_emissivity_ground_facing}
+                          min={0.05}
+                          max={Number(Math.max(0.05, 1 - tauIr).toFixed(2))}
+                          step={0.01}
+                          onChange={(v) =>
+                            setCandidate((prev) => ({
+                              ...prev,
+                              infrared_emissivity_ground_facing: Math.min(1 - tauIr, v),
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </details>
+
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
@@ -7982,6 +8654,83 @@ export default function HomePage() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+
+                  <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-300">
+                        2-Hour Transient Thermoregulatory Trajectories Across 4 Climates
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {PREVIEW_TRAJECTORY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setPreviewMetric(opt.value)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] ${
+                              previewMetric === opt.value
+                                ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                                : "border-slate-700 text-slate-400 hover:border-slate-500"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="h-60 w-full">
+                      <Plot
+                        data={physicsRows.map((row): Data => {
+                          const rcPts = row.response.radiative_cooling.time_series;
+                          const ctrlPts = row.response.control.time_series;
+                          const x = rcPts.map((pt) => pt.minute);
+                          const y = rcPts.map((pt, idx) => {
+                            if (previewMetric === "skin_cooling_c") {
+                              return (ctrlPts[idx]?.skin_temperature_c ?? pt.skin_temperature_c) - pt.skin_temperature_c;
+                            }
+                            if (previewMetric === "rc_skin_temperature_c") return pt.skin_temperature_c;
+                            if (previewMetric === "rc_core_temperature_c") return pt.core_temperature_c;
+                            return pt.set_temperature_c ?? null;
+                          });
+                          return {
+                            x,
+                            y,
+                            type: "scatter",
+                            mode: "lines",
+                            name: row.scene.cityName,
+                            line: {
+                              color: CLIMATE_LINE_COLORS[row.scene.cityId] ?? "#22d3ee",
+                              width: 2.5,
+                            },
+                          };
+                        })}
+                        layout={{
+                          autosize: true,
+                          height: 230,
+                          paper_bgcolor: "rgba(0,0,0,0)",
+                          plot_bgcolor: "rgba(15,23,42,0.5)",
+                          font: { color: "#cbd5e1", size: 11 },
+                          margin: { l: 48, r: 16, t: 10, b: 38 },
+                          xaxis: {
+                            title: { text: "Exposure time (min)" },
+                            gridcolor: "#1e293b",
+                          },
+                          yaxis: {
+                            title: {
+                              text:
+                                PREVIEW_TRAJECTORY_OPTIONS.find((o) => o.value === previewMetric)
+                                  ?.yTitle ?? "",
+                            },
+                            gridcolor: "#1e293b",
+                          },
+                          legend: { orientation: "h", y: 1.15, x: 0 },
+                          hovermode: "x unified",
+                        }}
+                        config={{ responsive: true, displaylogo: false }}
+                        useResizeHandler
+                        style={{ width: "100%", height: "100%" }}
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -8505,8 +9254,13 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import {
-  createRobustnessStudy, estimateRobustnessStudy, getOptimization, getVariantPresets, listOptimizations,
+  createRobustnessStudy, estimateRobustnessStudy, getCities, getOptimization, getVariantPresets, listOptimizations,
 } from "@/lib/api-client";
+import { HIGH_ALTITUDE_PRESSURE_THRESHOLD_M } from "@/lib/canonical-cases";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import { OBJECTIVE_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { describeOverrides, orderedSelection } from "@/lib/robustness";
 import { physicsOnlyRequest, searchModeOf } from "@/lib/surrogate-assist";
@@ -8517,7 +9271,7 @@ import type {
   RobustnessStudyCreate,
   VariantPresetCatalog,
 } from "@/types/robustness";
-import type { SkyTemperatureMethod } from "@/types/simulation";
+import type { City, SkyTemperatureMethod } from "@/types/simulation";
 import type { WeatherSourceId } from "@/types/weather";
 
 export default function NewRobustnessPage() {
@@ -8532,6 +9286,7 @@ function NewRobustnessContent() {
   const router = useRouter();
   const requested = useSearchParams().get("from");
   const [jobs, setJobs] = useState<OptimizationJob[]>([]);
+  const [cities, setCities] = useState<City[]>([]);
   const [catalog, setCatalog] = useState<VariantPresetCatalog | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(requested);
   const [base, setBase] = useState<OptimizationCreate | null>(null);
@@ -8553,11 +9308,12 @@ function NewRobustnessContent() {
 
   useEffect(() => {
     let disposed = false;
-    Promise.all([listOptimizations(50, 0), getVariantPresets()])
-      .then(([list, presets]) => {
+    Promise.all([listOptimizations(50, 0), getVariantPresets(), getCities()])
+      .then(([list, presets, cityList]) => {
         if (disposed) return;
         const standalone = list.items.filter((job) => !job.robustness_study_id);
         setJobs(standalone);
+        setCities(cityList);
         setCatalog(presets);
         setSelected(presets.default_keys);
         setSourceId((current) => current ?? standalone[0]?.id ?? null);
@@ -8731,6 +9487,49 @@ function NewRobustnessContent() {
               {base.variables.map((v) => VARIABLE_LABELS[v.name]).join(", ")} · {base.constraints.length} constraint(s)
             </p>
           )}
+          {base &&
+            (() => {
+              const targetIds =
+                base.city_ids && base.city_ids.length > 0 ? base.city_ids : [base.city_id];
+              const plateau = cities.filter(
+                (c) =>
+                  targetIds.includes(c.id) &&
+                  c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+              );
+              const enabled = Boolean(
+                base.environment_assumptions?.account_for_elevation_pressure,
+              );
+              if (plateau.length === 0 || enabled) return null;
+              return (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-3.5 text-xs text-amber-200">
+                  <span>
+                    Base optimization targets high-altitude plateau site(s) (
+                    {plateau.map((c) => `${c.name} ${c.elevation_m} m`).join(", ")}
+                    ), while baseline ISA barometric pressure correction is disabled.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBase((curr) =>
+                        curr
+                          ? {
+                              ...curr,
+                              environment_assumptions: withElevationPressure(
+                                curr.environment_assumptions ??
+                                  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                                true,
+                              ),
+                            }
+                          : curr,
+                      )
+                    }
+                    className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+                  >
+                    Enable Baseline ISA Elevation Pressure
+                  </button>
+                </div>
+              );
+            })()}
           {convertedFromAssisted && (
             <p className="mt-3 text-sm text-amber-300">
               The source used the surrogate. Every variant runs plain physics differential evolution from a Latin
@@ -11755,11 +12554,32 @@ function NewAtlasContent() {
         </Section>
 
         <Section title={allCities ? `Cities (all ${cities.length})` : `Cities (${selected.length} selected)`}>
-          <label className="mb-4 flex items-center gap-3 text-sm">
-            <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
-              onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
-            All configured cities
-          </label>
+          <div className="mb-4 flex flex-wrap items-center gap-6 text-sm">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
+                onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
+              All configured built-in cities
+            </label>
+            {allCities && (
+              <label className="flex items-center gap-2.5 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(request.include_custom_sites)}
+                  className="h-4 w-4 accent-cyan-400"
+                  onChange={(e) =>
+                    setRequest((current) => {
+                      if (!current) return current;
+                      const next = { ...current };
+                      if (e.target.checked) next.include_custom_sites = true;
+                      else delete next.include_custom_sites;
+                      return next;
+                    })
+                  }
+                />
+                Include active custom registered sites (Stage 28)
+              </label>
+            )}
+          </div>
           <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {cities.map((city) => {
               const active = allCities || selected.includes(city.id);
@@ -11964,8 +12784,14 @@ import {
   estimateSurrogateDataset,
   getCities,
 } from "@/lib/api-client";
-import { FOUR_TYPICAL_CLIMATE_CITIES } from "@/lib/canonical-cases";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  FOUR_TYPICAL_CLIMATE_CITIES,
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+} from "@/lib/canonical-cases";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import {
   DEFAULT_DEMAND_DIRECTION,
   EMISSIVITY_BAND_VARIABLES,
@@ -11994,7 +12820,16 @@ const MONTHS = [
   "Dec",
 ];
 
-const CANDIDATE_YEARS = [2019, 2020, 2021, 2022, 2023, 2024];
+function buildCandidateYears(): number[] {
+  const maxCompleteYear = Math.max(2025, new Date().getFullYear() - 1);
+  const years: number[] = [];
+  for (let yr = 2016; yr <= maxCompleteYear; yr += 1) {
+    years.push(yr);
+  }
+  return years;
+}
+
+const CANDIDATE_YEARS = buildCandidateYears();
 const MAX_DATASET_YEARS = 6;
 const MAX_VARIABLES = 8;
 
@@ -12107,6 +12942,7 @@ export default function NewSurrogateDatasetPage() {
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [customYearInput, setCustomYearInput] = useState("");
 
   useEffect(() => {
     let disposed = false;
@@ -12151,6 +12987,17 @@ export default function NewSurrogateDatasetPage() {
 
   const currentEstimate = estimate?.key === specKey ? estimate : null;
   const activeYears = spec.years && spec.years.length > 0 ? spec.years : [spec.year];
+  const displayYears = Array.from(new Set([...CANDIDATE_YEARS, ...activeYears])).sort(
+    (a, b) => a - b,
+  );
+  const highAltitudeSelectedCities = cities.filter(
+    (c) =>
+      spec.city_ids.includes(c.id) &&
+      c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  );
+  const elevationPressureEnabled = Boolean(
+    spec.environment_assumptions?.account_for_elevation_pressure,
+  );
 
   function update<K extends keyof SurrogateDatasetCreate>(
     key: K,
@@ -12319,11 +13166,38 @@ export default function NewSurrogateDatasetPage() {
           </div>
 
           <div className="mt-5">
-            <p className="mb-2 text-sm text-slate-300">
-              Weather years ({activeYears.length} selected, 2+ enables leave-one-year temporal validation)
-            </p>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-300">
+                Weather years ({activeYears.length} selected, max {MAX_DATASET_YEARS}; 2+ enables leave-one-year temporal validation)
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <input
+                  type="number"
+                  min={1940}
+                  max={2100}
+                  placeholder="Add year (e.g. 2015)"
+                  value={customYearInput}
+                  onChange={(e) => setCustomYearInput(e.target.value)}
+                  className="w-40 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const yr = Math.trunc(Number(customYearInput));
+                    if (Number.isFinite(yr) && yr >= 1940 && yr <= 2100 && !activeYears.includes(yr)) {
+                      toggleYear(yr);
+                      setCustomYearInput("");
+                    }
+                  }}
+                  disabled={activeYears.length >= MAX_DATASET_YEARS}
+                  className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600 disabled:opacity-40"
+                >
+                  + Add year
+                </button>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {CANDIDATE_YEARS.map((year) => {
+              {displayYears.map((year) => {
                 const active = activeYears.includes(year);
                 return (
                   <button
@@ -12391,6 +13265,32 @@ export default function NewSurrogateDatasetPage() {
         </Section>
 
         <Section title={`Cities (${spec.city_ids.length} selected)`}>
+          {highAltitudeSelectedCities.length > 0 && !elevationPressureEnabled && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-3.5 text-xs text-amber-200">
+              <span>
+                Selected cities include high-altitude plateau site(s) (
+                {highAltitudeSelectedCities
+                  .map((c) => `${c.name} ${c.elevation_m} m`)
+                  .join(", ")}
+                ), while ISA barometric pressure correction is currently disabled.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  update(
+                    "environment_assumptions",
+                    withElevationPressure(
+                      spec.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                      true,
+                    ),
+                  )
+                }
+                className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+              >
+                Enable ISA Elevation Pressure
+              </button>
+            </div>
+          )}
           <div className="mb-4 flex flex-wrap gap-2 text-xs">
             <button
               type="button"
@@ -15391,6 +16291,42 @@ export default function WeatherComparePage() {
         </header>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Quick window presets:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setStartDate(window0.start);
+                setEndDate(window0.end);
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              NH Summer Month ({window0.start.slice(0, 4)}-07)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const yr = window0.start.slice(0, 4);
+                setStartDate(`${yr}-01-01`);
+                setEndDate(`${yr}-01-31`);
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              SH Summer / NH Winter ({window0.start.slice(0, 4)}-01)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const yr = window0.start.slice(0, 4);
+                setStartDate(`${yr}-01-01`);
+                setEndDate(`${yr}-12-31`);
+              }}
+              className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1 text-cyan-300 hover:border-cyan-500"
+            >
+              Full Annual Reanalysis ({window0.start.slice(0, 4)}-01-01 → {window0.start.slice(0, 4)}-12-31)
+            </button>
+          </div>
+
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-5">
             <SelectField
               label="City"

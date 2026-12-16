@@ -18,7 +18,8 @@ f_cl = material value, or 1 + clothing_area_factor_slope * clo.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from math import exp
 from typing import Literal
 
 from app.schemas.simulation import MaterialInput
@@ -97,6 +98,37 @@ def resolve_clothing(material: MaterialInput) -> ClothingResistances:
         area_factor=area_factor,
         area_factor_source=area_factor_source,
         infrared_emissivity_window=material.infrared_emissivity_window,
+    )
+
+
+def apply_clothing_pumping(
+    clothing: ClothingResistances,
+    *,
+    wind_speed_m_s: float,
+    walking_speed_m_s: float,
+) -> ClothingResistances:
+    """ISO 9920:2007 Annex C / Havenith & Nilsson (2004) dynamic pumping & wind reduction (Stage 28).
+
+    Evaluated relative to still-air baseline ``v_ar = 0.15 m/s, v_walk = 0.0 m/s`` within the
+    empirical regression domain ``v_ar in [0.15, 3.5] m/s`` and ``v_walk in [0.0, 1.8] m/s``.
+    """
+    if clothing.is_nude:
+        return clothing
+    v_ar = min(3.5, max(0.15, float(wind_speed_m_s)))
+    v_w = min(1.8, max(0.0, float(walking_speed_m_s)))
+    dv = v_ar - 0.15
+    if dv <= 1e-9 and v_w <= 1e-9:
+        return clothing
+
+    corr_dry = exp(-0.281 * dv + 0.044 * (dv * dv) - 0.492 * v_w + 0.176 * (v_w * v_w))
+    corr_evap = exp(-0.468 * dv + 0.080 * (dv * dv) - 0.874 * v_w + 0.358 * (v_w * v_w))
+    corr_dry = min(1.0, max(0.35, corr_dry))
+    corr_evap = min(1.0, max(0.25, corr_evap))
+
+    return replace(
+        clothing,
+        dry_resistance_m2k_w=clothing.dry_resistance_m2k_w * corr_dry,
+        evaporative_resistance_m2kpa_w=clothing.evaporative_resistance_m2kpa_w * corr_evap,
     )
 
 

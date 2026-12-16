@@ -30,6 +30,7 @@ from app.services.annual_sampling import (  # noqa: F401 (re-export)
     build_annual_sampling_plan,
     build_month_sampling_plan,
     build_weighted_sample_days,
+    ordered_year_months,
 )
 from app.services.climate_analytics import build_city_analytics
 from app.services.exposure_statistics import (
@@ -310,13 +311,15 @@ def normalize_initial_monthly_results(
     if not results:
         return []
 
+    year_months = ordered_year_months(request)
+    month_order = {m: idx for idx, (_, m) in enumerate(year_months)}
     results_by_month: dict[int, MonthlyAdaptationResult] = {}
 
     for result in results:
-        if request.start_month <= result.month <= request.end_month:
+        if result.month in month_order:
             results_by_month[result.month] = result
 
-    return [results_by_month[m] for m in sorted(results_by_month)]
+    return [results_by_month[m] for m in sorted(results_by_month, key=lambda m: month_order[m])]
 
 
 async def analyze_city_climate_adaptation(
@@ -360,20 +363,27 @@ async def analyze_city_climate_adaptation(
             round(completed_sample_count / total_sample_count * 92),
         )
 
-    for month in range(request.start_month, request.end_month + 1):
+    year_months = ordered_year_months(request)
+    month_order = {m: idx for idx, (_, m) in enumerate(year_months)}
+
+    for month_year, month in year_months:
         if month in completed_months:
             report(
                 progress_now(),
-                f"restored_checkpoint_{request.year}-{month:02d}",
+                f"restored_checkpoint_{month_year}-{month:02d}",
             )
             continue
 
-        month_plan = build_month_sampling_plan(request=request, month=month)
+        month_plan = build_month_sampling_plan(
+            request=request,
+            month=month,
+            year=month_year,
+        )
 
-        month_start = datetime(request.year, month, 1, 0, 0, 0)
+        month_start = datetime(month_year, month, 1, 0, 0, 0)
 
         next_month_start = get_next_month_start(
-            year=request.year, month=month
+            year=month_year, month=month
         )
 
         # The final simulation day may continue into the next month.
@@ -384,7 +394,7 @@ async def analyze_city_climate_adaptation(
 
         report(
             progress_now(),
-            f"prefetching_weather_{request.year}-{month:02d}",
+            f"prefetching_weather_{month_year}-{month:02d}",
         )
 
         # Monthly prefetch: do not require whole-month coverage here; each
@@ -541,7 +551,7 @@ async def analyze_city_climate_adaptation(
         )
 
         monthly_results.append(monthly_result)
-        monthly_results.sort(key=lambda r: r.month)
+        monthly_results.sort(key=lambda r: month_order[r.month])
         completed_months.add(month)
 
         if checkpoint_callback is not None:

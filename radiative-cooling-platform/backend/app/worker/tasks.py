@@ -340,7 +340,9 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
             # provenance-checked contiguous prefix that remains.
             resume = load_resume_state(
                 session, city_result_id,
-                start_month=request.start_month, provenance=provenance,
+                start_month=request.start_month,
+                end_month=request.end_month,
+                provenance=provenance,
             )
             initial_monthly_results = [
                 MonthlyAdaptationResult.model_validate(item) for item in resume.payloads

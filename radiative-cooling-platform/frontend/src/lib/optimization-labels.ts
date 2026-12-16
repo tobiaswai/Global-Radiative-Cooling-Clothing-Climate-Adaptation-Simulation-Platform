@@ -1,4 +1,5 @@
 import type {
+  CityAggregationMode,
   DecisionVariableName,
   DemandDirection,
   MetricName,
@@ -48,6 +49,14 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   core_excess_degree_hours: "Core excess above threshold (°C·h)",
   mean_skin_cooling_c: "Mean skin cooling vs control (°C)",
   mean_core_cooling_c: "Mean core cooling vs control (°C)",
+  mean_set_temperature_c: "Mean SET* comfort temperature (°C)",
+  peak_set_temperature_c: "Peak SET* comfort temperature (°C)",
+  mean_set_cooling_c: "Mean SET* reduction vs control (°C)",
+};
+
+export const CITY_AGGREGATION_LABELS: Record<CityAggregationMode, string> = {
+  mean: "Mean across selected cities",
+  worst_case: "Worst-case city guarantee (minimax / maximin)",
 };
 
 export const OBJECTIVE_LABELS: Record<ObjectiveName, string> = {
@@ -66,6 +75,9 @@ export const METRIC_SCALES: Record<ObjectiveName, number> = {
   core_excess_degree_hours: 0.5,
   mean_skin_cooling_c: 1,
   mean_core_cooling_c: 1,
+  mean_set_temperature_c: 1,
+  peak_set_temperature_c: 1,
+  mean_set_cooling_c: 1,
   material_demand: 0.1,
 };
 

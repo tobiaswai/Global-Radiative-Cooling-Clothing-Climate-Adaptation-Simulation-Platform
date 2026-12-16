@@ -6,7 +6,7 @@ import calendar
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import MaterialInput, PersonInput
@@ -66,6 +66,9 @@ MetricName = Literal[
     "core_excess_degree_hours",
     "mean_skin_cooling_c",
     "mean_core_cooling_c",
+    "mean_set_temperature_c",
+    "peak_set_temperature_c",
+    "mean_set_cooling_c",
 ]
 
 ObjectiveName = Literal[
@@ -78,8 +81,13 @@ ObjectiveName = Literal[
     "core_excess_degree_hours",
     "mean_skin_cooling_c",
     "mean_core_cooling_c",
+    "mean_set_temperature_c",
+    "peak_set_temperature_c",
+    "mean_set_cooling_c",
     "material_demand",
 ]
+
+CityAggregation = Literal["mean", "worst_case"]
 
 OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
 LeaseState = Literal["none", "live", "expired"]
@@ -156,7 +164,10 @@ class RequirementMapSpec(BaseModel):
 
 class OptimizationCreate(BaseModel):
     name: str = Field(default="Material requirement search", min_length=1, max_length=200)
-    city_id: str = Field(min_length=1)
+    city_id: str = Field(default="guangzhou", min_length=1)
+    # Stage 28 (ADR 0028): optional multi-city joint inverse design across 2..16 climate cities.
+    city_ids: list[str] | None = Field(default=None, min_length=1, max_length=16)
+    city_aggregation: CityAggregation = "mean"
     year: int = Field(default=2023, ge=1940, le=2100)
     months: list[int] = Field(default_factory=lambda: [8], min_length=1, max_length=12)
     sample_days_per_month: int = Field(default=3, ge=1, le=31)
@@ -203,6 +214,12 @@ class OptimizationCreate(BaseModel):
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
         self.city_id = self.city_id.strip().lower()
+        if self.city_ids is not None:
+            norm_cities = [c.strip().lower() for c in self.city_ids]
+            if any(not c for c in norm_cities) or len(set(norm_cities)) != len(norm_cities):
+                raise ValueError("city_ids must be unique and non-empty")
+            self.city_id = norm_cities[0]
+            self.city_ids = norm_cities if len(norm_cities) > 1 else None
 
         if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
             raise ValueError("months must be unique values between 1 and 12")
@@ -233,6 +250,22 @@ class OptimizationCreate(BaseModel):
                     "requirement_map axes must be decision variables: " + ", ".join(sorted(missing))
                 )
         return self
+
+    @property
+    def effective_city_ids(self) -> tuple[str, ...]:
+        if self.city_ids and len(self.city_ids) > 1:
+            return tuple(self.city_ids)
+        return (self.city_id,)
+
+    @model_serializer(mode="wrap")
+    def _omit_single_city_multi_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if not data.get("city_ids"):
+                data.pop("city_ids", None)
+                if data.get("city_aggregation") == "mean":
+                    data.pop("city_aggregation", None)
+        return data
 
     def samples_per_month(self, month: int) -> int:
         return min(self.sample_days_per_month, calendar.monthrange(self.year, month)[1])
@@ -279,6 +312,10 @@ class EvaluationMetrics(BaseModel):
     # Stage 10. Optional so results stored before Stage 10 still load.
     skin_excess_degree_hours: float | None = None
     core_excess_degree_hours: float | None = None
+    # Stage 28 (ADR 0028): dynamic SET* thermal comfort optimization metrics.
+    mean_set_temperature_c: float | None = None
+    peak_set_temperature_c: float | None = None
+    mean_set_cooling_c: float | None = None
 
 
 class CandidateEvaluation(BaseModel):
@@ -290,6 +327,8 @@ class CandidateEvaluation(BaseModel):
     # Stage 10
     constraint_excess: dict[str, float] = Field(default_factory=dict)  # native units, > 0 = violated
     material_demand: float | None = None
+    # Stage 28 (ADR 0028): per-city EvaluationMetrics breakdown for multi-city optimizations.
+    per_city_metrics: dict[str, EvaluationMetrics] | None = None
 
 
 class GenerationRecord(BaseModel):
@@ -422,6 +461,8 @@ class OptimizationJobResponse(BaseModel):
     celery_task_id: str | None
     name: str
     city_id: str
+    city_ids: list[str] | None = None
+    city_aggregation: CityAggregation = "mean"
     status: OptimizationStatus
     stage: str
     progress: int

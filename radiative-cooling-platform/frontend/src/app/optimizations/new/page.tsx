@@ -16,10 +16,18 @@ import {
   getSurrogateModelContext,
   listSurrogateModels,
 } from "@/lib/api-client";
-import { applyOptimizationCanonicalCase } from "@/lib/canonical-cases";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  FOUR_TYPICAL_CLIMATE_CITIES,
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  applyOptimizationCanonicalCase,
+} from "@/lib/canonical-cases";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import { DEFAULT_SURROGATE_ASSIST } from "@/lib/optimization-assist";
 import {
+  CITY_AGGREGATION_LABELS,
   DEFAULT_DEMAND_DIRECTION,
   EMISSIVITY_BAND_VARIABLES,
   METRIC_OPTIONS,
@@ -36,6 +44,7 @@ import {
   withSearchMode,
 } from "@/lib/surrogate-assist";
 import type {
+  CityAggregationMode,
   DecisionVariable,
   DecisionVariableName,
   DemandDirection,
@@ -290,6 +299,46 @@ function NewOptimizationContent() {
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
   const assisted = searchModeOf(request) === "surrogate_assisted";
   const assistProblem = assisted ? validateAssist(assistOf(request)) : null;
+  const activeCityIds =
+    request.city_ids && request.city_ids.length > 0
+      ? request.city_ids
+      : [request.city_id];
+  const highAltitudeCities = cities.filter(
+    (c) =>
+      activeCityIds.includes(c.id) &&
+      c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  );
+  const elevationPressureEnabled = Boolean(
+    request.environment_assumptions?.account_for_elevation_pressure,
+  );
+
+  function setSelectedCities(nextIds: string[]) {
+    const deduped = Array.from(new Set(nextIds)).slice(0, 8);
+    if (deduped.length === 0) return;
+    setRequest((current) => {
+      const next: OptimizationCreate = {
+        ...current,
+        city_id: deduped[0],
+      };
+      if (deduped.length === 1) {
+        delete next.city_ids;
+        delete next.city_aggregation;
+      } else {
+        next.city_ids = deduped;
+        next.city_aggregation = current.city_aggregation ?? "mean";
+      }
+      return next;
+    });
+  }
+
+  function toggleMultiCity(cityId: string) {
+    if (activeCityIds.includes(cityId)) {
+      if (activeCityIds.length <= 1) return;
+      setSelectedCities(activeCityIds.filter((id) => id !== cityId));
+    } else {
+      setSelectedCities([...activeCityIds, cityId]);
+    }
+  }
 
   function update<K extends keyof OptimizationCreate>(
     key: K,
@@ -466,6 +515,33 @@ function NewOptimizationContent() {
         )}
 
         <Section title="Scenario">
+          {highAltitudeCities.length > 0 && !elevationPressureEnabled && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-3.5 text-xs text-amber-200">
+              <span>
+                Selected target site(s) include high-altitude plateau location(s) (
+                {highAltitudeCities
+                  .map((c) => `${c.name} ${c.elevation_m} m`)
+                  .join(", ")}
+                ), while ISA barometric pressure correction is currently disabled.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  update(
+                    "environment_assumptions",
+                    withElevationPressure(
+                      request.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                      true,
+                    ),
+                  )
+                }
+                className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+              >
+                Enable ISA Elevation Pressure
+              </button>
+            </div>
+          )}
+
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <label className="block md:col-span-2">
               <span className="mb-2 block text-sm text-slate-300">Name</span>
@@ -476,7 +552,7 @@ function NewOptimizationContent() {
               />
             </label>
             <SelectField
-              label="City"
+              label="Primary city"
               value={request.city_id}
               options={
                 cities.length
@@ -486,7 +562,13 @@ function NewOptimizationContent() {
                     }))
                   : [{ value: request.city_id, label: request.city_id }]
               }
-              onChange={(v) => update("city_id", v)}
+              onChange={(v) => {
+                if (activeCityIds.length <= 1) {
+                  setSelectedCities([v]);
+                } else {
+                  setSelectedCities([v, ...activeCityIds.filter((id) => id !== v)]);
+                }
+              }}
             />
             <NumberField
               label="Weather year"
@@ -545,6 +627,75 @@ function NewOptimizationContent() {
               onChange={(v) => update("core_threshold_c", v)}
             />
           </div>
+          <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-300">
+                Multi-city joint inverse design ({activeCityIds.length} city/cities selected, max 8; Stage 28)
+              </p>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCities([...FOUR_TYPICAL_CLIMATE_CITIES])}
+                  className="rounded-lg border border-cyan-800 px-3 py-1 text-cyan-300 hover:bg-cyan-950"
+                >
+                  4 Typical Climates (Joint Trade-Off)
+                </button>
+                {activeCityIds.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCities([request.city_id])}
+                    className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-slate-500"
+                  >
+                    Single City ({request.city_id})
+                  </button>
+                )}
+              </div>
+            </div>
+            {cities.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {cities.map((c) => {
+                  const selected = activeCityIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => toggleMultiCity(c.id)}
+                      className={`rounded-lg border px-2.5 py-1 text-xs ${
+                        selected
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600"
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {activeCityIds.length > 1 && (
+              <div className="mt-4 max-w-md">
+                <SelectField<CityAggregationMode>
+                  label="Multi-city aggregation rule"
+                  value={request.city_aggregation ?? "mean"}
+                  options={(Object.keys(CITY_AGGREGATION_LABELS) as CityAggregationMode[]).map(
+                    (mode) => ({ value: mode, label: CITY_AGGREGATION_LABELS[mode] }),
+                  )}
+                  hint="Worst-case guarantees every selected city satisfies constraints and optimizes the hardest climate (uses physics search)."
+                  onChange={(mode) =>
+                    setRequest((current) => {
+                      const next = { ...current, city_aggregation: mode };
+                      if (mode === "worst_case" && searchModeOf(next) === "surrogate_assisted") {
+                        return withSearchMode(next, "physics", null);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              </div>
+            )}
+          </div>
+
           <div className="mt-5 flex flex-wrap gap-2">
             {MONTHS.map((label, index) => {
               const month = index + 1;

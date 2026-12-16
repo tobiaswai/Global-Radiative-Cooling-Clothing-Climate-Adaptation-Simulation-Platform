@@ -188,6 +188,8 @@ def _align_time_series(
         "rc_set_temperature_c",
         "rc_thermal_sensation",
         "rc_cumulative_skin_excess_degree_hours",
+        "control_core_temperature_c",
+        "rc_thermal_discomfort",
     )
     per_channel: dict[str, list[list[float | None]]] = {name: [] for name in channels}
 
@@ -244,6 +246,12 @@ def _align_time_series(
         per_channel["rc_cumulative_skin_excess_degree_hours"].append(
             _interp_series(minutes, running_skin_excess, union_grid)
         )
+        per_channel["control_core_temperature_c"].append(
+            _interp_series(minutes, [p.core_temperature_c for p in ctrl_pts], union_grid)
+        )
+        per_channel["rc_thermal_discomfort"].append(
+            _interp_series(minutes, [p.thermal_discomfort for p in rc_pts], union_grid)
+        )
 
     points: list[SimulationSeriesPointComparison] = []
     for idx, minute in enumerate(aligned_minutes):
@@ -267,6 +275,12 @@ def _align_time_series(
                 rc_thermal_sensation=[series[idx] for series in per_channel["rc_thermal_sensation"]],
                 rc_cumulative_skin_excess_degree_hours=[
                     series[idx] for series in per_channel["rc_cumulative_skin_excess_degree_hours"]
+                ],
+                control_core_temperature_c=[
+                    series[idx] for series in per_channel["control_core_temperature_c"]
+                ],
+                rc_thermal_discomfort=[
+                    series[idx] for series in per_channel["rc_thermal_discomfort"]
                 ],
             )
         )
@@ -405,6 +419,8 @@ def simulation_comparison_timeseries_csv(comparison: SimulationComparisonRespons
         "rc_set_temperature_c",
         "rc_thermal_sensation",
         "rc_cumulative_skin_excess_degree_hours",
+        "control_core_temperature_c",
+        "rc_thermal_discomfort",
     )
     header = ["minute"]
     for tag in tags:

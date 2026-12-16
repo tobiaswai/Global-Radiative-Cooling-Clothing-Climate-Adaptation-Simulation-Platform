@@ -79,6 +79,8 @@ def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[s
     missing = sorted(required_metrics(request) - set(targets))
     if missing:
         issues.append("objective/constraint metrics are not surrogate targets: " + ", ".join(missing))
+    if len(request.effective_city_ids) > 1 and request.city_aggregation == "worst_case":
+        issues.append("city_aggregation 'worst_case' requires physics search mode")
     return issues
 
 

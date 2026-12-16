@@ -27,6 +27,7 @@ import {
 import type {
   CandidateEvaluation,
   DecisionVariableName,
+  EvaluationMetrics,
   InitializationReport,
   MetricName,
   OptimizationCreate,
@@ -122,7 +123,10 @@ export default function OptimizationDetailPage() {
             <div>
               <h1 className="text-2xl font-bold">{job.name}</h1>
               <p className="mt-1 text-sm text-slate-400">
-                {job.city_id} · months {job.request.months.join(", ")} ·{" "}
+                {job.city_ids && job.city_ids.length > 1
+                  ? `${job.city_ids.join(" + ")} (${job.city_aggregation ?? "mean"})`
+                  : job.city_id}{" "}
+                · months {job.request.months.join(", ")} ·{" "}
                 {job.request.variables.length} variable(s) · objective:{" "}
                 {job.request.objective.sense} {OBJECTIVE_LABELS[objective]}
                 {" "}· search: {SEARCH_MODE_LABELS[searchModeOf(job.request)]}
@@ -231,6 +235,13 @@ export default function OptimizationDetailPage() {
         {result && (
           <CandidateTable result={result} request={job.request} />
         )}
+        {result?.best.per_city_metrics &&
+          Object.keys(result.best.per_city_metrics).length > 1 && (
+            <PerCityMetricsTable
+              perCity={result.best.per_city_metrics}
+              request={job.request}
+            />
+          )}
         {result && (result.sensitivities?.length ?? 0) > 0 && (
           <SensitivityTable result={result} request={job.request} />
         )}
@@ -460,6 +471,63 @@ function CandidateTable({
   );
 }
 
+function PerCityMetricsTable({
+  perCity,
+  request,
+}: {
+  perCity: Record<string, EvaluationMetrics>;
+  request: OptimizationCreate;
+}) {
+  const cityIds = Object.keys(perCity);
+  const metricNames = Object.keys(METRIC_LABELS) as MetricName[];
+  const highlighted = new Set<string>([
+    request.objective.metric,
+    ...request.constraints.map((c) => c.metric),
+  ]);
+
+  return (
+    <section className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xl font-semibold">
+          Best Candidate — Per-City Climate Breakdown
+        </h2>
+        <span className="text-xs text-slate-400">
+          Aggregation mode: {request.city_aggregation ?? "mean"} across {cityIds.length} cities
+        </span>
+      </div>
+      <table className="mt-4 w-full min-w-[48rem] text-left text-sm">
+        <thead className="border-b border-slate-700 text-slate-400">
+          <tr>
+            <th className="px-3 py-2">Metric</th>
+            {cityIds.map((cid) => (
+              <th key={cid} className="px-3 py-2 font-mono">
+                {cid}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {metricNames.map((name) => (
+            <tr
+              key={name}
+              className={`border-b border-slate-800 ${
+                highlighted.has(name) ? "bg-cyan-950/30" : ""
+              }`}
+            >
+              <td className="px-3 py-2 text-slate-300">{METRIC_LABELS[name]}</td>
+              {cityIds.map((cid) => (
+                <td key={cid} className="px-3 py-2 font-mono">
+                  {formatNumber(perCity[cid]?.[name], 3)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 function SensitivityTable({
   result,
   request,
@@ -516,7 +584,6 @@ function SensitivityTable({
     </section>
   );
 }
-
 
 function InitializationPanel({
   report,

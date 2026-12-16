@@ -19,6 +19,7 @@ export type AtlasCreate = {
   minimum_solar_radiation_w_m2: number | null;
   exposure_match_mode: ExposureMatchMode;
   minimum_in_domain_share: number;
+  include_custom_sites?: boolean;
 };
 
 export type AtlasEstimate = {

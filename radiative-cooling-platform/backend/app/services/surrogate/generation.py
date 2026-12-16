@@ -15,8 +15,14 @@ from app.schemas.surrogate import SurrogateDatasetCreate, SurrogateDatasetEstima
 from app.services.optimization.evaluator import PreparedSample, SampleWindowSpec, prepare_samples
 from app.services.optimization.metrics import compute_metrics
 from app.services.surrogate.anchors import (
-    ANCHOR_COLUMNS, ANCHOR_KEYS, ANCHOR_STATE_COLUMNS, anchor_material,
-    anchor_state_values, anchor_values, uses_anchor_state,
+    ALL_ANCHOR_COLUMNS,
+    ANCHOR_COLUMNS,
+    ANCHOR_KEYS,
+    ANCHOR_STATE_COLUMNS,
+    anchor_material,
+    anchor_state_values,
+    anchor_values,
+    uses_anchor_state,
 )
 from app.services.surrogate.features import WEATHER_FEATURES, weather_feature_names, weather_features
 from app.services.surrogate.sampling import sample_materials
@@ -26,7 +32,7 @@ LABEL_COLUMNS: tuple[str, ...] = get_args(MetricName)
 CONTEXT_COLUMNS: tuple[str, ...] = (
     "city_id", "latitude", "month", "sample_date", "weight_days", "material_index",
 )
-ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ANCHOR_COLUMNS, *ANCHOR_STATE_COLUMNS)
+ANCHOR_FRAME_COLUMNS: tuple[str, ...] = (*ANCHOR_KEYS, *ALL_ANCHOR_COLUMNS, *ANCHOR_STATE_COLUMNS)
 CANCEL_CHECK_EVERY = 16
 
 

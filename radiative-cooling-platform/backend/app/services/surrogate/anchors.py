@@ -20,6 +20,22 @@ from app.services.optimization.variables import candidate_material, variable_val
 
 ANCHOR_PREFIX = "anchor_"
 ANCHOR_KEYS: tuple[str, ...] = ("city_id", "sample_date")
+CLASSIC_ANCHOR_METRICS: tuple[str, ...] = (
+    "mean_skin_temperature_c",
+    "peak_skin_temperature_c",
+    "peak_core_temperature_c",
+    "skin_exceedance_fraction",
+    "core_exceedance_fraction",
+    "skin_excess_degree_hours",
+    "core_excess_degree_hours",
+    "mean_skin_cooling_c",
+    "mean_core_cooling_c",
+)
+OPTIONAL_SET_ANCHOR_METRICS: tuple[str, ...] = (
+    "mean_set_temperature_c",
+    "peak_set_temperature_c",
+    "mean_set_cooling_c",
+)
 METRICS: tuple[str, ...] = get_args(MetricName)
 
 REGIME_FEATURE_SET = "regime_informed"
@@ -32,7 +48,9 @@ def anchor_column(metric: str) -> str:
     return f"{ANCHOR_PREFIX}{metric}"
 
 
-ANCHOR_COLUMNS: tuple[str, ...] = tuple(anchor_column(m) for m in METRICS)
+# Preserves exact 9-column compatibility with all pre-Stage-28 Parquet datasets & bundles.
+ANCHOR_COLUMNS: tuple[str, ...] = tuple(anchor_column(m) for m in CLASSIC_ANCHOR_METRICS)
+ALL_ANCHOR_COLUMNS: tuple[str, ...] = tuple(anchor_column(m) for m in METRICS)
 ANCHOR_STATE_COLUMNS: tuple[str, ...] = (
     "anchor_state_skin_wettedness_mean",
     "anchor_state_evaporative_reserve_mean",
@@ -59,7 +77,14 @@ def anchor_material(spec: SurrogateDatasetCreate) -> MaterialInput:
 
 
 def anchor_values(metrics) -> dict[str, float]:
-    return {anchor_column(m): float(getattr(metrics, m)) for m in METRICS}
+    out: dict[str, float] = {}
+    for m in CLASSIC_ANCHOR_METRICS:
+        out[anchor_column(m)] = float(getattr(metrics, m))
+    for m in OPTIONAL_SET_ANCHOR_METRICS:
+        val = getattr(metrics, m, None)
+        if val is not None:
+            out[anchor_column(m)] = float(val)
+    return out
 
 
 def _mean(minutes, values) -> float:

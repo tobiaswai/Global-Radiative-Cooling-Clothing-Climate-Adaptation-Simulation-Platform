@@ -2,9 +2,15 @@
 
 import { type FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import {ProvenanceEditor} from "@/components/materials/provenance-editor";
-import { createMaterial } from "@/lib/api-client";
-import type { MaterialCreate, MaterialVersionInput } from "@/types/material";
+import { ProvenanceEditor } from "@/components/materials/provenance-editor";
+import { createMaterial, deriveStandaloneSpectra } from "@/lib/api-client";
+import type {
+  MaterialCreate,
+  MaterialMode,
+  MaterialVersionInput,
+  SpectralOpticalDerivation,
+  SpectrumType,
+} from "@/types/material";
 import { MaterialVersionFields } from "@/components/materials/material-version-fields";
 
 
@@ -43,6 +49,66 @@ export default function NewMaterialPage() {
 
   const [error, setError] =
     useState("");
+
+  const [spectrumFiles, setSpectrumFiles] = useState<Partial<Record<SpectrumType, File>>>({});
+  const [spectrumElevationM, setSpectrumElevationM] = useState<number>(0);
+  const [derivingSpectra, setDerivingSpectra] = useState(false);
+  const [spectralPreview, setSpectralPreview] = useState<SpectralOpticalDerivation | null>(null);
+  const [spectralError, setSpectralError] = useState("");
+
+  async function handleDeriveSpectra() {
+    if (Object.values(spectrumFiles).filter(Boolean).length === 0) {
+      setSpectralError("Select at least one CSV spectrum file before deriving.");
+      return;
+    }
+    setDerivingSpectra(true);
+    setSpectralError("");
+    try {
+      const res = await deriveStandaloneSpectra({
+        files: spectrumFiles,
+        elevationM: spectrumElevationM,
+        existingSolarReflectance: material.initial_version.solar_reflectance,
+        existingSolarTransmittance: material.initial_version.solar_transmittance,
+        existingInfraredEmissivity: material.initial_version.infrared_emissivity,
+        existingInfraredTransmittance: material.initial_version.infrared_transmittance,
+      });
+      setSpectralPreview(res.derivation);
+      const d = res.derivation.derived_fields;
+      const nextVersion: MaterialVersionInput = {
+        ...material.initial_version,
+        ...(d.solar_reflectance != null ? { solar_reflectance: Number(d.solar_reflectance.toFixed(4)) } : {}),
+        ...(d.solar_transmittance != null ? { solar_transmittance: Number(d.solar_transmittance.toFixed(4)) } : {}),
+        ...(d.infrared_emissivity != null ? { infrared_emissivity: Number(d.infrared_emissivity.toFixed(4)) } : {}),
+        ...(d.infrared_emissivity_window != null
+          ? { infrared_emissivity_window: Number(d.infrared_emissivity_window.toFixed(4)) }
+          : {}),
+        ...(d.infrared_transmittance != null
+          ? { infrared_transmittance: Number(d.infrared_transmittance.toFixed(4)) }
+          : {}),
+        source_type: "derived",
+        parameter_sources: {
+          ...(material.initial_version.parameter_sources ?? {}),
+          ...res.derivation.derived_provenance,
+        },
+      };
+      let nextMode: MaterialMode = nextVersion.mode;
+      if (nextVersion.infrared_transmittance > 0.2) {
+        nextMode = "infrared_transparent";
+      } else if (nextVersion.infrared_emissivity_window != null) {
+        nextMode = "hybrid";
+      }
+      nextVersion.mode = nextMode;
+      setMaterial({
+        ...material,
+        initial_version: nextVersion,
+        initial_spectra: res.spectra,
+      });
+    } catch (caught) {
+      setSpectralError(caught instanceof Error ? caught.message : "Spectral derivation failed.");
+    } finally {
+      setDerivingSpectra(false);
+    }
+  }
 
   async function handleSubmit(
     event: FormEvent,
@@ -126,6 +192,7 @@ export default function NewMaterialPage() {
 
               <TextInput
                 label="Institution"
+                required={false}
                 value={
                   material.institution ?? ""
                 }
@@ -139,6 +206,7 @@ export default function NewMaterialPage() {
 
               <TextInput
                 label="Source Reference"
+                required={false}
                 value={
                   material.initial_version
                     .source_reference ?? ""
@@ -151,6 +219,97 @@ export default function NewMaterialPage() {
                 }
               />
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-cyan-900/60 bg-slate-900 p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">
+                  1-Step Spectral CSV Upload &amp; Auto-Derive (Optional, Stage 28)
+                </h2>
+                <p className="mt-1 text-sm text-slate-400">
+                  Upload UV–Vis–NIR (0.28–2.5 µm) and/or MIR (4–25 µm) CSV curves to automatically
+                  integrate ASTM G173-03 AM1.5G and 305 K Planck band parameters and attach the raw
+                  spectra directly to Version 1 in a single save.
+                </p>
+              </div>
+              <select
+                value={spectrumElevationM}
+                onChange={(e) => setSpectrumElevationM(Number(e.target.value))}
+                disabled={loading || derivingSpectra}
+                aria-label="Solar spectrum elevation"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-200"
+              >
+                <option value={0}>Sea Level AM1.5G (0 m)</option>
+                <option value={3650}>Lhasa Plateau UV-Enhanced AM1.5G (3650 m)</option>
+              </select>
+            </div>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  ["solar_reflectance", "Solar reflectance R(λ) CSV (0.28–2.5 µm)"],
+                  ["solar_transmittance", "Solar transmittance τ_sol(λ) CSV (0.28–2.5 µm)"],
+                  ["mir_emissivity", "MIR emissivity ε(λ) CSV (4–25 µm)"],
+                  ["mir_transmittance", "MIR transmittance τ_IR(λ) CSV (4–25 µm)"],
+                ] as const
+              ).map(([specType, specLabel]) => (
+                <label key={specType} className="block rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs">
+                  <span className="mb-1.5 block font-medium text-slate-300">{specLabel}</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    disabled={loading || derivingSpectra}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      setSpectrumFiles((prev) => ({ ...prev, [specType]: file }));
+                    }}
+                    className="w-full text-slate-400 file:mr-3 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:text-cyan-300"
+                  />
+                </label>
+              ))}
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleDeriveSpectra()}
+                disabled={loading || derivingSpectra}
+                className="rounded-lg border border-cyan-700 bg-cyan-950/50 px-4 py-2 text-sm font-medium text-cyan-200 hover:border-cyan-500 disabled:opacity-50"
+              >
+                {derivingSpectra
+                  ? "Integrating spectra…"
+                  : "Parse CSVs & Auto-Fill Version 1 Parameters"}
+              </button>
+              {material.initial_spectra && material.initial_spectra.length > 0 && (
+                <span className="text-xs text-emerald-300">
+                  {material.initial_spectra.length} spectrum curve(s) staged for Version 1 (
+                  {material.initial_spectra.map((s) => s.spectrum_type).join(", ")})
+                </span>
+              )}
+            </div>
+
+            {spectralError && (
+              <p className="mt-3 text-sm text-red-300">{spectralError}</p>
+            )}
+
+            {spectralPreview && (
+              <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs text-slate-300">
+                <p className="font-medium text-cyan-300">
+                  Derived optical fields applied to Version 1:{" "}
+                  {Object.entries(spectralPreview.derived_fields)
+                    .map(([k, v]) => `${k} = ${v.toFixed(4)}`)
+                    .join(" · ") || "none (check coverage warnings)"}
+                </p>
+                {spectralPreview.warnings.length > 0 && (
+                  <ul className="mt-1.5 list-inside list-disc text-amber-300">
+                    {spectralPreview.warnings.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -207,10 +366,12 @@ export default function NewMaterialPage() {
 function TextInput({
   label,
   value,
+  required = true,
   onChange,
 }: {
   label: string;
   value: string;
+  required?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -220,7 +381,7 @@ function TextInput({
       </span>
 
       <input
-        required
+        required={required}
         value={value}
         onChange={(event) =>
           onChange(event.target.value)

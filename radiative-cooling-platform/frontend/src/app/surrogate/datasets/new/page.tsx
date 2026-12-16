@@ -14,8 +14,14 @@ import {
   estimateSurrogateDataset,
   getCities,
 } from "@/lib/api-client";
-import { FOUR_TYPICAL_CLIMATE_CITIES } from "@/lib/canonical-cases";
-import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
+import {
+  FOUR_TYPICAL_CLIMATE_CITIES,
+  HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+} from "@/lib/canonical-cases";
+import {
+  DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  withElevationPressure,
+} from "@/lib/environment-assumptions";
 import {
   DEFAULT_DEMAND_DIRECTION,
   EMISSIVITY_BAND_VARIABLES,
@@ -44,7 +50,16 @@ const MONTHS = [
   "Dec",
 ];
 
-const CANDIDATE_YEARS = [2019, 2020, 2021, 2022, 2023, 2024];
+function buildCandidateYears(): number[] {
+  const maxCompleteYear = Math.max(2025, new Date().getFullYear() - 1);
+  const years: number[] = [];
+  for (let yr = 2016; yr <= maxCompleteYear; yr += 1) {
+    years.push(yr);
+  }
+  return years;
+}
+
+const CANDIDATE_YEARS = buildCandidateYears();
 const MAX_DATASET_YEARS = 6;
 const MAX_VARIABLES = 8;
 
@@ -157,6 +172,7 @@ export default function NewSurrogateDatasetPage() {
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [customYearInput, setCustomYearInput] = useState("");
 
   useEffect(() => {
     let disposed = false;
@@ -201,6 +217,17 @@ export default function NewSurrogateDatasetPage() {
 
   const currentEstimate = estimate?.key === specKey ? estimate : null;
   const activeYears = spec.years && spec.years.length > 0 ? spec.years : [spec.year];
+  const displayYears = Array.from(new Set([...CANDIDATE_YEARS, ...activeYears])).sort(
+    (a, b) => a - b,
+  );
+  const highAltitudeSelectedCities = cities.filter(
+    (c) =>
+      spec.city_ids.includes(c.id) &&
+      c.elevation_m >= HIGH_ALTITUDE_PRESSURE_THRESHOLD_M,
+  );
+  const elevationPressureEnabled = Boolean(
+    spec.environment_assumptions?.account_for_elevation_pressure,
+  );
 
   function update<K extends keyof SurrogateDatasetCreate>(
     key: K,
@@ -369,11 +396,38 @@ export default function NewSurrogateDatasetPage() {
           </div>
 
           <div className="mt-5">
-            <p className="mb-2 text-sm text-slate-300">
-              Weather years ({activeYears.length} selected, 2+ enables leave-one-year temporal validation)
-            </p>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-slate-300">
+                Weather years ({activeYears.length} selected, max {MAX_DATASET_YEARS}; 2+ enables leave-one-year temporal validation)
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <input
+                  type="number"
+                  min={1940}
+                  max={2100}
+                  placeholder="Add year (e.g. 2015)"
+                  value={customYearInput}
+                  onChange={(e) => setCustomYearInput(e.target.value)}
+                  className="w-40 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 font-mono text-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const yr = Math.trunc(Number(customYearInput));
+                    if (Number.isFinite(yr) && yr >= 1940 && yr <= 2100 && !activeYears.includes(yr)) {
+                      toggleYear(yr);
+                      setCustomYearInput("");
+                    }
+                  }}
+                  disabled={activeYears.length >= MAX_DATASET_YEARS}
+                  className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600 disabled:opacity-40"
+                >
+                  + Add year
+                </button>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {CANDIDATE_YEARS.map((year) => {
+              {displayYears.map((year) => {
                 const active = activeYears.includes(year);
                 return (
                   <button
@@ -441,6 +495,32 @@ export default function NewSurrogateDatasetPage() {
         </Section>
 
         <Section title={`Cities (${spec.city_ids.length} selected)`}>
+          {highAltitudeSelectedCities.length > 0 && !elevationPressureEnabled && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-800 bg-amber-950/40 p-3.5 text-xs text-amber-200">
+              <span>
+                Selected cities include high-altitude plateau site(s) (
+                {highAltitudeSelectedCities
+                  .map((c) => `${c.name} ${c.elevation_m} m`)
+                  .join(", ")}
+                ), while ISA barometric pressure correction is currently disabled.
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  update(
+                    "environment_assumptions",
+                    withElevationPressure(
+                      spec.environment_assumptions ?? DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+                      true,
+                    ),
+                  )
+                }
+                className="rounded-lg bg-amber-400 px-3 py-1.5 font-semibold text-slate-950 hover:bg-amber-300"
+              >
+                Enable ISA Elevation Pressure
+              </button>
+            </div>
+          )}
           <div className="mb-4 flex flex-wrap gap-2 text-xs">
             <button
               type="button"

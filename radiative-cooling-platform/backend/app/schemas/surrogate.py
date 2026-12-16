@@ -73,6 +73,9 @@ DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "core_excess_degree_hours": 0.05,
     "mean_skin_cooling_c": 0.05,
     "mean_core_cooling_c": 0.03,
+    "mean_set_temperature_c": 0.15,
+    "peak_set_temperature_c": 0.25,
+    "mean_set_cooling_c": 0.15,
 }
 
 ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season", "leave_one_year")

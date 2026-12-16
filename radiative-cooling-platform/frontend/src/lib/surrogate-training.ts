@@ -54,6 +54,9 @@ export const ALL_SURROGATE_TARGETS: readonly MetricName[] = [
   "mean_skin_temperature_c",
   "skin_exceedance_fraction",
   "core_exceedance_fraction",
+  "mean_set_cooling_c",
+  "mean_set_temperature_c",
+  "peak_set_temperature_c",
 ] as const;
 
 export type TrainingHyperparameters = {

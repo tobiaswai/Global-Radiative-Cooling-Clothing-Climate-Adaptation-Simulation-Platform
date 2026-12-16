@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.global_batches import create_global_batch, load_batch
-from app.core.cities import CITIES, get_city
+from app.core.cities import CITIES, get_city, list_cities
 from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.surrogate import SurrogateAtlas, SurrogateModel
@@ -46,7 +46,13 @@ def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, Surro
     if REQUIRED_TARGET not in (model.targets_json or []):
         raise HTTPException(status_code=422, detail=f"the model must predict {REQUIRED_TARGET}")
     try:
-        ids = [get_city(c).id for c in (request.city_ids or list(CITIES))]
+        if request.city_ids is not None:
+            default_or_requested = request.city_ids
+        elif request.include_custom_sites:
+            default_or_requested = [c.id for c in list_cities(include_custom=True)]
+        else:
+            default_or_requested = list(CITIES)
+        ids = [get_city(c).id for c in default_or_requested]
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return request.model_copy(update={"city_ids": ids}), model

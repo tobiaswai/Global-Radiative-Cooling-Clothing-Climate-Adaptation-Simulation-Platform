@@ -20,7 +20,12 @@ export type MetricName =
   | "skin_excess_degree_hours"
   | "core_excess_degree_hours"
   | "mean_skin_cooling_c"
-  | "mean_core_cooling_c";
+  | "mean_core_cooling_c"
+  | "mean_set_temperature_c"
+  | "peak_set_temperature_c"
+  | "mean_set_cooling_c";
+
+export type CityAggregationMode = "mean" | "worst_case";
 
 export type ObjectiveName = MetricName | "material_demand";
 export type DemandDirection = "increasing" | "decreasing";
@@ -75,6 +80,8 @@ export type RequirementMapSpec = {
 export type OptimizationCreate = {
   name: string;
   city_id: string;
+  city_ids?: string[] | null;
+  city_aggregation?: CityAggregationMode;
   year: number;
   months: number[];
   sample_days_per_month: number;
@@ -130,6 +137,7 @@ export type CandidateEvaluation = {
   feasible: boolean;
   constraint_excess: Record<string, number>;
   material_demand: number | null;
+  per_city_metrics?: Record<string, EvaluationMetrics> | null;
 };
 
 export type GenerationRecord = {
@@ -266,6 +274,8 @@ export type OptimizationJob = {
   celery_task_id: string | null;
   name: string;
   city_id: string;
+  city_ids?: string[];
+  city_aggregation?: CityAggregationMode;
   status: OptimizationStatus;
   stage: string;
   progress: number;

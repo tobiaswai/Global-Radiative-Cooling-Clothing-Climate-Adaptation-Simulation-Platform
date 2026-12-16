@@ -1,6 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
+import type { Data } from "plotly.js";
 import { useEffect, useState } from "react";
 
 import { OptionalNumberField } from "@/components/forms/number-field";
@@ -30,12 +32,43 @@ import {
   triggerTextDownload,
 } from "@/lib/client-export";
 import { formatNumber, formatSignedNumber } from "@/lib/format";
-import { bandFraction, checkSpectralEmissivity, outsideWindowEmissivity } from "@/lib/planck";
+import {
+  bandFraction,
+  broadbandEmissivity,
+  checkSpectralEmissivity,
+  outsideWindowEmissivity,
+} from "@/lib/planck";
 import { materialPresetToInput } from "@/lib/simulation-comparison";
 import type { Atlas, AtlasQueryResponse } from "@/types/atlas";
 import type { MaterialPresetItem } from "@/types/material";
 import type { MaterialInput, SimulationResponse } from "@/types/simulation";
 import type { SurrogateModelContext } from "@/types/surrogate";
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+type PreviewTrajectoryMetric =
+  | "skin_cooling_c"
+  | "rc_skin_temperature_c"
+  | "rc_core_temperature_c"
+  | "rc_set_temperature_c";
+
+const PREVIEW_TRAJECTORY_OPTIONS: {
+  value: PreviewTrajectoryMetric;
+  label: string;
+  yTitle: string;
+}[] = [
+  { value: "skin_cooling_c", label: "Skin Cooling ΔT (°C)", yTitle: "Skin cooling vs control (°C)" },
+  { value: "rc_skin_temperature_c", label: "RC Skin Temp (°C)", yTitle: "Skin temperature (°C)" },
+  { value: "rc_core_temperature_c", label: "RC Core Temp (°C)", yTitle: "Core temperature (°C)" },
+  { value: "rc_set_temperature_c", label: "RC SET* (°C)", yTitle: "SET* comfort temperature (°C)" },
+];
+
+const CLIMATE_LINE_COLORS: Record<string, string> = {
+  guangzhou: "#22d3ee",
+  singapore: "#34d399",
+  dubai: "#fbbf24",
+  lhasa: "#c084fc",
+};
 
 type PhysicsPreviewRow = {
   scene: RepresentativeClimateScene;
@@ -110,7 +143,8 @@ function buildAtlasParameters(
     infrared_transmittance: material.infrared_transmittance ?? 0,
     clothing_insulation_clo: material.clothing_insulation_clo,
     evaporative_resistance_m2pa_w:
-      material.evaporative_resistance_m2pa_w ?? 14.0,
+      material.evaporative_resistance_m2pa_w ??
+      Number(((0.155 / (0.0165 * 0.34)) * material.clothing_insulation_clo).toFixed(2)),
     infrared_emissivity_ground_facing:
       material.infrared_emissivity_ground_facing ?? material.infrared_emissivity,
   };
@@ -153,6 +187,8 @@ export default function HomePage() {
   const [physicsRows, setPhysicsRows] = useState<PhysicsPreviewRow[] | null>(
     null,
   );
+  const [previewMetric, setPreviewMetric] =
+    useState<PreviewTrajectoryMetric>("skin_cooling_c");
   const [physicsElapsedMs, setPhysicsElapsedMs] = useState<number | null>(null);
   const [runningPhysics, setRunningPhysics] = useState(false);
 
@@ -302,6 +338,71 @@ export default function HomePage() {
         infrared_emissivity: clamped,
         infrared_emissivity_window:
           spectral.error === null ? prev.infrared_emissivity_window : null,
+      };
+    });
+  }
+
+  function handleInfraredTransmittanceChange(nextTauIr: number) {
+    setCandidate((prev) => {
+      const clampedTau = Number(Math.min(0.9, Math.max(0, nextTauIr)).toFixed(2));
+      const maxE = Number(Math.max(0.01, 1 - clampedTau).toFixed(4));
+      const nextBroadband = Math.min(prev.infrared_emissivity, maxE);
+      let nextWindow =
+        prev.infrared_emissivity_window != null
+          ? Math.min(prev.infrared_emissivity_window, maxE)
+          : null;
+      if (nextWindow != null) {
+        const check = checkSpectralEmissivity(nextBroadband, nextWindow, clampedTau);
+        if (check.error !== null) nextWindow = null;
+      }
+      const nextGround =
+        prev.infrared_emissivity_ground_facing != null
+          ? Math.min(prev.infrared_emissivity_ground_facing, maxE)
+          : null;
+      return {
+        ...prev,
+        infrared_transmittance: clampedTau,
+        infrared_emissivity: nextBroadband,
+        infrared_emissivity_window: nextWindow,
+        infrared_emissivity_ground_facing: nextGround,
+      };
+    });
+  }
+
+  function handleSolarTransmittanceChange(nextTauSol: number) {
+    setCandidate((prev) => {
+      const clampedTau = Number(Math.min(0.5, Math.max(0, nextTauSol)).toFixed(2));
+      const maxR = Number(Math.max(0.05, 1 - clampedTau).toFixed(4));
+      return {
+        ...prev,
+        solar_transmittance: clampedTau,
+        solar_reflectance: Math.min(prev.solar_reflectance, maxR),
+      };
+    });
+  }
+
+  function handleSelectiveWindowChange(nextWindowEps: number | null) {
+    setCandidate((prev) => {
+      if (nextWindowEps == null) {
+        return { ...prev, infrared_emissivity_window: null };
+      }
+      const currentTau = prev.infrared_transmittance ?? 0;
+      const maxE = Math.max(0.01, 1 - currentTau);
+      const win = Number(Math.min(maxE, Math.max(0.05, nextWindowEps)).toFixed(2));
+      const currentOutside =
+        prev.infrared_emissivity_window != null
+          ? Math.min(
+              maxE,
+              Math.max(0, outsideWindowEmissivity(prev.infrared_emissivity, prev.infrared_emissivity_window)),
+            )
+          : Math.min(maxE, Math.max(0, Math.min(prev.infrared_emissivity, 0.35)));
+      const nextBroadband = Number(
+        Math.min(maxE, broadbandEmissivity(win, currentOutside)).toFixed(4),
+      );
+      return {
+        ...prev,
+        infrared_emissivity_window: win,
+        infrared_emissivity: nextBroadband,
       };
     });
   }
@@ -610,6 +711,98 @@ export default function HomePage() {
                 }
               />
 
+              <details className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 text-xs">
+                <summary className="cursor-pointer font-medium text-cyan-300">
+                  Advanced Optical Architecture (Selective 8–13 µm · IR-Transparent · 2-Zone)
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <SliderControl
+                    label="Mid-IR transmittance (NanoPE)"
+                    symbol="tau_IR"
+                    value={tauIr}
+                    min={0}
+                    max={0.9}
+                    step={0.01}
+                    onChange={handleInfraredTransmittanceChange}
+                  />
+                  <SliderControl
+                    label="Solar transmittance"
+                    symbol="tau_sol"
+                    value={tauSol}
+                    min={0}
+                    max={0.5}
+                    step={0.01}
+                    onChange={handleSolarTransmittanceChange}
+                  />
+                  <div className="border-t border-slate-800 pt-2.5">
+                    <label className="flex items-center gap-2 text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={candidate.infrared_emissivity_window != null}
+                        onChange={(e) =>
+                          handleSelectiveWindowChange(
+                            e.target.checked
+                              ? Math.min(1 - tauIr, Math.max(0.85, candidate.infrared_emissivity))
+                              : null,
+                          )
+                        }
+                        className="h-3.5 w-3.5 accent-cyan-400"
+                      />
+                      <span>Enable selective atmospheric window emissivity (8–13 µm)</span>
+                    </label>
+                    {candidate.infrared_emissivity_window != null && (
+                      <div className="mt-2">
+                        <SliderControl
+                          label="Window emissivity (8-13 um)"
+                          symbol="eps_W"
+                          value={candidate.infrared_emissivity_window}
+                          min={0.05}
+                          max={Number(Math.max(0.05, 1 - tauIr).toFixed(2))}
+                          step={0.01}
+                          onChange={(v) => handleSelectiveWindowChange(v)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="border-t border-slate-800 pt-2.5">
+                    <label className="flex items-center gap-2 text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={candidate.infrared_emissivity_ground_facing != null}
+                        onChange={(e) =>
+                          setCandidate((prev) => ({
+                            ...prev,
+                            infrared_emissivity_ground_facing: e.target.checked
+                              ? Math.min(1 - tauIr, 0.25)
+                              : null,
+                          }))
+                        }
+                        className="h-3.5 w-3.5 accent-cyan-400"
+                      />
+                      <span>Enable asymmetric ground-facing IR shielding (2-zone)</span>
+                    </label>
+                    {candidate.infrared_emissivity_ground_facing != null && (
+                      <div className="mt-2">
+                        <SliderControl
+                          label="Ground-facing emissivity"
+                          symbol="eps_g"
+                          value={candidate.infrared_emissivity_ground_facing}
+                          min={0.05}
+                          max={Number(Math.max(0.05, 1 - tauIr).toFixed(2))}
+                          step={0.01}
+                          onChange={(v) =>
+                            setCandidate((prev) => ({
+                              ...prev,
+                              infrared_emissivity_ground_facing: Math.min(1 - tauIr, v),
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </details>
+
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   type="button"
@@ -872,6 +1065,83 @@ export default function HomePage() {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+
+                  <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-300">
+                        2-Hour Transient Thermoregulatory Trajectories Across 4 Climates
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {PREVIEW_TRAJECTORY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setPreviewMetric(opt.value)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] ${
+                              previewMetric === opt.value
+                                ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                                : "border-slate-700 text-slate-400 hover:border-slate-500"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="h-60 w-full">
+                      <Plot
+                        data={physicsRows.map((row): Data => {
+                          const rcPts = row.response.radiative_cooling.time_series;
+                          const ctrlPts = row.response.control.time_series;
+                          const x = rcPts.map((pt) => pt.minute);
+                          const y = rcPts.map((pt, idx) => {
+                            if (previewMetric === "skin_cooling_c") {
+                              return (ctrlPts[idx]?.skin_temperature_c ?? pt.skin_temperature_c) - pt.skin_temperature_c;
+                            }
+                            if (previewMetric === "rc_skin_temperature_c") return pt.skin_temperature_c;
+                            if (previewMetric === "rc_core_temperature_c") return pt.core_temperature_c;
+                            return pt.set_temperature_c ?? null;
+                          });
+                          return {
+                            x,
+                            y,
+                            type: "scatter",
+                            mode: "lines",
+                            name: row.scene.cityName,
+                            line: {
+                              color: CLIMATE_LINE_COLORS[row.scene.cityId] ?? "#22d3ee",
+                              width: 2.5,
+                            },
+                          };
+                        })}
+                        layout={{
+                          autosize: true,
+                          height: 230,
+                          paper_bgcolor: "rgba(0,0,0,0)",
+                          plot_bgcolor: "rgba(15,23,42,0.5)",
+                          font: { color: "#cbd5e1", size: 11 },
+                          margin: { l: 48, r: 16, t: 10, b: 38 },
+                          xaxis: {
+                            title: { text: "Exposure time (min)" },
+                            gridcolor: "#1e293b",
+                          },
+                          yaxis: {
+                            title: {
+                              text:
+                                PREVIEW_TRAJECTORY_OPTIONS.find((o) => o.value === previewMetric)
+                                  ?.yTitle ?? "",
+                            },
+                            gridcolor: "#1e293b",
+                          },
+                          legend: { orientation: "h", y: 1.15, x: 0 },
+                          hovermode: "x unified",
+                        }}
+                        config={{ responsive: true, displaylogo: false }}
+                        useResizeHandler
+                        style={{ width: "100%", height: "100%" }}
+                      />
+                    </div>
                   </div>
                 </div>
               )}

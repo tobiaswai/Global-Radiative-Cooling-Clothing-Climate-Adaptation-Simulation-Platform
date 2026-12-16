@@ -40,6 +40,7 @@ from app.services.body import BodyHeatCapacities, body_heat_capacities
 from app.services.clothing import (
     SEA_LEVEL_PRESSURE_PA,
     ClothingResistances,
+    apply_clothing_pumping,
     assumptions_applied,
     maximum_evaporation_w_m2,
     resolve_clothing,
@@ -299,8 +300,18 @@ def calculate_fluxes(
     )
     warm_body = max(body_temperature_c - BODY_SETPOINT, 0.0)
 
-    # --- solar (ADR 0005 / 0006) --------------------------------------------
-    solar = solar_load(environment, material, area_ratio)
+    # --- solar (ADR 0005 / 0006 / 0028) -------------------------------------
+    solar = solar_load(environment, material, area_ratio, position=person.position)
+
+    effective_clothing = (
+        apply_clothing_pumping(
+            clothing,
+            wind_speed_m_s=environment.wind_speed_m_s,
+            walking_speed_m_s=person.walking_speed_m_s,
+        )
+        if environment.account_for_clothing_pumping
+        else clothing
+    )
 
     # --- dry heat: clothing surface balance with the solar source -----------
     air_speed = relative_air_speed_m_s(environment.wind_speed_m_s, person.walking_speed_m_s)
@@ -324,7 +335,7 @@ def calculate_fluxes(
         skin_temperature_c=skin_temperature_c,
         air_temperature_c=air_temperature_c,
         environment_fourth_k4=environment_fourth,
-        clothing=clothing,
+        clothing=effective_clothing,
         convection_coefficient=convection_coefficient,
         emissivity=material.infrared_emissivity,
         radiation_area_ratio=area_ratio,
@@ -336,23 +347,23 @@ def calculate_fluxes(
     surface_k = surface_c + KELVIN_OFFSET
     skin_k = skin_temperature_c + KELVIN_OFFSET
 
-    convection = clothing.area_factor * convection_coefficient * (
+    convection = effective_clothing.area_factor * convection_coefficient * (
         surface_c - air_temperature_c
     )
 
     longwave_window: float | None = None
     if zones is not None:
         net, _, net_window = zoned_exchange_k4(zones, surface_k)
-        scale = clothing.area_factor * area_ratio * SIGMA
+        scale = effective_clothing.area_factor * area_ratio * SIGMA
         longwave_surface = scale * net
         longwave_window = None if net_window is None else scale * net_window
     elif field is not None:
         net, _, net_window = net_exchange_k4(optics, field, surface_k)
-        longwave_surface = clothing.area_factor * area_ratio * SIGMA * net
-        longwave_window = clothing.area_factor * area_ratio * SIGMA * net_window
+        longwave_surface = effective_clothing.area_factor * area_ratio * SIGMA * net
+        longwave_window = effective_clothing.area_factor * area_ratio * SIGMA * net_window
     else:
         longwave_surface = (
-            clothing.area_factor
+            effective_clothing.area_factor
             * area_ratio
             * material.infrared_emissivity
             * SIGMA
@@ -363,7 +374,7 @@ def calculate_fluxes(
     # body-average field (zone views are area-consistent, ADR 0010).
     longwave_transmitted = (
         area_ratio
-        * clothing.infrared_transmittance
+        * effective_clothing.infrared_transmittance
         * SKIN_EMISSIVITY
         * SIGMA
         * (skin_k**4 - environment_fourth)
@@ -379,7 +390,7 @@ def calculate_fluxes(
     skin_vapor_pressure_kpa = saturation_vapor_pressure_kpa(skin_temperature_c)
 
     maximum_evaporation = maximum_evaporation_w_m2(
-        clothing,
+        effective_clothing,
         convection_coefficient,
         skin_vapor_pressure_kpa,
         ambient_vapor_pressure_kpa,
@@ -392,7 +403,7 @@ def calculate_fluxes(
     )
     regulatory_evaporation = regulatory_sweating_g_h_m2 * LATENT_HEAT_PER_GRAM_HOUR
 
-    w_max = maximum_skin_wettedness(air_speed, clothing)
+    w_max = maximum_skin_wettedness(air_speed, effective_clothing)
 
 
     if maximum_evaporation <= 0.0:
@@ -660,8 +671,9 @@ def _integrate(
             assumptions_applied(clothing, solar_split_available=solar_split_available)
             + longwave_notes(optics)
             + zone_notes(initial_zones)
-            + activity_notes(person)
+            + activity_notes(person, pumping_enabled=initial_environment.account_for_clothing_pumping)
             + barometric_notes(initial_environment)
+            + solar_altitude_notes(initial_environment)
         ),
         body=BodyThermalSummary(
             body_mass_kg=person.body_mass_kg,
@@ -755,9 +767,24 @@ def relative_air_speed_m_s(wind_speed_m_s: float, walking_speed_m_s: float = 0.0
         return wind
     return sqrt(wind * wind + walk * walk)
 
-def activity_notes(person: PersonInput) -> list[str]:
-    if person.walking_speed_m_s <= 0.0:
+def solar_altitude_notes(environment: EnvironmentInput) -> list[str]:
+    if environment.solar_altitude_deg is None:
         return []
+    return [
+        f"dynamic solar-altitude projected area factor f_p(beta) enabled "
+        f"(initial beta = {environment.solar_altitude_deg:.2f} deg, ASHRAE 55-2020 Table C-1, ADR 0028)"
+    ]
+
+
+def activity_notes(person: PersonInput, *, pumping_enabled: bool = False) -> list[str]:
+    if person.walking_speed_m_s <= 0.0 and not pumping_enabled:
+        return []
+    if pumping_enabled:
+        return [
+            f"walking at {person.walking_speed_m_s:.2f} m/s: relative air speed = "
+            "sqrt(v_wind^2 + v_walk^2) (ADR 0012) and ISO 9920:2007 clothing pumping "
+            "reduction of I_cl and Re,cl enabled (ADR 0028)"
+        ]
     return [
         f"walking at {person.walking_speed_m_s:.2f} m/s: relative air speed = "
         "sqrt(v_wind^2 + v_walk^2) (RMS over a uniformly distributed walking "

@@ -62,7 +62,9 @@ export type SimulationSeriesChannel =
   | "rc_absorbed_solar_w_m2"
   | "rc_set_temperature_c"
   | "rc_thermal_sensation"
-  | "rc_cumulative_skin_excess_degree_hours";
+  | "rc_cumulative_skin_excess_degree_hours"
+  | "control_core_temperature_c"
+  | "rc_thermal_discomfort";
 
 export type SimulationSeriesPointComparison = {
   minute: number;

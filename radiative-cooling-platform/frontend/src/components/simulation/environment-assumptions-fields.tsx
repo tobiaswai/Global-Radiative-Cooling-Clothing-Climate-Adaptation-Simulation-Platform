@@ -9,7 +9,9 @@ import {
   type EnvironmentPresetName,
   applyPreset,
   matchPreset,
+  withClothingPumping,
   withElevationPressure,
+  withSolarAltitude,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -34,6 +36,8 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
   const sky = value.sky_temperature_method;
   const weatherSource = effectiveWeatherSource(value);
   const elevationPressure = Boolean(value.account_for_elevation_pressure);
+  const solarAltitude = Boolean(value.account_for_solar_altitude);
+  const clothingPumping = Boolean(value.account_for_clothing_pumping);
 
   function handleSkyMethodChange(nextSky: SkyTemperatureMethod) {
     const updated: EnvironmentAssumptions = { ...value, sky_temperature_method: nextSky };
@@ -204,7 +208,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           onChange={(v) => update("zone_view_separation", v)} />
       </div>
 
-      <div className="mt-5 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="mt-5 space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
         <label className="flex items-start gap-3 text-sm">
           <input
             type="checkbox"
@@ -222,6 +226,44 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
               scaling convective heat transfer by (P/P0)^0.55 and evaporative mass transfer via
               LR(P) = LR0 * (P0/P) (Nishi &amp; Gagge 1977). Leave unchecked when matching sea-level-trained
               surrogate contexts.
+            </span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 border-t border-slate-800 pt-3 text-sm">
+          <input
+            type="checkbox"
+            checked={solarAltitude}
+            disabled={disabled}
+            onChange={(e) => onChange(withSolarAltitude(value, e.target.checked))}
+            className="mt-1 h-4 w-4 accent-cyan-400"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Account for solar altitude angle in projected body area f_p(beta) (ASHRAE 55 Table C-1, ADR 0028)
+            </span>
+            <span className="mt-1 block text-xs text-slate-400">
+              Replaces constant f_p with dynamic Spencer (1971) solar altitude interpolation for standing/seated
+              posture (e.g. standing f_p drops from 0.317 at low sun to 0.082 near overhead zenith).
+            </span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 border-t border-slate-800 pt-3 text-sm">
+          <input
+            type="checkbox"
+            checked={clothingPumping}
+            disabled={disabled}
+            onChange={(e) => onChange(withClothingPumping(value, e.target.checked))}
+            className="mt-1 h-4 w-4 accent-cyan-400"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Account for dynamic clothing pumping with walking and wind (ISO 9920:2007, ADR 0028)
+            </span>
+            <span className="mt-1 block text-xs text-slate-400">
+              Applies ISO 9920 dynamic dry insulation and evaporative resistance reduction factors driven by
+              walking speed and body-height wind ventilation through the garment microclimate.
             </span>
           </span>
         </label>

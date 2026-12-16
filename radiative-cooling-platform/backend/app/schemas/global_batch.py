@@ -188,10 +188,11 @@ class GlobalBatchCreate(BaseModel):
                 "city_ids cannot contain duplicate cities"
             )
 
-        if self.start_month > self.end_month:
-            raise ValueError(
-                "start_month cannot be greater than end_month"
-            )
+        # Stage 28 (ADR 0028): start_month > end_month is valid and denotes a contiguous
+        # cross-year seasonal window spanning [year-start_month .. (year+1)-end_month]
+        # (e.g., Southern Hemisphere DJF summer: start_month=12, end_month=2).
+        if self.start_month > self.end_month and self.year >= 2100:
+            raise ValueError("cross-year seasonal span requires year < 2100")
 
         if (
             "representative_day" in self.model_fields_set

@@ -82,7 +82,7 @@ import calendar
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from app.schemas.global_batch import ExposureMatchMode
 from app.schemas.surrogate import TargetPrediction, TemporalStatus
@@ -110,6 +110,14 @@ class AtlasCreate(BaseModel):
     minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
     exposure_match_mode: ExposureMatchMode = "all"
     minimum_in_domain_share: float = Field(default=0.8, gt=0.0, le=1.0)
+    include_custom_sites: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default_include_custom_sites(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("include_custom_sites") is False:
+            data.pop("include_custom_sites", None)
+        return data
 
     @model_validator(mode="after")
     def validate_atlas(self) -> "AtlasCreate":
@@ -509,6 +517,26 @@ class EnvironmentAssumptions(BaseModel):
         json_schema_extra={"source_type": "literature", "reference": "Nishi & Gagge 1977; ADR 0025"},
     )
 
+    # Stage 28 (ADR 0028). Opt-in dynamic solar-altitude projected area factor f_p(beta)
+    # and ISO 9920 walking/wind clothing pumping reduction. Omitted when False so default
+    # request hashes, parameter fingerprints, and stored surrogate hashes stay byte-identical.
+    account_for_solar_altitude: bool = Field(
+        default=False,
+        description=(
+            "Derive instantaneous solar altitude from site latitude, longitude and time to "
+            "evaluate posture-dependent ASHRAE 55 Table C-1 projected area factor f_p(beta)"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "ASHRAE 55-2020 Appendix C; ADR 0028"},
+    )
+    account_for_clothing_pumping: bool = Field(
+        default=False,
+        description=(
+            "Apply ISO 9920:2007 dynamic walking and wind pumping reduction to intrinsic "
+            "clothing thermal insulation (I_cl) and evaporative resistance (Re,cl)"
+        ),
+        json_schema_extra={"source_type": "literature", "reference": "ISO 9920:2007 Annex C; ADR 0028"},
+    )
+
     @model_serializer(mode="wrap")
     def _omit_default_optional_assumptions(self, handler):
         data = handler(self)
@@ -517,6 +545,10 @@ class EnvironmentAssumptions(BaseModel):
                 data.pop("weather_source", None)
             if data.get("account_for_elevation_pressure") is False:
                 data.pop("account_for_elevation_pressure", None)
+            if data.get("account_for_solar_altitude") is False:
+                data.pop("account_for_solar_altitude", None)
+            if data.get("account_for_clothing_pumping") is False:
+                data.pop("account_for_clothing_pumping", None)
         return data
 
     def describe(self) -> list[str]:
@@ -602,6 +634,16 @@ class EnvironmentAssumptions(BaseModel):
                 "Elevation barometric pressure correction enabled: P(z) from the ISA troposphere "
                 "formula scales convective heat transfer by (P/P0)^0.55 and evaporative mass "
                 "transfer via LR(P) = LR0 * (P0/P) (Nishi & Gagge 1977, ADR 0025)."
+            )
+        if self.account_for_solar_altitude:
+            notes.append(
+                "Dynamic solar-altitude geometry enabled: direct-beam projected area factor f_p(beta) "
+                "follows ASHRAE Standard 55-2020 Table C-1 from instantaneous site solar elevation (ADR 0028)."
+            )
+        if self.account_for_clothing_pumping:
+            notes.append(
+                "Clothing pumping enabled: walking speed and relative air motion dynamically reduce "
+                "effective dry thermal insulation and evaporative resistance per ISO 9920:2007 (ADR 0028)."
             )
         return notes
 
@@ -821,10 +863,11 @@ class GlobalBatchCreate(BaseModel):
                 "city_ids cannot contain duplicate cities"
             )
 
-        if self.start_month > self.end_month:
-            raise ValueError(
-                "start_month cannot be greater than end_month"
-            )
+        # Stage 28 (ADR 0028): start_month > end_month is valid and denotes a contiguous
+        # cross-year seasonal window spanning [year-start_month .. (year+1)-end_month]
+        # (e.g., Southern Hemisphere DJF summer: start_month=12, end_month=2).
+        if self.start_month > self.end_month and self.year >= 2100:
+            raise ValueError("cross-year seasonal span requires year < 2100")
 
         if (
             "representative_day" in self.model_fields_set
@@ -1391,6 +1434,10 @@ class MaterialVersionCreate(BaseModel):
     source_reference: str | None = None
     notes: str | None = None
     parameter_sources: dict[str, ParameterSource] | None = None
+    copy_spectra_from_version_id: str | None = Field(
+        default=None,
+        description="Optional source MaterialVersion id on the same material whose spectra should be copied onto the new version.",
+    )
 
     @model_validator(mode="after")
     def validate_version(self):
@@ -1419,6 +1466,17 @@ class MaterialVersionCreate(BaseModel):
         return self
 
 
+class InitialSpectrumPayload(BaseModel):
+    """Pre-parsed spectrum curve attached directly when creating Version 1 (Stage 28, ADR 0028)."""
+
+    spectrum_type: SpectrumType
+    points: list["SpectrumPoint"] = Field(min_length=2)
+    minimum_wavelength_um: float
+    maximum_wavelength_um: float
+    original_filename: str = Field(min_length=1, max_length=255)
+    file_checksum_sha256: str = Field(min_length=64, max_length=64)
+
+
 class MaterialCreate(BaseModel):
     name: str = Field(
         min_length=1,
@@ -1435,6 +1493,7 @@ class MaterialCreate(BaseModel):
     institution: str | None = None
 
     initial_version: MaterialVersionCreate
+    initial_spectra: list[InitialSpectrumPayload] | None = None
 
 
 class MaterialUpdate(BaseModel):
@@ -1660,6 +1719,13 @@ class SpectralOpticalDerivation(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class StandaloneSpectralDerivationResponse(BaseModel):
+    """Stateless preview derivation from uploaded CSV spectra before saving Version 1 (Stage 28, ADR 0028)."""
+
+    derivation: SpectralOpticalDerivation
+    spectra: list[InitialSpectrumPayload] = Field(default_factory=list)
+
+
 MaterialPresetCategory = Literal["baseline", "radiative_cooling"]
 
 
@@ -1733,7 +1799,7 @@ import calendar
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from app.schemas.environment import EnvironmentAssumptions
 from app.schemas.simulation import MaterialInput, PersonInput
@@ -1793,6 +1859,9 @@ MetricName = Literal[
     "core_excess_degree_hours",
     "mean_skin_cooling_c",
     "mean_core_cooling_c",
+    "mean_set_temperature_c",
+    "peak_set_temperature_c",
+    "mean_set_cooling_c",
 ]
 
 ObjectiveName = Literal[
@@ -1805,8 +1874,13 @@ ObjectiveName = Literal[
     "core_excess_degree_hours",
     "mean_skin_cooling_c",
     "mean_core_cooling_c",
+    "mean_set_temperature_c",
+    "peak_set_temperature_c",
+    "mean_set_cooling_c",
     "material_demand",
 ]
+
+CityAggregation = Literal["mean", "worst_case"]
 
 OptimizationStatus = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
 LeaseState = Literal["none", "live", "expired"]
@@ -1883,7 +1957,10 @@ class RequirementMapSpec(BaseModel):
 
 class OptimizationCreate(BaseModel):
     name: str = Field(default="Material requirement search", min_length=1, max_length=200)
-    city_id: str = Field(min_length=1)
+    city_id: str = Field(default="guangzhou", min_length=1)
+    # Stage 28 (ADR 0028): optional multi-city joint inverse design across 2..16 climate cities.
+    city_ids: list[str] | None = Field(default=None, min_length=1, max_length=16)
+    city_aggregation: CityAggregation = "mean"
     year: int = Field(default=2023, ge=1940, le=2100)
     months: list[int] = Field(default_factory=lambda: [8], min_length=1, max_length=12)
     sample_days_per_month: int = Field(default=3, ge=1, le=31)
@@ -1930,6 +2007,12 @@ class OptimizationCreate(BaseModel):
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
         self.city_id = self.city_id.strip().lower()
+        if self.city_ids is not None:
+            norm_cities = [c.strip().lower() for c in self.city_ids]
+            if any(not c for c in norm_cities) or len(set(norm_cities)) != len(norm_cities):
+                raise ValueError("city_ids must be unique and non-empty")
+            self.city_id = norm_cities[0]
+            self.city_ids = norm_cities if len(norm_cities) > 1 else None
 
         if any(m < 1 or m > 12 for m in self.months) or len(set(self.months)) != len(self.months):
             raise ValueError("months must be unique values between 1 and 12")
@@ -1960,6 +2043,22 @@ class OptimizationCreate(BaseModel):
                     "requirement_map axes must be decision variables: " + ", ".join(sorted(missing))
                 )
         return self
+
+    @property
+    def effective_city_ids(self) -> tuple[str, ...]:
+        if self.city_ids and len(self.city_ids) > 1:
+            return tuple(self.city_ids)
+        return (self.city_id,)
+
+    @model_serializer(mode="wrap")
+    def _omit_single_city_multi_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if not data.get("city_ids"):
+                data.pop("city_ids", None)
+                if data.get("city_aggregation") == "mean":
+                    data.pop("city_aggregation", None)
+        return data
 
     def samples_per_month(self, month: int) -> int:
         return min(self.sample_days_per_month, calendar.monthrange(self.year, month)[1])
@@ -2006,6 +2105,10 @@ class EvaluationMetrics(BaseModel):
     # Stage 10. Optional so results stored before Stage 10 still load.
     skin_excess_degree_hours: float | None = None
     core_excess_degree_hours: float | None = None
+    # Stage 28 (ADR 0028): dynamic SET* thermal comfort optimization metrics.
+    mean_set_temperature_c: float | None = None
+    peak_set_temperature_c: float | None = None
+    mean_set_cooling_c: float | None = None
 
 
 class CandidateEvaluation(BaseModel):
@@ -2017,6 +2120,8 @@ class CandidateEvaluation(BaseModel):
     # Stage 10
     constraint_excess: dict[str, float] = Field(default_factory=dict)  # native units, > 0 = violated
     material_demand: float | None = None
+    # Stage 28 (ADR 0028): per-city EvaluationMetrics breakdown for multi-city optimizations.
+    per_city_metrics: dict[str, EvaluationMetrics] | None = None
 
 
 class GenerationRecord(BaseModel):
@@ -2149,6 +2254,8 @@ class OptimizationJobResponse(BaseModel):
     celery_task_id: str | None
     name: str
     city_id: str
+    city_ids: list[str] | None = None
+    city_aggregation: CityAggregation = "mean"
     status: OptimizationStatus
     stage: str
     progress: int
@@ -2452,6 +2559,17 @@ VARIANT_PRESETS: dict[str, AssumptionVariant] = {
             label="High-altitude ISA barometric pressure scaling (convection & Lewis)",
             environment_overrides={"account_for_elevation_pressure": True},
         ),
+        # Stage 28 (ADR 0028): dynamic solar-altitude f_p(beta) & ISO 9920 clothing pumping.
+        AssumptionVariant(
+            key="solar-altitude",
+            label="Dynamic solar-altitude projected area factor f_p(beta) (ASHRAE 55 Table C-1)",
+            environment_overrides={"account_for_solar_altitude": True},
+        ),
+        AssumptionVariant(
+            key="clothing-pumping",
+            label="ISO 9920 walking & wind clothing pumping reduction (I_cl & Re,cl)",
+            environment_overrides={"account_for_clothing_pumping": True},
+        ),
     )
 }
 DEFAULT_PRESET_KEYS: tuple[str, ...] = ("reference", "legacy", "shaded", "canyon", "standing")
@@ -2654,6 +2772,15 @@ class EnvironmentInput(BaseModel):
     atmospheric_pressure_pa: float | None = Field(
         default=None, ge=30000.0, le=110000.0,
         description="Barometric pressure in Pa (None = 101325 Pa sea-level standard atmosphere)",
+    )
+    # Stage 28 (ADR 0028). Optional solar elevation angle [deg] and ISO 9920 clothing pumping flag.
+    solar_altitude_deg: float | None = Field(
+        default=None, ge=-90.0, le=90.0,
+        description="Instantaneous solar altitude angle [deg] for ASHRAE 55 Table C-1 f_p(beta)",
+    )
+    account_for_clothing_pumping: bool = Field(
+        default=False,
+        description="Apply ISO 9920:2007 dynamic walking/wind pumping reduction to I_cl and Re,cl",
     )
     
     @model_validator(mode="after")
@@ -3102,7 +3229,7 @@ from pydantic import BaseModel, Field
 DEFAULT_SKIN_THRESHOLD_C = 35.0
 DEFAULT_CORE_THRESHOLD_C = 38.0
 MIN_COMPARED_SIMULATIONS = 2
-MAX_COMPARED_SIMULATIONS = 6
+MAX_COMPARED_SIMULATIONS = 16
 
 SIMULATION_COMPARISON_METRICS: tuple[str, ...] = (
     "average_skin_temperature_improvement_c",
@@ -3162,6 +3289,9 @@ class SimulationSeriesPointComparison(BaseModel):
     rc_set_temperature_c: list[float | None] = Field(default_factory=list)
     rc_thermal_sensation: list[float | None] = Field(default_factory=list)
     rc_cumulative_skin_excess_degree_hours: list[float | None] = Field(default_factory=list)
+    # Stage 28 (ADR 0028): Gagge DISC discomfort & control core temperature channels.
+    control_core_temperature_c: list[float | None] = Field(default_factory=list)
+    rc_thermal_discomfort: list[float | None] = Field(default_factory=list)
 
 
 class SimulationRequestDifference(BaseModel):
@@ -3321,6 +3451,9 @@ DEFAULT_MAE_THRESHOLDS: dict[str, float] = {
     "core_excess_degree_hours": 0.05,
     "mean_skin_cooling_c": 0.05,
     "mean_core_cooling_c": 0.03,
+    "mean_set_temperature_c": 0.15,
+    "peak_set_temperature_c": 0.25,
+    "mean_set_cooling_c": 0.15,
 }
 
 ACCEPTANCE_SPLITS: tuple[str, ...] = ("leave_one_city", "leave_one_season", "leave_one_year")
@@ -4001,7 +4134,9 @@ from pydantic import BaseModel, Field, model_validator
 from app.schemas.environment import EnvironmentAssumptions, WeatherSourceId
 from app.schemas.weather import CityResponse
 
-MAX_COMPARISON_DAYS = 62
+# Stage 28 (ADR 0028): raised from 62 to 366 days so full-year (8,760-hour) seasonal
+# cross-source meteorology and sky-longwave checks run directly on /weather/compare.
+MAX_COMPARISON_DAYS = 366
 
 
 class WeatherComparisonCreate(BaseModel):

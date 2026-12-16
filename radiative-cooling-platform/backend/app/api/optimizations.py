@@ -37,7 +37,8 @@ MATERIAL_FIELDS = ("control_material", "base_material")
 
 def _validate(request: OptimizationCreate) -> None:
     try:
-        get_city(request.city_id)
+        for cid in request.effective_city_ids:
+            get_city(cid)
         build_search_space(request)
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error

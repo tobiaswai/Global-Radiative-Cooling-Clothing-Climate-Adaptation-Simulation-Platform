@@ -56,6 +56,15 @@ class EnvironmentInput(BaseModel):
         default=None, ge=30000.0, le=110000.0,
         description="Barometric pressure in Pa (None = 101325 Pa sea-level standard atmosphere)",
     )
+    # Stage 28 (ADR 0028). Optional solar elevation angle [deg] and ISO 9920 clothing pumping flag.
+    solar_altitude_deg: float | None = Field(
+        default=None, ge=-90.0, le=90.0,
+        description="Instantaneous solar altitude angle [deg] for ASHRAE 55 Table C-1 f_p(beta)",
+    )
+    account_for_clothing_pumping: bool = Field(
+        default=False,
+        description="Apply ISO 9920:2007 dynamic walking/wind pumping reduction to I_cl and Re,cl",
+    )
     
     @model_validator(mode="after")
     def validate_solar_split(self):

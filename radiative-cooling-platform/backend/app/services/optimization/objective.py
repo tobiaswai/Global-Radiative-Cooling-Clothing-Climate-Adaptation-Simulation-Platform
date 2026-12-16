@@ -23,6 +23,9 @@ METRIC_SCALES: dict[str, float] = {
     "core_excess_degree_hours": 0.5,
     "mean_skin_cooling_c": 1.0,
     "mean_core_cooling_c": 1.0,
+    "mean_set_temperature_c": 1.0,
+    "peak_set_temperature_c": 1.0,
+    "mean_set_cooling_c": 0.5,
     "material_demand": 0.1,
 }
 

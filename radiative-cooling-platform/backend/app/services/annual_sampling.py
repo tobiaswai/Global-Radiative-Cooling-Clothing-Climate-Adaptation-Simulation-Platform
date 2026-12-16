@@ -146,13 +146,39 @@ def build_daily_stride_sample_days(
     )
 
 
+def ordered_year_months(
+    request: GlobalBatchCreate,
+) -> list[tuple[int, int]]:
+    """Return contiguous (year, month) pairs for single-year or cross-year seasonal windows (Stage 28)."""
+    if request.start_month <= request.end_month:
+        return [
+            (request.year, month)
+            for month in range(request.start_month, request.end_month + 1)
+        ]
+    return [
+        *[(request.year, month) for month in range(request.start_month, 13)],
+        *[(request.year + 1, month) for month in range(1, request.end_month + 1)],
+    ]
+
+
+def resolve_batch_month_year(
+    request: GlobalBatchCreate,
+    month: int,
+) -> int:
+    if request.start_month > request.end_month and month < request.start_month:
+        return request.year + 1
+    return request.year
+
+
 def build_month_sampling_plan(
     *,
     request: GlobalBatchCreate,
     month: int,
+    year: int | None = None,
 ) -> list[SamplingDay]:
+    target_year = resolve_batch_month_year(request, month) if year is None else year
     days_in_month = calendar.monthrange(
-        request.year,
+        target_year,
         month,
     )[1]
 
@@ -177,7 +203,7 @@ def build_month_sampling_plan(
     return [
         SamplingDay(
             date_local=date(
-                request.year,
+                target_year,
                 month,
                 day,
             ),
@@ -192,14 +218,12 @@ def build_annual_sampling_plan(
 ) -> list[SamplingDay]:
     plan: list[SamplingDay] = []
 
-    for month in range(
-        request.start_month,
-        request.end_month + 1,
-    ):
+    for month_year, month in ordered_year_months(request):
         plan.extend(
             build_month_sampling_plan(
                 request=request,
                 month=month,
+                year=month_year,
             )
         )
 
@@ -209,23 +233,17 @@ def build_annual_sampling_plan(
 def estimate_sample_count(
     request: GlobalBatchCreate,
 ) -> int:
+    year_months = ordered_year_months(request)
     if request.analysis_resolution == "daily":
         return sum(
             math.ceil(
                 calendar.monthrange(
-                    request.year,
+                    month_year,
                     month,
                 )[1]
                 / request.daily_stride_days
             )
-            for month in range(
-                request.start_month,
-                request.end_month + 1,
-            )
+            for month_year, month in year_months
         )
 
-    return (
-        request.end_month
-        - request.start_month
-        + 1
-    ) * request.sample_days_per_month
+    return len(year_months) * request.sample_days_per_month

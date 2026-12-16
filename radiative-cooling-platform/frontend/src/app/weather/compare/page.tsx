@@ -102,6 +102,42 @@ export default function WeatherComparePage() {
         </header>
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Quick window presets:</span>
+            <button
+              type="button"
+              onClick={() => {
+                setStartDate(window0.start);
+                setEndDate(window0.end);
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              NH Summer Month ({window0.start.slice(0, 4)}-07)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const yr = window0.start.slice(0, 4);
+                setStartDate(`${yr}-01-01`);
+                setEndDate(`${yr}-01-31`);
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              SH Summer / NH Winter ({window0.start.slice(0, 4)}-01)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const yr = window0.start.slice(0, 4);
+                setStartDate(`${yr}-01-01`);
+                setEndDate(`${yr}-12-31`);
+              }}
+              className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1 text-cyan-300 hover:border-cyan-500"
+            >
+              Full Annual Reanalysis ({window0.start.slice(0, 4)}-01-01 → {window0.start.slice(0, 4)}-12-31)
+            </button>
+          </div>
+
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-5">
             <SelectField
               label="City"

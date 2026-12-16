@@ -23,16 +23,17 @@ export function SolarSpectrumPanel({
 }) {
   const [summary, setSummary] = useState<SolarSpectrumBandSummary | null>(null);
   const [derivation, setDerivation] = useState<SpectralOpticalDerivation | null>(null);
+  const [elevationM, setElevationM] = useState<number>(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function load() {
+  async function load(nextElevation = elevationM) {
     setLoading(true);
     setError("");
     try {
       const [solar, combined] = await Promise.all([
-        getSolarSpectrumSummary(versionId, spectrumType),
-        getVersionSpectralDerivation(versionId),
+        getSolarSpectrumSummary(versionId, spectrumType, nextElevation),
+        getVersionSpectralDerivation(versionId, undefined, nextElevation),
       ]);
       setSummary(solar);
       setDerivation(combined);
@@ -48,14 +49,30 @@ export function SolarSpectrumPanel({
 
   return (
     <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
-      <button
-        type="button"
-        onClick={() => void load()}
-        disabled={loading}
-        className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
-      >
-        {loading ? "Integrating..." : `Derive ${label.toLowerCase()} (ASTM G173-03 AM1.5G)`}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={elevationM}
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            setElevationM(val);
+            if (summary) void load(val);
+          }}
+          disabled={loading}
+          aria-label="Solar reference elevation"
+          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200"
+        >
+          <option value={0}>Sea Level AM1.5G (0 m)</option>
+          <option value={3650}>Lhasa Plateau UV-Enhanced AM1.5G (3650 m)</option>
+        </select>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
+        >
+          {loading ? "Integrating..." : `Derive ${label.toLowerCase()} (ASTM G173-03)`}
+        </button>
+      </div>
 
       {error && <p className="mt-2 text-red-300">{error}</p>}
 

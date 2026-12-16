@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 DEFAULT_SKIN_THRESHOLD_C = 35.0
 DEFAULT_CORE_THRESHOLD_C = 38.0
 MIN_COMPARED_SIMULATIONS = 2
-MAX_COMPARED_SIMULATIONS = 6
+MAX_COMPARED_SIMULATIONS = 16
 
 SIMULATION_COMPARISON_METRICS: tuple[str, ...] = (
     "average_skin_temperature_improvement_c",
@@ -70,6 +70,9 @@ class SimulationSeriesPointComparison(BaseModel):
     rc_set_temperature_c: list[float | None] = Field(default_factory=list)
     rc_thermal_sensation: list[float | None] = Field(default_factory=list)
     rc_cumulative_skin_excess_degree_hours: list[float | None] = Field(default_factory=list)
+    # Stage 28 (ADR 0028): Gagge DISC discomfort & control core temperature channels.
+    control_core_temperature_c: list[float | None] = Field(default_factory=list)
+    rc_thermal_discomfort: list[float | None] = Field(default_factory=list)
 
 
 class SimulationRequestDifference(BaseModel):

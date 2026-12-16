@@ -1,0 +1,137 @@
+{
+  "all_passed": true,
+  "AF0": {
+    "passed": true,
+    "audited_rows": 65,
+    "datasets": 24,
+    "models": 27,
+    "atlases": 14,
+    "mismatches": []
+  },
+  "AF1": {
+    "passed": true,
+    "dataset_id": "65369577-191c-4556-a769-5ec1b7e33038",
+    "dataset_rows": 17856,
+    "model_id": "a05ea9e7-6955-466f-b3b7-00e9e5ec1044",
+    "auto_resolved_model_id": "a05ea9e7-6955-466f-b3b7-00e9e5ec1044",
+    "accepted_prediction": true,
+    "accepted_uses": [
+      "prediction",
+      "ranking",
+      "aggregate"
+    ],
+    "temporal_validation": true,
+    "training_cities_count": 16,
+    "training_years": [
+      2019,
+      2021,
+      2023
+    ],
+    "modeled_variables": [
+      "solar_reflectance",
+      "solar_transmittance",
+      "infrared_emissivity_window",
+      "infrared_emissivity_outside_window",
+      "infrared_transmittance",
+      "infrared_emissivity_ground_facing",
+      "clothing_insulation_clo",
+      "evaporative_resistance_m2pa_w"
+    ],
+    "loco_skin_cooling_mae_c": 0.036864,
+    "loso_skin_cooling_mae_c": 0.041889,
+    "loyo_skin_cooling_mae_c": 0.040195,
+    "loco_set_cooling_mae_c": 0.082855,
+    "atlas_id": "86d07bcd-62f7-4623-8998-fc1b25893b17",
+    "atlas_8_presets_elapsed_ms": 576.36,
+    "all_8_literature_presets_valid": true,
+    "preset_atlas_summaries": {
+      "conventional-dark-cotton": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": -0.773198
+      },
+      "conventional-white-cotton": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": 0.208907
+      },
+      "polyester-sportswear-knit": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": -0.521429
+      },
+      "nanope-ir-transparent": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": 0.689635
+      },
+      "porous-pvdf-hfp-coating": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": 1.033324
+      },
+      "tio2-pla-ptfe-metafabric": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": 0.527399
+      },
+      "selective-mir-window-emitter": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": 1.134273
+      },
+      "asymmetric-two-zone-metafabric": {
+        "valid": true,
+        "surrogate_city_count": 16,
+        "mean_annual_skin_cooling_c": 1.048735
+      }
+    }
+  },
+  "AF2": {
+    "passed": true,
+    "superset_slice_from_cache": true,
+    "zero_http_calls_on_subwindow": true,
+    "stale_subwindow_evicted": true,
+    "cross_year_djf_sequence": [
+      [
+        2023,
+        12
+      ],
+      [
+        2024,
+        1
+      ],
+      [
+        2024,
+        2
+      ]
+    ],
+    "max_comparison_days": 366
+  },
+  "AF3": {
+    "passed": true,
+    "worst_case_mean_set_cooling_c": -0.6871,
+    "per_city_mean_set_cooling_c": {
+      "guangzhou": 1.1492,
+      "dubai": -0.6871,
+      "lhasa": 4.5247
+    },
+    "dubai_summer_solstice_noon_altitude_deg": 88.25,
+    "standing_fp_at_dubai_noon": 0.0883,
+    "static_vs_dynamic_final_core_c": [
+      39.588,
+      37.749
+    ],
+    "sea_level_vs_lhasa_uv_weighted_rho": [
+      0.8261,
+      0.8163
+    ]
+  },
+  "AF4": {
+    "passed": true,
+    "v1_spectra_count": 2,
+    "v2_copied_spectra_count": 2,
+    "max_compared_simulations": 16,
+    "compared_member_count": 16
+  }
+}

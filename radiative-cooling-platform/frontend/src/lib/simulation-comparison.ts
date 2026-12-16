@@ -20,7 +20,7 @@ import type { ScreeningDetail, SurrogateModelContext } from "@/types/surrogate";
 export const DEFAULT_SKIN_THRESHOLD_C = 35;
 export const DEFAULT_CORE_THRESHOLD_C = 38;
 export const MIN_COMPARED_SIMULATIONS = 2;
-export const MAX_COMPARED_SIMULATIONS = 6;
+export const MAX_COMPARED_SIMULATIONS = 16;
 
 export const SOLAR_LOWER_UM = 0.28;
 export const SOLAR_UPPER_UM = 2.5;
@@ -76,6 +76,11 @@ export const SIMULATION_SERIES_OPTIONS: {
     yAxisTitle: "TSENS (-5 to +5)",
   },
   {
+    value: "rc_thermal_discomfort",
+    label: "RC thermal discomfort (Gagge DISC)",
+    yAxisTitle: "DISC (-5 to +5)",
+  },
+  {
     value: "rc_cumulative_skin_excess_degree_hours",
     label: "RC cumulative skin excess degree-hours",
     yAxisTitle: "Cumulative skin excess (°C·h)",
@@ -104,6 +109,11 @@ export const SIMULATION_SERIES_OPTIONS: {
     value: "control_skin_temperature_c",
     label: "Control skin temperature",
     yAxisTitle: "Skin temperature (°C)",
+  },
+  {
+    value: "control_core_temperature_c",
+    label: "Control core temperature",
+    yAxisTitle: "Core temperature (°C)",
   },
 ];
 
@@ -436,6 +446,9 @@ export function buildNewVersionHrefFromDerivation(
     from_version: String(derivation.version_number),
     t: String(derivation.temperature_k),
   });
+  if (derivation.material_version_id && derivation.material_version_id !== "preview") {
+    params.set("from_version_id", derivation.material_version_id);
+  }
   const fields = derivation.derived_fields;
   if (fields.solar_reflectance != null) {
     params.set("solar_reflectance", fields.solar_reflectance.toFixed(4));

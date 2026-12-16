@@ -136,6 +136,7 @@ def derive_environment(
     soil_temperature_c: float | None = None,
     longwave_down_w_m2: float | None = None,
     elevation_m: float | None = None,
+    solar_altitude_deg: float | None = None,
 ) -> EnvironmentInput:
     air = float(air_temperature_c)
     ghi = max(0.0, float(ghi_w_m2))
@@ -179,6 +180,10 @@ def derive_environment(
     if assumptions.account_for_elevation_pressure and elevation_m is not None:
         pressure_pa = round(barometric_pressure_pa(elevation_m), 2)
 
+    resolved_solar_alt: float | None = None
+    if assumptions.account_for_solar_altitude and solar_altitude_deg is not None:
+        resolved_solar_alt = round(min(90.0, max(-90.0, float(solar_altitude_deg))), 4)
+
     return EnvironmentInput(
         air_temperature_c=air,
         mean_radiant_temperature_c=mean_radiant,
@@ -192,4 +197,6 @@ def derive_environment(
         ground_albedo=assumptions.ground_albedo,
         zone_view_separation=zone_view_separation,
         atmospheric_pressure_pa=pressure_pa,
+        solar_altitude_deg=resolved_solar_alt,
+        account_for_clothing_pumping=assumptions.account_for_clothing_pumping,
     )

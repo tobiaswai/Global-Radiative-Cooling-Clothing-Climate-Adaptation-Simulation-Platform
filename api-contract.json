@@ -724,6 +724,11 @@
               "title": "Exposure Match Mode",
               "type": "string"
             },
+            "include_custom_sites": {
+              "default": false,
+              "title": "Include Custom Sites",
+              "type": "boolean"
+            },
             "minimum_air_temperature_c": {
               "anyOf": [
                 {
@@ -1806,7 +1811,7 @@
               "items": {
                 "$ref": "#/components/schemas/WeatherSimulationRequest"
               },
-              "maxItems": 6,
+              "maxItems": 16,
               "minItems": 2,
               "title": "Requests",
               "type": "array"
@@ -2005,6 +2010,102 @@
           "title": "BodyThermalSummary",
           "type": "object"
         },
+        "Body_derive_standalone_spectra_api_v1_materials_derive_spectra_post": {
+          "properties": {
+            "elevation_m": {
+              "default": 0.0,
+              "maximum": 6000.0,
+              "minimum": 0.0,
+              "title": "Elevation M",
+              "type": "number"
+            },
+            "existing_infrared_emissivity": {
+              "default": 0.9,
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Existing Infrared Emissivity",
+              "type": "number"
+            },
+            "existing_infrared_transmittance": {
+              "default": 0.0,
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Existing Infrared Transmittance",
+              "type": "number"
+            },
+            "existing_solar_reflectance": {
+              "default": 0.5,
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Existing Solar Reflectance",
+              "type": "number"
+            },
+            "existing_solar_transmittance": {
+              "default": 0.0,
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Existing Solar Transmittance",
+              "type": "number"
+            },
+            "mir_emissivity": {
+              "anyOf": [
+                {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mir Emissivity"
+            },
+            "mir_transmittance": {
+              "anyOf": [
+                {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mir Transmittance"
+            },
+            "solar_reflectance": {
+              "anyOf": [
+                {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Solar Reflectance"
+            },
+            "solar_transmittance": {
+              "anyOf": [
+                {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Solar Transmittance"
+            },
+            "temperature_k": {
+              "default": 305.0,
+              "maximum": 400.0,
+              "minimum": 200.0,
+              "title": "Temperature K",
+              "type": "number"
+            }
+          },
+          "title": "Body_derive_standalone_spectra_api_v1_materials_derive_spectra_post",
+          "type": "object"
+        },
         "Body_upload_material_spectrum_api_v1_materials_versions__version_id__spectra_post": {
           "properties": {
             "file": {
@@ -2086,6 +2187,20 @@
               },
               "title": "Parameters",
               "type": "object"
+            },
+            "per_city_metrics": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/EvaluationMetrics"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Per City Metrics"
             }
           },
           "required": [
@@ -3257,12 +3372,28 @@
         "EnvironmentAssumptions": {
           "additionalProperties": false,
           "properties": {
+            "account_for_clothing_pumping": {
+              "default": false,
+              "description": "Apply ISO 9920:2007 dynamic walking and wind pumping reduction to intrinsic clothing thermal insulation (I_cl) and evaporative resistance (Re,cl)",
+              "reference": "ISO 9920:2007 Annex C; ADR 0028",
+              "source_type": "literature",
+              "title": "Account For Clothing Pumping",
+              "type": "boolean"
+            },
             "account_for_elevation_pressure": {
               "default": false,
               "description": "Derive barometric pressure P(z) from site elevation and scale convective and evaporative heat transfer for high-altitude cities (Nishi & Gagge 1977)",
               "reference": "Nishi & Gagge 1977; ADR 0025",
               "source_type": "literature",
               "title": "Account For Elevation Pressure",
+              "type": "boolean"
+            },
+            "account_for_solar_altitude": {
+              "default": false,
+              "description": "Derive instantaneous solar altitude from site latitude, longitude and time to evaluate posture-dependent ASHRAE 55 Table C-1 projected area factor f_p(beta)",
+              "reference": "ASHRAE 55-2020 Appendix C; ADR 0028",
+              "source_type": "literature",
+              "title": "Account For Solar Altitude",
               "type": "boolean"
             },
             "fixed_sky_offset_k": {
@@ -3431,6 +3562,12 @@
         },
         "EnvironmentInput": {
           "properties": {
+            "account_for_clothing_pumping": {
+              "default": false,
+              "description": "Apply ISO 9920:2007 dynamic walking/wind pumping reduction to I_cl and Re,cl",
+              "title": "Account For Clothing Pumping",
+              "type": "boolean"
+            },
             "air_temperature_c": {
               "default": 38.0,
               "maximum": 70.0,
@@ -3522,6 +3659,20 @@
               "title": "Sky View Factor",
               "type": "number"
             },
+            "solar_altitude_deg": {
+              "anyOf": [
+                {
+                  "maximum": 90.0,
+                  "minimum": -90.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Instantaneous solar altitude angle [deg] for ASHRAE 55 Table C-1 f_p(beta)",
+              "title": "Solar Altitude Deg"
+            },
             "solar_radiation_w_m2": {
               "default": 800.0,
               "description": "Global horizontal irradiance (GHI)",
@@ -3570,6 +3721,28 @@
               "title": "Mean Core Cooling C",
               "type": "number"
             },
+            "mean_set_cooling_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Set Cooling C"
+            },
+            "mean_set_temperature_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Set Temperature C"
+            },
             "mean_skin_cooling_c": {
               "title": "Mean Skin Cooling C",
               "type": "number"
@@ -3581,6 +3754,17 @@
             "peak_core_temperature_c": {
               "title": "Peak Core Temperature C",
               "type": "number"
+            },
+            "peak_set_temperature_c": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peak Set Temperature C"
             },
             "peak_skin_temperature_c": {
               "title": "Peak Skin Temperature C",
@@ -5240,6 +5424,59 @@
           "title": "HeatwaveEvent",
           "type": "object"
         },
+        "InitialSpectrumPayload": {
+          "description": "Pre-parsed spectrum curve attached directly when creating Version 1 (Stage 28, ADR 0028).",
+          "properties": {
+            "file_checksum_sha256": {
+              "maxLength": 64,
+              "minLength": 64,
+              "title": "File Checksum Sha256",
+              "type": "string"
+            },
+            "maximum_wavelength_um": {
+              "title": "Maximum Wavelength Um",
+              "type": "number"
+            },
+            "minimum_wavelength_um": {
+              "title": "Minimum Wavelength Um",
+              "type": "number"
+            },
+            "original_filename": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Original Filename",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "$ref": "#/components/schemas/SpectrumPoint"
+              },
+              "minItems": 2,
+              "title": "Points",
+              "type": "array"
+            },
+            "spectrum_type": {
+              "enum": [
+                "solar_reflectance",
+                "solar_transmittance",
+                "mir_emissivity",
+                "mir_transmittance"
+              ],
+              "title": "Spectrum Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "spectrum_type",
+            "points",
+            "minimum_wavelength_um",
+            "maximum_wavelength_um",
+            "original_filename",
+            "file_checksum_sha256"
+          ],
+          "title": "InitialSpectrumPayload",
+          "type": "object"
+        },
         "LagCorrelation": {
           "properties": {
             "lag_hours": {
@@ -5319,6 +5556,20 @@
                 }
               ],
               "title": "Description"
+            },
+            "initial_spectra": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/InitialSpectrumPayload"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Initial Spectra"
             },
             "initial_version": {
               "$ref": "#/components/schemas/MaterialVersionCreate"
@@ -6164,6 +6415,18 @@
               "title": "Clothing Insulation Clo",
               "type": "number"
             },
+            "copy_spectra_from_version_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional source MaterialVersion id on the same material whose spectra should be copied onto the new version.",
+              "title": "Copy Spectra From Version Id"
+            },
             "evaporative_resistance_m2pa_w": {
               "anyOf": [
                 {
@@ -6665,7 +6928,10 @@
                 "skin_excess_degree_hours",
                 "core_excess_degree_hours",
                 "mean_skin_cooling_c",
-                "mean_core_cooling_c"
+                "mean_core_cooling_c",
+                "mean_set_temperature_c",
+                "peak_set_temperature_c",
+                "mean_set_cooling_c"
               ],
               "title": "Metric",
               "type": "string"
@@ -7092,10 +7358,36 @@
             "base_material": {
               "$ref": "#/components/schemas/MaterialInput"
             },
+            "city_aggregation": {
+              "default": "mean",
+              "enum": [
+                "mean",
+                "worst_case"
+              ],
+              "title": "City Aggregation",
+              "type": "string"
+            },
             "city_id": {
+              "default": "guangzhou",
               "minLength": 1,
               "title": "City Id",
               "type": "string"
+            },
+            "city_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 16,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Ids"
             },
             "constraints": {
               "items": {
@@ -7291,7 +7583,6 @@
             }
           },
           "required": [
-            "city_id",
             "person",
             "control_material",
             "base_material",
@@ -7419,9 +7710,32 @@
               ],
               "title": "Celery Task Id"
             },
+            "city_aggregation": {
+              "default": "mean",
+              "enum": [
+                "mean",
+                "worst_case"
+              ],
+              "title": "City Aggregation",
+              "type": "string"
+            },
             "city_id": {
               "title": "City Id",
               "type": "string"
+            },
+            "city_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Ids"
             },
             "completed_at": {
               "anyOf": [
@@ -7692,9 +8006,32 @@
               ],
               "title": "Celery Task Id"
             },
+            "city_aggregation": {
+              "default": "mean",
+              "enum": [
+                "mean",
+                "worst_case"
+              ],
+              "title": "City Aggregation",
+              "type": "string"
+            },
             "city_id": {
               "title": "City Id",
               "type": "string"
+            },
+            "city_ids": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Ids"
             },
             "completed_at": {
               "anyOf": [
@@ -7884,6 +8221,9 @@
                 "core_excess_degree_hours",
                 "mean_skin_cooling_c",
                 "mean_core_cooling_c",
+                "mean_set_temperature_c",
+                "peak_set_temperature_c",
+                "mean_set_cooling_c",
                 "material_demand"
               ],
               "title": "Metric",
@@ -11148,6 +11488,20 @@
         },
         "SimulationSeriesPointComparison": {
           "properties": {
+            "control_core_temperature_c": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Control Core Temperature C",
+              "type": "array"
+            },
             "control_skin_temperature_c": {
               "items": {
                 "anyOf": [
@@ -11290,6 +11644,20 @@
                 ]
               },
               "title": "Rc Skin Temperature C",
+              "type": "array"
+            },
+            "rc_thermal_discomfort": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Rc Thermal Discomfort",
               "type": "array"
             },
             "rc_thermal_sensation": {
@@ -11978,6 +12346,26 @@
             "group_mae"
           ],
           "title": "SplitReport",
+          "type": "object"
+        },
+        "StandaloneSpectralDerivationResponse": {
+          "description": "Stateless preview derivation from uploaded CSV spectra before saving Version 1 (Stage 28, ADR 0028).",
+          "properties": {
+            "derivation": {
+              "$ref": "#/components/schemas/SpectralOpticalDerivation"
+            },
+            "spectra": {
+              "items": {
+                "$ref": "#/components/schemas/InitialSpectrumPayload"
+              },
+              "title": "Spectra",
+              "type": "array"
+            }
+          },
+          "required": [
+            "derivation"
+          ],
+          "title": "StandaloneSpectralDerivationResponse",
           "type": "object"
         },
         "SurrogateAssistSpec": {
@@ -13766,7 +14154,10 @@
                   "skin_excess_degree_hours",
                   "core_excess_degree_hours",
                   "mean_skin_cooling_c",
-                  "mean_core_cooling_c"
+                  "mean_core_cooling_c",
+                  "mean_set_temperature_c",
+                  "peak_set_temperature_c",
+                  "mean_set_cooling_c"
                 ],
                 "type": "string"
               },
@@ -16763,6 +17154,47 @@
           ]
         }
       },
+      "/api/v1/materials/derive-spectra": {
+        "post": {
+          "description": "Stateless 1-step spectral CSV parsing and optical parameter derivation prior to v1 creation (Stage 28).",
+          "operationId": "derive_standalone_spectra_api_v1_materials_derive_spectra_post",
+          "requestBody": {
+            "content": {
+              "multipart/form-data": {
+                "schema": {
+                  "$ref": "#/components/schemas/Body_derive_standalone_spectra_api_v1_materials_derive_spectra_post"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/StandaloneSpectralDerivationResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Derive Standalone Spectra",
+          "tags": [
+            "materials"
+          ]
+        }
+      },
       "/api/v1/materials/presets": {
         "get": {
           "description": "Curated literature radiative-cooling and baseline textile presets (Stage 24, ADR 0024).",
@@ -17123,6 +17555,18 @@
                 "title": "Spectrum Type",
                 "type": "string"
               }
+            },
+            {
+              "in": "query",
+              "name": "elevation_m",
+              "required": false,
+              "schema": {
+                "default": 0.0,
+                "maximum": 6000.0,
+                "minimum": 0.0,
+                "title": "Elevation M",
+                "type": "number"
+              }
             }
           ],
           "responses": {
@@ -17175,6 +17619,18 @@
                 "maximum": 400.0,
                 "minimum": 200.0,
                 "title": "Temperature K",
+                "type": "number"
+              }
+            },
+            {
+              "in": "query",
+              "name": "elevation_m",
+              "required": false,
+              "schema": {
+                "default": 0.0,
+                "maximum": 6000.0,
+                "minimum": 0.0,
+                "title": "Elevation M",
                 "type": "number"
               }
             }

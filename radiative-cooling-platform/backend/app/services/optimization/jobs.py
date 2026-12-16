@@ -14,8 +14,14 @@ from app.services.stored_requests import load_stored_request
 TERMINAL_OPTIMIZATION = frozenset({"completed", "failed", "cancelled"})
 
 def optimization_to_response(job: OptimizationJob, *, now: datetime | None = None) -> OptimizationJobResponse:
+    req = job.request_json if isinstance(job.request_json, dict) else {}
+    raw_cities = req.get("city_ids")
+    city_ids = [str(c) for c in raw_cities] if isinstance(raw_cities, list) and len(raw_cities) > 1 else None
+    raw_agg = req.get("city_aggregation")
+    city_agg = raw_agg if raw_agg in ("mean", "worst_case") else "mean"
     return OptimizationJobResponse(
         id=job.id, celery_task_id=job.celery_task_id, name=job.name, city_id=job.city_id,
+        city_ids=city_ids, city_aggregation=city_agg,
         status=job.status, stage=job.stage, progress=job.progress,
         evaluation_count=job.evaluation_count or 0, error_message=job.error_message,
         created_at=job.created_at, updated_at=job.updated_at,

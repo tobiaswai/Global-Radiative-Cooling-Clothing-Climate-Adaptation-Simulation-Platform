@@ -2487,16 +2487,17 @@ export function SolarSpectrumPanel({
 }) {
   const [summary, setSummary] = useState<SolarSpectrumBandSummary | null>(null);
   const [derivation, setDerivation] = useState<SpectralOpticalDerivation | null>(null);
+  const [elevationM, setElevationM] = useState<number>(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function load() {
+  async function load(nextElevation = elevationM) {
     setLoading(true);
     setError("");
     try {
       const [solar, combined] = await Promise.all([
-        getSolarSpectrumSummary(versionId, spectrumType),
-        getVersionSpectralDerivation(versionId),
+        getSolarSpectrumSummary(versionId, spectrumType, nextElevation),
+        getVersionSpectralDerivation(versionId, undefined, nextElevation),
       ]);
       setSummary(solar);
       setDerivation(combined);
@@ -2512,14 +2513,30 @@ export function SolarSpectrumPanel({
 
   return (
     <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-4 text-sm">
-      <button
-        type="button"
-        onClick={() => void load()}
-        disabled={loading}
-        className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
-      >
-        {loading ? "Integrating..." : `Derive ${label.toLowerCase()} (ASTM G173-03 AM1.5G)`}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={elevationM}
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            setElevationM(val);
+            if (summary) void load(val);
+          }}
+          disabled={loading}
+          aria-label="Solar reference elevation"
+          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200"
+        >
+          <option value={0}>Sea Level AM1.5G (0 m)</option>
+          <option value={3650}>Lhasa Plateau UV-Enhanced AM1.5G (3650 m)</option>
+        </select>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="rounded-lg border border-cyan-800 px-3 py-1.5 text-cyan-300 disabled:opacity-50"
+        >
+          {loading ? "Integrating..." : `Derive ${label.toLowerCase()} (ASTM G173-03)`}
+        </button>
+      </div>
 
       {error && <p className="mt-2 text-red-300">{error}</p>}
 
@@ -2726,7 +2743,9 @@ import {
   type EnvironmentPresetName,
   applyPreset,
   matchPreset,
+  withClothingPumping,
   withElevationPressure,
+  withSolarAltitude,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -2751,6 +2770,8 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
   const sky = value.sky_temperature_method;
   const weatherSource = effectiveWeatherSource(value);
   const elevationPressure = Boolean(value.account_for_elevation_pressure);
+  const solarAltitude = Boolean(value.account_for_solar_altitude);
+  const clothingPumping = Boolean(value.account_for_clothing_pumping);
 
   function handleSkyMethodChange(nextSky: SkyTemperatureMethod) {
     const updated: EnvironmentAssumptions = { ...value, sky_temperature_method: nextSky };
@@ -2921,7 +2942,7 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           onChange={(v) => update("zone_view_separation", v)} />
       </div>
 
-      <div className="mt-5 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="mt-5 space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
         <label className="flex items-start gap-3 text-sm">
           <input
             type="checkbox"
@@ -2939,6 +2960,44 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
               scaling convective heat transfer by (P/P0)^0.55 and evaporative mass transfer via
               LR(P) = LR0 * (P0/P) (Nishi &amp; Gagge 1977). Leave unchecked when matching sea-level-trained
               surrogate contexts.
+            </span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 border-t border-slate-800 pt-3 text-sm">
+          <input
+            type="checkbox"
+            checked={solarAltitude}
+            disabled={disabled}
+            onChange={(e) => onChange(withSolarAltitude(value, e.target.checked))}
+            className="mt-1 h-4 w-4 accent-cyan-400"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Account for solar altitude angle in projected body area f_p(beta) (ASHRAE 55 Table C-1, ADR 0028)
+            </span>
+            <span className="mt-1 block text-xs text-slate-400">
+              Replaces constant f_p with dynamic Spencer (1971) solar altitude interpolation for standing/seated
+              posture (e.g. standing f_p drops from 0.317 at low sun to 0.082 near overhead zenith).
+            </span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 border-t border-slate-800 pt-3 text-sm">
+          <input
+            type="checkbox"
+            checked={clothingPumping}
+            disabled={disabled}
+            onChange={(e) => onChange(withClothingPumping(value, e.target.checked))}
+            className="mt-1 h-4 w-4 accent-cyan-400"
+          />
+          <span>
+            <span className="font-medium text-slate-200">
+              Account for dynamic clothing pumping with walking and wind (ISO 9920:2007, ADR 0028)
+            </span>
+            <span className="mt-1 block text-xs text-slate-400">
+              Applies ISO 9920 dynamic dry insulation and evaporative resistance reduction factors driven by
+              walking speed and body-height wind ventilation through the garment microclimate.
             </span>
           </span>
         </label>
@@ -4352,6 +4411,8 @@ import type {
   SolarSpectrumBandSummary,
   SolarSpectrumType,
   SpectralOpticalDerivation,
+  StandaloneSpectralDerivationResponse,
+  SpectrumType,
   MaterialVersionListResponse,
   MaterialUpdate,
   MaterialVersion,
@@ -5170,21 +5231,64 @@ export async function getSpectrumBandSummary(
 export const getSolarSpectrumSummary = (
   versionId: string,
   spectrumType: SolarSpectrumType,
+  elevationM?: number,
 ) =>
   getJson<SolarSpectrumBandSummary>(
-    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra/${spectrumType}/solar-summary`,
+    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra/${spectrumType}/solar-summary` +
+      (elevationM != null && elevationM > 0 ? `?elevation_m=${elevationM}` : ""),
     "Unable to summarise solar spectrum",
   );
 
 export const getVersionSpectralDerivation = (
   versionId: string,
   temperatureK?: number,
-) =>
-  getJson<SpectralOpticalDerivation>(
+  elevationM?: number,
+) => {
+  const params = new URLSearchParams();
+  if (temperatureK != null) params.set("temperature_k", String(temperatureK));
+  if (elevationM != null && elevationM > 0) params.set("elevation_m", String(elevationM));
+  const qs = params.toString();
+  return getJson<SpectralOpticalDerivation>(
     `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectral-derivation` +
-      (temperatureK != null ? `?temperature_k=${temperatureK}` : ""),
+      (qs ? `?${qs}` : ""),
     "Unable to derive optical parameters from spectra",
   );
+};
+
+export async function deriveStandaloneSpectra(options: {
+  files: Partial<Record<SpectrumType, File>>;
+  temperatureK?: number;
+  elevationM?: number;
+  existingSolarReflectance?: number;
+  existingSolarTransmittance?: number;
+  existingInfraredEmissivity?: number;
+  existingInfraredTransmittance?: number;
+}): Promise<StandaloneSpectralDerivationResponse> {
+  const formData = new FormData();
+  for (const [specType, file] of Object.entries(options.files)) {
+    if (file) formData.append(specType, file);
+  }
+  if (options.temperatureK != null) formData.append("temperature_k", String(options.temperatureK));
+  if (options.elevationM != null) formData.append("elevation_m", String(options.elevationM));
+  if (options.existingSolarReflectance != null) {
+    formData.append("existing_solar_reflectance", String(options.existingSolarReflectance));
+  }
+  if (options.existingSolarTransmittance != null) {
+    formData.append("existing_solar_transmittance", String(options.existingSolarTransmittance));
+  }
+  if (options.existingInfraredEmissivity != null) {
+    formData.append("existing_infrared_emissivity", String(options.existingInfraredEmissivity));
+  }
+  if (options.existingInfraredTransmittance != null) {
+    formData.append("existing_infrared_transmittance", String(options.existingInfraredTransmittance));
+  }
+  const response = await fetch(`${API_BASE_URL}/api/v1/materials/derive-spectra`, {
+    method: "POST",
+    body: formData,
+  });
+  await ensureOk(response, "Unable to derive optical parameters from uploaded CSV spectra");
+  return response.json() as Promise<StandaloneSpectralDerivationResponse>;
+}
 
 export const estimateSurrogateDataset = (body: SurrogateDatasetCreate) =>
   postJson<SurrogateDatasetEstimate>(
@@ -7003,6 +7107,37 @@ export function withElevationPressure(
 }
 
 /**
+ * Toggle Stage 28 ASHRAE 55 Table C-1 solar-altitude projected area f_p(beta) while
+ * omitting the key when disabled so default payloads remain byte-identical.
+ */
+export function withSolarAltitude(
+  current: EnvironmentAssumptions,
+  enabled: boolean,
+): EnvironmentAssumptions {
+  if (enabled) {
+    return { ...current, account_for_solar_altitude: true };
+  }
+  const rest = { ...current };
+  delete rest.account_for_solar_altitude;
+  return rest;
+}
+
+/**
+ * Toggle Stage 28 ISO 9920 dynamic clothing pumping while omitting the key when disabled.
+ */
+export function withClothingPumping(
+  current: EnvironmentAssumptions,
+  enabled: boolean,
+): EnvironmentAssumptions {
+  if (enabled) {
+    return { ...current, account_for_clothing_pumping: true };
+  }
+  const rest = { ...current };
+  delete rest.account_for_clothing_pumping;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -7016,7 +7151,13 @@ export function applyPreset(
 
 /** Only preset keys are compared, so `weather_source` never makes a preset "custom". */
 export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetName | "custom" {
-  if (value.account_for_elevation_pressure) return "custom";
+  if (
+    value.account_for_elevation_pressure ||
+    value.account_for_solar_altitude ||
+    value.account_for_clothing_pumping
+  ) {
+    return "custom";
+  }
   for (const name of Object.keys(ENVIRONMENT_PRESETS) as EnvironmentPresetName[]) {
     const preset = presetAssumptions(name);
     const keys = Object.keys(preset) as (keyof EnvironmentAssumptions)[];
@@ -7138,6 +7279,7 @@ export const DEFAULT_SURROGATE_ASSIST: SurrogateAssistSpec = {
 ### File: `frontend/src/lib/optimization-labels.ts`
 ```typescript
 import type {
+  CityAggregationMode,
   DecisionVariableName,
   DemandDirection,
   MetricName,
@@ -7187,6 +7329,14 @@ export const METRIC_LABELS: Record<MetricName, string> = {
   core_excess_degree_hours: "Core excess above threshold (°C·h)",
   mean_skin_cooling_c: "Mean skin cooling vs control (°C)",
   mean_core_cooling_c: "Mean core cooling vs control (°C)",
+  mean_set_temperature_c: "Mean SET* comfort temperature (°C)",
+  peak_set_temperature_c: "Peak SET* comfort temperature (°C)",
+  mean_set_cooling_c: "Mean SET* reduction vs control (°C)",
+};
+
+export const CITY_AGGREGATION_LABELS: Record<CityAggregationMode, string> = {
+  mean: "Mean across selected cities",
+  worst_case: "Worst-case city guarantee (minimax / maximin)",
 };
 
 export const OBJECTIVE_LABELS: Record<ObjectiveName, string> = {
@@ -7205,6 +7355,9 @@ export const METRIC_SCALES: Record<ObjectiveName, number> = {
   core_excess_degree_hours: 0.5,
   mean_skin_cooling_c: 1,
   mean_core_cooling_c: 1,
+  mean_set_temperature_c: 1,
+  peak_set_temperature_c: 1,
+  mean_set_cooling_c: 1,
   material_demand: 0.1,
 };
 
@@ -7483,7 +7636,7 @@ import type { ScreeningDetail, SurrogateModelContext } from "@/types/surrogate";
 export const DEFAULT_SKIN_THRESHOLD_C = 35;
 export const DEFAULT_CORE_THRESHOLD_C = 38;
 export const MIN_COMPARED_SIMULATIONS = 2;
-export const MAX_COMPARED_SIMULATIONS = 6;
+export const MAX_COMPARED_SIMULATIONS = 16;
 
 export const SOLAR_LOWER_UM = 0.28;
 export const SOLAR_UPPER_UM = 2.5;
@@ -7539,6 +7692,11 @@ export const SIMULATION_SERIES_OPTIONS: {
     yAxisTitle: "TSENS (-5 to +5)",
   },
   {
+    value: "rc_thermal_discomfort",
+    label: "RC thermal discomfort (Gagge DISC)",
+    yAxisTitle: "DISC (-5 to +5)",
+  },
+  {
     value: "rc_cumulative_skin_excess_degree_hours",
     label: "RC cumulative skin excess degree-hours",
     yAxisTitle: "Cumulative skin excess (°C·h)",
@@ -7567,6 +7725,11 @@ export const SIMULATION_SERIES_OPTIONS: {
     value: "control_skin_temperature_c",
     label: "Control skin temperature",
     yAxisTitle: "Skin temperature (°C)",
+  },
+  {
+    value: "control_core_temperature_c",
+    label: "Control core temperature",
+    yAxisTitle: "Core temperature (°C)",
   },
 ];
 
@@ -7899,6 +8062,9 @@ export function buildNewVersionHrefFromDerivation(
     from_version: String(derivation.version_number),
     t: String(derivation.temperature_k),
   });
+  if (derivation.material_version_id && derivation.material_version_id !== "preview") {
+    params.set("from_version_id", derivation.material_version_id);
+  }
   const fields = derivation.derived_fields;
   if (fields.solar_reflectance != null) {
     params.set("solar_reflectance", fields.solar_reflectance.toFixed(4));
@@ -8281,6 +8447,9 @@ export const ALL_SURROGATE_TARGETS: readonly MetricName[] = [
   "mean_skin_temperature_c",
   "skin_exceedance_fraction",
   "core_exceedance_fraction",
+  "mean_set_cooling_c",
+  "mean_set_temperature_c",
+  "peak_set_temperature_c",
 ] as const;
 
 export type TrainingHyperparameters = {
@@ -9154,7 +9323,7 @@ export function daySpan(start: string, end: string): number {
   return Math.round((b - a) / 86_400_000) + 1;
 }
 
-export const COMPARISON_MAX_DAYS = 62;
+export const COMPARISON_MAX_DAYS = 366;
 
 ```
 
@@ -9181,6 +9350,7 @@ export type AtlasCreate = {
   minimum_solar_radiation_w_m2: number | null;
   exposure_match_mode: ExposureMatchMode;
   minimum_in_domain_share: number;
+  include_custom_sites?: boolean;
 };
 
 export type AtlasEstimate = {
@@ -9502,7 +9672,9 @@ export type SimulationSeriesChannel =
   | "rc_absorbed_solar_w_m2"
   | "rc_set_temperature_c"
   | "rc_thermal_sensation"
-  | "rc_cumulative_skin_excess_degree_hours";
+  | "rc_cumulative_skin_excess_degree_hours"
+  | "control_core_temperature_c"
+  | "rc_thermal_discomfort";
 
 export type SimulationSeriesPointComparison = {
   minute: number;
@@ -10153,6 +10325,26 @@ export type MaterialMode =
   | "infrared_transparent"
   | "hybrid";
 
+export type SpectrumType =
+  | "solar_reflectance"
+  | "solar_transmittance"
+  | "mir_emissivity"
+  | "mir_transmittance";
+
+export type SpectrumPoint = {
+  wavelength_um: number;
+  value: number;
+};
+
+export type InitialSpectrumPayload = {
+  spectrum_type: SpectrumType;
+  points: SpectrumPoint[];
+  minimum_wavelength_um: number;
+  maximum_wavelength_um: number;
+  original_filename: string;
+  file_checksum_sha256: string;
+};
+
 export type MaterialVersionInput = {
   mode: MaterialMode;
   clothing_insulation_clo: number;
@@ -10173,6 +10365,7 @@ export type MaterialVersionInput = {
   parameter_sources?: Record<string, ParameterSource> | null;
   infrared_emissivity_window?: number | null;
   infrared_emissivity_ground_facing?: number | null;
+  copy_spectra_from_version_id?: string | null;
 };
 
 export type MaterialCreate = {
@@ -10181,6 +10374,7 @@ export type MaterialCreate = {
   description: string | null;
   institution: string | null;
   initial_version: MaterialVersionInput;
+  initial_spectra?: InitialSpectrumPayload[] | null;
 };
 
 export type SpectrumSummary = {
@@ -10324,6 +10518,11 @@ export type SpectralOpticalDerivation = {
   warnings: string[];
 };
 
+export type StandaloneSpectralDerivationResponse = {
+  derivation: SpectralOpticalDerivation;
+  spectra: InitialSpectrumPayload[];
+};
+
 export type MaterialPresetCategory = "baseline" | "radiative_cooling";
 
 export type MaterialPresetItem = {
@@ -10399,7 +10598,12 @@ export type MetricName =
   | "skin_excess_degree_hours"
   | "core_excess_degree_hours"
   | "mean_skin_cooling_c"
-  | "mean_core_cooling_c";
+  | "mean_core_cooling_c"
+  | "mean_set_temperature_c"
+  | "peak_set_temperature_c"
+  | "mean_set_cooling_c";
+
+export type CityAggregationMode = "mean" | "worst_case";
 
 export type ObjectiveName = MetricName | "material_demand";
 export type DemandDirection = "increasing" | "decreasing";
@@ -10454,6 +10658,8 @@ export type RequirementMapSpec = {
 export type OptimizationCreate = {
   name: string;
   city_id: string;
+  city_ids?: string[] | null;
+  city_aggregation?: CityAggregationMode;
   year: number;
   months: number[];
   sample_days_per_month: number;
@@ -10509,6 +10715,7 @@ export type CandidateEvaluation = {
   feasible: boolean;
   constraint_excess: Record<string, number>;
   material_demand: number | null;
+  per_city_metrics?: Record<string, EvaluationMetrics> | null;
 };
 
 export type GenerationRecord = {
@@ -10645,6 +10852,8 @@ export type OptimizationJob = {
   celery_task_id: string | null;
   name: string;
   city_id: string;
+  city_ids?: string[];
+  city_aggregation?: CityAggregationMode;
   status: OptimizationStatus;
   stage: string;
   progress: number;
@@ -10829,6 +11038,12 @@ export type EnvironmentAssumptions = {
    * Omitted when false so default context hashes stay byte-identical.
    */
   account_for_elevation_pressure?: boolean;
+  /**
+   * Stage 28 (ADR 0028). Optional ASHRAE 55 Table C-1 solar-altitude projected area f_p(beta)
+   * and ISO 9920 dynamic clothing pumping. Omitted when false.
+   */
+  account_for_solar_altitude?: boolean;
+  account_for_clothing_pumping?: boolean;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -10862,6 +11077,9 @@ export type EnvironmentInput = {
   zone_view_separation?: number;
   /** Stage 25 (ADR 0025): optional barometric pressure in Pa (null/absent = 101325 Pa). */
   atmospheric_pressure_pa?: number | null;
+  /** Stage 28 (ADR 0028): optional solar altitude angle (deg) and clothing pumping switch. */
+  solar_altitude_deg?: number | null;
+  account_for_clothing_pumping?: boolean;
 };
 
 export type PersonInput = {

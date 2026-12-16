@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
@@ -14,6 +15,7 @@ from app.services.environment_model import (
     derive_environment,
     required_weather_variables,
 )
+from app.services.solar_position import solar_altitude_deg
 from app.services.weather_quality import (
     WeatherInsufficientCoverageError,
     WeatherMissingVariableError,
@@ -50,6 +52,10 @@ class WeatherInterpolator:
     elevation_m: float | None = None
     # Stage 26 (ADR 0026): reanalysis downwelling longwave irradiance [W/m^2].
     longwave_values: np.ndarray | None = None
+    # Stage 28 (ADR 0028): site coordinates & UTC start time (used only when account_for_solar_altitude=True).
+    latitude_deg: float | None = None
+    longitude_deg: float | None = None
+    start_timestamp_utc: datetime | None = None
 
     def __post_init__(self) -> None:
         arrays = [self.relative_seconds, self.temperatures, self.humidities, self.wind_speeds, self.ghi_values]
@@ -164,6 +170,13 @@ class WeatherInterpolator:
             soil_values=cls._optional_array(weather, SOIL_TEMPERATURE, SOIL_TEMPERATURE in required),
             elevation_m=float(weather.city.elevation_m),
             longwave_values=cls._optional_array(weather, LONGWAVE_DOWN, needs_longwave),
+            latitude_deg=float(weather.city.latitude),
+            longitude_deg=float(weather.city.longitude),
+            start_timestamp_utc=(
+                start_time.astimezone(timezone.utc)
+                if start_time.tzinfo is not None
+                else start_time.replace(tzinfo=timezone.utc)
+            ),
         )
 
         if check_requested_window:
@@ -202,6 +215,18 @@ class WeatherInterpolator:
 
     def environment_at(self, elapsed_seconds: float) -> EnvironmentInput:
         self._check_bounds(elapsed_seconds)
+        alt_deg: float | None = None
+        if (
+            self.assumptions.account_for_solar_altitude
+            and self.start_timestamp_utc is not None
+            and self.latitude_deg is not None
+            and self.longitude_deg is not None
+        ):
+            alt_deg = solar_altitude_deg(
+                self.latitude_deg,
+                self.longitude_deg,
+                self.start_timestamp_utc + timedelta(seconds=float(elapsed_seconds)),
+            )
         return derive_environment(
             air_temperature_c=self._interpolate(self.temperatures, elapsed_seconds),
             relative_humidity_percent=self._interpolate(self.humidities, elapsed_seconds),
@@ -223,4 +248,5 @@ class WeatherInterpolator:
             ),
             assumptions=self.assumptions,
             elevation_m=self.elevation_m,
+            solar_altitude_deg=alt_deg,
         )

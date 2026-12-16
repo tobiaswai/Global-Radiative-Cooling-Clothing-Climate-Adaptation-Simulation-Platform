@@ -6,7 +6,7 @@ import calendar
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from app.schemas.global_batch import ExposureMatchMode
 from app.schemas.surrogate import TargetPrediction, TemporalStatus
@@ -34,6 +34,14 @@ class AtlasCreate(BaseModel):
     minimum_solar_radiation_w_m2: float | None = Field(default=300.0, ge=0.0, le=1500.0)
     exposure_match_mode: ExposureMatchMode = "all"
     minimum_in_domain_share: float = Field(default=0.8, gt=0.0, le=1.0)
+    include_custom_sites: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default_include_custom_sites(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("include_custom_sites") is False:
+            data.pop("include_custom_sites", None)
+        return data
 
     @model_validator(mode="after")
     def validate_atlas(self) -> "AtlasCreate":

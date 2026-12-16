@@ -356,7 +356,10 @@ function GlobalAnalysisForm() {
 
   const canEstimate =
     request.city_ids.length > 0 &&
-    request.start_month <= request.end_month;
+    request.start_month >= 1 &&
+    request.start_month <= 12 &&
+    request.end_month >= 1 &&
+    request.end_month <= 12;
 
   const estimateRequestKey =
     JSON.stringify(request);
@@ -630,6 +633,45 @@ function GlobalAnalysisForm() {
             General Settings
           </h2>
 
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Seasonal window presets:</span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 1, end_month: 12 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              Full Year (Jan–Dec)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 6, end_month: 8 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              NH Summer (Jun–Aug)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 12, end_month: 2 }))
+              }
+              className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1 text-cyan-300 hover:border-cyan-500"
+            >
+              SH Cross-Year Summer (Dec–Feb, {request.year}→{request.year + 1})
+            </button>
+          </div>
+
+          {request.start_month > request.end_month && (
+            <p className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/40 px-3.5 py-2 text-xs text-cyan-200">
+              Cross-year seasonal span enabled (Stage 28): months {request.start_month}–12 use{" "}
+              {request.year} weather and months 1–{request.end_month} wrap seamlessly into{" "}
+              {request.year + 1}.
+            </p>
+          )}
+
           <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <TextField
               label="Batch Name"
@@ -854,6 +896,45 @@ function GlobalAnalysisForm() {
             exposure criteria are excluded from
             the climate adaptation rate.
           </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-400">Seasonal window presets:</span>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 1, end_month: 12 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              Full Year (Jan–Dec)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 6, end_month: 8 }))
+              }
+              className="rounded-lg border border-slate-700 px-3 py-1 text-slate-300 hover:border-cyan-600"
+            >
+              NH Summer (Jun–Aug)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setRequest((current) => ({ ...current, start_month: 12, end_month: 2 }))
+              }
+              className="rounded-lg border border-cyan-800 bg-cyan-950/50 px-3 py-1 text-cyan-300 hover:border-cyan-500"
+            >
+              SH Cross-Year Summer (Dec–Feb, {request.year}→{request.year + 1})
+            </button>
+          </div>
+
+          {request.start_month > request.end_month && (
+            <p className="mt-3 rounded-lg border border-cyan-900 bg-cyan-950/40 px-3.5 py-2 text-xs text-cyan-200">
+              Cross-year seasonal span enabled (Stage 28): months {request.start_month}–12 use{" "}
+              {request.year} weather and months 1–{request.end_month} wrap seamlessly into{" "}
+              {request.year + 1}.
+            </p>
+          )}
 
           <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <NumberField
@@ -1418,13 +1499,12 @@ function validateRequest(
   }
 
   if (
-    request.start_month >
-    request.end_month
+    request.start_month < 1 ||
+    request.start_month > 12 ||
+    request.end_month < 1 ||
+    request.end_month > 12
   ) {
-    return (
-      "Start month must be less than " +
-      "or equal to end month."
-    );
+    return "Start month and end month must be between 1 and 12.";
   }
 
   if (

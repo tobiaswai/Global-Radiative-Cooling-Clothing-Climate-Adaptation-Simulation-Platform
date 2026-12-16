@@ -58,6 +58,12 @@ export type EnvironmentAssumptions = {
    * Omitted when false so default context hashes stay byte-identical.
    */
   account_for_elevation_pressure?: boolean;
+  /**
+   * Stage 28 (ADR 0028). Optional ASHRAE 55 Table C-1 solar-altitude projected area f_p(beta)
+   * and ISO 9920 dynamic clothing pumping. Omitted when false.
+   */
+  account_for_solar_altitude?: boolean;
+  account_for_clothing_pumping?: boolean;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -91,6 +97,9 @@ export type EnvironmentInput = {
   zone_view_separation?: number;
   /** Stage 25 (ADR 0025): optional barometric pressure in Pa (null/absent = 101325 Pa). */
   atmospheric_pressure_pa?: number | null;
+  /** Stage 28 (ADR 0028): optional solar altitude angle (deg) and clothing pumping switch. */
+  solar_altitude_deg?: number | null;
+  account_for_clothing_pumping?: boolean;
 };
 
 export type PersonInput = {

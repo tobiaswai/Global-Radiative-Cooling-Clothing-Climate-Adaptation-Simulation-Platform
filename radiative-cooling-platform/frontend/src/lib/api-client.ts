@@ -21,6 +21,8 @@ import type {
   SolarSpectrumBandSummary,
   SolarSpectrumType,
   SpectralOpticalDerivation,
+  StandaloneSpectralDerivationResponse,
+  SpectrumType,
   MaterialVersionListResponse,
   MaterialUpdate,
   MaterialVersion,
@@ -839,21 +841,64 @@ export async function getSpectrumBandSummary(
 export const getSolarSpectrumSummary = (
   versionId: string,
   spectrumType: SolarSpectrumType,
+  elevationM?: number,
 ) =>
   getJson<SolarSpectrumBandSummary>(
-    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra/${spectrumType}/solar-summary`,
+    `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra/${spectrumType}/solar-summary` +
+      (elevationM != null && elevationM > 0 ? `?elevation_m=${elevationM}` : ""),
     "Unable to summarise solar spectrum",
   );
 
 export const getVersionSpectralDerivation = (
   versionId: string,
   temperatureK?: number,
-) =>
-  getJson<SpectralOpticalDerivation>(
+  elevationM?: number,
+) => {
+  const params = new URLSearchParams();
+  if (temperatureK != null) params.set("temperature_k", String(temperatureK));
+  if (elevationM != null && elevationM > 0) params.set("elevation_m", String(elevationM));
+  const qs = params.toString();
+  return getJson<SpectralOpticalDerivation>(
     `/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectral-derivation` +
-      (temperatureK != null ? `?temperature_k=${temperatureK}` : ""),
+      (qs ? `?${qs}` : ""),
     "Unable to derive optical parameters from spectra",
   );
+};
+
+export async function deriveStandaloneSpectra(options: {
+  files: Partial<Record<SpectrumType, File>>;
+  temperatureK?: number;
+  elevationM?: number;
+  existingSolarReflectance?: number;
+  existingSolarTransmittance?: number;
+  existingInfraredEmissivity?: number;
+  existingInfraredTransmittance?: number;
+}): Promise<StandaloneSpectralDerivationResponse> {
+  const formData = new FormData();
+  for (const [specType, file] of Object.entries(options.files)) {
+    if (file) formData.append(specType, file);
+  }
+  if (options.temperatureK != null) formData.append("temperature_k", String(options.temperatureK));
+  if (options.elevationM != null) formData.append("elevation_m", String(options.elevationM));
+  if (options.existingSolarReflectance != null) {
+    formData.append("existing_solar_reflectance", String(options.existingSolarReflectance));
+  }
+  if (options.existingSolarTransmittance != null) {
+    formData.append("existing_solar_transmittance", String(options.existingSolarTransmittance));
+  }
+  if (options.existingInfraredEmissivity != null) {
+    formData.append("existing_infrared_emissivity", String(options.existingInfraredEmissivity));
+  }
+  if (options.existingInfraredTransmittance != null) {
+    formData.append("existing_infrared_transmittance", String(options.existingInfraredTransmittance));
+  }
+  const response = await fetch(`${API_BASE_URL}/api/v1/materials/derive-spectra`, {
+    method: "POST",
+    body: formData,
+  });
+  await ensureOk(response, "Unable to derive optical parameters from uploaded CSV spectra");
+  return response.json() as Promise<StandaloneSpectralDerivationResponse>;
+}
 
 export const estimateSurrogateDataset = (body: SurrogateDatasetCreate) =>
   postJson<SurrogateDatasetEstimate>(

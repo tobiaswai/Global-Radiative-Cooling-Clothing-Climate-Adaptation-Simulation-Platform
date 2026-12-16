@@ -115,6 +115,10 @@ class MaterialVersionCreate(BaseModel):
     source_reference: str | None = None
     notes: str | None = None
     parameter_sources: dict[str, ParameterSource] | None = None
+    copy_spectra_from_version_id: str | None = Field(
+        default=None,
+        description="Optional source MaterialVersion id on the same material whose spectra should be copied onto the new version.",
+    )
 
     @model_validator(mode="after")
     def validate_version(self):
@@ -143,6 +147,17 @@ class MaterialVersionCreate(BaseModel):
         return self
 
 
+class InitialSpectrumPayload(BaseModel):
+    """Pre-parsed spectrum curve attached directly when creating Version 1 (Stage 28, ADR 0028)."""
+
+    spectrum_type: SpectrumType
+    points: list["SpectrumPoint"] = Field(min_length=2)
+    minimum_wavelength_um: float
+    maximum_wavelength_um: float
+    original_filename: str = Field(min_length=1, max_length=255)
+    file_checksum_sha256: str = Field(min_length=64, max_length=64)
+
+
 class MaterialCreate(BaseModel):
     name: str = Field(
         min_length=1,
@@ -159,6 +174,7 @@ class MaterialCreate(BaseModel):
     institution: str | None = None
 
     initial_version: MaterialVersionCreate
+    initial_spectra: list[InitialSpectrumPayload] | None = None
 
 
 class MaterialUpdate(BaseModel):
@@ -382,6 +398,13 @@ class SpectralOpticalDerivation(BaseModel):
     derived_provenance: dict[str, ParameterSource] = Field(default_factory=dict)
     usable: bool = False
     warnings: list[str] = Field(default_factory=list)
+
+
+class StandaloneSpectralDerivationResponse(BaseModel):
+    """Stateless preview derivation from uploaded CSV spectra before saving Version 1 (Stage 28, ADR 0028)."""
+
+    derivation: SpectralOpticalDerivation
+    spectra: list[InitialSpectrumPayload] = Field(default_factory=list)
 
 
 MaterialPresetCategory = Literal["baseline", "radiative_cooling"]

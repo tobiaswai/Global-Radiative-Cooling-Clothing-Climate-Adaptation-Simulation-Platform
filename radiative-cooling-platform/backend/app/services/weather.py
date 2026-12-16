@@ -40,7 +40,12 @@ from app.services.weather_quality import (
     normalize_timeline,
     payload_sha256,
 )
-from app.services.weather_catalog import record_catalog_entry
+from app.services.weather_catalog import (
+    evict_overlapping_subwindow_caches,
+    find_covering_cached_payloads,
+    params_dates,
+    record_catalog_entry,
+)
 from app.services.weather_sources import DEFAULT_WEATHER_SOURCE, get_provider
 
 OPEN_METEO_ARCHIVE_URL = (
@@ -214,6 +219,9 @@ async def request_open_meteo(
     return await request_cached_payload(
         params, lambda p: download_open_meteo_payload(p), **refresh_kwargs
     )
+
+
+_DEFAULT_REQUEST_OPEN_METEO = request_open_meteo
 
 
 async def request_cached_payload(
@@ -581,6 +589,71 @@ async def get_historical_weather_range(
     query_end = end_time + timedelta(hours=padding_hours)
 
     params = provider.build_params(city, query_start, query_end, extra_variables)
+    exact_cache_path = build_cache_path(params)
+    req_start_iso, req_end_iso = params_dates(params)
+
+    # Stage 28 (ADR 0028): If exact cache key misses and force_refresh is False, attempt to
+    # slice directly from a covering monthly/7-day cached payload recorded in weather_catalog.
+    if (
+        not force_refresh
+        and (not is_default_source or request_open_meteo is _DEFAULT_REQUEST_OPEN_METEO)
+        and read_cached_payload(exact_cache_path) is None
+        and req_start_iso
+        and req_end_iso
+    ):
+        for candidate_path in find_covering_cached_payloads(
+            CACHE_DIRECTORY,
+            city_id=city.id,
+            source_id=provider.descriptor.id,
+            start_date=date.fromisoformat(req_start_iso),
+            end_date=date.fromisoformat(req_end_iso),
+            extra_variables=extra_variables,
+            latitude=city.latitude,
+            longitude=city.longitude,
+        ):
+            superset_payload = read_cached_payload(candidate_path)
+            if superset_payload is None:
+                continue
+            try:
+                superset_raw = provider.parse(superset_payload, city)
+                superset_cleaned, superset_quality = normalize_timeline(
+                    superset_raw,
+                    expected_step_seconds=DEFAULT_STEP_SECONDS,
+                )
+                if require_window_coverage:
+                    ensure_window_covered(
+                        superset_cleaned,
+                        window_start=start_time,
+                        window_end=end_time,
+                        step_seconds=superset_quality.expected_step_seconds,
+                        label=f"{label} weather for {city.name}",
+                    )
+                sliced_pts = [
+                    pt for pt in superset_cleaned if query_start <= pt.timestamp <= query_end
+                ]
+                if len(sliced_pts) < 2:
+                    continue
+                _, sliced_quality = normalize_timeline(
+                    sliced_pts,
+                    expected_step_seconds=DEFAULT_STEP_SECONDS,
+                )
+                digest = payload_sha256(superset_payload)
+                return WeatherTimeSeries(
+                    city=city_to_response(city),
+                    requested_start_time=start_time,
+                    requested_end_time=end_time,
+                    points=sliced_pts,
+                    source=provider.source_metadata(
+                        superset_payload,
+                        city,
+                        from_cache=True,
+                        payload_sha256=digest,
+                        quality=sliced_quality,
+                        extra_variables=extra_variables,
+                    ),
+                )
+            except Exception:  # noqa: BLE001
+                continue
 
     refresh_kwargs = {"force_refresh": True} if force_refresh else {}
     if is_default_source:
@@ -625,6 +698,18 @@ async def get_historical_weather_range(
         points=cleaned_points, quality=quality, digest=digest,
         from_cache=from_cache, extra_variables=extra_variables,
     )
+    if force_refresh and not from_cache and req_start_iso and req_end_iso:
+        try:
+            evict_overlapping_subwindow_caches(
+                CACHE_DIRECTORY,
+                city_id=city.id,
+                source_id=provider.descriptor.id,
+                refreshed_cache_path=exact_cache_path,
+                start_date=date.fromisoformat(req_start_iso),
+                end_date=date.fromisoformat(req_end_iso),
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not evict overlapping weather sub-window caches", exc_info=True)
 
     return WeatherTimeSeries(
         city=city_to_response(city),
@@ -646,6 +731,7 @@ def _record_catalog(*, params, city, source_id, points, quality, digest, from_ca
             build_cache_path(params), source_id=source_id, city_id=city.id, params=params,
             points=points, quality=quality, payload_digest=digest,
             from_cache=from_cache, extra_variables=extra_variables,
+            latitude=city.latitude, longitude=city.longitude, elevation_m=city.elevation_m,
         )
     except Exception:  # noqa: BLE001
         logger.warning("Could not record weather catalog entry", exc_info=True)

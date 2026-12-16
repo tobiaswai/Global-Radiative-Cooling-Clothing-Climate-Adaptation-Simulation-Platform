@@ -261,7 +261,11 @@ def city_checkpoints_to_response(
     ).all()
 
     resume = load_resume_state(
-        session, city_result.id, start_month=request.start_month, provenance=provenance
+        session,
+        city_result.id,
+        start_month=request.start_month,
+        end_month=request.end_month,
+        provenance=provenance,
     )
 
     return CityCheckpointListResponse(

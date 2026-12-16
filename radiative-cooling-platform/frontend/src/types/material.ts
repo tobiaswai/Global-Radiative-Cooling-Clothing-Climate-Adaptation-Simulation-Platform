@@ -6,6 +6,26 @@ export type MaterialMode =
   | "infrared_transparent"
   | "hybrid";
 
+export type SpectrumType =
+  | "solar_reflectance"
+  | "solar_transmittance"
+  | "mir_emissivity"
+  | "mir_transmittance";
+
+export type SpectrumPoint = {
+  wavelength_um: number;
+  value: number;
+};
+
+export type InitialSpectrumPayload = {
+  spectrum_type: SpectrumType;
+  points: SpectrumPoint[];
+  minimum_wavelength_um: number;
+  maximum_wavelength_um: number;
+  original_filename: string;
+  file_checksum_sha256: string;
+};
+
 export type MaterialVersionInput = {
   mode: MaterialMode;
   clothing_insulation_clo: number;
@@ -26,6 +46,7 @@ export type MaterialVersionInput = {
   parameter_sources?: Record<string, ParameterSource> | null;
   infrared_emissivity_window?: number | null;
   infrared_emissivity_ground_facing?: number | null;
+  copy_spectra_from_version_id?: string | null;
 };
 
 export type MaterialCreate = {
@@ -34,6 +55,7 @@ export type MaterialCreate = {
   description: string | null;
   institution: string | null;
   initial_version: MaterialVersionInput;
+  initial_spectra?: InitialSpectrumPayload[] | null;
 };
 
 export type SpectrumSummary = {
@@ -175,6 +197,11 @@ export type SpectralOpticalDerivation = {
   derived_provenance: Record<string, ParameterSource>;
   usable: boolean;
   warnings: string[];
+};
+
+export type StandaloneSpectralDerivationResponse = {
+  derivation: SpectralOpticalDerivation;
+  spectra: InitialSpectrumPayload[];
 };
 
 export type MaterialPresetCategory = "baseline" | "radiative_cooling";

@@ -327,6 +327,7 @@ def seed_material_presets(session: Session) -> MaterialPresetSeedResponse:
 
         values = preset.initial_version.model_dump(mode="json")
         values["parameter_sources_json"] = values.pop("parameter_sources")
+        values.pop("copy_spectra_from_version_id", None)
 
         material = Material(
             name=preset.name,

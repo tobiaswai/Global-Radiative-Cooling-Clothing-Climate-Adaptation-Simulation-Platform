@@ -24,8 +24,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.schemas.simulation import EnvironmentInput, MaterialInput
+from app.schemas.simulation import BodyPosition, EnvironmentInput, MaterialInput
 from app.services.model_parameters import get_parameter_value
+from app.services.solar_position import projected_area_factor_from_altitude
 
 
 HEMISPHERE_FRACTION = get_parameter_value("diffuse_hemisphere_fraction")
@@ -40,6 +41,7 @@ class SolarLoad:
     absorbed_by_textile_w_m2: float
     transmitted_to_skin_w_m2: float
     split_available: bool
+    projected_area_factor: float = 0.25
 
     @property
     def entering_system_w_m2(self) -> float:
@@ -56,9 +58,16 @@ def solar_load(
     environment: EnvironmentInput,
     material: MaterialInput,
     radiation_area_ratio: float,
+    position: BodyPosition = "standing",
 ) -> SolarLoad:
     ghi = max(0.0, environment.solar_radiation_w_m2)
-    projected = material.projected_solar_area_factor
+    if environment.solar_altitude_deg is not None:
+        projected = projected_area_factor_from_altitude(
+            environment.solar_altitude_deg,
+            position=position,
+        )
+    else:
+        projected = material.projected_solar_area_factor
 
     dni = environment.direct_normal_irradiance_w_m2
     dhi = environment.diffuse_horizontal_irradiance_w_m2
@@ -94,4 +103,5 @@ def solar_load(
         absorbed_by_textile_w_m2=solar_absorptance(material) * incident,
         transmitted_to_skin_w_m2=material.solar_transmittance * incident,
         split_available=split_available,
+        projected_area_factor=projected,
     )

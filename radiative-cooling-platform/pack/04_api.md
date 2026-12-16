@@ -38,7 +38,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.global_batches import create_global_batch, load_batch
-from app.core.cities import CITIES, get_city
+from app.core.cities import CITIES, get_city, list_cities
 from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.surrogate import SurrogateAtlas, SurrogateModel
@@ -78,7 +78,13 @@ def _prepare(session: Session, request: AtlasCreate) -> tuple[AtlasCreate, Surro
     if REQUIRED_TARGET not in (model.targets_json or []):
         raise HTTPException(status_code=422, detail=f"the model must predict {REQUIRED_TARGET}")
     try:
-        ids = [get_city(c).id for c in (request.city_ids or list(CITIES))]
+        if request.city_ids is not None:
+            default_or_requested = request.city_ids
+        elif request.include_custom_sites:
+            default_or_requested = [c.id for c in list_cities(include_custom=True)]
+        else:
+            default_or_requested = list(CITIES)
+        ids = [get_city(c).id for c in default_or_requested]
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return request.model_copy(update={"city_ids": ids}), model
@@ -1272,6 +1278,7 @@ from app.models.material import (
     MaterialVersion,
 )
 from app.schemas.material import (
+    InitialSpectrumPayload,
     MaterialCreate,
     MaterialListItem,
     MaterialListResponse,
@@ -1281,8 +1288,10 @@ from app.schemas.material import (
     MaterialUpdate,
     MaterialVersionCreate,
     MaterialVersionResponse,
+    SpectrumPoint,
     SpectrumResponse,
     SpectrumSummary,
+    StandaloneSpectralDerivationResponse,
     MaterialVersionListItem,
     MaterialVersionListResponse,
 )
@@ -1336,6 +1345,7 @@ def version_column_values(request: MaterialVersionCreate) -> dict:
     """Map the API payload to MaterialVersion column names."""
     values = request.model_dump(mode="json")
     values["parameter_sources_json"] = values.pop("parameter_sources")
+    values.pop("copy_spectra_from_version_id", None)
     return values
 
 
@@ -1429,6 +1439,72 @@ def list_material_versions(
     )
 
 @router.post(
+    "/derive-spectra",
+    response_model=StandaloneSpectralDerivationResponse,
+)
+async def derive_standalone_spectra(
+    solar_reflectance: UploadFile | None = File(default=None),
+    solar_transmittance: UploadFile | None = File(default=None),
+    mir_emissivity: UploadFile | None = File(default=None),
+    mir_transmittance: UploadFile | None = File(default=None),
+    temperature_k: float = Form(default=EMISSIVITY_REFERENCE_K, ge=200.0, le=400.0),
+    elevation_m: float = Form(default=0.0, ge=0.0, le=6000.0),
+    existing_solar_reflectance: float = Form(default=0.5, ge=0.0, le=1.0),
+    existing_solar_transmittance: float = Form(default=0.0, ge=0.0, le=1.0),
+    existing_infrared_emissivity: float = Form(default=0.9, ge=0.0, le=1.0),
+    existing_infrared_transmittance: float = Form(default=0.0, ge=0.0, le=1.0),
+) -> StandaloneSpectralDerivationResponse:
+    """Stateless 1-step spectral CSV parsing and optical parameter derivation prior to v1 creation (Stage 28)."""
+    uploads: list[tuple[str, UploadFile | None]] = [
+        ("solar_reflectance", solar_reflectance),
+        ("solar_transmittance", solar_transmittance),
+        ("mir_emissivity", mir_emissivity),
+        ("mir_transmittance", mir_transmittance),
+    ]
+    provided = [(spec_type, upload) for spec_type, upload in uploads if upload is not None]
+    if not provided:
+        raise HTTPException(status_code=422, detail="Upload at least one CSV spectrum file")
+
+    spectra_map: dict[str, list[dict[str, float]]] = {}
+    payloads: list[InitialSpectrumPayload] = []
+    for spec_type, upload in provided:
+        if not upload.filename or not upload.filename.lower().endswith(".csv"):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Spectrum '{spec_type}' must be a .csv file",
+            )
+        raw_bytes = await upload.read()
+        try:
+            parsed = parse_spectrum_csv(raw_bytes)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=f"{spec_type}: {error}") from error
+        spectra_map[spec_type] = parsed.points
+        payloads.append(
+            InitialSpectrumPayload(
+                spectrum_type=spec_type,  # type: ignore[arg-type]
+                points=[SpectrumPoint(**pt) for pt in parsed.points],
+                minimum_wavelength_um=parsed.minimum_wavelength_um,
+                maximum_wavelength_um=parsed.maximum_wavelength_um,
+                original_filename=upload.filename,
+                file_checksum_sha256=parsed.checksum_sha256,
+            )
+        )
+
+    derivation = derive_version_optical_parameters(
+        spectra_map,
+        material_version_id="preview",
+        version_number=1,
+        temperature_k=temperature_k,
+        elevation_m=elevation_m,
+        existing_solar_reflectance=existing_solar_reflectance,
+        existing_solar_transmittance=existing_solar_transmittance,
+        existing_infrared_emissivity=existing_infrared_emissivity,
+        existing_infrared_transmittance=existing_infrared_transmittance,
+    )
+    return StandaloneSpectralDerivationResponse(derivation=derivation, spectra=payloads)
+
+
+@router.post(
     "",
     response_model=MaterialResponse,
     status_code=status.HTTP_201_CREATED,
@@ -1437,6 +1513,14 @@ def create_material(
     request: MaterialCreate,
     session: Session = Depends(get_db),
 ) -> MaterialResponse:
+    if request.initial_spectra:
+        seen_types = [s.spectrum_type for s in request.initial_spectra]
+        if len(seen_types) != len(set(seen_types)):
+            raise HTTPException(
+                status_code=422,
+                detail="Duplicate spectrum_type in initial_spectra",
+            )
+
     material = Material(
         name=request.name,
         slug=request.slug,
@@ -1448,6 +1532,22 @@ def create_material(
         version_number=1,
         **version_column_values(request.initial_version),
     )
+
+    if request.initial_spectra:
+        for spec in request.initial_spectra:
+            pts = [pt.model_dump(mode="json") for pt in spec.points]
+            version.spectra.append(
+                MaterialSpectrum(
+                    spectrum_type=spec.spectrum_type,
+                    wavelength_unit="um",
+                    points_json=pts,
+                    point_count=len(pts),
+                    minimum_wavelength_um=spec.minimum_wavelength_um,
+                    maximum_wavelength_um=spec.maximum_wavelength_um,
+                    original_filename=spec.original_filename,
+                    file_checksum_sha256=spec.file_checksum_sha256,
+                )
+            )
 
     material.versions.append(version)
     session.add(material)
@@ -1694,12 +1794,42 @@ def create_material_version(
         **version_column_values(request),
     )
 
+    if request.copy_spectra_from_version_id:
+        source_version = session.get(MaterialVersion, request.copy_spectra_from_version_id)
+        if source_version is None or source_version.material_id != material_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Source material version for spectrum copy not found on this material",
+            )
+        source_spectra = session.scalars(
+            select(MaterialSpectrum).where(
+                MaterialSpectrum.material_version_id == source_version.id
+            )
+        ).all()
+        for spec in source_spectra:
+            version.spectra.append(
+                MaterialSpectrum(
+                    spectrum_type=spec.spectrum_type,
+                    wavelength_unit=spec.wavelength_unit,
+                    points_json=list(spec.points_json),
+                    point_count=spec.point_count,
+                    minimum_wavelength_um=spec.minimum_wavelength_um,
+                    maximum_wavelength_um=spec.maximum_wavelength_um,
+                    original_filename=spec.original_filename,
+                    file_checksum_sha256=spec.file_checksum_sha256,
+                )
+            )
+
     session.add(version)
     session.commit()
-    session.refresh(version)
+    reloaded = session.scalar(
+        select(MaterialVersion)
+        .options(selectinload(MaterialVersion.spectra))
+        .where(MaterialVersion.id == version.id)
+    )
 
     return MaterialVersionResponse.model_validate(
-        version
+        reloaded or version
     )
 
 
@@ -1914,6 +2044,7 @@ def get_spectrum_band_summary(
 def get_solar_spectrum_summary(
     version_id: str,
     spectrum_type: str,
+    elevation_m: float = Query(default=0.0, ge=0.0, le=6000.0),
     session: Session = Depends(get_db),
 ) -> SolarSpectrumBandSummary:
     if spectrum_type not in {"solar_reflectance", "solar_transmittance"}:
@@ -1934,6 +2065,7 @@ def get_solar_spectrum_summary(
     return summarize_solar_spectrum(
         spectrum.points_json,
         spectrum_type=spectrum_type,  # type: ignore[arg-type]
+        elevation_m=elevation_m,
     )
 
 
@@ -1944,6 +2076,7 @@ def get_solar_spectrum_summary(
 def get_version_spectral_derivation(
     version_id: str,
     temperature_k: float = Query(default=EMISSIVITY_REFERENCE_K, ge=200.0, le=400.0),
+    elevation_m: float = Query(default=0.0, ge=0.0, le=6000.0),
     session: Session = Depends(get_db),
 ) -> SpectralOpticalDerivation:
     version = session.get(MaterialVersion, version_id)
@@ -1959,6 +2092,7 @@ def get_version_spectral_derivation(
         material_version_id=version.id,
         version_number=version.version_number,
         temperature_k=temperature_k,
+        elevation_m=elevation_m,
         existing_solar_reflectance=version.solar_reflectance,
         existing_solar_transmittance=version.solar_transmittance,
         existing_infrared_emissivity=version.infrared_emissivity,
@@ -2193,7 +2327,8 @@ MATERIAL_FIELDS = ("control_material", "base_material")
 
 def _validate(request: OptimizationCreate) -> None:
     try:
-        get_city(request.city_id)
+        for cid in request.effective_city_ids:
+            get_city(cid)
         build_search_space(request)
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error

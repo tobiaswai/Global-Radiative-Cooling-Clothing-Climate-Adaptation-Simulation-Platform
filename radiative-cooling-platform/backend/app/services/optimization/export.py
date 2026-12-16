@@ -88,9 +88,14 @@ def readme_markdown(detail: OptimizationJobDetail) -> str:
             f"- Surrogate `{search.model_id}` ({search.target_mode}, {search.ranking}); in-domain weight "
             f"share {search.in_domain_weight_share}; {len(search.rounds)} round(s)", "",
         ]
+    city_summary = (
+        f"{', '.join(request.effective_city_ids)} ({request.city_aggregation})"
+        if len(request.effective_city_ids) > 1
+        else request.city_id
+    )
     lines = [
         f"# {detail.name}", "",
-        f"- Job: `{detail.id}`  City: {request.city_id}  Year: {request.year}  Months: {request.months}",
+        f"- Job: `{detail.id}`  City: {city_summary}  Year: {request.year}  Months: {request.months}",
         f"- Objective: {request.objective.sense} `{request.objective.metric}`",
         "- Constraints: " + ("; ".join(constraint_label(c) for c in request.constraints) or "none"),
         f"- Verdict: **{result.verdict}**: {result.message}", "",

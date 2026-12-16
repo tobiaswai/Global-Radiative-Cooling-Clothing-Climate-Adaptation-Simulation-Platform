@@ -260,11 +260,32 @@ function NewAtlasContent() {
         </Section>
 
         <Section title={allCities ? `Cities (all ${cities.length})` : `Cities (${selected.length} selected)`}>
-          <label className="mb-4 flex items-center gap-3 text-sm">
-            <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
-              onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
-            All configured cities
-          </label>
+          <div className="mb-4 flex flex-wrap items-center gap-6 text-sm">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" checked={allCities} className="h-4 w-4 accent-cyan-400"
+                onChange={(e) => update("city_ids", e.target.checked ? null : [...detail.training_cities])} />
+              All configured built-in cities
+            </label>
+            {allCities && (
+              <label className="flex items-center gap-2.5 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(request.include_custom_sites)}
+                  className="h-4 w-4 accent-cyan-400"
+                  onChange={(e) =>
+                    setRequest((current) => {
+                      if (!current) return current;
+                      const next = { ...current };
+                      if (e.target.checked) next.include_custom_sites = true;
+                      else delete next.include_custom_sites;
+                      return next;
+                    })
+                  }
+                />
+                Include active custom registered sites (Stage 28)
+              </label>
+            )}
+          </div>
           <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {cities.map((city) => {
               const active = allCities || selected.includes(city.id);
