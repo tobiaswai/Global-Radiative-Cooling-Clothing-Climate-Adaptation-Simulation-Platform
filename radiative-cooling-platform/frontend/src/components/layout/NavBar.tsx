@@ -54,11 +54,8 @@ export function NavBar() {
         <Link
           href="/"
           onClick={closeAll}
-          className="flex items-center gap-3 text-white transition hover:opacity-90"
+          className="flex items-center text-white transition hover:opacity-90"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-500/40 bg-cyan-950 font-mono text-xs font-bold text-cyan-300">
-            RC
-          </span>
           <span className="flex flex-col">
             <span className="text-sm font-semibold leading-tight sm:text-base">
               Radiative Cooling Climate Platform
@@ -71,18 +68,6 @@ export function NavBar() {
 
         {/* Desktop categorized dropdown navigation */}
         <div className="hidden items-center gap-1.5 lg:flex">
-          <Link
-            href="/"
-            aria-current={pathname === "/" ? "page" : undefined}
-            onClick={closeAll}
-            className={`rounded-lg px-3 py-2 text-sm font-medium transition ${
-              pathname === "/"
-                ? "bg-cyan-950/70 text-cyan-300 ring-1 ring-cyan-800/70"
-                : "text-slate-300 hover:bg-slate-900 hover:text-white"
-            }`}
-          >
-            Workbench
-          </Link>
           {NAV_GROUPS.map((group) => {
             const isOpen = openGroupId === group.id;
             const isGroupActive = active.groupId === group.id;
@@ -170,19 +155,20 @@ export function NavBar() {
                         );
                       })}
                     </div>
+                    {group.id === "validation-ops" && (
+                      <div className="mt-1.5 border-t border-slate-800/80 pt-1.5">
+                        <ApiTokenControl variant="menu" />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
             );
           })}
-          <div className="ml-1.5 border-l border-slate-800 pl-2.5">
-            <ApiTokenControl />
-          </div>
         </div>
 
         {/* Mobile / tablet menu button */}
         <div className="flex items-center gap-2 lg:hidden">
-          <ApiTokenControl />
           <button
             type="button"
             className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900"
@@ -201,23 +187,6 @@ export function NavBar() {
       {/* Mobile / tablet grouped drawer */}
       {isMobileMenuOpen && (
         <div className="max-h-[80vh] overflow-y-auto border-t border-slate-800 bg-slate-950 px-4 py-4 lg:hidden">
-          <div className="mb-4">
-            <Link
-              href="/"
-              aria-current={pathname === "/" ? "page" : undefined}
-              onClick={closeAll}
-              className={`block rounded-lg px-3 py-2 text-sm transition ${
-                pathname === "/"
-                  ? "bg-cyan-950/70 font-semibold text-cyan-300"
-                  : "text-slate-200 hover:bg-slate-900 hover:text-white"
-              }`}
-            >
-              Workbench &amp; Canonical Cases
-              <span className="block text-xs font-normal text-slate-500">
-                Fast closed-loop garment preview, 4-climate trajectories, and instant Atlas query
-              </span>
-            </Link>
-          </div>
           <div className="grid gap-5 sm:grid-cols-2">
             {NAV_GROUPS.map((group) => (
               <div key={group.id}>
@@ -249,6 +218,11 @@ export function NavBar() {
                       </Link>
                     );
                   })}
+                  {group.id === "validation-ops" && (
+                    <div className="mt-1 border-t border-slate-800/80 pt-1.5">
+                      <ApiTokenControl variant="menu" />
+                    </div>
+                  )}
                 </div>
               </div>
             ))}

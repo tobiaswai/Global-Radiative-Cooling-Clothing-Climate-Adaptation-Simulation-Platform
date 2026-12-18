@@ -6,34 +6,126 @@
 - Local:         http://localhost:3000
 - Network:       http://192.168.240.17:3000
 - Environments: .env.local
-✓ Ready in 1284ms
-✓ Running next.config.ts took 151ms
+✓ Ready in 817ms
+✓ Running next.config.ts took 68ms
 
- GET /simulations/weather 200 in 764ms (next.js: 435ms, application-code: 328ms)
- GET /simulations/weather 200 in 37ms (next.js: 22ms, application-code: 15ms)
- GET /simulations/weather 200 in 27ms (next.js: 8ms, application-code: 20ms)
- GET /benchmarks/gagge 200 in 87ms (next.js: 54ms, application-code: 33ms)
- GET /surrogate 200 in 77ms (next.js: 51ms, application-code: 26ms)
- GET /surrogate/sweep 200 in 84ms (next.js: 54ms, application-code: 30ms)
- GET /surrogate/screenings 200 in 75ms (next.js: 47ms, application-code: 28ms)
- GET /surrogate/atlases 200 in 82ms (next.js: 53ms, application-code: 30ms)
- GET /materials 200 in 70ms (next.js: 46ms, application-code: 24ms)
- GET /weather 200 in 76ms (next.js: 49ms, application-code: 27ms)
- GET /ops 200 in 93ms (next.js: 67ms, application-code: 27ms)
- GET /benchmarks/gagge 200 in 33ms (next.js: 6ms, application-code: 27ms)
- GET /surrogate 200 in 30ms (next.js: 7ms, application-code: 23ms)
- GET /optimizations 200 in 65ms (next.js: 46ms, application-code: 20ms)
- GET /robustness 200 in 71ms (next.js: 49ms, application-code: 22ms)
- GET /surrogate 200 in 34ms (next.js: 9ms, application-code: 25ms)
- GET /surrogate/models/96f8aebd-6a50-47d2-b7b1-8c83011279c8 200 in 1002ms (next.js: 967ms, application-code: 35ms)
- GET /surrogate/sweep?model=96f8aebd-6a50-47d2-b7b1-8c83011279c8 200 in 32ms (next.js: 8ms, application-code: 24ms)
- GET /surrogate/sweep 200 in 34ms (next.js: 10ms, application-code: 25ms)
- GET /surrogate/screenings 200 in 31ms (next.js: 8ms, application-code: 23ms)
- GET /surrogate/atlases 200 in 33ms (next.js: 9ms, application-code: 24ms)
- GET /surrogate 200 in 30ms (next.js: 8ms, application-code: 22ms)
- GET /surrogate/sweep?model=96f8aebd-6a50-47d2-b7b1-8c83011279c8 200 in 34ms (next.js: 8ms, application-code: 26ms)
- GET /surrogate/screenings/new?model=96f8aebd-6a50-47d2-b7b1-8c83011279c8 200 in 72ms (next.js: 46ms, application-code: 26ms)
- GET /surrogate/screenings/2dc7fa7f-1fb4-46e8-ab2b-1e52fe6a18b1 200 in 924ms (next.js: 893ms, application-code: 31ms)
- GET /surrogate/atlases/new?model=96f8aebd-6a50-47d2-b7b1-8c83011279c8 200 in 86ms (next.js: 53ms, application-code: 33ms)
- GET /surrogate/atlases/30fe3e46-08b2-4aa5-9ae7-81dd48be6512 200 in 831ms (next.js: 801ms, application-code: 30ms)
+ GET /simulations/weather 200 in 659ms (next.js: 338ms, application-code: 321ms)
+ GET / 200 in 139ms (next.js: 40ms, application-code: 99ms)
+ GET / 200 in 41ms (next.js: 27ms, application-code: 14ms)
+ GET / 200 in 24ms (next.js: 7ms, application-code: 17ms)
+ GET / 200 in 59ms (next.js: 7ms, application-code: 52ms)
+ GET / 200 in 23ms (next.js: 11ms, application-code: 12ms)
+ GET / 200 in 29ms (next.js: 8ms, application-code: 21ms)
+ GET /materials 200 in 101ms (next.js: 73ms, application-code: 28ms)
+ GET /simulations/new 200 in 91ms (next.js: 64ms, application-code: 27ms)
+ GET / 200 in 29ms (next.js: 9ms, application-code: 21ms)
+ GET / 200 in 24ms (next.js: 10ms, application-code: 14ms)
+ GET / 200 in 27ms (next.js: 6ms, application-code: 21ms)
+ GET / 200 in 25ms (next.js: 7ms, application-code: 19ms)
+ GET / 200 in 27ms (next.js: 8ms, application-code: 20ms)
+ GET / 200 in 42ms (next.js: 19ms, application-code: 22ms)
+✓ Compiled in 225ms
+ GET / 200 in 61ms (next.js: 7ms, application-code: 54ms)
+ GET / 200 in 61ms (next.js: 8ms, application-code: 53ms)
+ GET /materials 200 in 36ms (next.js: 14ms, application-code: 22ms)
+ GET /simulations/new 200 in 44ms (next.js: 17ms, application-code: 27ms)
+ GET /benchmarks/gagge 200 in 90ms (next.js: 62ms, application-code: 27ms)
+ GET / 200 in 41ms (next.js: 12ms, application-code: 30ms)
+ GET / 200 in 58ms (next.js: 8ms, application-code: 50ms)
+ GET / 200 in 18ms (next.js: 6ms, application-code: 12ms)
+ GET / 200 in 27ms (next.js: 8ms, application-code: 19ms)
+ GET / 200 in 19ms (next.js: 9ms, application-code: 10ms)
+ GET / 200 in 30ms (next.js: 8ms, application-code: 22ms)
+ GET / 200 in 22ms (next.js: 9ms, application-code: 13ms)
+ GET / 200 in 23ms (next.js: 8ms, application-code: 15ms)
+ GET / 200 in 20ms (next.js: 7ms, application-code: 13ms)
+ GET / 200 in 26ms (next.js: 10ms, application-code: 16ms)
+ GET /simulations/new 200 in 37ms (next.js: 10ms, application-code: 27ms)
+ GET /simulations 200 in 74ms (next.js: 52ms, application-code: 22ms)
+ GET /global-analysis/batches 200 in 88ms (next.js: 50ms, application-code: 38ms)
+ GET /simulations 200 in 32ms (next.js: 8ms, application-code: 24ms)
+ GET /simulations/weather 200 in 53ms (next.js: 33ms, application-code: 21ms)
+ GET /simulations/new 200 in 35ms (next.js: 7ms, application-code: 28ms)
+ GET /optimizations 200 in 89ms (next.js: 62ms, application-code: 27ms)
+ GET /robustness 200 in 65ms (next.js: 44ms, application-code: 21ms)
+ GET /surrogate 200 in 91ms (next.js: 64ms, application-code: 27ms)
+ GET /surrogate/sweep 200 in 89ms (next.js: 61ms, application-code: 28ms)
+ GET /surrogate/screenings 200 in 76ms (next.js: 51ms, application-code: 25ms)
+ GET /surrogate/atlases 200 in 78ms (next.js: 50ms, application-code: 28ms)
+ GET / 200 in 24ms (next.js: 8ms, application-code: 16ms)
+ GET /surrogate 200 in 40ms (next.js: 10ms, application-code: 30ms)
+ GET /surrogate 200 in 209ms (next.js: 166ms, application-code: 43ms)
+ GET /surrogate 200 in 20ms (next.js: 6ms, application-code: 15ms)
+✓ Compiled in 318ms
+ GET /surrogate 200 in 25ms (next.js: 11ms, application-code: 15ms)
+✓ Compiled in 193ms
+[browser] The final argument passed to useEffect changed size between renders. The order and size of this array must remain constant.
+
+Previous: [false]
+Incoming: [false, standalone] 
+    at ApiTokenControl (src/components/auth/api-token-dialog.tsx:33:8)
+    at r.scheduleRefresh (chrome-extension://fmkadmapgofadopljbjfkapdkoienihi/build/installHook.js:1:79197)
+    at Set.forEach (<anonymous>)
+  31 |     sync();
+  32 |     return subscribeApiToken(sync);
+> 33 |   }, []);
+     |        ^
+  34 |
+  35 |   useEffect(() => {
+  36 |     if (!isOpen || variant === "menu") return; (src/components/auth/api-token-dialog.tsx:33:8)
+[browser] The final argument passed to useEffect changed size between renders. The order and size of this array must remain constant.
+
+Previous: [false]
+Incoming: [false, standalone] 
+    at ApiTokenControl (src/components/auth/api-token-dialog.tsx:33:8)
+    at r.scheduleRefresh (chrome-extension://fmkadmapgofadopljbjfkapdkoienihi/build/installHook.js:1:79197)
+    at Set.forEach (<anonymous>)
+  31 |     sync();
+  32 |     return subscribeApiToken(sync);
+> 33 |   }, []);
+     |        ^
+  34 |
+  35 |   useEffect(() => {
+  36 |     if (!isOpen || variant === "menu") return; (src/components/auth/api-token-dialog.tsx:33:8)
+ GET /surrogate 200 in 86ms (next.js: 8ms, application-code: 78ms)
+ GET / 200 in 33ms (next.js: 14ms, application-code: 19ms)
+ GET / 200 in 30ms (next.js: 10ms, application-code: 20ms)
+ GET / 200 in 29ms (next.js: 6ms, application-code: 23ms)
+✓ Compiled in 117ms
+ GET / 200 in 54ms (next.js: 11ms, application-code: 43ms)
+ GET / 200 in 36ms (next.js: 17ms, application-code: 19ms)
+ GET / 200 in 32ms (next.js: 9ms, application-code: 22ms)
+ GET / 200 in 56ms (next.js: 5ms, application-code: 51ms)
+ GET / 200 in 57ms (next.js: 5ms, application-code: 52ms)
+ GET / 200 in 77ms (next.js: 9ms, application-code: 68ms)
+ GET /materials 200 in 46ms (next.js: 19ms, application-code: 27ms)
+ GET /weather 200 in 92ms (next.js: 69ms, application-code: 23ms)
+ GET / 200 in 29ms (next.js: 8ms, application-code: 20ms)
+ GET /simulations/new 200 in 43ms (next.js: 19ms, application-code: 24ms)
+ GET /simulations 200 in 43ms (next.js: 15ms, application-code: 27ms)
+ GET /global-analysis/batches 200 in 39ms (next.js: 17ms, application-code: 22ms)
+ GET /optimizations 200 in 44ms (next.js: 19ms, application-code: 25ms)
+ GET /robustness 200 in 49ms (next.js: 24ms, application-code: 26ms)
+ GET /surrogate 200 in 39ms (next.js: 20ms, application-code: 19ms)
+ GET /surrogate/sweep 200 in 36ms (next.js: 16ms, application-code: 19ms)
+ GET /surrogate/screenings 200 in 39ms (next.js: 17ms, application-code: 22ms)
+ GET /surrogate/sweep 200 in 30ms (next.js: 8ms, application-code: 22ms)
+ GET /surrogate/screenings 200 in 27ms (next.js: 6ms, application-code: 21ms)
+ GET /surrogate/atlases 200 in 35ms (next.js: 15ms, application-code: 20ms)
+ GET /benchmarks/gagge 200 in 46ms (next.js: 19ms, application-code: 26ms)
+ GET /ops 200 in 70ms (next.js: 44ms, application-code: 26ms)
+ GET / 200 in 32ms (next.js: 10ms, application-code: 23ms)
+ GET /materials 200 in 28ms (next.js: 8ms, application-code: 20ms)
+ GET /weather 200 in 30ms (next.js: 10ms, application-code: 20ms)
+ GET /materials 200 in 30ms (next.js: 8ms, application-code: 22ms)
+ GET / 200 in 22ms (next.js: 6ms, application-code: 16ms)
+ GET / 200 in 78ms (next.js: 12ms, application-code: 66ms)
+ GET / 200 in 54ms (next.js: 9ms, application-code: 45ms)
+✓ Compiled in 355ms
+ GET / 200 in 58ms (next.js: 23ms, application-code: 35ms)
+ GET /surrogate 200 in 108ms (next.js: 58ms, application-code: 50ms)
+ GET /surrogate/models/de4219e4-a7e2-46fd-baf5-3e747c732cd7 200 in 1110ms (next.js: 1079ms, application-code: 32ms)
+ GET /surrogate/models/0ef282e6-9593-435a-973a-b5b5fe541a05 200 in 44ms (next.js: 16ms, application-code: 28ms)
+ GET / 200 in 21ms (next.js: 9ms, application-code: 12ms)
+ GET / 200 in 31ms (next.js: 8ms, application-code: 23ms)
 [?25h

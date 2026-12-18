@@ -3,8 +3,8 @@
   "adr": "0037-final-report-fullstack-docker-optional-auth-and-ops-hygiene",
   "release_version": "0.5.0",
   "model_version": "0.11.0",
-  "generated_at": "2026-12-18T03:29:11.113607+00:00",
-  "elapsed_seconds": 25.793,
+  "generated_at": "2026-12-18T08:41:20.603494+00:00",
+  "elapsed_seconds": 27.823,
   "overall_verdict": "PASS",
   "gates": {
     "GG0_physics_and_asset_invariance": {
@@ -18,7 +18,7 @@
     },
     "GG1_final_report_and_reproducer": {
       "passed": true,
-      "report_bytes": 23846,
+      "report_bytes": 24281,
       "figure_count": 6,
       "figures": [
         {
@@ -52,7 +52,7 @@
           "bytes": 239897
         }
       ],
-      "checked_local_links": 53,
+      "checked_local_links": 55,
       "broken_links": [],
       "missing_sections": [],
       "reproduce_all_dry_run_exit_code": 0

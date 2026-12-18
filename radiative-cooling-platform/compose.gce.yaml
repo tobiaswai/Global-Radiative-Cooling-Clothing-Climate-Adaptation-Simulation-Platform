@@ -1,0 +1,170 @@
+# Google Compute Engine single-VM production stack (Option 1).
+# Exposes ONLY Caddy on ports 80/443; PostgreSQL, Redis, FastAPI, and Next.js
+# remain isolated on the internal Docker network.
+name: radiative-cooling-gce
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: radiative_cooling
+      POSTGRES_USER: rc_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - rc_gce_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U rc_user -d radiative_cooling
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - rc_gce_redis_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://rc_user:${POSTGRES_PASSWORD}@postgres:5432/radiative_cooling
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEATHER_LOCK_REDIS_URL: redis://redis:6379/2
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
+      API_ACCESS_TOKEN: ${API_ACCESS_TOKEN:-}
+      NUMBA_CACHE_DIR: /tmp/numba_cache
+    volumes:
+      - rc_gce_backend_data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://localhost:8000/api/v1/health
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://rc_user:${POSTGRES_PASSWORD}@postgres:5432/radiative_cooling
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEATHER_LOCK_REDIS_URL: redis://redis:6379/2
+      API_ACCESS_TOKEN: ${API_ACCESS_TOKEN:-}
+      NUMBA_CACHE_DIR: /tmp/numba_cache
+    command:
+      - celery
+      - -A
+      - app.worker.celery_app:celery_app
+      - worker
+      - -l
+      - info
+      - -Q
+      - default,global_standard,global_large,optimization,surrogate
+      - --concurrency=${CELERY_CONCURRENCY:-2}
+    volumes:
+      - rc_gce_backend_data:/app/data
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://rc_user:${POSTGRES_PASSWORD}@postgres:5432/radiative_cooling
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEATHER_LOCK_REDIS_URL: redis://redis:6379/2
+      NUMBA_CACHE_DIR: /tmp/numba_cache
+    command:
+      - celery
+      - -A
+      - app.worker.celery_app:celery_app
+      - beat
+      - -l
+      - info
+      - -s
+      - /tmp/celerybeat-schedule
+    volumes:
+      - rc_gce_backend_data:/app/data
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-same-origin}
+        NEXT_PUBLIC_API_ACCESS_TOKEN: ${NEXT_PUBLIC_API_ACCESS_TOKEN:-}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/gce/Caddyfile:/etc/caddy/Caddyfile:ro
+      - rc_gce_caddy_data:/data
+      - rc_gce_caddy_config:/config
+
+volumes:
+  rc_gce_postgres_data:
+  rc_gce_redis_data:
+  rc_gce_backend_data:
+  rc_gce_caddy_data:
+  rc_gce_caddy_config:

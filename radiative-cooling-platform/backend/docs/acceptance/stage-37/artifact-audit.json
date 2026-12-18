@@ -1,18 +1,12 @@
 {
-  "audited_at": "2026-12-18T03:29:10.242319+00:00",
+  "audited_at": "2026-12-18T08:41:19.567463+00:00",
   "read_only": true,
   "deletions_performed": 0,
   "cancelling_batches": 0,
   "cancelling_simulation_jobs": 0,
   "all_canonical_assets_healthy": true,
-  "missing_completed_reference_count": 1,
-  "missing_completed_references": [
-    {
-      "kind": "simulation_job_result",
-      "id": "c113b09a-a51b-4dd0-8b27-f9c2858dd543",
-      "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\results\\c113b09a-a51b-4dd0-8b27-f9c2858dd543.json.gz"
-    }
-  ],
+  "missing_completed_reference_count": 0,
+  "missing_completed_references": [],
   "protected_canonical_assets": [
     {
       "label": "S31-M9",
@@ -245,20 +239,20 @@
     {
       "directory": "data/results",
       "exists": true,
-      "file_count": 63,
-      "total_bytes": 1543219,
-      "total_mb": 1.472,
-      "db_referenced_files": 63,
+      "file_count": 64,
+      "total_bytes": 1569494,
+      "total_mb": 1.497,
+      "db_referenced_files": 64,
       "standalone_or_cache_files": 0
     },
     {
       "directory": "data/cache",
       "exists": true,
-      "file_count": 3829,
-      "total_bytes": 239744706,
-      "total_mb": 228.638,
+      "file_count": 3831,
+      "total_bytes": 239747341,
+      "total_mb": 228.641,
       "db_referenced_files": 0,
-      "standalone_or_cache_files": 3829
+      "standalone_or_cache_files": 3831
     },
     {
       "directory": "data/exports/weather-parquet",

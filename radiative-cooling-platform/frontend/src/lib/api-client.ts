@@ -80,8 +80,20 @@ import type {
   SurrogateTrainingCreate,
 } from "@/types/surrogate";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+export function resolveApiBaseUrl(
+  raw: string | undefined = process.env.NEXT_PUBLIC_API_BASE_URL,
+): string {
+  if (raw === undefined) {
+    return "http://localhost:8000";
+  }
+  const trimmed = raw.trim();
+  if (trimmed === "" || trimmed === "same-origin" || trimmed === "/") {
+    return "";
+  }
+  return trimmed.replace(/\/+$/, "");
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 /**
  * Extract a human-readable error message from a FastAPI error response.

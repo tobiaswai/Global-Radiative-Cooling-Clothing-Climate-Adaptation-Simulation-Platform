@@ -10062,14 +10062,14 @@ Error by regime (acceptance-basis rows):
 
 - **Overall Verdict**: **`PASS`**
 - **Platform Release**: `v0.5.0` (`MODEL_VERSION = "0.11.0"`)
-- **Generated (UTC)**: `2026-12-18T03:29:11.113607+00:00` (`25.793s`)
+- **Generated (UTC)**: `2026-12-18T08:41:20.603494+00:00` (`27.823s`)
 
 ## Gate Summary
 
 | Gate | Verdict | Key Empirical Evidence |
 | :--- | :---: | :--- |
 | `GG0` Physics & Canonical Asset Invariance | `PASS` | `MODEL_VERSION=0.11.0`, Golden Case exit `0`, `11/11` canonical assets SHA-256 verified |
-| `GG1` Consolidated Final Report & Reproducer (`G8`) | `PASS` | `docs/final-report/final-report.md` (`23846 B`), `6` 300-DPI PNG figures, `0` broken local links (`53` checked), `reproduce_all.py --dry-run` exit `0` |
+| `GG1` Consolidated Final Report & Reproducer (`G8`) | `PASS` | `docs/final-report/final-report.md` (`24281 B`), `6` 300-DPI PNG figures, `0` broken local links (`55` checked), `reproduce_all.py --dry-run` exit `0` |
 | `GG2` Optional Shared API Token (`G9`) | `PASS` | Default unset pass-through; enforced `401 API_TOKEN_REQUIRED` (with CORS headers) + `Bearer` / `X-API-Token` / `?access_token=` `200` + `/api/v1/health` & `OPTIONS` exempt |
 | `GG3` Full-Stack Docker Topology (`G9`) | `PASS` | `compose.full.yaml` (`6` services, ports `5433/6380/8001/3001`, all `5` Celery queues) validated via `docker compose config`; dev `compose.yaml` untouched |
 | `GG4` Stale Cancellation Recovery & Audit (`G10`) | `PASS` | `cancelling_batches=0`, `186ec346-...` & `89edda68-...` transitioned to `cancelled` (`deletions_performed=0`), `backlog-inventory.md` clean |
@@ -10081,12 +10081,12 @@ Error by regime (acceptance-basis rows):
 ```markdown
 # Stage 37 Read-Only Artifact & Database Integrity Audit
 
-- **Audited at (UTC)**: `2026-12-18T03:29:10.242319+00:00`
+- **Audited at (UTC)**: `2026-12-18T08:41:19.567463+00:00`
 - **Mode**: Strictly read-only (`deletions_performed = 0`)
 - **Stuck `cancelling` global batches**: `0`
 - **Stuck `cancelling` simulation jobs**: `0`
 - **All Stage 31–36 protected canonical assets healthy**: `True`
-- **Missing files on completed records**: `1`
+- **Missing files on completed records**: `0`
 
 ## 1. Protected Canonical Assets (`Stages 31–36`)
 
@@ -10127,8 +10127,8 @@ Error by regime (acceptance-basis rows):
 | Directory | Exists | File Count | Total (MB) | DB-Referenced | Cache / Export / Standalone |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `data/surrogate` | `True` | 11599 | 697.108 | 11341 | 258 |
-| `data/results` | `True` | 63 | 1.472 | 63 | 0 |
-| `data/cache` | `True` | 3829 | 228.638 | 0 | 3829 |
+| `data/results` | `True` | 64 | 1.497 | 64 | 0 |
+| `data/cache` | `True` | 3831 | 228.641 | 0 | 3831 |
 | `data/exports/weather-parquet` | `True` | 5 | 0.434 | 0 | 5 |
 | `data/sites` | `True` | 1 | 0.000 | 0 | 1 |
 

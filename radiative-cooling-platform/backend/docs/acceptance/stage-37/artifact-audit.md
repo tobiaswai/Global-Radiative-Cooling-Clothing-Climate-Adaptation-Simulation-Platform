@@ -1,11 +1,11 @@
 # Stage 37 Read-Only Artifact & Database Integrity Audit
 
-- **Audited at (UTC)**: `2026-12-18T03:29:10.242319+00:00`
+- **Audited at (UTC)**: `2026-12-18T08:41:19.567463+00:00`
 - **Mode**: Strictly read-only (`deletions_performed = 0`)
 - **Stuck `cancelling` global batches**: `0`
 - **Stuck `cancelling` simulation jobs**: `0`
 - **All Stage 31–36 protected canonical assets healthy**: `True`
-- **Missing files on completed records**: `1`
+- **Missing files on completed records**: `0`
 
 ## 1. Protected Canonical Assets (`Stages 31–36`)
 
@@ -46,7 +46,7 @@
 | Directory | Exists | File Count | Total (MB) | DB-Referenced | Cache / Export / Standalone |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `data/surrogate` | `True` | 11599 | 697.108 | 11341 | 258 |
-| `data/results` | `True` | 63 | 1.472 | 63 | 0 |
-| `data/cache` | `True` | 3829 | 228.638 | 0 | 3829 |
+| `data/results` | `True` | 64 | 1.497 | 64 | 0 |
+| `data/cache` | `True` | 3831 | 228.641 | 0 | 3831 |
 | `data/exports/weather-parquet` | `True` | 5 | 0.434 | 0 | 5 |
 | `data/sites` | `True` | 1 | 0.000 | 0 | 1 |
