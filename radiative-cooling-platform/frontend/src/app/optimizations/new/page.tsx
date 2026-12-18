@@ -16,6 +16,7 @@ import {
   getRobustnessStudy,
   getSurrogateModelContext,
   getVariantPresets,
+  listCompatibleSurrogateModels,
   listSurrogateModels,
 } from "@/lib/api-client";
 import {
@@ -45,6 +46,12 @@ import {
   validateAssist,
   withSearchMode,
 } from "@/lib/surrogate-assist";
+import {
+  buildCompatibilityProbeRequest,
+  findCompatibleModelForVariant,
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
 import {
   MAX_OPTIMIZATION_VARIABLES,
@@ -63,7 +70,7 @@ import {
   Sense,
 } from "@/types/optimization";
 import type { City } from "@/types/simulation";
-import type { SurrogateModel } from "@/types/surrogate";
+import type { ModelCompatibility, SurrogateModel } from "@/types/surrogate";
 
 const VARIABLE_DEFAULTS: Record<
   DecisionVariableName,
@@ -252,6 +259,7 @@ function NewOptimizationContent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [surrogates, setSurrogates] = useState<SurrogateModel[]>([]);
+  const [compatibilities, setCompatibilities] = useState<ModelCompatibility[]>([]);
 
   useEffect(() => {
     let disposed = false;
@@ -362,6 +370,64 @@ function NewOptimizationContent() {
     };
   }, [request, requestKey]);
 
+  const compatProbeKey = JSON.stringify(buildCompatibilityProbeRequest(request));
+
+  useEffect(() => {
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      listCompatibleSurrogateModels(buildCompatibilityProbeRequest(request))
+        .then((items) => {
+          if (disposed) return;
+          setCompatibilities(items);
+          setRequest((current) => {
+            if (current.assumption_variants && current.assumption_variants.length >= 2) {
+              if (current.initialization !== "surrogate") return current;
+              const existingMap = { ...(current.variant_surrogate_model_ids ?? {}) };
+              let changed = false;
+              for (const v of current.assumption_variants) {
+                const curId = existingMap[v.key];
+                const curOk = items.some(
+                  (c) => c.model_id === curId && (c.variant_issues?.[v.key]?.length ?? 1) === 0,
+                );
+                if (!curId || !curOk) {
+                  const match = findCompatibleModelForVariant(items, v.key);
+                  if (match && match.model_id !== curId) {
+                    existingMap[v.key] = match.model_id;
+                    changed = true;
+                  }
+                }
+              }
+              return changed
+                ? { ...current, variant_surrogate_model_ids: existingMap }
+                : current;
+            }
+            const usesSurrogate =
+              current.initialization === "surrogate" ||
+              searchModeOf(current) === "surrogate_assisted";
+            if (!usesSurrogate) return current;
+            const curOk = items.some(
+              (c) => c.model_id === current.surrogate_model_id && c.compatible,
+            );
+            if (curOk) return current;
+            const best =
+              items.find((c) => c.compatible && c.canonical_context) ??
+              items.find((c) => c.compatible);
+            if (best && best.model_id !== current.surrogate_model_id) {
+              return { ...current, surrogate_model_id: best.model_id };
+            }
+            return current;
+          });
+        })
+        .catch(() => {
+          if (!disposed) setCompatibilities([]);
+        });
+    }, 500);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [compatProbeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
   const robustVariants = request.assumption_variants ?? null;
   const robustEnabled = Boolean(robustVariants && robustVariants.length >= 2);
@@ -418,28 +484,66 @@ function NewOptimizationContent() {
   function setInitialization(initialization: InitializationStrategy) {
     setRequest((current) => {
       if (current.assumption_variants && current.assumption_variants.length >= 2) {
-        return { ...current, initialization: "latinhypercube" };
+        if (initialization === "latinhypercube") {
+          const next = { ...current, initialization: "latinhypercube" as const };
+          delete next.variant_surrogate_model_ids;
+          return next;
+        }
+        const fallbackId = pickPreferredSurrogateModel(surrogates) ?? "";
+        const mapping: Record<string, string> = {};
+        for (const v of current.assumption_variants) {
+          mapping[v.key] =
+            current.variant_surrogate_model_ids?.[v.key] ??
+            findCompatibleModelForVariant(compatibilities, v.key)?.model_id ??
+            fallbackId;
+        }
+        return {
+          ...current,
+          search_mode: "physics",
+          initialization: "surrogate",
+          surrogate_model_id: null,
+          variant_surrogate_model_ids: mapping,
+        };
       }
       if (initialization === "surrogate" && searchModeOf(current) === "surrogate_assisted") {
         return current;
       }
+      const preferred =
+        compatibilities.find((c) => c.compatible && c.canonical_context)?.model_id ??
+        compatibilities.find((c) => c.compatible)?.model_id ??
+        pickPreferredSurrogateModel(surrogates);
       return {
         ...current,
         initialization,
         surrogate_model_id:
           initialization === "surrogate"
-            ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
+            ? current.surrogate_model_id ?? preferred
             : current.surrogate_model_id,
       };
     });
   }
 
+  function setVariantModelId(variantKey: string, modelId: string) {
+    setRequest((current) => ({
+      ...current,
+      variant_surrogate_model_ids: {
+        ...(current.variant_surrogate_model_ids ?? {}),
+        [variantKey]: modelId,
+      },
+    }));
+  }
+
   function setSearchMode(searchMode: SearchMode) {
     setRequest((current) => {
       if (current.assumption_variants && current.assumption_variants.length >= 2) {
-        return { ...current, search_mode: "physics", initialization: "latinhypercube" };
+        return { ...current, search_mode: "physics" };
       }
-      return withSearchMode(current, searchMode, surrogates[0]?.id ?? null);
+      return withSearchMode(
+        current,
+        searchMode,
+        compatibilities.find((c) => c.compatible)?.model_id ??
+          pickPreferredSurrogateModel(surrogates),
+      );
     });
   }
 
@@ -449,6 +553,7 @@ function NewOptimizationContent() {
         const next = { ...current };
         delete next.assumption_variants;
         delete next.assumption_aggregation;
+        delete next.variant_surrogate_model_ids;
         return next;
       }
       const chosen = variantPresets.filter((p) => defaultVariantKeys.includes(p.key)).slice(0, 6);
@@ -469,13 +574,15 @@ function NewOptimizationContent() {
                 person_overrides: {},
               },
             ];
-      return {
+      const next: OptimizationCreate = {
         ...current,
         search_mode: "physics",
         initialization: "latinhypercube",
         assumption_variants: fallback,
         assumption_aggregation: current.assumption_aggregation ?? "worst_case",
       };
+      delete next.variant_surrogate_model_ids;
+      return next;
     });
   }
 
@@ -485,18 +592,44 @@ function NewOptimizationContent() {
       const has = existing.some((v) => v.key === preset.key);
       if (has) {
         if (existing.length <= 2) return current;
+        const remaining = existing.filter((v) => v.key !== preset.key);
+        const nextMap = current.variant_surrogate_model_ids
+          ? Object.fromEntries(
+              remaining.map((v) => [
+                v.key,
+                current.variant_surrogate_model_ids?.[v.key] ??
+                  findCompatibleModelForVariant(compatibilities, v.key)?.model_id ??
+                  pickPreferredSurrogateModel(surrogates) ??
+                  "",
+              ]),
+            )
+          : undefined;
         return {
           ...current,
-          assumption_variants: existing.filter((v) => v.key !== preset.key),
+          assumption_variants: remaining,
+          ...(nextMap ? { variant_surrogate_model_ids: nextMap } : {}),
         };
       }
       if (existing.length >= 6) return current;
+      const updated = [...existing, preset];
+      const nextMap =
+        current.initialization === "surrogate"
+          ? Object.fromEntries(
+              updated.map((v) => [
+                v.key,
+                current.variant_surrogate_model_ids?.[v.key] ??
+                  findCompatibleModelForVariant(compatibilities, v.key)?.model_id ??
+                  pickPreferredSurrogateModel(surrogates) ??
+                  "",
+              ]),
+            )
+          : undefined;
       return {
         ...current,
         search_mode: "physics",
-        initialization: "latinhypercube",
-        assumption_variants: [...existing, preset],
+        assumption_variants: updated,
         assumption_aggregation: current.assumption_aggregation ?? "worst_case",
+        ...(nextMap ? { variant_surrogate_model_ids: nextMap } : {}),
       };
     });
   }
@@ -1179,7 +1312,7 @@ function NewOptimizationContent() {
                   Enable joint min-max / mean robust inverse design across environmental &amp; activity variants (2–6 variants)
                 </span>
                 <span className="mt-1 block text-xs text-slate-400">
-                  Evaluates every candidate garment across multiple assumption variants inside a single differential-evolution run (forces direct physics search + Latin hypercube initialization).
+                  Evaluates every candidate garment across multiple assumption variants inside a single differential-evolution run (forces direct physics search; supports either Latin hypercube or per-variant surrogate warm-start initialization).
                 </span>
               </span>
             </label>
@@ -1235,7 +1368,7 @@ function NewOptimizationContent() {
         <Section title="Search strategy">
           {robustEnabled && (
             <p className="mb-3 rounded-lg border border-violet-900 bg-violet-950/30 px-3 py-2 text-xs text-violet-200">
-              Joint assumption-robust search is active: direct physics search and Latin hypercube initialization are locked because surrogate models are bound to a single fixed environmental/person context.
+              Joint assumption-robust search is active: direct physics DE evaluation is enforced across all variants, while per-variant surrogate population warm-start can be configured under Initialization below (Stage 35).
             </p>
           )}
           <SearchModeFields
@@ -1272,21 +1405,32 @@ function NewOptimizationContent() {
             />
             {request.initialization === "surrogate" && (
               <>
-                <SelectField
-                  label="Surrogate model"
-                  value={request.surrogate_model_id ?? ""}
-                  options={
-                    surrogates.length
-                      ? surrogates.map((m) => ({
-                          value: m.id,
-                          label: `${m.name} · ${m.target_mode}`,
-                        }))
-                      : [{ value: "", label: "No accepted model" }]
-                  }
-                  onChange={(id) =>
-                    update("surrogate_model_id", id || null)
-                  }
-                />
+                {!robustEnabled && (
+                  <SelectField
+                    label="Surrogate model"
+                    value={request.surrogate_model_id ?? ""}
+                    options={
+                      surrogates.length
+                        ? surrogates.map((m) => {
+                            const compat = compatibilities.find((c) => c.model_id === m.id);
+                            const tag =
+                              compat === undefined
+                                ? ""
+                                : compat.compatible
+                                  ? "✓ "
+                                  : "✗ ";
+                            return {
+                              value: m.id,
+                              label: `${tag}${formatSurrogateModelOptionLabel(m)}`,
+                            };
+                          })
+                        : [{ value: "", label: "No accepted model" }]
+                    }
+                    onChange={(id) =>
+                      update("surrogate_model_id", id || null)
+                    }
+                  />
+                )}
                 <SelectField
                   label="Candidates scored"
                   value={String(request.surrogate_candidate_count)}
@@ -1310,17 +1454,81 @@ function NewOptimizationContent() {
               </>
             )}
           </div>
-          {(request.initialization === "surrogate" || request.search_mode === "surrogate_assisted") &&
-            request.surrogate_model_id && (
-              <button
-                type="button"
-                onClick={() => void adoptModelContext()}
-                className="mt-4 rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
-              >
-                Adopt model context (person, garments, window, environment,
-                ranges)
-              </button>
-            )}
+          {request.initialization === "surrogate" && robustEnabled && robustVariants && (
+            <div className="mt-4 space-y-3 rounded-xl border border-violet-900/60 bg-violet-950/20 p-4">
+              <p className="text-xs font-semibold text-violet-200">
+                Per-variant surrogate warm-start models (each variant requires a context-matching surrogate):
+              </p>
+              <div className="grid gap-4 md:grid-cols-2">
+                {robustVariants.map((variant) => {
+                  const chosenId = request.variant_surrogate_model_ids?.[variant.key] ?? "";
+                  const chosenCompat = compatibilities.find((c) => c.model_id === chosenId);
+                  const vIssues = chosenCompat?.variant_issues?.[variant.key] ?? [];
+                  return (
+                    <div key={variant.key} className="space-y-1.5">
+                      <SelectField
+                        label={`${variant.label} (${variant.key})`}
+                        value={chosenId}
+                        options={
+                          surrogates.length
+                            ? surrogates.map((m) => {
+                                const c = compatibilities.find((item) => item.model_id === m.id);
+                                const ok = c?.variant_issues?.[variant.key]?.length === 0;
+                                const prefix = c === undefined ? "" : ok ? "✓ " : "✗ ";
+                                return {
+                                  value: m.id,
+                                  label: `${prefix}${formatSurrogateModelOptionLabel(m)}`,
+                                };
+                              })
+                            : [{ value: "", label: "No accepted model" }]
+                        }
+                        onChange={(id) => setVariantModelId(variant.key, id)}
+                      />
+                      {chosenCompat && vIssues.length > 0 && (
+                        <p className="text-xs text-amber-300">
+                          Mismatch: {vIssues.join("; ")}
+                        </p>
+                      )}
+                      {chosenCompat && vIssues.length === 0 && (
+                        <p className="text-xs text-emerald-300">
+                          Context compatible with variant &quot;{variant.key}&quot;.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {!robustEnabled &&
+            (request.initialization === "surrogate" || request.search_mode === "surrogate_assisted") &&
+            request.surrogate_model_id && (() => {
+              const chosenCompat = compatibilities.find(
+                (c) => c.model_id === request.surrogate_model_id,
+              );
+              return (
+                <div className="mt-4 space-y-2">
+                  {chosenCompat && !chosenCompat.compatible && (
+                    <p className="rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                      Context mismatch ({chosenCompat.name}): {chosenCompat.issues.join("; ")}
+                    </p>
+                  )}
+                  {chosenCompat && chosenCompat.compatible && (
+                    <p className="text-xs text-emerald-300">
+                      Selected model &quot;{chosenCompat.name}&quot; matches the current optimization context.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void adoptModelContext()}
+                    className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
+                  >
+                    Adopt model context (person, garments, window, environment,
+                    ranges)
+                  </button>
+                </div>
+              );
+            })()}
         </Section>
 
         <Section title="Person">

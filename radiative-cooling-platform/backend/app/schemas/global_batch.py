@@ -188,6 +188,12 @@ class GlobalBatchCreate(BaseModel):
         min_length=1,
         max_length=64,
     )
+    # Stage 36 (ADR 0036): optional multi-window diurnal grouping identifier; omitted when None.
+    diurnal_group_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+    )
     
     person: PersonInput
     control_material: MaterialInput
@@ -206,6 +212,8 @@ class GlobalBatchCreate(BaseModel):
                 data.pop("comfort_band_upper_set_c", None)
             if data.get("series_id") is None:
                 data.pop("series_id", None)
+            if data.get("diurnal_group_id") is None:
+                data.pop("diurnal_group_id", None)
         return data
 
     @model_validator(mode="after")
@@ -295,6 +303,10 @@ class DailyAdaptationResult(BaseModel):
     average_heat_load_reduction_w_m2: float | None = None
     control_sweat_loss_g: float | None = None
     rc_sweat_loss_g: float | None = None
+    # Stage 36 (ADR 0036): per-sample erythemal UV exposure diagnostics.
+    ambient_uv_dose_sed: float | None = None
+    rc_skin_uv_dose_sed: float | None = None
+    peak_uv_index: float | None = None
 
 class SkippedSample(BaseModel):
     """A planned sample day that could not be simulated for data reasons."""
@@ -482,6 +494,9 @@ class GlobalCityResultResponse(BaseModel):
     overcooling_degree_hours: float | None = None
     overcooling_weighted_days: int | None = None
     annual_mean_heat_load_reduction_w_m2: float | None = None
+    # Stage 36 (ADR 0036): city-level UV exposure rollup (None on pre-Stage-36 rows).
+    uv_exposure: dict | None = None
+    mean_uv_dose_sed: float | None = None
 
 class GlobalBatchResponse(BaseModel):
     id: str
@@ -515,6 +530,8 @@ class GlobalBatchResponse(BaseModel):
     cancel_requested_at: datetime | None = None
     # Stage 33 (ADR 0033): populated when batch belongs to a multi-year climatology series.
     series_id: str | None = None
+    # Stage 36 (ADR 0036): populated when batch belongs to a multi-window diurnal profile group.
+    diurnal_group_id: str | None = None
 class GlobalBatchDetail(GlobalBatchResponse):
     request: GlobalBatchCreate
     city_results: list[GlobalCityResultResponse]

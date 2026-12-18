@@ -311,12 +311,17 @@ class SurrogateTrainingCreate(BaseModel):
     aggregate_exposure_match_mode: Literal["all", "any"] = "all"
     # Stage 33 (ADR 0033): aggregate-level split-conformal interval calibration; omitted when True.
     calibrate_aggregate_intervals: bool = True
+    # Stage 35 (ADR 0035): optional K-fold city grouping for leave_one_city; omitted when None.
+    city_holdout_folds: int | None = Field(default=None, ge=3, le=50)
 
     @model_serializer(mode="wrap")
     def _omit_default_optional_training_fields(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("calibrate_aggregate_intervals") is True:
-            data.pop("calibrate_aggregate_intervals", None)
+        if isinstance(data, dict):
+            if data.get("calibrate_aggregate_intervals") is True:
+                data.pop("calibrate_aggregate_intervals", None)
+            if data.get("city_holdout_folds") is None:
+                data.pop("city_holdout_folds", None)
         return data
 
     @model_validator(mode="after")
@@ -479,6 +484,9 @@ class SurrogateModelResponse(BaseModel):
     training_years: list[int] = Field(default_factory=list)
     temporal_validated_uses: list[str] = Field(default_factory=list)
     temporal_mae: dict[str, float] = Field(default_factory=dict)
+    # Stage 35 (ADR 0035): computed dynamically from spec_json (zero DDL).
+    context_label: str = ""
+    canonical_context: bool = True
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -501,6 +509,39 @@ class SurrogateModelListResponse(BaseModel):
     offset: int
 
 
+class SurrogateScenarioOverride(BaseModel):
+    """Optional physics-only scenario override for interactive sweeps (Stage 35, ADR 0035)."""
+
+    person: PersonInput | None = None
+    local_start_hour: int | None = Field(default=None, ge=0, le=23)
+    duration_minutes: int | None = Field(default=None, ge=30, le=480)
+    environment_assumptions: EnvironmentAssumptions | None = None
+
+    @property
+    def has_overrides(self) -> bool:
+        return (
+            self.person is not None
+            or self.local_start_hour is not None
+            or self.duration_minutes is not None
+            or self.environment_assumptions is not None
+        )
+
+
+class ModelCompatibility(BaseModel):
+    """Compatibility verdict of one ranking-capable surrogate model against an optimization spec (Stage 35)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    name: str
+    accepted_uses: list[str] = Field(default_factory=list)
+    context_label: str = ""
+    canonical_context: bool = True
+    compatible: bool
+    issues: list[str] = Field(default_factory=list)
+    variant_issues: dict[str, list[str]] | None = None
+
+
 class SurrogatePredictRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
@@ -510,6 +551,22 @@ class SurrogatePredictRequest(BaseModel):
     materials: list[dict[str, float]] = Field(min_length=1, max_length=MAX_PREDICTION_MATERIALS)
     mode: PredictionMode = "surrogate"
     physics_fallback: bool = True
+    scenario_override: SurrogateScenarioOverride | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_predict_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("scenario_override") is None:
+            data.pop("scenario_override", None)
+        return data
+
+    @model_validator(mode="after")
+    def validate_predict_request(self) -> "SurrogatePredictRequest":
+        if self.scenario_override is not None and self.mode != "physics":
+            raise ValueError(
+                "scenario_override requires mode='physics' because surrogate models are bound to a fixed training context"
+            )
+        return self
 
 
 class TargetPrediction(BaseModel):
@@ -556,6 +613,7 @@ class SurrogatePredictResponse(BaseModel):
     context_distance_threshold: float | None = None
     material_distance_threshold: float | None = None
     temporal_status: TemporalStatus | None = None
+    scenario_overridden: bool = False
 
 # --------------------------------------------------------------------------
 # Stage 15: screening (ADR 0015)

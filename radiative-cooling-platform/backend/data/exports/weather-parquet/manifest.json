@@ -1,0 +1,61 @@
+{
+  "generated_at": "2026-12-18T01:49:05.464700+00:00",
+  "cache_directory": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\cache\\weather",
+  "output_directory": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\exports\\weather-parquet",
+  "scanned_cache_files": 84,
+  "skipped_cache_files": 0,
+  "unindexed_cache_files": 3084,
+  "partition_count": 4,
+  "total_rows": 35040,
+  "total_parquet_bytes": 452683,
+  "columns": [
+    "timestamp",
+    "city_id",
+    "source_id",
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+    "payload_sha256"
+  ],
+  "partitions": [
+    {
+      "source": "open_meteo_era5",
+      "city_id": "dubai",
+      "year": 2023,
+      "row_count": 8760,
+      "byte_size": 115362,
+      "relative_path": "source=open_meteo_era5/city_id=dubai/year=2023/part.parquet"
+    },
+    {
+      "source": "open_meteo_era5",
+      "city_id": "guangzhou",
+      "year": 2023,
+      "row_count": 8760,
+      "byte_size": 114516,
+      "relative_path": "source=open_meteo_era5/city_id=guangzhou/year=2023/part.parquet"
+    },
+    {
+      "source": "open_meteo_era5",
+      "city_id": "lhasa",
+      "year": 2023,
+      "row_count": 8760,
+      "byte_size": 116750,
+      "relative_path": "source=open_meteo_era5/city_id=lhasa/year=2023/part.parquet"
+    },
+    {
+      "source": "open_meteo_era5",
+      "city_id": "singapore",
+      "year": 2023,
+      "row_count": 8760,
+      "byte_size": 106055,
+      "relative_path": "source=open_meteo_era5/city_id=singapore/year=2023/part.parquet"
+    }
+  ]
+}

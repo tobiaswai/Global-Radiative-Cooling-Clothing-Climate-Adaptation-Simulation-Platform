@@ -18,6 +18,7 @@ import {
   withGroundModel,
   withSolarAltitude,
   withUrbanCanyonAspectRatio,
+  withWeatherGapFillHours,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -237,6 +238,17 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           disabled={disabled}
           hint="Oke (1987) street canyon (0.2–3.0): scales sky view by √(1+(H/W)²)-(H/W) and shades direct beam."
           onChange={(r) => onChange(withUrbanCanyonAspectRatio(value, r))}
+        />
+        <NumberField
+          label="Short-gap weather fill (Stage 36)"
+          suffix="hours"
+          value={value.weather_gap_fill_hours ?? 0}
+          min={0}
+          max={3}
+          step={1}
+          disabled={disabled}
+          hint="0 = strict gap rejection (default). 1–3 linearly interpolates short missing hourly steps with audit note."
+          onChange={(hrs) => onChange(withWeatherGapFillHours(value, hrs))}
         />
       </div>
 

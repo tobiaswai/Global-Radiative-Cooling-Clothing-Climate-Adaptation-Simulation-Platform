@@ -55,6 +55,7 @@ from app.services.weather_quality import WeatherDataError
 from app.services.weather_simulation import (
     execute_weather_simulation_with_weather,
 )
+from app.services.uv_exposure import summarize_city_uv_exposure
 
 from app.services.environment_model import weather_request_options
 
@@ -124,6 +125,8 @@ class CityClimateAdaptationSummary(TypedDict):
     overcooling_degree_hours: float | None
     overcooling_weighted_days: int | None
     annual_mean_heat_load_reduction_w_m2: float | None
+    uv_exposure: dict | None
+    mean_uv_dose_sed: float | None
 
 
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
@@ -224,6 +227,17 @@ def build_metric_definitions(request: GlobalBatchCreate) -> dict:
             ),
             "inputs": {"comfort_band_lower_set_c": request.comfort_band_lower_set_c},
             "statistics_window": "exposure window; exact piecewise-linear integral",
+        },
+        "mean_uv_dose_sed": {
+            "display_name": "Mean outdoor erythemal UV dose per exposure window (SED)",
+            "formula": "sum_samples weight_days * (integral E_ery(t) dt / 100) / sum_samples weight_days",
+            "unit": "SED",
+            "interpretation": (
+                "Day-weighted mean ambient Standard Erythema Dose (1 SED = 100 J/m^2 CIE erythemal "
+                "exposure) during the configured exposure window, incorporating solar altitude, "
+                "elevation (+7%/km), and Haurwitz cloud modification."
+            ),
+            "statistics_window": "exposure window (300 s quadrature grid)",
         },
     }
 
@@ -495,11 +509,17 @@ async def analyze_city_climate_adaptation(
             )
 
             try:
+                gap_kwargs = (
+                    {"max_gap_fill_steps": request.environment_assumptions.weather_gap_fill_hours}
+                    if request.environment_assumptions.weather_gap_fill_hours > 0
+                    else {}
+                )
                 sample_weather = slice_weather_time_series(
                     weather=month_weather,
                     start_time_local=start_time_local,
                     duration_minutes=request.duration_minutes,
                     padding_hours=pad_hours,
+                    **gap_kwargs,
                 )
 
                 simulation_request = WeatherSimulationRequest(
@@ -614,6 +634,15 @@ async def analyze_city_climate_adaptation(
                     mean_surround_temperature_c=_series_mean(
                         simulation.radiative_cooling, "surround_temperature_c"
                     ),
+                    ambient_uv_dose_sed=(
+                        None if simulation.uv_exposure is None else simulation.uv_exposure.ambient_uv_dose_sed
+                    ),
+                    rc_skin_uv_dose_sed=(
+                        None if simulation.uv_exposure is None else simulation.uv_exposure.radiative_cooling.skin_uv_dose_sed
+                    ),
+                    peak_uv_index=(
+                        None if simulation.uv_exposure is None else simulation.uv_exposure.peak_uv_index
+                    ),
                     **stress,
                     **two_sided_sample,
                 )
@@ -706,6 +735,11 @@ async def analyze_city_climate_adaptation(
         comfort_band_lower_set_c=request.comfort_band_lower_set_c,
         comfort_band_upper_set_c=request.comfort_band_upper_set_c,
     )
+    uv_city_summary = summarize_city_uv_exposure(
+        all_samples,
+        control_material=request.control_material,
+        rc_material=request.rc_material,
+    )
 
     report(96, "generating_city_summary")
 
@@ -787,6 +821,10 @@ async def analyze_city_climate_adaptation(
         ),
         "annual_mean_heat_load_reduction_w_m2": (
             None if two_sided_summary is None else two_sided_summary.get("annual_mean_heat_load_reduction_w_m2")
+        ),
+        "uv_exposure": uv_city_summary,
+        "mean_uv_dose_sed": (
+            None if uv_city_summary is None else uv_city_summary.get("mean_uv_dose_sed")
         ),
     }
 

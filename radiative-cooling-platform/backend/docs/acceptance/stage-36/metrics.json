@@ -1,0 +1,303 @@
+{
+  "stage": 36,
+  "adr": "0036",
+  "generated_at": "2026-12-18T01:49:06.533686+00:00",
+  "elapsed_seconds": 4.41,
+  "overall_verdict": "PASS",
+  "gates": {
+    "FG0": {
+      "passed": true,
+      "model_version": "0.11.0",
+      "completed_datasets_checked": 18,
+      "completed_models_checked": 33,
+      "completed_atlases_checked": 20,
+      "checkpoints_checked": 3269,
+      "dataset_mismatches": 0,
+      "checkpoint_mismatches": 0,
+      "atlas_schema_errors": 0,
+      "artifact_checksum_mismatches": 0,
+      "default_schema_mismatches": 0,
+      "stage36_defaults_omitted": true,
+      "trajectory_mismatches": 0,
+      "verified_protected_models": [
+        "S31-M9-16city-3yr-simplex-MLP-ensemble",
+        "S33-M10-16city-3yr-calibrated",
+        "S35-M11-44site-global-10target",
+        "S35-M12-commute-0800",
+        "S35-M13-canyon-hw1"
+      ],
+      "verified_protected_atlases": [
+        "S31-A4-16city-simplex-optics-atlas",
+        "S33-A5-16city-calibrated-atlas",
+        "S34-A6-asia-mena-10deg-land-grid-atlas",
+        "S35-A7-global-10deg-M11",
+        "S35-A7b-global-10deg-M10"
+      ]
+    },
+    "FG1": {
+      "passed": true,
+      "diurnal_group_id": "43a356a1-733c-4d28-bd1e-41b23aa10054",
+      "start_hours": [
+        8,
+        12,
+        16,
+        20
+      ],
+      "cities": [
+        "guangzhou",
+        "dubai",
+        "lhasa",
+        "singapore"
+      ],
+      "daytime_noon_skin_cooling_exceeds_2000_all_cities": true,
+      "noon_batch_mean_uv_dose_sed_by_city": {
+        "dubai": 18.904,
+        "guangzhou": 15.264,
+        "lhasa": 16.5445,
+        "singapore": 12.6859
+      },
+      "csv_row_count": 28,
+      "city_profiles": {
+        "dubai": {
+          "skin_cooling_by_hour_c": {
+            "8": 0.2685,
+            "12": 0.1103,
+            "16": 0.07,
+            "20": -0.5133
+          },
+          "skin_window_mean_c": -0.016125,
+          "skin_spread_c": 0.7818,
+          "skin_best_hour": 8,
+          "skin_worst_hour": 20,
+          "heat_load_reduction_by_hour_w_m2": {
+            "8": 40.3939,
+            "12": 39.9165,
+            "16": 33.1611,
+            "20": 3.7851
+          },
+          "net_comfort_benefit_by_hour_dh": {
+            "8": 104.834,
+            "12": 46.5423,
+            "16": 1.6292,
+            "20": -288.6541
+          },
+          "overcooling_by_hour_dh": {
+            "8": 0.0,
+            "12": 0.0,
+            "16": 0.0,
+            "20": 0.0
+          }
+        },
+        "guangzhou": {
+          "skin_cooling_by_hour_c": {
+            "8": 0.7271,
+            "12": 0.4354,
+            "16": 0.4983,
+            "20": -0.2057
+          },
+          "skin_window_mean_c": 0.363775,
+          "skin_spread_c": 0.9328,
+          "skin_best_hour": 8,
+          "skin_worst_hour": 20,
+          "heat_load_reduction_by_hour_w_m2": {
+            "8": 43.4859,
+            "12": 39.8527,
+            "16": 39.1788,
+            "20": 8.2127
+          },
+          "net_comfort_benefit_by_hour_dh": {
+            "8": 317.2834,
+            "12": 194.7078,
+            "16": 209.363,
+            "20": -146.3222
+          },
+          "overcooling_by_hour_dh": {
+            "8": 0.0,
+            "12": 0.0,
+            "16": 0.0,
+            "20": 0.0
+          }
+        },
+        "lhasa": {
+          "skin_cooling_by_hour_c": {
+            "8": 1.8966,
+            "12": 1.5831,
+            "16": 1.3395,
+            "20": 0.8961
+          },
+          "skin_window_mean_c": 1.428825,
+          "skin_spread_c": 1.0005,
+          "skin_best_hour": 8,
+          "skin_worst_hour": 20,
+          "heat_load_reduction_by_hour_w_m2": {
+            "8": 20.8194,
+            "12": 57.2752,
+            "16": 58.0571,
+            "20": 12.3335
+          },
+          "net_comfort_benefit_by_hour_dh": {
+            "8": -382.9563,
+            "12": -66.7669,
+            "16": 78.5542,
+            "20": -188.6825
+          },
+          "overcooling_by_hour_dh": {
+            "8": 383.3594,
+            "12": 174.4726,
+            "16": 83.7825,
+            "20": 188.7068
+          }
+        },
+        "singapore": {
+          "skin_cooling_by_hour_c": {
+            "8": 0.5776,
+            "12": 0.6222,
+            "16": 0.6581,
+            "20": 0.0902
+          },
+          "skin_window_mean_c": 0.487025,
+          "skin_spread_c": 0.5679,
+          "skin_best_hour": 16,
+          "skin_worst_hour": 20,
+          "heat_load_reduction_by_hour_w_m2": {
+            "8": 29.3117,
+            "12": 41.7527,
+            "16": 39.7628,
+            "20": 7.7736
+          },
+          "net_comfort_benefit_by_hour_dh": {
+            "8": 176.1438,
+            "12": 255.041,
+            "16": 249.1917,
+            "20": -103.4357
+          },
+          "overcooling_by_hour_dh": {
+            "8": 0.0,
+            "12": 0.0,
+            "16": 0.0,
+            "20": 0.0
+          }
+        }
+      },
+      "elapsed_seconds": 0.133
+    },
+    "FG2": {
+      "passed": true,
+      "derived_c_cl_220gsm_j_m2k": 339.02,
+      "respiratory_water_loss_g": {
+        "met_1_2_dry_120min": 32.0499,
+        "met_2_8_dry_120min": 74.7831,
+        "met_2_8_humid_120min": 31.2635
+      },
+      "c_cl_zero_bit_identical_to_none": true,
+      "step_sun_entry_min16_t_cl_c": {
+        "quasi_steady_none": 44.1207,
+        "transient_c_cl_1800": 38.2618,
+        "attenuation_c": 5.8589
+      },
+      "step_shade_entry_min41_t_cl_c": {
+        "quasi_steady_none": 37.1592,
+        "transient_c_cl_1800": 40.7333,
+        "thermal_lag_c": 3.5741
+      },
+      "transient_3state_energy_residual_percent": 0.006355,
+      "gagge_benchmark_c_cl_http_status": 422
+    },
+    "FG3": {
+      "passed": true,
+      "clear_sky_80deg_uvi_lhasa_3650m": 14.819,
+      "clear_sky_80deg_uvi_sealevel_0m": 11.803,
+      "altitude_enhancement_ratio": 1.2555,
+      "live_july15_2023_windows": {
+        "lhasa": {
+          "peak_uv_index": 10.976,
+          "mean_uv_index": 8.834,
+          "ambient_erythemal_dose_j_m2": 1590.14,
+          "ambient_uv_dose_sed": 15.9014,
+          "elevation_m": 3650.0,
+          "control": {
+            "ultraviolet_transmittance": 0.08,
+            "transmittance_source": "material_input",
+            "skin_uv_dose_sed": 1.2721,
+            "effective_upf": 12.5,
+            "protection_category": "low"
+          },
+          "radiative_cooling": {
+            "ultraviolet_transmittance": 0.004,
+            "transmittance_source": "material_input",
+            "skin_uv_dose_sed": 0.0636,
+            "effective_upf": 50.0,
+            "protection_category": "excellent"
+          },
+          "skin_uv_dose_reduction_sed": 1.2085
+        },
+        "dubai": {
+          "peak_uv_index": 11.046,
+          "mean_uv_index": 10.768,
+          "ambient_erythemal_dose_j_m2": 1938.23,
+          "ambient_uv_dose_sed": 19.3823,
+          "elevation_m": 16.0,
+          "control": {
+            "ultraviolet_transmittance": 0.08,
+            "transmittance_source": "material_input",
+            "skin_uv_dose_sed": 1.5506,
+            "effective_upf": 12.5,
+            "protection_category": "low"
+          },
+          "radiative_cooling": {
+            "ultraviolet_transmittance": 0.004,
+            "transmittance_source": "material_input",
+            "skin_uv_dose_sed": 0.0775,
+            "effective_upf": 50.0,
+            "protection_category": "excellent"
+          },
+          "skin_uv_dose_reduction_sed": 1.4731
+        },
+        "london": {
+          "peak_uv_index": 7.811,
+          "mean_uv_index": 7.192,
+          "ambient_erythemal_dose_j_m2": 1294.49,
+          "ambient_uv_dose_sed": 12.9449,
+          "elevation_m": 11.0,
+          "control": {
+            "ultraviolet_transmittance": 0.08,
+            "transmittance_source": "material_input",
+            "skin_uv_dose_sed": 1.0356,
+            "effective_upf": 12.5,
+            "protection_category": "low"
+          },
+          "radiative_cooling": {
+            "ultraviolet_transmittance": 0.004,
+            "transmittance_source": "material_input",
+            "skin_uv_dose_sed": 0.0518,
+            "effective_upf": 50.0,
+            "protection_category": "excellent"
+          },
+          "skin_uv_dose_reduction_sed": 0.9838
+        }
+      }
+    },
+    "FG4": {
+      "passed": true,
+      "max_grid_points": 600,
+      "regional_5deg_land_cell_count": 526,
+      "gap_fill_3h_interpolated_midpoint_c": 40.0,
+      "gap_fill_3h_audit_notes": [
+        "detected 1 gap(s) in the timeline",
+        "linearly interpolated 3 missing point(s) across 1 short gap(s) (max_missing_steps=3, ADR 0036)"
+      ],
+      "gap_4h_strictly_rejected": true,
+      "history_parquet_row_count": 27,
+      "history_parquet_matches_csv": true,
+      "catalog_parquet_partition_count": 4,
+      "catalog_parquet_total_rows": 35040,
+      "catalog_parquet_total_bytes": 452683
+    },
+    "FG5": {
+      "passed": true,
+      "route_count": 1,
+      "path_count": 102,
+      "schema_count": 216
+    }
+  }
+}

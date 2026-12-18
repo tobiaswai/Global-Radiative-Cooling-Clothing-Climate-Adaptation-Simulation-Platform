@@ -224,6 +224,92 @@ def normalize_timeline(
     return deduplicated, report
 
 
+_MANDATORY_WEATHER_FLOAT_FIELDS: tuple[str, ...] = (
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+)
+
+_OPTIONAL_WEATHER_FLOAT_FIELDS: tuple[str, ...] = (
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+)
+
+
+def fill_short_gaps(
+    points: Sequence[WeatherPoint],
+    report: WeatherQualityReport,
+    *,
+    max_missing_steps: int,
+) -> tuple[list[WeatherPoint], WeatherQualityReport]:
+    """Linearly interpolate interior gaps with ``1 <= missing_steps <= max_missing_steps`` (Stage 36, ADR 0036).
+
+    Gaps wider than ``max_missing_steps`` are left untouched so ``ensure_window_covered`` still
+    rejects them with ``WeatherGapInWindowError``. Every filled gap is audited in ``report.notes``.
+    """
+    if max_missing_steps <= 0 or len(points) < 2:
+        return list(points), report
+
+    step_seconds = report.expected_step_seconds or DEFAULT_STEP_SECONDS
+    filled_points: list[WeatherPoint] = [points[0]]
+    filled_gap_count = 0
+    interpolated_point_count = 0
+
+    for prev, curr in zip(points, points[1:]):
+        delta_seconds = curr.timestamp.timestamp() - prev.timestamp.timestamp()
+        if delta_seconds > step_seconds * (1.0 + STEP_TOLERANCE_FRACTION):
+            missing_steps = max(1, int(round(delta_seconds / step_seconds)) - 1)
+            if 1 <= missing_steps <= max_missing_steps:
+                for k in range(1, missing_steps + 1):
+                    frac = k / float(missing_steps + 1)
+                    ts = prev.timestamp + timedelta(seconds=step_seconds * k)
+                    interp_kwargs: dict[str, object] = {"timestamp": ts}
+                    for field_name in _MANDATORY_WEATHER_FLOAT_FIELDS:
+                        v0 = float(getattr(prev, field_name))
+                        v1 = float(getattr(curr, field_name))
+                        interp_kwargs[field_name] = v0 + frac * (v1 - v0)
+                    for opt_name in _OPTIONAL_WEATHER_FLOAT_FIELDS:
+                        o0 = getattr(prev, opt_name, None)
+                        o1 = getattr(curr, opt_name, None)
+                        interp_kwargs[opt_name] = (
+                            None
+                            if o0 is None or o1 is None
+                            else float(o0) + frac * (float(o1) - float(o0))
+                        )
+                    filled_points.append(WeatherPoint(**interp_kwargs))  # type: ignore[arg-type]
+                    interpolated_point_count += 1
+                filled_gap_count += 1
+        filled_points.append(curr)
+
+    if filled_gap_count == 0:
+        return list(points), report
+
+    remaining_gaps = detect_gaps(filled_points, step_seconds)
+    updated_notes = [
+        *report.notes,
+        (
+            f"linearly interpolated {interpolated_point_count} missing point(s) across "
+            f"{filled_gap_count} short gap(s) (max_missing_steps={max_missing_steps}, ADR 0036)"
+        ),
+    ]
+    updated_report = WeatherQualityReport(
+        expected_step_seconds=step_seconds,
+        point_count=len(filled_points),
+        first_timestamp=filled_points[0].timestamp,
+        last_timestamp=filled_points[-1].timestamp,
+        was_sorted=report.was_sorted,
+        duplicates_removed=report.duplicates_removed,
+        gaps=remaining_gaps,
+        notes=updated_notes,
+    )
+    return filled_points, updated_report
+
+
 def ensure_window_covered(
     points: Sequence[WeatherPoint],
     *,

@@ -14,7 +14,8 @@ export type GlobalMapMetric =
   | "skin_excess_degree_hours_avoided"
   | "effective_cooling_hours"
   | "net_comfort_benefit_degree_hours"
-  | "overcooling_degree_hours";
+  | "overcooling_degree_hours"
+  | "mean_uv_dose_sed";
 
 export type GlobalMapMetricSpec = {
   key: GlobalMapMetric;
@@ -132,6 +133,21 @@ export const GLOBAL_MAP_METRICS: readonly GlobalMapMetricSpec[] = [
       { color: "#ef4444", label: "≥ 60 °C·h (severe cool-season penalty)" },
     ],
   },
+  {
+    key: "mean_uv_dose_sed",
+    shortLabel: "Mean UV dose (SED)",
+    legendTitle: "Mean Window Ambient UV Dose (SED, 1 SED = 100 J/m²)",
+    unit: "SED",
+    radiusStops: [0, 7, 15, 18],
+    colorStops: [0, "#10b981", 3, "#22d3ee", 7, "#f59e0b", 12, "#ef4444"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#10b981", label: "0–2.9 SED (low)" },
+      { color: "#22d3ee", label: "3.0–6.9 SED (moderate)" },
+      { color: "#f59e0b", label: "7.0–11.9 SED (high)" },
+      { color: "#ef4444", label: "≥ 12.0 SED (extreme / high-altitude)" },
+    ],
+  },
 ] as const;
 
 export function getGlobalMapMetricSpec(metric: GlobalMapMetric): GlobalMapMetricSpec {
@@ -202,6 +218,9 @@ export default function GlobalAdaptationMap({
     const hasTwoSided = data.features.some(
       (f) => f.properties?.net_comfort_benefit_degree_hours != null,
     );
+    const hasUv = data.features.some(
+      (f) => f.properties?.mean_uv_dose_sed != null,
+    );
     return GLOBAL_MAP_METRICS.filter((m) => {
       if (m.key === "annual_average_set_improvement_c") return hasSet;
       if (
@@ -210,6 +229,7 @@ export default function GlobalAdaptationMap({
       ) {
         return hasTwoSided;
       }
+      if (m.key === "mean_uv_dose_sed") return hasUv;
       return true;
     });
   }, [data]);
@@ -333,6 +353,7 @@ export default function GlobalAdaptationMap({
         const effectiveCoolingHours = readNullableNumber(properties.effective_cooling_hours);
         const netComfortBenefit = readNullableNumber(properties.net_comfort_benefit_degree_hours);
         const overcoolingPenalty = readNullableNumber(properties.overcooling_degree_hours);
+        const meanUvDose = readNullableNumber(properties.mean_uv_dose_sed);
         const sampledDayCount = readNullableNumber(properties.sampled_day_count);
         const eligibleSampleCount = readNullableNumber(properties.eligible_sample_count);
 
@@ -356,6 +377,8 @@ export default function GlobalAdaptationMap({
           netComfortBenefit === null ? "—" : `${netComfortBenefit.toFixed(1)} °C·h`;
         const overcoolingText =
           overcoolingPenalty === null ? "—" : `${overcoolingPenalty.toFixed(1)} °C·h`;
+        const uvDoseText =
+          meanUvDose === null ? "—" : `${meanUvDose.toFixed(2)} SED`;
         const sampleCountText =
           sampledDayCount === null ? "—" : `${eligibleSampleCount ?? 0} / ${sampledDayCount}`;
 
@@ -386,6 +409,7 @@ export default function GlobalAdaptationMap({
               <div><strong>Effective cooling:</strong> ${effectiveCoolingHoursText}</div>
               <div><strong>Net SET* comfort benefit:</strong> ${netComfortText}</div>
               <div><strong>Overcooling penalty:</strong> ${overcoolingText}</div>
+              <div><strong>Mean window UV dose:</strong> ${uvDoseText}</div>
               <div><strong>Eligible samples:</strong> ${sampleCountText}</div>
             </div>
           `)

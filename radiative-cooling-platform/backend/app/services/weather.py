@@ -37,6 +37,7 @@ from app.services.weather_quality import (
     DEFAULT_STEP_SECONDS,
     WeatherInsufficientCoverageError,
     ensure_window_covered,
+    fill_short_gaps,
     normalize_timeline,
     payload_sha256,
 )
@@ -523,6 +524,7 @@ async def get_historical_weather(
     *,
     force_refresh: bool = False,
     padding_hours: int = 1,
+    max_gap_fill_steps: int = 0,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
@@ -535,6 +537,8 @@ async def get_historical_weather(
         extra_kwargs["source"] = source
     if force_refresh:
         extra_kwargs["force_refresh"] = True
+    if max_gap_fill_steps > 0:
+        extra_kwargs["max_gap_fill_steps"] = max_gap_fill_steps
     return await get_historical_weather_range(
         city=city,
         start_time_local=start_time,
@@ -554,6 +558,7 @@ async def get_historical_weather_range(
     extra_variables: tuple[str, ...] = (),
     source: str | None = None,
     force_refresh: bool = False,
+    max_gap_fill_steps: int = 0,
 ) -> WeatherTimeSeries:
     """Fetch, normalise and validate an hourly series for a local time range.
 
@@ -621,6 +626,12 @@ async def get_historical_weather_range(
                     superset_raw,
                     expected_step_seconds=DEFAULT_STEP_SECONDS,
                 )
+                if max_gap_fill_steps > 0:
+                    superset_cleaned, superset_quality = fill_short_gaps(
+                        superset_cleaned,
+                        superset_quality,
+                        max_missing_steps=max_gap_fill_steps,
+                    )
                 if require_window_coverage:
                     ensure_window_covered(
                         superset_cleaned,
@@ -638,6 +649,12 @@ async def get_historical_weather_range(
                     sliced_pts,
                     expected_step_seconds=DEFAULT_STEP_SECONDS,
                 )
+                if max_gap_fill_steps > 0 and superset_quality.notes:
+                    fill_notes = [n for n in superset_quality.notes if "linearly interpolated" in n]
+                    if fill_notes:
+                        sliced_quality = sliced_quality.model_copy(
+                            update={"notes": [*sliced_quality.notes, *fill_notes]}
+                        )
                 digest = payload_sha256(superset_payload)
                 return WeatherTimeSeries(
                     city=city_to_response(city),
@@ -666,11 +683,19 @@ async def get_historical_weather_range(
 
     raw_points = provider.parse(payload, city)
 
-    cleaned_points, quality = normalize_timeline(
+    raw_cleaned_points, raw_quality = normalize_timeline(
         raw_points,
         expected_step_seconds=DEFAULT_STEP_SECONDS,  # hourly data was requested; never infer
     )
-    
+    if max_gap_fill_steps > 0:
+        cleaned_points, quality = fill_short_gaps(
+            raw_cleaned_points,
+            raw_quality,
+            max_missing_steps=max_gap_fill_steps,
+        )
+    else:
+        cleaned_points, quality = raw_cleaned_points, raw_quality
+
     if require_window_coverage:
         ensure_window_covered(
             cleaned_points,
@@ -696,7 +721,7 @@ async def get_historical_weather_range(
     digest = payload_sha256(payload)
     _record_catalog(
         params=params, city=city, source_id=provider.descriptor.id,
-        points=cleaned_points, quality=quality, digest=digest,
+        points=raw_cleaned_points, quality=raw_quality, digest=digest,
         from_cache=from_cache, extra_variables=extra_variables,
     )
     if force_refresh and not from_cache and req_start_iso and req_end_iso:
@@ -743,6 +768,7 @@ def slice_weather_time_series(
     start_time_local: datetime,
     duration_minutes: int,
     padding_hours: int = 1,
+    max_gap_fill_steps: int = 0,
 ) -> WeatherTimeSeries:
     """Cut a padded sub-series and enforce coverage of the exposure window."""
     start_time = normalize_local_datetime(
@@ -753,16 +779,33 @@ def slice_weather_time_series(
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
         ZoneInfo(weather.city.timezone)
     )
-    
+
+    points = weather.points
+    source_meta = weather.source
     step_seconds = (
-        weather.source.quality.expected_step_seconds
-        if weather.source.quality is not None
+        source_meta.quality.expected_step_seconds
+        if source_meta.quality is not None
         else DEFAULT_STEP_SECONDS
     )
+    if max_gap_fill_steps > 0:
+        base_quality = (
+            source_meta.quality
+            if source_meta.quality is not None
+            else normalize_timeline(points, expected_step_seconds=step_seconds)[1]
+        )
+        filled_pts, filled_quality = fill_short_gaps(
+            points,
+            base_quality,
+            max_missing_steps=max_gap_fill_steps,
+        )
+        if len(filled_pts) != len(points):
+            points = filled_pts
+            source_meta = source_meta.model_copy(update={"quality": filled_quality})
+
     # Validate against the FULL prefetched series first, so that a window
     # outside the data reports "does not cover" rather than "fewer than two".
     ensure_window_covered(
-        weather.points,
+        points,
         window_start=start_time,
         window_end=end_time,
         step_seconds=step_seconds,
@@ -774,7 +817,7 @@ def slice_weather_time_series(
 
     selected_points = [
         point
-        for point in weather.points
+        for point in points
         if query_start <= point.timestamp <= query_end
     ]
 
@@ -783,7 +826,7 @@ def slice_weather_time_series(
         requested_start_time=start_time,
         requested_end_time=end_time,
         points=selected_points,
-        source=weather.source,
+        source=source_meta,
     )
 
 async def download_open_meteo_payload(

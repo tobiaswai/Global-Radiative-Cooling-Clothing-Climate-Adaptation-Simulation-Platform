@@ -36,9 +36,10 @@ from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate
 from app.services.climate_adaptation import get_next_month_start, is_exposure_eligible
 from app.services.environment_model import padding_hours_for, weather_request_options
 from app.services.exposure_statistics import time_weighted_mean
-from app.services.global_batch_export import analytics_metric_of, heat_stress_of
+from app.services.global_batch_export import analytics_metric_of, heat_stress_of, two_sided_comfort_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
+from app.services.optimization.metrics import set_discomfort_and_cold_dh
 from app.services.weather import get_historical_weather_range
 from app.services.optimization.variables import candidate_material
 from app.services.surrogate.anchors import anchor_material, base_parameters
@@ -56,6 +57,11 @@ COOLING = "mean_skin_cooling_c"
 CORE = "mean_core_cooling_c"
 SET_COOLING = "mean_set_cooling_c"
 DOSE = "skin_excess_degree_hours"
+HEAT_LOAD_REDUCTION = "mean_heat_load_reduction_w_m2"
+COMFORT_BENEFIT = "mean_comfort_benefit_degree_hours"
+COLD_DOSE = "set_cold_degree_hours"
+SWEAT_LOSS = "mean_sweat_loss_g"
+PEAK_DEHYDRATION = "peak_dehydration_percent"
 BOUND_TOLERANCE = 1e-9
 SHARE_TOLERANCE = 1e-12
 
@@ -63,6 +69,9 @@ METRIC_COOLING = "annual_mean_skin_cooling_c"
 METRIC_SET_COOLING = "annual_mean_set_cooling_c"
 METRIC_RATE = "adaptation_rate_percent"
 METRIC_DOSE = "skin_excess_degree_hours_avoided"
+METRIC_HEAT_LOAD = "annual_mean_heat_load_reduction_w_m2"
+METRIC_NET_COMFORT = "net_comfort_benefit_degree_hours"
+METRIC_OVERCOOLING = "overcooling_degree_hours"
 VERIFY_METRICS: tuple[str, ...] = (METRIC_COOLING, METRIC_RATE, METRIC_DOSE)
 VERIFY_MAE_FACTOR = 1.5
 VERIFY_MIN_SPEARMAN = 0.8
@@ -86,6 +95,29 @@ def window_exposure(interpolator: WeatherInterpolator, duration_minutes: int) ->
     air = np.interp(knots, relative, interpolator.temperatures)
     ghi = np.maximum(0.0, np.interp(knots, relative, interpolator.ghi_values))
     return time_weighted_mean(knots, air), time_weighted_mean(knots, ghi)
+
+
+def _control_two_sided_fields(control: Any, spec: SurrogateDatasetCreate) -> dict[str, float | None]:
+    minutes = [float(p.minute) for p in control.time_series]
+    c_sets = [getattr(p, "set_temperature_c", None) for p in control.time_series]
+    ctrl_ddh: float | None = None
+    ctrl_cdh: float | None = None
+    if c_sets and all(v is not None for v in c_sets):
+        d_val, c_val = set_discomfort_and_cold_dh(
+            minutes,
+            [float(v) for v in c_sets if v is not None],
+            spec.comfort_band_lower_set_c,
+            spec.comfort_band_upper_set_c,
+        )
+        ctrl_ddh = round(d_val, 6)
+        ctrl_cdh = round(c_val, 6)
+    wb = getattr(control, "water_balance", None)
+    ctrl_sweat = None if wb is None else round(float(wb.total_sweat_loss_g), 4)
+    return {
+        "control_set_discomfort_degree_hours": ctrl_ddh,
+        "control_set_cold_degree_hours": ctrl_cdh,
+        "control_sweat_loss_g": ctrl_sweat,
+    }
 
 
 def atlas_window(spec: SurrogateDatasetCreate, request: AtlasCreate, city_id: str) -> SampleWindowSpec:
@@ -169,6 +201,7 @@ async def build_atlas_context(
                     mean_air_temperature_c=air, mean_solar_radiation_w_m2=ghi, request=request)),
                 "control_skin_excess_degree_hours": excess_degree_hours(
                     sample.control, "skin_temperature_c", spec.skin_threshold_c),
+                **_control_two_sided_fields(sample.control, spec),
                 "in_domain": not violations,
                 "domain_violations": ",".join(violations),
                 **values,
@@ -327,15 +360,16 @@ def summarize_cities(
                 for p in ("p", "lo", "hi")
             ]
 
+        row_weights = rows["weight_days"].to_numpy(dtype=float)
+        scale = (total / covered) if covered > 0 else 1.0
+
         dose, extrapolated = None, False
         if f"p:{DOSE}" in rows.columns and covered > 0:
-            weights = rows["weight_days"].to_numpy(dtype=float)
             control = rows["control_skin_excess_degree_hours"].to_numpy(dtype=float)
-            scale = total / covered
             extrapolated = share < 1.0 - SHARE_TOLERANCE
 
             def avoided_raw(column: str) -> float:
-                return float(np.dot(weights, control - rows[column].to_numpy(dtype=float))) * scale
+                return float(np.dot(row_weights, control - rows[column].to_numpy(dtype=float))) * scale
 
             val_dose = avoided_raw(f"p:{DOSE}")
             lo_dose = avoided_raw(f"hi:{DOSE}")
@@ -350,6 +384,81 @@ def summarize_cities(
                 upper=round(hi_dose, 4),
             )
 
+        heat_frame = eligible if float(eligible_weights.sum()) > 0 else rows
+        heat_weights = eligible_weights if float(eligible_weights.sum()) > 0 else row_weights
+        heat_load = _triple(
+            heat_weights,
+            heat_frame,
+            HEAT_LOAD_REDUCTION,
+            float(margins[HEAT_LOAD_REDUCTION]) if HEAT_LOAD_REDUCTION in margins else None,
+        )
+
+        net_comfort = None
+        if f"p:{COMFORT_BENEFIT}" in rows.columns and covered > 0:
+            extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
+            val_cb = float(np.dot(row_weights, rows[f"p:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale
+            lo_cb = min(float(np.dot(row_weights, rows[f"lo:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
+            hi_cb = max(float(np.dot(row_weights, rows[f"hi:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
+            if COMFORT_BENEFIT in margins:
+                scaled_m = total * float(margins[COMFORT_BENEFIT])
+                lo_cb = min(lo_cb - scaled_m, val_cb)
+                hi_cb = max(hi_cb + scaled_m, val_cb)
+            net_comfort = TargetPrediction(
+                value=round(val_cb, 4),
+                lower=round(lo_cb, 4),
+                upper=round(hi_cb, 4),
+            )
+
+        overcooling = None
+        if (
+            f"p:{COLD_DOSE}" in rows.columns
+            and covered > 0
+            and "control_set_cold_degree_hours" in rows.columns
+            and bool(rows["control_set_cold_degree_hours"].notna().all())
+        ):
+            extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
+            ctrl_cdh = rows["control_set_cold_degree_hours"].to_numpy(dtype=float)
+            val_oc = float(np.dot(row_weights, np.maximum(0.0, rows[f"p:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale
+            lo_oc = min(
+                float(np.dot(row_weights, np.maximum(0.0, rows[f"lo:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                val_oc,
+            )
+            hi_oc = max(
+                float(np.dot(row_weights, np.maximum(0.0, rows[f"hi:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                val_oc,
+            )
+            if COLD_DOSE in margins:
+                scaled_m = total * float(margins[COLD_DOSE])
+                lo_oc = min(lo_oc - scaled_m, val_oc)
+                hi_oc = max(hi_oc + scaled_m, val_oc)
+            overcooling = TargetPrediction(
+                value=round(val_oc, 4),
+                lower=round(lo_oc, 4),
+                upper=round(hi_oc, 4),
+            )
+
+        rc_sweat = _triple(
+            row_weights,
+            rows,
+            SWEAT_LOSS,
+            float(margins[SWEAT_LOSS]) if SWEAT_LOSS in margins else None,
+        )
+
+        peak_dehydration = None
+        if f"p:{PEAK_DEHYDRATION}" in rows.columns and len(rows) > 0:
+            val_dh = float(np.max(rows[f"p:{PEAK_DEHYDRATION}"].to_numpy(dtype=float)))
+            lo_dh = min(float(np.max(rows[f"lo:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
+            hi_dh = max(float(np.max(rows[f"hi:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
+            if PEAK_DEHYDRATION in margins:
+                m_dh = float(margins[PEAK_DEHYDRATION])
+                lo_dh = min(lo_dh - m_dh, val_dh)
+                hi_dh = max(hi_dh + m_dh, val_dh)
+            peak_dehydration = TargetPrediction(
+                value=round(val_dh, 6),
+                lower=round(lo_dh, 6),
+                upper=round(hi_dh, 6),
+            )
+
         trusted = values_trusted and share >= request.minimum_in_domain_share - SHARE_TOLERANCE
         out.append(AtlasCityPrediction(
             city_id=city.id, city_name=city.name, country=city.country, latitude=city.latitude,
@@ -361,6 +470,11 @@ def summarize_cities(
             adaptation_rate_percent=rates[0], adaptation_rate_lower_percent=rates[1],
             adaptation_rate_upper_percent=rates[2],
             skin_excess_degree_hours_avoided=dose, degree_hours_extrapolated=extrapolated,
+            annual_mean_heat_load_reduction_w_m2=heat_load,
+            net_comfort_benefit_degree_hours=net_comfort,
+            overcooling_degree_hours=overcooling,
+            rc_mean_sweat_loss_g=rc_sweat,
+            peak_dehydration_percent=peak_dehydration,
         ))
     return out
 
@@ -370,11 +484,14 @@ def material_summary(cities: Sequence[AtlasCityPrediction]) -> AtlasMaterialSumm
                if c.source == "surrogate" and c.annual_mean_skin_cooling_c is not None}
     trusted_set = [c.annual_mean_set_cooling_c.value for c in cities
                    if c.source == "surrogate" and c.annual_mean_set_cooling_c is not None]
+    trusted_heat = [c.annual_mean_heat_load_reduction_w_m2.value for c in cities
+                    if c.source == "surrogate" and c.annual_mean_heat_load_reduction_w_m2 is not None]
     return AtlasMaterialSummary(
         surrogate_city_count=sum(c.source == "surrogate" for c in cities),
         physics_required_city_count=sum(c.source == "physics_required" for c in cities),
         mean_annual_skin_cooling_c=round(float(np.mean(list(trusted.values()))), 6) if trusted else None,
         mean_annual_set_cooling_c=round(float(np.mean(trusted_set)), 6) if trusted_set else None,
+        mean_annual_heat_load_reduction_w_m2=round(float(np.mean(trusted_heat)), 4) if trusted_heat else None,
         best_city_id=max(trusted, key=trusted.get) if trusted else None,
         worst_city_id=min(trusted, key=trusted.get) if trusted else None,
     )
@@ -504,6 +621,10 @@ ATLAS_CSV_HEADER = [
     "adaptation_rate_percent", "adaptation_rate_lower_percent", "adaptation_rate_upper_percent",
     "skin_excess_degree_hours_avoided", "degree_hours_extrapolated", "rank",
     "annual_mean_set_cooling_c", "set_cooling_lower", "set_cooling_upper",
+    "annual_mean_heat_load_reduction_w_m2", "heat_load_reduction_lower", "heat_load_reduction_upper",
+    "net_comfort_benefit_degree_hours", "net_comfort_benefit_lower", "net_comfort_benefit_upper",
+    "overcooling_degree_hours", "overcooling_lower", "overcooling_upper",
+    "rc_mean_sweat_loss_g", "peak_dehydration_percent",
 ]
 
 
@@ -515,6 +636,9 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
         for c in material.cities:
             cooling, dose = c.annual_mean_skin_cooling_c, c.skin_excess_degree_hours_avoided
             set_cool = c.annual_mean_set_cooling_c
+            heat_load = c.annual_mean_heat_load_reduction_w_m2
+            net_comfort = c.net_comfort_benefit_degree_hours
+            overcool = c.overcooling_degree_hours
             writer.writerow([
                 material.label, c.city_id, c.city_name, c.country, c.latitude, c.longitude, c.source,
                 c.in_domain_share, c.eligible_weighted_days,
@@ -525,6 +649,17 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
                 None if set_cool is None else set_cool.value,
                 None if set_cool is None else set_cool.lower,
                 None if set_cool is None else set_cool.upper,
+                None if heat_load is None else heat_load.value,
+                None if heat_load is None else heat_load.lower,
+                None if heat_load is None else heat_load.upper,
+                None if net_comfort is None else net_comfort.value,
+                None if net_comfort is None else net_comfort.lower,
+                None if net_comfort is None else net_comfort.upper,
+                None if overcool is None else overcool.value,
+                None if overcool is None else overcool.lower,
+                None if overcool is None else overcool.upper,
+                None if c.rc_mean_sweat_loss_g is None else c.rc_mean_sweat_loss_g.value,
+                None if c.peak_dehydration_percent is None else c.peak_dehydration_percent.value,
             ])
     return output.getvalue()
 
@@ -553,6 +688,8 @@ def verification_batch_request(
         minimum_solar_radiation_w_m2=request.minimum_solar_radiation_w_m2,
         exposure_match_mode=request.exposure_match_mode,
         skin_threshold_c=spec.skin_threshold_c, core_threshold_c=spec.core_threshold_c,
+        comfort_band_lower_set_c=spec.comfort_band_lower_set_c,
+        comfort_band_upper_set_c=spec.comfort_band_upper_set_c,
         person=spec.person, control_material=spec.control_material,
         rc_material=material.model_copy(update={"name": label[:100]}),
         environment_assumptions=spec.environment_assumptions,
@@ -569,6 +706,12 @@ def _atlas_value(city: AtlasCityPrediction, metric: str) -> tuple[float, float, 
         value = city.annual_mean_skin_cooling_c
     elif metric == METRIC_SET_COOLING:
         value = city.annual_mean_set_cooling_c
+    elif metric == METRIC_HEAT_LOAD:
+        value = city.annual_mean_heat_load_reduction_w_m2
+    elif metric == METRIC_NET_COMFORT:
+        value = city.net_comfort_benefit_degree_hours
+    elif metric == METRIC_OVERCOOLING:
+        value = city.overcooling_degree_hours
     else:
         value = city.skin_excess_degree_hours_avoided
     return None if value is None else (value.value, value.lower, value.upper)
@@ -581,6 +724,8 @@ def _physics_value(result: Any, metric: str) -> float | None:
         value = analytics_metric_of(result, "annual_average_set_improvement_c")
     elif metric == METRIC_RATE:
         value = result.climate_adaptation_rate_percent
+    elif metric in (METRIC_HEAT_LOAD, METRIC_NET_COMFORT, METRIC_OVERCOOLING):
+        value = two_sided_comfort_of(result).get(metric)
     else:
         value = heat_stress_of(result).get("skin_excess_degree_hours_avoided")
     return None if value is None else float(value)
@@ -596,14 +741,20 @@ def _spearman(a: Sequence[float], b: Sequence[float]) -> float | None:
 def compare_with_batch(
     material: AtlasMaterialResult, city_results: Sequence[Any], *, atlas_id: str, batch_id: str,
     batch_status: str, minimum_share: float, cooling_threshold: float,
+    heat_load_threshold: float = DEFAULT_MAE_THRESHOLDS[HEAT_LOAD_REDUCTION],
 ) -> AtlasVerificationComparison:
     physics = {r.city_id: r for r in city_results}
-    has_set_cooling = any(c.annual_mean_set_cooling_c is not None for c in material.cities)
-    active_metrics: tuple[str, ...] = (
-        (METRIC_COOLING, METRIC_SET_COOLING, METRIC_RATE, METRIC_DOSE)
-        if has_set_cooling
-        else VERIFY_METRICS
-    )
+    active_list: list[str] = [METRIC_COOLING]
+    if any(c.annual_mean_set_cooling_c is not None for c in material.cities):
+        active_list.append(METRIC_SET_COOLING)
+    active_list.extend([METRIC_RATE, METRIC_DOSE])
+    if any(c.annual_mean_heat_load_reduction_w_m2 is not None for c in material.cities):
+        active_list.append(METRIC_HEAT_LOAD)
+    if any(c.net_comfort_benefit_degree_hours is not None for c in material.cities):
+        active_list.append(METRIC_NET_COMFORT)
+    if any(c.overcooling_degree_hours is not None for c in material.cities):
+        active_list.append(METRIC_OVERCOOLING)
+    active_metrics: tuple[str, ...] = tuple(active_list)
     rows: list[AtlasComparisonRow] = []
     pairs: dict[str, list[tuple[float, float, bool]]] = {m: [] for m in active_metrics}
 
@@ -643,6 +794,9 @@ def compare_with_batch(
         METRIC_SET_COOLING: None,
         METRIC_RATE: VERIFY_RATE_MAE_PP,
         METRIC_DOSE: None,
+        METRIC_HEAT_LOAD: VERIFY_MAE_FACTOR * heat_load_threshold,
+        METRIC_NET_COMFORT: None,
+        METRIC_OVERCOOLING: None,
     }
     metrics: list[AtlasMetricSummary] = []
     for metric in active_metrics:
@@ -699,6 +853,11 @@ def compare_with_batch(
 def cooling_threshold_of(bundle: dict) -> float:
     thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
     return float(thresholds[COOLING])
+
+
+def heat_load_threshold_of(bundle: dict) -> float:
+    thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
+    return float(thresholds[HEAT_LOAD_REDUCTION])
 
 
 # --------------------------------------------------------------------------

@@ -140,6 +140,8 @@ export type SurrogateModel = {
   training_years: number[];
   temporal_validated_uses: ModelUse[];
   temporal_mae: Partial<Record<MetricName, number>>;
+  context_label?: string;
+  canonical_context?: boolean;
 };
 
 export type TargetMetrics = {
@@ -277,6 +279,7 @@ export type SurrogateTrainingCreate = {
   minimum_in_domain_share?: number;
   domain_quantile?: number;
   calibrate_aggregate_intervals?: boolean;
+  city_holdout_folds?: number | null;
 } & AggregateRuleFields;
 
 export type SurrogateModelDetail = SurrogateModel & {
@@ -291,6 +294,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     mlp_hidden_layers?: number[];
     mlp_ensemble_size?: number;
     calibrate_aggregate_intervals?: boolean;
+    city_holdout_folds?: number | null;
   } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];
@@ -328,6 +332,24 @@ export type SurrogateModelContext = {
   sampling_strategy?: SamplingStrategy;
 };
 
+export type SurrogateScenarioOverride = {
+  person?: PersonInput | null;
+  local_start_hour?: number | null;
+  duration_minutes?: number | null;
+  environment_assumptions?: EnvironmentAssumptions | null;
+};
+
+export type ModelCompatibility = {
+  model_id: string;
+  name: string;
+  accepted_uses: ModelUse[];
+  context_label: string;
+  canonical_context: boolean;
+  compatible: boolean;
+  issues: string[];
+  variant_issues?: Record<string, string[]> | null;
+};
+
 export type SurrogatePredictRequest = {
   model_id?: string | null;
   city_id: string;
@@ -335,6 +357,7 @@ export type SurrogatePredictRequest = {
   materials: Record<string, number>[];
   mode?: "surrogate" | "physics" | "both";
   physics_fallback?: boolean;
+  scenario_override?: SurrogateScenarioOverride | null;
 };
 
 export type TargetPrediction = { value: number; lower: number; upper: number };
@@ -374,6 +397,7 @@ export type SurrogatePredictResponse = {
   context_distance_threshold: number | null;
   material_distance_threshold?: number | null;
   temporal_status: TemporalStatus | null;
+  scenario_overridden?: boolean;
 };
 
 // --- Stage 15 screening (ADR 0015) -----------------------------------------

@@ -33,6 +33,7 @@ REQUEST_HASH_EXCLUDED_FIELDS = frozenset(
         "comfort_band_lower_set_c",
         "comfort_band_upper_set_c",
         "series_id",
+        "diurnal_group_id",
     }
 )
 

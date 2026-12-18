@@ -205,6 +205,44 @@ def export_weather_history_csv(series: WeatherTimeSeries) -> str:
     return output.getvalue()
 
 
+def export_weather_history_parquet(series: WeatherTimeSeries) -> bytes:
+    """Serialize cleaned hourly weather points to Apache Parquet with Zstandard compression (Stage 36, ADR 0036)."""
+    import pandas as pd
+
+    source_id = series.source.source_id or DEFAULT_WEATHER_SOURCE
+    digest = series.source.payload_sha256
+    rows = [
+        {
+            "timestamp": pt.timestamp.isoformat(),
+            "city_id": series.city.id,
+            "source_id": source_id,
+            "air_temperature_c": float(pt.air_temperature_c),
+            "relative_humidity_percent": float(pt.relative_humidity_percent),
+            "wind_speed_m_s": float(pt.wind_speed_m_s),
+            "ghi_w_m2": float(pt.ghi_w_m2),
+            "direct_radiation_w_m2": float(pt.direct_radiation_w_m2),
+            "diffuse_radiation_w_m2": float(pt.diffuse_radiation_w_m2),
+            "dni_w_m2": float(pt.dni_w_m2),
+            "cloud_cover_percent": (
+                None if pt.cloud_cover_percent is None else float(pt.cloud_cover_percent)
+            ),
+            "soil_temperature_c": (
+                None if pt.soil_temperature_c is None else float(pt.soil_temperature_c)
+            ),
+            "longwave_down_w_m2": (
+                None if pt.longwave_down_w_m2 is None else float(pt.longwave_down_w_m2)
+            ),
+            "payload_sha256": digest,
+        }
+        for pt in series.points
+    ]
+    columns = [*WEATHER_HISTORY_CSV_HEADERS, "payload_sha256"]
+    df = pd.DataFrame(rows, columns=columns)
+    buf = io.BytesIO()
+    df.to_parquet(buf, engine="pyarrow", compression="zstd", index=False)
+    return buf.getvalue()
+
+
 def monthly_prefetch_window(
     year: int,
     month: int,

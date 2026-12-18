@@ -91,6 +91,7 @@ export type TrainingHyperparameters = {
   mlp_ensemble_size?: number;
   lower_quantile?: number;
   upper_quantile?: number;
+  city_holdout_folds?: number | null;
 };
 
 export const DEFAULT_TRAINING_HYPERPARAMETERS: Required<TrainingHyperparameters> = {
@@ -105,6 +106,7 @@ export const DEFAULT_TRAINING_HYPERPARAMETERS: Required<TrainingHyperparameters>
   mlp_ensemble_size: 5,
   lower_quantile: 0.1,
   upper_quantile: 0.9,
+  city_holdout_folds: null,
 };
 
 export const REGRESSOR_LABELS: Record<RegressorType, string> = {
@@ -220,6 +222,9 @@ export function trainingRequest(
     }
     if (hyperparams.upper_quantile !== undefined && Math.abs(hyperparams.upper_quantile - 0.9) > 1e-9) {
       extra.upper_quantile = hyperparams.upper_quantile;
+    }
+    if (hyperparams.city_holdout_folds !== undefined && hyperparams.city_holdout_folds !== null) {
+      extra.city_holdout_folds = Math.trunc(hyperparams.city_holdout_folds);
     }
   }
 

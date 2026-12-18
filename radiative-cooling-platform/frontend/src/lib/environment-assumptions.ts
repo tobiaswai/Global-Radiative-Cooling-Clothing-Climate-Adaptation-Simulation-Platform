@@ -123,6 +123,22 @@ export function withUrbanCanyonAspectRatio(
 }
 
 /**
+ * Set optional Stage 36 short-gap linear interpolation limit (0..3 hours), omitting key when 0.
+ */
+export function withWeatherGapFillHours(
+  current: EnvironmentAssumptions,
+  hours: number | null | undefined,
+): EnvironmentAssumptions {
+  const n = typeof hours === "number" && Number.isFinite(hours) ? Math.trunc(hours) : 0;
+  if (n > 0) {
+    return { ...current, weather_gap_fill_hours: Math.min(3, n) };
+  }
+  const rest = { ...current };
+  delete rest.weather_gap_fill_hours;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -141,7 +157,8 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
     value.account_for_solar_altitude ||
     value.account_for_clothing_pumping ||
     (value.ground_model && value.ground_model !== "steady") ||
-    value.urban_canyon_aspect_ratio != null
+    value.urban_canyon_aspect_ratio != null ||
+    (value.weather_gap_fill_hours != null && value.weather_gap_fill_hours > 0)
   ) {
     return "custom";
   }

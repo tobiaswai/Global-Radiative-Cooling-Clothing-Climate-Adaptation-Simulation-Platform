@@ -311,6 +311,46 @@ export default function SimulationJobPage() {
               </div>
             )}
 
+            {(result.radiative_cooling.water_balance?.respiratory_water_loss_g != null ||
+              result.uv_exposure != null) && (
+              <div className="grid gap-4 md:grid-cols-4">
+                {result.radiative_cooling.water_balance?.respiratory_water_loss_g != null && (
+                  <SummaryCard
+                    label="respiratory water loss"
+                    value={result.radiative_cooling.water_balance.respiratory_water_loss_g}
+                    unit="g"
+                    hint={
+                      result.radiative_cooling.water_balance.total_water_loss_g != null
+                        ? `RC total water loss: ${result.radiative_cooling.water_balance.total_water_loss_g.toFixed(1)} g (${(result.radiative_cooling.water_balance.total_dehydration_percent_body_mass ?? 0).toFixed(2)} % BM)`
+                        : "metabolic respiratory latent loss"
+                    }
+                  />
+                )}
+                {result.uv_exposure && (
+                  <>
+                    <SummaryCard
+                      label="peak outdoor UV index"
+                      value={result.uv_exposure.peak_uv_index}
+                      unit="UVI"
+                      hint={`mean ${result.uv_exposure.mean_uv_index.toFixed(2)} UVI · elev ${result.uv_exposure.elevation_m.toFixed(0)} m`}
+                    />
+                    <SummaryCard
+                      label="ambient UV dose"
+                      value={result.uv_exposure.ambient_uv_dose_sed}
+                      unit="SED"
+                      hint={`${result.uv_exposure.ambient_erythemal_dose_j_m2.toFixed(0)} J/m² erythemal`}
+                    />
+                    <SummaryCard
+                      label="RC beneath-garment UV"
+                      value={result.uv_exposure.radiative_cooling.skin_uv_dose_sed}
+                      unit="SED"
+                      hint={`UPF ${result.uv_exposure.radiative_cooling.effective_upf.toFixed(1)} (${result.uv_exposure.radiative_cooling.protection_category.replace("_", " ")})`}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="rounded-xl border border-amber-800 bg-amber-950/50 p-4 text-amber-200">
               <p>{result.warning}</p>
               <p className="mt-2 text-sm">{result.environment_model_note}</p>

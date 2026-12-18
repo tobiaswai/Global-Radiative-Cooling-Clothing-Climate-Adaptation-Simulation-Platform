@@ -72,6 +72,11 @@ export type EnvironmentAssumptions = {
    */
   ground_model?: GroundModel;
   urban_canyon_aspect_ratio?: number | null;
+  /**
+   * Stage 36 (ADR 0036). Optional linear gap-fill threshold (0..3 missing hourly steps).
+   * Omitted when 0.
+   */
+  weather_gap_fill_hours?: number;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -116,6 +121,9 @@ export type ActivityPhaseSummary = {
 export type WaterBalanceSummary = {
   total_sweat_loss_g: number;
   dehydration_percent_body_mass: number;
+  respiratory_water_loss_g?: number | null;
+  total_water_loss_g?: number | null;
+  total_dehydration_percent_body_mass?: number | null;
 };
 
 export type EnvironmentInput = {
@@ -174,6 +182,9 @@ export type MaterialInput = {
   infrared_emissivity_window?: number | null;
   /** Stage 12 (ADR 0010): gray emissivity of the ground-facing zone. null = uniform. */
   infrared_emissivity_ground_facing?: number | null;
+  /** Stage 36 (ADR 0036): optional lumped clothing heat capacity [J/(m^2 K)] and UV transmittance. */
+  clothing_heat_capacity_j_m2k?: number | null;
+  ultraviolet_transmittance?: number | null;
 };
 
 export type SimulationRequest = {
@@ -245,6 +256,7 @@ export type ClothingSummary = {
   infrared_emissivity_window?: number | null;
   infrared_emissivity_outside_window?: number | null;
   infrared_emissivity_ground_facing?: number | null;
+  clothing_heat_capacity_j_m2k?: number | null;
 };
 
 /** Stage 3 (ADR 0001): heat capacities derived from PersonInput. */
@@ -297,6 +309,27 @@ export type SimulationSummary = {
   net_comfort_benefit_degree_hours?: number | null;
 };
 
+export type UvProtectionCategory = "excellent" | "very_good" | "good" | "low";
+
+export type GarmentUvSummary = {
+  ultraviolet_transmittance: number;
+  transmittance_source: "material_input" | "solar_transmittance_fallback";
+  skin_uv_dose_sed: number;
+  effective_upf: number;
+  protection_category: UvProtectionCategory;
+};
+
+export type UvExposureSummary = {
+  peak_uv_index: number;
+  mean_uv_index: number;
+  ambient_erythemal_dose_j_m2: number;
+  ambient_uv_dose_sed: number;
+  elevation_m: number;
+  control: GarmentUvSummary;
+  radiative_cooling: GarmentUvSummary;
+  skin_uv_dose_reduction_sed: number;
+};
+
 export type SimulationResponse = {
   model_name: string;
   model_version: string;
@@ -307,6 +340,7 @@ export type SimulationResponse = {
   radiative_cooling: ScenarioResult;
   summary: SimulationSummary;
   warning: string;
+  uv_exposure?: UvExposureSummary | null;
 };
 
 export type City = {

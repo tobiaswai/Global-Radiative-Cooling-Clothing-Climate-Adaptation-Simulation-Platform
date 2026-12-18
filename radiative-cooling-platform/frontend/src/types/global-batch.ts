@@ -126,6 +126,7 @@ export type GlobalBatchCreate = {
   comfort_band_lower_set_c?: number;
   comfort_band_upper_set_c?: number;
   series_id?: string | null;
+  diurnal_group_id?: string | null;
 
   person: PersonInput;
   control_material: MaterialInput;
@@ -172,6 +173,10 @@ export type DailyAdaptationResult = {
   average_heat_load_reduction_w_m2?: number | null;
   control_sweat_loss_g?: number | null;
   rc_sweat_loss_g?: number | null;
+  // Stage 36 (ADR 0036)
+  ambient_uv_dose_sed?: number | null;
+  rc_skin_uv_dose_sed?: number | null;
+  peak_uv_index?: number | null;
 };
 
 
@@ -281,6 +286,18 @@ export type MetricDefinition = {
   interpretation?: string | null;
   inputs?: Record<string, unknown>;
   statistics_window?: string | null;
+};
+
+export type CityUvExposureSummary = {
+  total_weighted_days: number;
+  mean_uv_dose_sed: number;
+  mean_rc_skin_uv_dose_sed: number;
+  annual_ambient_uv_dose_sed: number;
+  annual_rc_skin_uv_dose_sed: number;
+  max_peak_uv_index: number;
+  control_effective_upf: number;
+  rc_effective_upf: number;
+  rc_protection_category: "excellent" | "very_good" | "good" | "low";
 };
 
 export type GlobalCityResult = {
@@ -433,6 +450,8 @@ export type GlobalCityResult = {
   overcooling_degree_hours?: number | null;
   overcooling_weighted_days?: number | null;
   annual_mean_heat_load_reduction_w_m2?: number | null;
+  uv_exposure?: CityUvExposureSummary | null;
+  mean_uv_dose_sed?: number | null;
 };
 
 
@@ -466,6 +485,7 @@ export type GlobalBatch = {
   last_heartbeat_at?: string | null;
   cancel_requested_at?: string | null;
   series_id?: string | null;
+  diurnal_group_id?: string | null;
 };
 
 export type GlobalCityProgress = {
@@ -671,6 +691,10 @@ export type GeoJsonFeatureProperties = {
   annual_mean_heat_load_reduction_w_m2?:
     | number
     | null;
+
+  mean_uv_dose_sed?:
+    | number
+    | null;
 };
 
 
@@ -790,5 +814,90 @@ export type GlobalBatchSeriesDetail = {
   missing_years: number[];
   batches: GlobalBatchSeriesMember[];
   cities: SeriesCityClimatology[];
+  warnings: string[];
+};
+
+// Stage 36 (ADR 0036): Multi-window diurnal global climate adaptation profile.
+export const MIN_DIURNAL_WINDOWS = 2;
+export const MAX_DIURNAL_WINDOWS = 6;
+
+export const DIURNAL_METRIC_KEYS = [
+  ...SERIES_METRIC_KEYS,
+  "annual_mean_heat_load_reduction_w_m2",
+] as const;
+
+export type DiurnalMetricKey = (typeof DIURNAL_METRIC_KEYS)[number];
+
+export type GlobalBatchDiurnalCreate = {
+  name: string;
+  base: GlobalBatchCreate;
+  start_hours: number[];
+};
+
+export type DiurnalMetricProfile = {
+  metric: string;
+  n_windows: number;
+  window_mean: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  spread: number | null;
+  best_hour: number | null;
+  worst_hour: number | null;
+  values_by_hour: Record<string, number | null>;
+};
+
+export type DiurnalCityProfile = {
+  city_id: string;
+  city_name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  completed_hours: number[];
+  missing_hours: number[];
+  metrics: Record<string, DiurnalMetricProfile>;
+};
+
+export type GlobalBatchDiurnalMember = {
+  batch_id: string;
+  local_start_hour: number;
+  duration_minutes: number;
+  name: string;
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_city_count: number;
+  total_city_count: number;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type GlobalBatchDiurnalSummaryItem = {
+  diurnal_group_id: string;
+  name: string;
+  year: number;
+  duration_minutes: number;
+  start_hours: number[];
+  batch_count: number;
+  completed_batch_count: number;
+  status: GlobalBatchStatus;
+  created_at: string;
+};
+
+export type GlobalBatchDiurnalListResponse = {
+  items: GlobalBatchDiurnalSummaryItem[];
+  total: number;
+};
+
+export type GlobalBatchDiurnalDetail = {
+  diurnal_group_id: string;
+  name: string;
+  year: number;
+  duration_minutes: number;
+  start_hours: number[];
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_hours: number[];
+  missing_hours: number[];
+  batches: GlobalBatchDiurnalMember[];
+  cities: DiurnalCityProfile[];
   warnings: string[];
 };

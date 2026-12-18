@@ -45,20 +45,28 @@ def file_sha256(path: Path) -> str:
 
 def _temporary(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    return path.with_name(f"{path.name}.{uuid4().hex}.tmp")
+    return path.parent / f".t-{uuid4().hex[:12]}.tmp"
 
 
 def write_frame(frame: pd.DataFrame, path: Path) -> str:
     temporary = _temporary(path)
-    frame.to_parquet(temporary, index=False)
-    os.replace(temporary, path)
+    try:
+        frame.to_parquet(temporary, index=False)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return file_sha256(path)
 
 
 def write_json(path: Path, payload: Any) -> None:
     temporary = _temporary(path)
-    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8")
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def load_frame(paths: Iterable[str]) -> pd.DataFrame:

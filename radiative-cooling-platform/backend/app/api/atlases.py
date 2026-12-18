@@ -20,7 +20,8 @@ from app.schemas.atlas import (
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.surrogate.atlas import (
     atlas_query_csv, atlas_query_json, atlas_to_detail, atlas_to_response, compare_with_batch,
-    cooling_threshold_of, load_atlas_context, query_atlas, resolve_atlas_material, verification_batch_request,
+    cooling_threshold_of, heat_load_threshold_of, load_atlas_context, query_atlas,
+    resolve_atlas_material, verification_batch_request,
 )
 from app.services.surrogate.grid import resolve_grid_cities
 from app.services.surrogate.jobs import model_accepted_uses, model_is_stale, model_is_usable, model_target_mode
@@ -238,4 +239,5 @@ def compare_verification(atlas_id: str, batch_id: str, session: Session = Depend
     return compare_with_batch(
         result.materials[0], batch.city_results, atlas_id=atlas.id, batch_id=batch.id, batch_status=batch.status,
         minimum_share=request.minimum_in_domain_share, cooling_threshold=cooling_threshold_of(bundle),
+        heat_load_threshold=heat_load_threshold_of(bundle),
     )

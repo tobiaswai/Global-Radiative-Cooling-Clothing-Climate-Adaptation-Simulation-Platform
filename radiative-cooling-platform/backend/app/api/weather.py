@@ -49,6 +49,7 @@ from app.services.weather_comparison import compare_weather_sources
 from app.services.weather_prefetch import (
     build_refresh_config,
     export_weather_history_csv,
+    export_weather_history_parquet,
     prefetch_plan,
     run_on_demand_refresh,
     save_refresh_schedule_override,
@@ -141,9 +142,9 @@ async def export_weather_history(
     start_time_local: datetime = Query(...),
     duration_minutes: int = Query(default=1440, ge=1, le=MAX_WEATHER_HISTORY_MINUTES),
     source: WeatherSourceId = Query(default=DEFAULT_WEATHER_SOURCE),
-    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    format: str = Query(default="csv", pattern="^(csv|json|parquet)$"),
 ) -> Response:
-    """Export cleaned hourly meteorological time series (up to 1 full year) as UTF-8 BOM CSV or JSON (Stage 26 & 27)."""
+    """Export cleaned hourly meteorological time series (up to 1 full year) as CSV, JSON, or Parquet (Stage 26, 27 & 36)."""
     try:
         city = get_city(city_id)
         kwargs: dict = {
@@ -184,6 +185,10 @@ async def export_weather_history(
         media_type = "application/json"
         filename = f"weather-{city.id}-{source}-{stamp}.json"
         encoded = content.encode("utf-8")
+    elif format == "parquet":
+        encoded = export_weather_history_parquet(series)
+        media_type = "application/vnd.apache.parquet"
+        filename = f"weather-{city.id}-{source}-{stamp}.parquet"
     else:
         content = export_weather_history_csv(series)
         media_type = "text/csv"

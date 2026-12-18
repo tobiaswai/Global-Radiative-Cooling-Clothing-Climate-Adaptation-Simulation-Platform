@@ -65,6 +65,30 @@ function Cell({ city }: { city: AtlasCityPrediction | undefined }) {
         °C·h avoided {formatNumber(city.skin_excess_degree_hours_avoided?.value, 1)}
         {city.degree_hours_extrapolated && " *"}
       </p>
+      {city.annual_mean_heat_load_reduction_w_m2 && (
+        <p className="text-sky-300/90">
+          ΔQ_load {formatInterval(city.annual_mean_heat_load_reduction_w_m2, 1)} W/m²
+        </p>
+      )}
+      {city.net_comfort_benefit_degree_hours && (
+        <p className="text-teal-300/90">
+          net SET* {formatInterval(city.net_comfort_benefit_degree_hours, 1)} °C·h
+        </p>
+      )}
+      {city.overcooling_degree_hours && (
+        <p className="text-amber-300/90">
+          overcool {formatInterval(city.overcooling_degree_hours, 1)} °C·h
+        </p>
+      )}
+      {(city.rc_mean_sweat_loss_g || city.peak_dehydration_percent) && (
+        <p className="text-slate-400">
+          {city.rc_mean_sweat_loss_g ? `sweat ${formatNumber(city.rc_mean_sweat_loss_g.value, 0)} g` : ""}
+          {city.rc_mean_sweat_loss_g && city.peak_dehydration_percent ? " · " : ""}
+          {city.peak_dehydration_percent
+            ? `peak dehyd. ${formatNumber(city.peak_dehydration_percent.value, 2)} %`
+            : ""}
+        </p>
+      )}
       {city.rank !== null && <p className="mt-1 font-semibold text-cyan-300">rank {city.rank}</p>}
     </td>
   );

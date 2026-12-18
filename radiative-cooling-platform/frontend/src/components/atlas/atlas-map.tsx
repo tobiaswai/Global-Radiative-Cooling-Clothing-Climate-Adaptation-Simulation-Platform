@@ -7,6 +7,7 @@ import * as maplibregl from "maplibre-gl";
 import {
   type AtlasMapMetric,
   ATLAS_METRIC_LABELS,
+  ATLAS_METRIC_UNITS,
   COOLING_HIGH_RGB,
   COOLING_LOW_RGB,
   NEGATIVE_COLOR,
@@ -117,6 +118,21 @@ export default function AtlasMap({
                     [${formatNumber(num(p.set_lower), 2)}, ${formatNumber(num(p.set_upper), 2)}]</div>`
                 : ""
             }
+            ${
+              num(p.heat_load_value) !== null
+                ? `<div><strong>Heat-load red.:</strong> ${formatNumber(num(p.heat_load_value), 1, " W/m²")}</div>`
+                : ""
+            }
+            ${
+              num(p.net_comfort_value) !== null
+                ? `<div><strong>Net comfort:</strong> ${formatNumber(num(p.net_comfort_value), 1, " °C·h")}</div>`
+                : ""
+            }
+            ${
+              num(p.overcooling_value) !== null
+                ? `<div><strong>Overcooling:</strong> ${formatNumber(num(p.overcooling_value), 1, " °C·h")}</div>`
+                : ""
+            }
             <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
             <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
             <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
@@ -212,15 +228,19 @@ export default function AtlasMap({
         <div className="flex items-center gap-2">
           <span>{formatNumber(domain[0], 2)}</span>
           <span className="h-2 w-32 rounded" style={{ background: gradient }} />
-          <span>{formatNumber(domain[1], 2)} °C</span>
+          <span>{formatNumber(domain[1], 2)} {ATLAS_METRIC_UNITS[metric] ?? "°C"}</span>
         </div>
-        <p className="flex items-center gap-2">
-          <span
-            className={`h-3 w-3 ${isGrid ? "rounded-xs" : "rounded-full"}`}
-            style={{ backgroundColor: NEGATIVE_COLOR }}
-          />{" "}
-          warmer than control
-        </p>
+        {metric !== "overcooling_degree_hours" && (
+          <p className="flex items-center gap-2">
+            <span
+              className={`h-3 w-3 ${isGrid ? "rounded-xs" : "rounded-full"}`}
+              style={{ backgroundColor: NEGATIVE_COLOR }}
+            />{" "}
+            {metric === "net_comfort_benefit_degree_hours"
+              ? "net comfort loss (overcooling exceeds relief)"
+              : "warmer / higher load than control"}
+          </p>
+        )}
         <p className="flex items-center gap-2">
           <span
             className={`h-3 w-3 border-2 border-amber-500 ${

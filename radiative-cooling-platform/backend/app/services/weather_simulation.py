@@ -20,6 +20,7 @@ from app.services.weather import (
 from app.services.model_parameters import build_model_metadata
 
 from app.services.environment_model import padding_hours_for, weather_request_options
+from app.services.uv_exposure import compute_uv_exposure
 
 MODEL_NAME = "Weather-driven transient two-node prototype"
 
@@ -72,6 +73,19 @@ def execute_weather_simulation_with_weather(
 
     report(90, "generating_summary")
 
+    uv_summary = (
+        compute_uv_exposure(
+            weather=weather,
+            duration_minutes=request.duration_minutes,
+            control_material=request.control_material,
+            rc_material=request.rc_material,
+            assumptions=assumptions,
+        )
+        if hasattr(weather, "city")
+        and hasattr(weather, "points")
+        and hasattr(weather, "requested_start_time")
+        else None
+    )
 
     return WeatherSimulationResponse(
         model_name=MODEL_NAME,
@@ -86,6 +100,7 @@ def execute_weather_simulation_with_weather(
         environment_model_note=" ".join(assumptions.describe()),
         environment_assumptions=assumptions,
         model_metadata=build_model_metadata(),
+        uv_exposure=uv_summary,
     )
 
 

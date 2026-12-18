@@ -230,6 +230,18 @@ class EnvironmentAssumptions(BaseModel):
         ),
         json_schema_extra={"source_type": "literature", "reference": "Oke 1987; Masson 2000; ADR 0034"},
     )
+    # Stage 36 (ADR 0036): optional short-gap linear interpolation threshold (0..3 missing hourly steps).
+    # Omitted when 0 so default schema dumps, parameter fingerprints, and stored context hashes stay byte-identical.
+    weather_gap_fill_hours: int = Field(
+        default=0,
+        ge=0,
+        le=3,
+        description=(
+            "Maximum interior missing hourly steps (0-3) linearly interpolated before exposure-window validation; "
+            "0 preserves strict no-interpolation gap rejection"
+        ),
+        json_schema_extra={"source_type": "assumed", "reference": "ADR 0036"},
+    )
 
     @model_serializer(mode="wrap")
     def _omit_default_optional_assumptions(self, handler):
@@ -247,6 +259,8 @@ class EnvironmentAssumptions(BaseModel):
                 data.pop("ground_model", None)
             if data.get("urban_canyon_aspect_ratio") is None:
                 data.pop("urban_canyon_aspect_ratio", None)
+            if data.get("weather_gap_fill_hours") == 0:
+                data.pop("weather_gap_fill_hours", None)
         return data
 
     def describe(self) -> list[str]:
@@ -357,6 +371,11 @@ class EnvironmentAssumptions(BaseModel):
                 f"Urban street-canyon geometry enabled (H/W = {self.urban_canyon_aspect_ratio:g}): "
                 "sky view factor scales by sqrt(1 + (H/W)^2) - H/W, direct solar beam is shaded by canyon walls, "
                 "and non-sky longwave surroundings mix street floor and canyon wall temperatures (Oke 1987, ADR 0034)."
+            )
+        if self.weather_gap_fill_hours > 0:
+            notes.append(
+                f"Short-gap weather interpolation enabled: interior missing gaps up to {self.weather_gap_fill_hours} "
+                "hourly step(s) are linearly interpolated and audited in quality notes (ADR 0036)."
             )
         return notes
 

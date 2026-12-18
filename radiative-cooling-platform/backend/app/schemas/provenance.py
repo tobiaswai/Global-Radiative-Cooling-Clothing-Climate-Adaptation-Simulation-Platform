@@ -42,6 +42,11 @@ MATERIAL_PHYSICAL_FIELDS = frozenset(MATERIAL_PHYSICAL_FIELD_ORDER)
 # stored versions keep loading; never verified against a library version and
 # never listed in the field manifest.
 MATERIAL_DEPRECATED_FIELDS = frozenset({"absorbed_solar_to_body_fraction"})
+# Stage 36 (ADR 0036): optional simulation/diagnostic extensions excluded from
+# MATERIAL_PHYSICAL_FIELD_ORDER so existing library versions and surrogate hashes stay invariant.
+MATERIAL_OPTIONAL_EXTENSION_FIELDS = frozenset(
+    {"clothing_heat_capacity_j_m2k", "ultraviolet_transmittance"}
+)
 
 
 def validate_parameter_source_keys(
@@ -50,7 +55,12 @@ def validate_parameter_source_keys(
     if not sources:
         return
 
-    unknown = set(sources) - MATERIAL_PHYSICAL_FIELDS - MATERIAL_DEPRECATED_FIELDS
+    unknown = (
+        set(sources)
+        - MATERIAL_PHYSICAL_FIELDS
+        - MATERIAL_DEPRECATED_FIELDS
+        - MATERIAL_OPTIONAL_EXTENSION_FIELDS
+    )
 
     if unknown:
         raise ValueError(

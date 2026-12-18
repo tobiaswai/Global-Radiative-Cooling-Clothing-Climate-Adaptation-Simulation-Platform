@@ -7,11 +7,13 @@ Stage 25 selectable MLP neural network ensemble with spread + conformal uncertai
 
 from __future__ import annotations
 
+import os
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from time import perf_counter
 
+import joblib
 import numpy as np
 import pandas as pd
 import sklearn
@@ -52,6 +54,8 @@ from app.services.surrogate.anchors import (
     OPTIONAL_SET_ANCHOR_METRICS,
     REGIME_FEATURE_SET,
     anchor_column,
+    anchor_material,
+    base_parameters,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import (
@@ -64,9 +68,14 @@ from app.services.surrogate.domain import (
 )
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
+    FALLBACK_SKY_OFFSET,
+    HEMISPHERE_FRACTION,
+    KELVIN_OFFSET,
     MATERIAL_QUANTITIES,
+    SIGMA,
     WEATHER_FEATURES,
     derived_features,
+    effective_radiation_area_ratio,
     material_quantities,
     weather_feature_names,
 )
@@ -218,6 +227,130 @@ class TargetEstimator:
         return point, lower, upper
 
 
+@dataclass(frozen=True)
+class AnchorBoundaryProjector:
+    """Localized Shepard/Coons Gaussian boundary projector enforcing r(x_ctx, m_anchor) == 0 (ADR 0035)."""
+
+    var_indices: tuple[int, ...]
+    anchor_values: tuple[float, ...]
+    var_spans: tuple[float, ...]
+    sigma: float = 0.52
+    has_derived: bool = False
+    ghi_idx: int = -1
+    dni_idx: int = -1
+    dhi_idx: int = -1
+    air_idx: int = -1
+    sky_idx: int = -1
+    surround_idx: int = -1
+    inc_idx: int = -1
+    abs_idx: int = -1
+    sky_ex_idx: int = -1
+    gnd_ex_idx: int = -1
+    area_ratio: float = 0.73
+    sky_view_factor: float = 0.5
+    ground_albedo: float = 0.2
+    q_solar_absorptance: float = 0.0
+    q_projected_area_factor: float = 0.25
+    q_emissivity_sky: float = 0.9
+    q_emissivity_ground: float = 0.9
+
+    def project(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        xa = features.copy()
+        v_idx = list(self.var_indices)
+        a_vec = np.asarray(self.anchor_values, dtype=float)
+        spans = np.maximum(np.asarray(self.var_spans, dtype=float), 1e-9)
+        diff = (features[:, v_idx] - a_vec) / spans
+        xa[:, v_idx] = a_vec
+
+        if self.has_derived:
+            ghi = xa[:, self.ghi_idx]
+            dni = xa[:, self.dni_idx]
+            dhi = xa[:, self.dhi_idx]
+            split = np.isfinite(dni) & np.isfinite(dhi)
+            diffuse = (
+                HEMISPHERE_FRACTION
+                * self.area_ratio
+                * (self.sky_view_factor * np.nan_to_num(dhi) + self.ground_albedo * ghi)
+            )
+            incident = np.where(
+                split,
+                self.q_projected_area_factor * np.nan_to_num(dni) + diffuse,
+                self.q_projected_area_factor * ghi,
+            )
+            air_c = xa[:, self.air_idx]
+            sky_c = xa[:, self.sky_idx]
+            air_k = air_c + KELVIN_OFFSET
+            sky_k = np.where(np.isfinite(sky_c), sky_c, air_c - FALLBACK_SKY_OFFSET) + KELVIN_OFFSET
+            surround_k = xa[:, self.surround_idx] + KELVIN_OFFSET
+
+            xa[:, self.inc_idx] = incident
+            xa[:, self.abs_idx] = self.q_solar_absorptance * incident
+            xa[:, self.sky_ex_idx] = (
+                self.q_emissivity_sky * self.sky_view_factor * SIGMA * (air_k**4 - sky_k**4)
+            )
+            xa[:, self.gnd_ex_idx] = (
+                self.q_emissivity_ground * (1.0 - self.sky_view_factor) * SIGMA * (surround_k**4 - air_k**4)
+            )
+
+        dist2 = np.sum(diff**2, axis=1)
+        weights = np.exp(-0.5 * dist2 / (self.sigma**2))
+        return xa, weights
+
+
+def build_anchor_projector(
+    spec: SurrogateDatasetCreate,
+    columns: Sequence[str],
+    feature_set: str,
+    target_mode: str,
+    *,
+    sigma: float = 0.52,
+) -> AnchorBoundaryProjector | None:
+    if target_mode != ANCHORED or not spec.variables:
+        return None
+    col_idx = {c: i for i, c in enumerate(columns)}
+    if any(v.name not in col_idx for v in spec.variables):
+        return None
+    anc_p = base_parameters(spec)
+    var_indices = tuple(col_idx[v.name] for v in spec.variables)
+    anchor_values = tuple(float(anc_p[v.name]) for v in spec.variables)
+    var_spans = tuple(float(v.upper - v.lower) for v in spec.variables)
+    has_derived = feature_set in DERIVED_FEATURE_SETS and all(c in col_idx for c in DERIVED_FEATURES)
+    if not has_derived:
+        return AnchorBoundaryProjector(
+            var_indices=var_indices,
+            anchor_values=anchor_values,
+            var_spans=var_spans,
+            sigma=sigma,
+            has_derived=False,
+        )
+    anc_q = material_quantities(anchor_material(spec))
+    assumptions = spec.environment_assumptions
+    return AnchorBoundaryProjector(
+        var_indices=var_indices,
+        anchor_values=anchor_values,
+        var_spans=var_spans,
+        sigma=sigma,
+        has_derived=True,
+        ghi_idx=col_idx["ghi_mean_w_m2"],
+        dni_idx=col_idx["dni_mean_w_m2"],
+        dhi_idx=col_idx["dhi_mean_w_m2"],
+        air_idx=col_idx["air_temperature_mean_c"],
+        sky_idx=col_idx["sky_temperature_mean_c"],
+        surround_idx=col_idx["surround_temperature_mean_c"],
+        inc_idx=col_idx["incident_solar_mean_w_m2"],
+        abs_idx=col_idx["absorbed_solar_proxy_w_m2"],
+        sky_ex_idx=col_idx["sky_exchange_proxy_w_m2"],
+        gnd_ex_idx=col_idx["ground_exchange_proxy_w_m2"],
+        area_ratio=float(effective_radiation_area_ratio(spec.person.position)),
+        sky_view_factor=float(assumptions.sky_view_factor),
+        ground_albedo=float(assumptions.ground_albedo),
+        q_solar_absorptance=float(anc_q["q_solar_absorptance"]),
+        q_projected_area_factor=float(anc_q["q_projected_area_factor"]),
+        q_emissivity_sky=float(anc_q["q_emissivity_sky"]),
+        q_emissivity_ground=float(anc_q["q_emissivity_ground"]),
+    )
+
+
 @dataclass
 class MlpEnsembleEstimator:
     """Small neural network bootstrap ensemble with Gaussian spread + conformal margin (ADR 0025)."""
@@ -228,13 +361,24 @@ class MlpEnsembleEstimator:
     lower_z: float
     upper_z: float
     margin: float = 0.0
+    anchor_projector: AnchorBoundaryProjector | None = None
 
     def raw_bounds(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         scaled_x = self.feature_scaler.transform(features)
-        member_predictions = np.vstack([
-            self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
-            for member in self.members
-        ])
+        proj = getattr(self, "anchor_projector", None)
+        if proj is not None:
+            anchor_x, weights = proj.project(features)
+            scaled_ax = self.feature_scaler.transform(anchor_x)
+            member_predictions = np.vstack([
+                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+                - weights * self.target_scaler.inverse_transform(member.predict(scaled_ax).reshape(-1, 1)).ravel()
+                for member in self.members
+            ])
+        else:
+            member_predictions = np.vstack([
+                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+                for member in self.members
+            ])
         point = np.mean(member_predictions, axis=0)
         if len(self.members) > 1:
             spread = np.std(member_predictions, axis=0, ddof=1)
@@ -272,6 +416,7 @@ def _fit_mlp_ensemble_core(
     features: np.ndarray,
     target: np.ndarray,
     training: SurrogateTrainingCreate,
+    anchor_projector: AnchorBoundaryProjector | None = None,
 ) -> MlpEnsembleEstimator:
     feature_scaler = StandardScaler().fit(features)
     target_scaler = StandardScaler().fit(target.reshape(-1, 1))
@@ -280,10 +425,16 @@ def _fit_mlp_ensemble_core(
 
     n_rows = len(features)
     solver = "lbfgs" if n_rows <= LBFGS_MAX_ROWS else "adam"
-    alpha = max(float(training.l2_regularization), 1e-2)
+    large_adam = solver == "adam" and n_rows >= 20_000
+    alpha = (
+        max(float(training.l2_regularization), 1e-5)
+        if large_adam
+        else max(float(training.l2_regularization), 1e-2)
+    )
     hidden = tuple(int(w) for w in training.mlp_hidden_layers)
     max_iter = min(int(training.max_iter), 400)
     lr_init = min(float(training.learning_rate), 0.01)
+    tol = 1e-6 if large_adam else 1e-4
 
     rng = np.random.default_rng(training.random_seed)
     subsample_size = max(4, int(round(0.8 * n_rows)))
@@ -291,13 +442,18 @@ def _fit_mlp_ensemble_core(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         for idx in range(training.mlp_ensemble_size):
-            if idx == 0 or n_rows < 6:
+            if idx == 0 or n_rows < 6 or large_adam:
                 sample_idx = np.arange(n_rows)
             else:
                 sample_idx = rng.choice(n_rows, size=subsample_size, replace=True)
             member_seed = int((training.random_seed * 1009 + idx * 997) % (2**31 - 1))
             use_early_stopping = solver == "adam" and len(sample_idx) >= 200
-            adam_batch = min(1024, max(200, len(sample_idx) // 6))
+            adam_batch = (
+                512
+                if large_adam
+                else min(1024, max(200, len(sample_idx) // 6))
+            )
+            no_change = 20 if (large_adam and use_early_stopping) else (15 if use_early_stopping else 10)
             mlp = MLPRegressor(
                 hidden_layer_sizes=hidden,
                 activation="relu",
@@ -306,8 +462,9 @@ def _fit_mlp_ensemble_core(
                 batch_size=adam_batch if solver == "adam" else "auto",
                 learning_rate_init=lr_init,
                 max_iter=max_iter,
+                tol=tol,
                 early_stopping=use_early_stopping,
-                n_iter_no_change=15 if use_early_stopping else 10,
+                n_iter_no_change=no_change,
                 random_state=member_seed,
             )
             mlp.fit(scaled_x[sample_idx], scaled_y[sample_idx])
@@ -320,6 +477,7 @@ def _fit_mlp_ensemble_core(
         lower_z=float(norm.ppf(training.lower_quantile)),
         upper_z=float(norm.ppf(training.upper_quantile)),
         margin=0.0,
+        anchor_projector=anchor_projector,
     )
 
 
@@ -370,6 +528,7 @@ def fit_target(
     target: np.ndarray,
     training: SurrogateTrainingCreate,
     groups: np.ndarray | None = None,
+    anchor_projector: AnchorBoundaryProjector | None = None,
 ) -> SurrogateTargetEstimator:
     if training.regressor_type == "mlp_ensemble":
         margin = 0.0
@@ -379,7 +538,12 @@ def fit_target(
                 oof_lower = np.empty(len(target), dtype=float)
                 oof_upper = np.empty(len(target), dtype=float)
                 for fit_index, cal_index in GroupKFold(n_splits=n_groups).split(features, groups=groups):
-                    cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                    cal_ensemble = _fit_mlp_ensemble_core(
+                        features[fit_index],
+                        target[fit_index],
+                        training,
+                        anchor_projector=anchor_projector,
+                    )
                     _, raw_l, raw_u = cal_ensemble.raw_bounds(features[cal_index])
                     oof_lower[cal_index] = raw_l
                     oof_upper[cal_index] = raw_u
@@ -396,7 +560,12 @@ def fit_target(
                     random_state=training.random_seed,
                 )
                 fit_index, calibration_index = next(splitter.split(features, groups=groups))
-                cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                cal_ensemble = _fit_mlp_ensemble_core(
+                    features[fit_index],
+                    target[fit_index],
+                    training,
+                    anchor_projector=anchor_projector,
+                )
                 _, raw_lower, raw_upper = cal_ensemble.raw_bounds(features[calibration_index])
                 margin = conformal_margin(
                     target[calibration_index],
@@ -404,7 +573,12 @@ def fit_target(
                     raw_upper,
                     alpha=1.0 - training.nominal_coverage,
                 )
-        final_ensemble = _fit_mlp_ensemble_core(features, target, training)
+        final_ensemble = _fit_mlp_ensemble_core(
+            features,
+            target,
+            training,
+            anchor_projector=anchor_projector,
+        )
         final_ensemble.margin = margin
         return final_ensemble
 
@@ -429,11 +603,46 @@ def fit_target(
     )
 
 
-def _folds(groups: np.ndarray, split: str) -> list[tuple[np.ndarray, np.ndarray]]:
+def _training_n_jobs() -> int:
+    raw = os.environ.get("SURROGATE_TRAINING_N_JOBS", "1").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 1
+
+
+def _fit_predict_fold(
+    features_train: np.ndarray,
+    residual_train: np.ndarray,
+    features_test: np.ndarray,
+    training: SurrogateTrainingCreate,
+    fold_groups: np.ndarray,
+    anchor_projector: AnchorBoundaryProjector | None = None,
+) -> np.ndarray:
+    estimator = fit_target(
+        features_train,
+        residual_train,
+        training,
+        fold_groups,
+        anchor_projector=anchor_projector,
+    )
+    return np.vstack(estimator.predict(features_test))
+
+
+def _folds(
+    groups: np.ndarray,
+    split: str,
+    training: SurrogateTrainingCreate | None = None,
+) -> list[tuple[np.ndarray, np.ndarray]]:
     distinct = len(np.unique(groups))
     if distinct < 2:
         return []
-    splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct)) if split == "grouped_kfold" else LeaveOneGroupOut()
+    if split == "grouped_kfold":
+        splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct))
+    elif split == "leave_one_city" and training is not None and training.city_holdout_folds is not None:
+        splitter = GroupKFold(n_splits=min(int(training.city_holdout_folds), distinct))
+    else:
+        splitter = LeaveOneGroupOut()
     return list(splitter.split(groups, groups=groups))
 
 
@@ -505,29 +714,62 @@ def _cross_validate_with_oof(
     split: str,
     offsets: dict[str, np.ndarray] | None = None,
     domain_columns: list[str] | None = None,
+    anchor_projector: AnchorBoundaryProjector | None = None,
 ) -> tuple[SplitReport, dict[str, np.ndarray], np.ndarray] | None:
     """Metrics on the absolute metric (anchor added back); returns out-of-fold triples for aggregate calibration."""
     groups = _groups(frame, split)
-    folds = _folds(groups, split)
+    folds = _folds(groups, split, training)
     if not folds:
         return None
 
     offsets = offsets or {t: np.zeros(len(frame)) for t in targets}
     observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
+    residuals = {t: observed[t] - offsets[t] for t in targets}
     out_of_fold = {t: np.full((3, len(frame)), np.nan) for t in targets}
     check_domain = split in ACCEPTANCE_SPLITS and bool(domain_columns)
     in_domain = np.ones(len(frame), dtype=bool)
+    fold_groups_list = [calibration_groups(frame.iloc[tr]) for tr, _ in folds]
+    n_jobs = _training_n_jobs()
 
-    for train_index, test_index in folds:
-        fold_groups = calibration_groups(frame.iloc[train_index])
-        for t in targets:
-            residual = observed[t] - offsets[t]
-            estimator = fit_target(features[train_index], residual[train_index], training, fold_groups)
-            out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index])) + offsets[t][test_index]
-        if check_domain:
-            in_domain[test_index] = fold_domain_mask(
-                frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+    if n_jobs > 1 and len(folds) * len(targets) > 1:
+        tasks = [(fold_idx, t) for fold_idx in range(len(folds)) for t in targets]
+        with joblib.parallel_config(backend="loky", n_jobs=n_jobs, inner_max_num_threads=1):
+            preds = joblib.Parallel()(
+                joblib.delayed(_fit_predict_fold)(
+                    features[folds[fold_idx][0]],
+                    residuals[t][folds[fold_idx][0]],
+                    features[folds[fold_idx][1]],
+                    training,
+                    fold_groups_list[fold_idx],
+                    anchor_projector,
+                )
+                for fold_idx, t in tasks
             )
+        for (fold_idx, t), pred in zip(tasks, preds, strict=True):
+            _, test_index = folds[fold_idx]
+            out_of_fold[t][:, test_index] = pred + offsets[t][test_index]
+        if check_domain:
+            for train_index, test_index in folds:
+                in_domain[test_index] = fold_domain_mask(
+                    frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+                )
+    else:
+        for fold_idx, (train_index, test_index) in enumerate(folds):
+            fold_groups = fold_groups_list[fold_idx]
+            for t in targets:
+                pred = _fit_predict_fold(
+                    features[train_index],
+                    residuals[t][train_index],
+                    features[test_index],
+                    training,
+                    fold_groups,
+                    anchor_projector,
+                )
+                out_of_fold[t][:, test_index] = pred + offsets[t][test_index]
+            if check_domain:
+                in_domain[test_index] = fold_domain_mask(
+                    frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+                )
 
     group_mae = {
         str(group): {
@@ -722,12 +964,24 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     ]
     features = frame[columns].to_numpy(dtype=float)
     offsets = target_offsets(frame, targets, training.target_mode)
+    anchor_projector = (
+        build_anchor_projector(spec, columns, training.feature_set, training.target_mode)
+        if (training.regressor_type == "mlp_ensemble" and len(frame) >= 20_000)
+        else None
+    )
 
     splits: list[SplitReport] = []
     oof_by_split: dict[str, tuple[dict[str, np.ndarray], np.ndarray]] = {}
     for split in effective_validation_splits(frame, training.validation_splits):
         cv_res = _cross_validate_with_oof(
-            frame, features, targets, training, split, offsets, domain_columns
+            frame,
+            features,
+            targets,
+            training,
+            split,
+            offsets,
+            domain_columns,
+            anchor_projector=anchor_projector,
         )
         if cv_res is not None:
             split_report, oof_triples, basis_mask = cv_res
@@ -755,9 +1009,31 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         )
 
     groups = calibration_groups(frame)
-    estimators = {
-        t: fit_target(features, frame[t].to_numpy(dtype=float) - offsets[t], training, groups) for t in targets
-    }
+    n_jobs = _training_n_jobs()
+    if n_jobs > 1 and len(targets) > 1:
+        with joblib.parallel_config(backend="loky", n_jobs=min(n_jobs, len(targets)), inner_max_num_threads=1):
+            fitted = joblib.Parallel()(
+                joblib.delayed(fit_target)(
+                    features,
+                    frame[t].to_numpy(dtype=float) - offsets[t],
+                    training,
+                    groups,
+                    anchor_projector,
+                )
+                for t in targets
+            )
+        estimators = dict(zip(targets, fitted, strict=True))
+    else:
+        estimators = {
+            t: fit_target(
+                features,
+                frame[t].to_numpy(dtype=float) - offsets[t],
+                training,
+                groups,
+                anchor_projector=anchor_projector,
+            )
+            for t in targets
+        }
 
     timing = features[:TIMING_ROWS]
     timer = perf_counter()

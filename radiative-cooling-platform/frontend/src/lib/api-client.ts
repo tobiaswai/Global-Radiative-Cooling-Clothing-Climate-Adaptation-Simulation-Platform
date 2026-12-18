@@ -15,6 +15,9 @@ import type {
   GlobalBatchSeriesCreate,
   GlobalBatchSeriesDetail,
   GlobalBatchSeriesListResponse,
+  GlobalBatchDiurnalCreate,
+  GlobalBatchDiurnalDetail,
+  GlobalBatchDiurnalListResponse,
 } from "@/types/global-batch";
 import type {
   Material,
@@ -55,6 +58,7 @@ import type {
   ModelParameterManifest,
 } from "@/types/simulation";
 import type {
+  ModelCompatibility,
   Paged,
   Screening,
   ScreeningCreate,
@@ -250,7 +254,7 @@ export function getWeatherHistoryExportUrl(
   startTimeLocal: string,
   durationMinutes: number,
   source: WeatherSourceId = "open_meteo_era5",
-  format: "csv" | "json" = "csv",
+  format: "csv" | "json" | "parquet" = "csv",
 ): string {
   const parameters = new URLSearchParams({
     city_id: cityId,
@@ -705,6 +709,55 @@ export function getGlobalBatchSeriesExportUrl(
   return `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`;
 }
 
+export async function createGlobalBatchDiurnal(
+  request: GlobalBatchDiurnalCreate,
+): Promise<GlobalBatchDiurnalDetail> {
+  return postJson<GlobalBatchDiurnalDetail>(
+    "/api/v1/global-batches/diurnal",
+    request,
+    "Unable to create multi-window diurnal profile group",
+  );
+}
+
+export async function listGlobalBatchDiurnal(
+  limit = 20,
+  offset = 0,
+): Promise<GlobalBatchDiurnalListResponse> {
+  const parameters = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return getJson<GlobalBatchDiurnalListResponse>(
+    `/api/v1/global-batches/diurnal?${parameters.toString()}`,
+    "Unable to load multi-window diurnal profile groups",
+  );
+}
+
+export async function getGlobalBatchDiurnal(
+  groupId: string,
+): Promise<GlobalBatchDiurnalDetail> {
+  return getJson<GlobalBatchDiurnalDetail>(
+    `/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}`,
+    "Unable to load multi-window diurnal profile detail",
+  );
+}
+
+export async function getGlobalBatchDiurnalGeoJson(
+  groupId: string,
+): Promise<GeoJsonFeatureCollection> {
+  return getJson<GeoJsonFeatureCollection>(
+    `/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}/geojson`,
+    "Unable to load diurnal profile map data",
+  );
+}
+
+export function getGlobalBatchDiurnalExportUrl(
+  groupId: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return `${API_BASE_URL}/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}/export?format=${format}`;
+}
+
 export async function compareWithGagge(
   request: GaggeBenchmarkRequest,
 ): Promise<GaggeBenchmarkResponse> {
@@ -988,6 +1041,13 @@ export const getSurrogateModelContext = (id: string) =>
   getJson<SurrogateModelContext>(
     `/api/v1/surrogate/models/${encodeURIComponent(id)}/context`,
     "Unable to load model context",
+  );
+
+export const listCompatibleSurrogateModels = (body: OptimizationCreate) =>
+  postJson<ModelCompatibility[]>(
+    "/api/v1/surrogate/models/compatible",
+    body,
+    "Unable to check surrogate compatibility",
   );
 
 export const trainSurrogateModel = (body: SurrogateTrainingCreate) =>

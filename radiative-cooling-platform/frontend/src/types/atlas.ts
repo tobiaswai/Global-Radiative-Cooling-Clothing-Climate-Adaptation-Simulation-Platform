@@ -6,7 +6,7 @@ export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cance
 export type AtlasCitySource = "surrogate" | "physics_required";
 
 export const ALLOWED_GRID_RESOLUTIONS = [2.5, 5.0, 10.0] as const;
-export const MAX_GRID_POINTS = 400;
+export const MAX_GRID_POINTS = 600;
 
 export type AtlasGridSpec = {
   min_latitude: number;
@@ -123,6 +123,11 @@ export type AtlasCityPrediction = {
   skin_excess_degree_hours_avoided: TargetPrediction | null;
   degree_hours_extrapolated: boolean;
   rank: number | null;
+  annual_mean_heat_load_reduction_w_m2?: TargetPrediction | null;
+  net_comfort_benefit_degree_hours?: TargetPrediction | null;
+  overcooling_degree_hours?: TargetPrediction | null;
+  rc_mean_sweat_loss_g?: TargetPrediction | null;
+  peak_dehydration_percent?: TargetPrediction | null;
 };
 
 export type AtlasMaterialSummary = {
@@ -130,6 +135,7 @@ export type AtlasMaterialSummary = {
   physics_required_city_count: number;
   mean_annual_skin_cooling_c: number | null;
   mean_annual_set_cooling_c?: number | null;
+  mean_annual_heat_load_reduction_w_m2?: number | null;
   best_city_id: string | null;
   worst_city_id: string | null;
 };

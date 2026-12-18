@@ -97,6 +97,11 @@ const LOWER_IS_BETTER_TARGETS = new Set<MetricName>([
   "core_excess_degree_hours",
   "mean_set_temperature_c",
   "peak_set_temperature_c",
+  "set_discomfort_degree_hours",
+  "set_cold_degree_hours",
+  "mean_environmental_heat_load_w_m2",
+  "mean_sweat_loss_g",
+  "peak_dehydration_percent",
 ]);
 
 export function extractPredictionMetric(

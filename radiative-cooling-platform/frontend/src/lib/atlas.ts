@@ -18,14 +18,49 @@ export const MAX_ATLAS_MATERIALS = 8;
 export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
 export const TERMINAL_ATLAS = new Set<string>(["completed", "failed", "cancelled"]);
 
-export type AtlasMapMetric = "annual_mean_skin_cooling_c" | "annual_mean_set_cooling_c";
+export type AtlasMapMetric =
+  | "annual_mean_skin_cooling_c"
+  | "annual_mean_set_cooling_c"
+  | "annual_mean_heat_load_reduction_w_m2"
+  | "net_comfort_benefit_degree_hours"
+  | "overcooling_degree_hours";
 
 export const ATLAS_METRIC_LABELS: Record<string, string> = {
   annual_mean_skin_cooling_c: "Annual mean skin cooling (°C)",
   annual_mean_set_cooling_c: "Annual mean SET* cooling (°C)",
   adaptation_rate_percent: "Adaptation rate (%)",
   skin_excess_degree_hours_avoided: "Skin °C·h avoided",
+  annual_mean_heat_load_reduction_w_m2: "Annual mean heat-load reduction (W/m²)",
+  net_comfort_benefit_degree_hours: "All-season net SET* comfort benefit (°C·h)",
+  overcooling_degree_hours: "Cool-season overcooling penalty (°C·h)",
 };
+
+export const ATLAS_METRIC_UNITS: Record<AtlasMapMetric, string> = {
+  annual_mean_skin_cooling_c: "°C",
+  annual_mean_set_cooling_c: "°C",
+  annual_mean_heat_load_reduction_w_m2: "W/m²",
+  net_comfort_benefit_degree_hours: "°C·h",
+  overcooling_degree_hours: "°C·h",
+};
+
+export function atlasCityMetricPrediction(
+  city: AtlasCityPrediction,
+  metric: AtlasMapMetric,
+): TargetPrediction | null {
+  switch (metric) {
+    case "annual_mean_set_cooling_c":
+      return city.annual_mean_set_cooling_c ?? null;
+    case "annual_mean_heat_load_reduction_w_m2":
+      return city.annual_mean_heat_load_reduction_w_m2 ?? null;
+    case "net_comfort_benefit_degree_hours":
+      return city.net_comfort_benefit_degree_hours ?? null;
+    case "overcooling_degree_hours":
+      return city.overcooling_degree_hours ?? null;
+    case "annual_mean_skin_cooling_c":
+    default:
+      return city.annual_mean_skin_cooling_c ?? null;
+  }
+}
 
 type ModelLike = Pick<
   SurrogateModel,
@@ -117,11 +152,7 @@ export function coolingDomainFor(
   return coolingDomain(
     cities
       .filter((c) => c.source === "surrogate")
-      .map((c) =>
-        metric === "annual_mean_set_cooling_c"
-          ? c.annual_mean_set_cooling_c?.value
-          : c.annual_mean_skin_cooling_c?.value,
-      ),
+      .map((c) => atlasCityMetricPrediction(c, metric)?.value),
   );
 }
 
@@ -174,7 +205,10 @@ export function toFeatureCollection(
       const trusted = city.source === "surrogate";
       const skin = city.annual_mean_skin_cooling_c;
       const setCool = city.annual_mean_set_cooling_c ?? null;
-      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
+      const heatLoad = city.annual_mean_heat_load_reduction_w_m2 ?? null;
+      const netComfort = city.net_comfort_benefit_degree_hours ?? null;
+      const overcool = city.overcooling_degree_hours ?? null;
+      const active = atlasCityMetricPrediction(city, metric);
       return {
         type: "Feature",
         geometry: { type: "Point", coordinates: [city.longitude, city.latitude] },
@@ -192,6 +226,9 @@ export function toFeatureCollection(
           set_value: setCool?.value ?? null,
           set_lower: setCool?.lower ?? null,
           set_upper: setCool?.upper ?? null,
+          heat_load_value: heatLoad?.value ?? null,
+          net_comfort_value: netComfort?.value ?? null,
+          overcooling_value: overcool?.value ?? null,
           adaptation_rate_percent: city.adaptation_rate_percent,
           in_domain_share: city.in_domain_share,
           rank: city.rank,
@@ -223,7 +260,10 @@ export function toGridCellFeatureCollection(
       const trusted = city.source === "surrogate";
       const skin = city.annual_mean_skin_cooling_c;
       const setCool = city.annual_mean_set_cooling_c ?? null;
-      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
+      const heatLoad = city.annual_mean_heat_load_reduction_w_m2 ?? null;
+      const netComfort = city.net_comfort_benefit_degree_hours ?? null;
+      const overcool = city.overcooling_degree_hours ?? null;
+      const active = atlasCityMetricPrediction(city, metric);
       const west = Math.max(-180, city.longitude - half);
       const east = Math.min(180, city.longitude + half);
       const south = Math.max(-85, city.latitude - half);
@@ -258,6 +298,9 @@ export function toGridCellFeatureCollection(
           set_value: setCool?.value ?? null,
           set_lower: setCool?.lower ?? null,
           set_upper: setCool?.upper ?? null,
+          heat_load_value: heatLoad?.value ?? null,
+          net_comfort_value: netComfort?.value ?? null,
+          overcooling_value: overcool?.value ?? null,
           adaptation_rate_percent: city.adaptation_rate_percent,
           in_domain_share: city.in_domain_share,
           rank: city.rank,

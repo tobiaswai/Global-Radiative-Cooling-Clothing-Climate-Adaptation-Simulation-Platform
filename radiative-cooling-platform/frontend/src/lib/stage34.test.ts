@@ -19,7 +19,7 @@ import {
 describe("Stage 34 gridded land atlas & environmental refinements", () => {
   it("builds rectangular GeoJSON Polygon cells for grid_* virtual sites", () => {
     expect(ALLOWED_GRID_RESOLUTIONS).toEqual([2.5, 5.0, 10.0]);
-    expect(MAX_GRID_POINTS).toBe(400);
+    expect(MAX_GRID_POINTS).toBe(600);
     expect(isGridCityId("grid_n025p00_e110p00_z144")).toBe(true);
     expect(isGridCityId("dubai")).toBe(false);
 

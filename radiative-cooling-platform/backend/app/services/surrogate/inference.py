@@ -24,17 +24,19 @@ from app.schemas.surrogate import (
     SurrogateDatasetCreate,
     SurrogatePredictRequest,
     SurrogatePredictResponse,
+    SurrogateScenarioOverride,
     TargetPrediction,
     TemporalStatus,
 )
 from app.schemas.weather import WeatherTimeSeries
-from app.services.environment_model import weather_request_options
+from app.services.environment_model import padding_hours_for, weather_request_options
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
 from app.services.surrogate.generation import anchor_context_values
-from app.services.surrogate.context import current_fingerprint
+from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.model_context import is_canonical_context
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
 from app.services.surrogate.domain import ContextDomain, box_mask, bundle_context_domain, bundle_material_domain
@@ -64,20 +66,48 @@ def resolve_model(session: Session, model_id: str | None) -> SurrogateModel:
         if model is None or model.status != "completed":
             raise SurrogateModelNotFoundError(f"Surrogate model {model_id} not found or not trained")
         return model
-    model = session.scalar(
-        select(SurrogateModel)
-        .where(
-            SurrogateModel.status == "completed",
-            SurrogateModel.accepted.is_(True),
-            SurrogateModel.bundle_format.in_(sorted(SUPPORTED_BUNDLE_FORMATS)),
-            SurrogateModel.model_version == MODEL_VERSION,  # Stage 15: never auto-select stale models
-        )
-        .order_by(SurrogateModel.completed_at.desc())
-        .limit(1)
+    candidates = list(
+        session.scalars(
+            select(SurrogateModel)
+            .where(
+                SurrogateModel.status == "completed",
+                SurrogateModel.accepted.is_(True),
+                SurrogateModel.bundle_format.in_(sorted(SUPPORTED_BUNDLE_FORMATS)),
+                SurrogateModel.model_version == MODEL_VERSION,  # Stage 15: never auto-select stale models
+            )
+            .order_by(SurrogateModel.completed_at.desc(), SurrogateModel.created_at.desc())
+        ).all()
     )
-    if model is None:
+    if not candidates:
         raise SurrogateModelNotFoundError("No accepted surrogate model is available")
-    return model
+    for candidate in candidates:
+        try:
+            if candidate.spec_json and is_canonical_context(
+                SurrogateDatasetCreate.model_validate(candidate.spec_json)
+            ):
+                return candidate
+        except Exception:  # noqa: BLE001
+            continue
+    return candidates[0]
+
+
+def apply_scenario_override(
+    spec: SurrogateDatasetCreate,
+    override: SurrogateScenarioOverride | None,
+) -> tuple[SurrogateDatasetCreate, bool]:
+    """Apply optional physics-only scenario overrides and re-validate (including schedule duration)."""
+    if override is None or not override.has_overrides:
+        return spec, False
+    payload = spec.model_dump(mode="json")
+    if override.person is not None:
+        payload["person"] = override.person.model_dump(mode="json")
+    if override.local_start_hour is not None:
+        payload["local_start_hour"] = int(override.local_start_hour)
+    if override.duration_minutes is not None:
+        payload["duration_minutes"] = int(override.duration_minutes)
+    if override.environment_assumptions is not None:
+        payload["environment_assumptions"] = override.environment_assumptions.model_dump(mode="json")
+    return SurrogateDatasetCreate.model_validate(payload), True
 
 
 def bundle_spec(bundle: dict) -> SurrogateDatasetCreate:
@@ -170,7 +200,7 @@ def clear_context_cache() -> None:
 
 
 def _context_for(model_id: str, weather: WeatherTimeSeries, spec: SurrogateDatasetCreate) -> _Context:
-    key = (model_id, weather.city.id, weather.source.payload_sha256,
+    key = (model_id, context_sha256(spec), weather.city.id, weather.source.payload_sha256,
            weather.requested_start_time.isoformat(), weather.requested_end_time.isoformat())
     cached = _context_cache.get(key)
     if cached is not None:
@@ -246,10 +276,15 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
                          request: SurrogatePredictRequest, weather: WeatherTimeSeries,
                          started: float | None = None,
                          temporal_status_value: TemporalStatus | None = None,
-                         training_years: list[int] | None = None) -> SurrogatePredictResponse:
+                         training_years: list[int] | None = None,
+                         spec: SurrogateDatasetCreate | None = None) -> SurrogatePredictResponse:
     started = perf_counter() if started is None else started
-    spec = bundle_spec(bundle)
-    stale = bundle_is_stale(bundle, spec)
+    raw_spec = bundle_spec(bundle)
+    stale = bundle_is_stale(bundle, raw_spec)
+    if spec is None:
+        spec, overridden = apply_scenario_override(raw_spec, request.scenario_override)
+    else:
+        overridden = request.scenario_override is not None and request.scenario_override.has_overrides
     unvalidated_temporal = temporal_status_value == "unvalidated_extrapolation"
     trusted_model = accepted and not stale and not unvalidated_temporal
     targets: list[str] = list(bundle["targets"])
@@ -362,6 +397,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         context_distance_threshold=None if domain is None else round(domain.threshold, 4),
         material_distance_threshold=None if mat_domain is None else round(mat_domain.threshold, 4),
         temporal_status=temporal_status_value,
+        scenario_overridden=overridden,
     )
 
 
@@ -371,17 +407,21 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
     training_years, validated = model_temporal(model, "prediction")
     status = temporal_status(request.sample_date.year, training_years, validated)
     bundle = await anyio.to_thread.run_sync(load_bundle, model.artifact_path, model.artifact_sha256)
-    spec = bundle_spec(bundle)
+    raw_spec = bundle_spec(bundle)
+    spec, _ = apply_scenario_override(raw_spec, request.scenario_override)
     city = get_city(request.city_id)
+    pad = padding_hours_for(spec.environment_assumptions)
+    pad_kwargs = {"padding_hours": pad} if pad != 1 else {}
     weather = await get_historical_weather(
         city=city,
         start_time_local=datetime.combine(request.sample_date, time(spec.local_start_hour)),
         duration_minutes=spec.duration_minutes,
+        **pad_kwargs,
         **weather_request_options(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
     return await anyio.to_thread.run_sync(lambda: predict_from_weather(
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
-        temporal_status_value=status, training_years=training_years,
+        temporal_status_value=status, training_years=training_years, spec=spec,
     ))

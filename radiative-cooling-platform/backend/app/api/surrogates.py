@@ -8,7 +8,9 @@ from app.core.cities import get_city
 from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
+from app.schemas.optimization import OptimizationCreate
 from app.schemas.surrogate import (
+    ModelCompatibility,
     ScreeningCreate, ScreeningDetail, ScreeningEstimate, ScreeningListResponse, ScreeningResponse,
     SurrogateDatasetCreate, SurrogateDatasetDetail, SurrogateDatasetEstimate,
     SurrogateDatasetListResponse, SurrogateDatasetResponse, SurrogateModelDetail,
@@ -16,14 +18,16 @@ from app.schemas.surrogate import (
     SurrogatePredictResponse, SurrogateTrainingCreate, ValidationReport,
 )
 from app.services.material_resolution import resolve_request_materials
+from app.services.optimization.warm_start import compatibility_issues, variant_optimization_request
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
 from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.surrogate.jobs import (
-    dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
-    model_to_response, screening_to_detail, screening_to_response,
+    dataset_to_detail, dataset_to_response, model_accepted_uses, model_is_usable,
+    model_target_mode, model_to_detail, model_to_response, screening_to_detail, screening_to_response,
 )
+from app.services.surrogate.model_context import context_label, is_canonical_context
 from app.services.surrogate.model_export import (
     export_model_validation_csv,
     export_model_validation_json,
@@ -241,6 +245,74 @@ def list_models(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=
                             .offset(offset).limit(limit)).all()
     return SurrogateModelListResponse(items=[model_to_response(m) for m in items],
                                       total=total, limit=limit, offset=offset)
+
+
+@router.post("/models/compatible", response_model=list[ModelCompatibility])
+def list_compatible_models(
+    request: OptimizationCreate,
+    session: Session = Depends(get_db),
+) -> list[ModelCompatibility]:
+    """Evaluate every current ranking-capable surrogate model against an optimization specification."""
+    resolved_req = resolve_request_materials(session, request, fields=MATERIAL_FIELDS)
+    rows = session.scalars(
+        select(SurrogateModel)
+        .where(SurrogateModel.status == "completed")
+        .order_by(SurrogateModel.completed_at.desc(), SurrogateModel.created_at.desc())
+    ).all()
+    out: list[ModelCompatibility] = []
+    for m in rows:
+        if not model_is_usable(m, "ranking"):
+            continue
+        spec = SurrogateDatasetCreate.model_validate(m.spec_json)
+        targets = list(m.targets_json)
+        c_label = context_label(spec)
+        is_canon = is_canonical_context(spec)
+        uses = model_accepted_uses(m)
+        if resolved_req.assumption_variants:
+            v_issues = {
+                v.key: compatibility_issues(
+                    spec,
+                    targets,
+                    variant_optimization_request(resolved_req, v),
+                )
+                for v in resolved_req.assumption_variants
+            }
+            flat_issues = [f"[{k}] {msg}" for k, msgs in v_issues.items() for msg in msgs]
+            compat = all(len(msgs) == 0 for msgs in v_issues.values())
+            out.append(
+                ModelCompatibility(
+                    model_id=m.id,
+                    name=m.name,
+                    accepted_uses=uses,
+                    context_label=c_label,
+                    canonical_context=is_canon,
+                    compatible=compat,
+                    issues=flat_issues,
+                    variant_issues=v_issues,
+                )
+            )
+        else:
+            single_req = resolved_req.model_copy(
+                update={
+                    "initialization": "latinhypercube",
+                    "search_mode": "physics",
+                    "surrogate_model_id": None,
+                }
+            )
+            issues = compatibility_issues(spec, targets, single_req)
+            out.append(
+                ModelCompatibility(
+                    model_id=m.id,
+                    name=m.name,
+                    accepted_uses=uses,
+                    context_label=c_label,
+                    canonical_context=is_canon,
+                    compatible=len(issues) == 0,
+                    issues=issues,
+                    variant_issues=None,
+                )
+            )
+    return out
 
 
 def _model_or_404(session: Session, model_id: str) -> SurrogateModel:

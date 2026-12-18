@@ -174,6 +174,18 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
             >
               Download Raw JSON
             </a>
+            <a
+              href={getWeatherHistoryExportUrl(
+                cityId,
+                startTimeLocal,
+                durationMinutes,
+                source,
+                "parquet",
+              )}
+              className="rounded-xl border border-emerald-700 px-4 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-950"
+            >
+              Download Parquet
+            </a>
             <span className="font-mono text-xs text-slate-400">
               {series.points.length} hourly point(s) ·{" "}
               {series.source.from_cache ? "from cache" : "downloaded"} · SHA-256{" "}

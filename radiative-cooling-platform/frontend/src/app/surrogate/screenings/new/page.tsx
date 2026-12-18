@@ -15,8 +15,12 @@ import {
   OBJECTIVE_LABELS,
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
-import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import { MATERIAL_COUNT_OPTIONS, acceptedUses, defaultSense, isUsableModel } from "@/lib/screening";
 import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
+import {
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { SAMPLING_STRATEGY_LABELS } from "@/lib/surrogate-training";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import type {
@@ -92,7 +96,11 @@ function NewScreeningContent() {
         const usable = modelList.items.filter((m) => isUsableModel(m));
         setModels(usable);
         setCities(cityList);
-        setModelId((current) => current ?? usable[0]?.id ?? null);
+        setModelId(
+          (current) =>
+            current ??
+            pickPreferredSurrogateModel(usable, { preferAccepted: true }),
+        );
         setModelsLoaded(true);
       })
       .catch((caught: unknown) => {
@@ -228,7 +236,10 @@ function NewScreeningContent() {
         <Section title="Model and scenario">
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <SelectField label="Model" value={modelId ?? ""}
-              options={models.map((m) => ({ value: m.id, label: `${m.name} · ${m.target_mode}` }))}
+              options={models.map((m) => ({
+                value: m.id,
+                label: formatSurrogateModelOptionLabel(m, acceptedUses(m).join("+")),
+              }))}
               onChange={setModelId} />
             <label className="block md:col-span-2">
               <span className="mb-2 block text-sm text-slate-300">Name</span>

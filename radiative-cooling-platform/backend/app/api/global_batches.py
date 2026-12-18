@@ -61,12 +61,24 @@ from app.schemas.global_batch_series import (
     GlobalBatchSeriesDetail,
     GlobalBatchSeriesListResponse,
 )
+from app.schemas.global_batch_diurnal import (
+    GlobalBatchDiurnalCreate,
+    GlobalBatchDiurnalDetail,
+    GlobalBatchDiurnalListResponse,
+)
 from app.services.global_batch_series import (
     build_series_detail,
     build_series_geojson,
     export_series_csv,
     export_series_json,
     summarize_series_item,
+)
+from app.services.global_batch_diurnal import (
+    build_diurnal_detail,
+    build_diurnal_geojson,
+    export_diurnal_csv,
+    export_diurnal_json,
+    summarize_diurnal_item,
 )
 from app.services.annual_sampling import (
     estimate_sample_count,
@@ -324,6 +336,17 @@ def _load_series_batches(session: Session, series_id: str) -> list[GlobalBatchJo
     )
 
 
+def _load_diurnal_batches(session: Session, diurnal_group_id: str) -> list[GlobalBatchJob]:
+    return list(
+        session.scalars(
+            select(GlobalBatchJob)
+            .options(selectinload(GlobalBatchJob.city_results))
+            .where(GlobalBatchJob.request_json["diurnal_group_id"].astext == diurnal_group_id)
+            .order_by(GlobalBatchJob.created_at.asc())
+        ).all()
+    )
+
+
 @router.post(
     "",
     response_model=GlobalBatchResponse,
@@ -457,6 +480,134 @@ def export_global_batch_series(
         content = export_series_csv(detail)
         media_type = "text/csv"
         filename = f"global-series-{series_id}.csv"
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/diurnal",
+    response_model=GlobalBatchDiurnalDetail,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_global_batch_diurnal(
+    diurnal_request: GlobalBatchDiurnalCreate,
+    session: Session = Depends(get_db),
+) -> GlobalBatchDiurnalDetail:
+    cities = []
+    for city_id in diurnal_request.base.city_ids:
+        try:
+            cities.append(get_city(city_id))
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(error),
+            ) from error
+
+    resolved_base = resolve_request_materials(session, diurnal_request.base)
+    diurnal_group_id = str(uuid4())
+    created_batches: list[GlobalBatchJob] = []
+
+    for hour in diurnal_request.start_hours:
+        child_req = resolved_base.model_copy(
+            update={
+                "local_start_hour": hour,
+                "diurnal_group_id": diurnal_group_id,
+                "name": f"{diurnal_request.name} [{hour:02d}:00]"[:200],
+            }
+        )
+        batch = _create_and_submit_batch(
+            session,
+            child_req,
+            cities=cities,
+            already_resolved=True,
+        )
+        created_batches.append(batch)
+
+    reloaded = _load_diurnal_batches(session, diurnal_group_id) or created_batches
+    return build_diurnal_detail(diurnal_group_id, reloaded, diurnal_name=diurnal_request.name)
+
+
+@router.get(
+    "/diurnal",
+    response_model=GlobalBatchDiurnalListResponse,
+)
+def list_global_batch_diurnal(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_db),
+) -> GlobalBatchDiurnalListResponse:
+    rows = session.scalars(
+        select(GlobalBatchJob)
+        .where(GlobalBatchJob.request_json["diurnal_group_id"].astext.is_not(None))
+        .order_by(GlobalBatchJob.created_at.desc())
+    ).all()
+    grouped: dict[str, list[GlobalBatchJob]] = {}
+    for row in rows:
+        gid = str((row.request_json or {}).get("diurnal_group_id") or "")
+        if gid:
+            grouped.setdefault(gid, []).append(row)
+
+    items = [summarize_diurnal_item(gid, grp) for gid, grp in grouped.items()]
+    items.sort(key=lambda item: item.created_at, reverse=True)
+    return GlobalBatchDiurnalListResponse(items=items[offset : offset + limit], total=len(items))
+
+
+@router.get(
+    "/diurnal/{diurnal_group_id}",
+    response_model=GlobalBatchDiurnalDetail,
+)
+def get_global_batch_diurnal(
+    diurnal_group_id: str,
+    session: Session = Depends(get_db),
+) -> GlobalBatchDiurnalDetail:
+    batches = _load_diurnal_batches(session, diurnal_group_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch diurnal profile group not found",
+        )
+    return build_diurnal_detail(diurnal_group_id, batches)
+
+
+@router.get("/diurnal/{diurnal_group_id}/geojson")
+def get_global_batch_diurnal_geojson(
+    diurnal_group_id: str,
+    session: Session = Depends(get_db),
+) -> dict:
+    batches = _load_diurnal_batches(session, diurnal_group_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch diurnal profile group not found",
+        )
+    detail = build_diurnal_detail(diurnal_group_id, batches)
+    return build_diurnal_geojson(detail)
+
+
+@router.get("/diurnal/{diurnal_group_id}/export")
+def export_global_batch_diurnal(
+    diurnal_group_id: str,
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    session: Session = Depends(get_db),
+) -> Response:
+    batches = _load_diurnal_batches(session, diurnal_group_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch diurnal profile group not found",
+        )
+    detail = build_diurnal_detail(diurnal_group_id, batches)
+    if format == "json":
+        content = export_diurnal_json(detail)
+        media_type = "application/json"
+        filename = f"global-diurnal-{diurnal_group_id}.json"
+    else:
+        content = export_diurnal_csv(detail)
+        media_type = "text/csv"
+        filename = f"global-diurnal-{diurnal_group_id}.csv"
     return Response(
         content=content.encode("utf-8-sig"),
         media_type=media_type,

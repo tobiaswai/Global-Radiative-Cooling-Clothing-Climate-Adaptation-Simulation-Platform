@@ -25,11 +25,11 @@ __all__ = [
 from typing import Literal
 
 class EnvironmentInput(BaseModel):
-    air_temperature_c: float = Field(default=38.0, ge=-50, le=70)
-    mean_radiant_temperature_c: float = Field(default=45.0, ge=-50, le=150)
-    sky_temperature_c: float | None = Field(default=None, ge=-100, le=70)
+    air_temperature_c: float = Field(default=38.0, ge=-90, le=70)
+    mean_radiant_temperature_c: float = Field(default=45.0, ge=-100, le=150)
+    sky_temperature_c: float | None = Field(default=None, ge=-140, le=70)
     relative_humidity_percent: float = Field(default=40.0, ge=0, le=100)
-    wind_speed_m_s: float = Field(default=1.5, ge=0, le=30)
+    wind_speed_m_s: float = Field(default=1.5, ge=0, le=60)
     solar_radiation_w_m2: float = Field(
         default=800.0, ge=0, le=1500,
         description="Global horizontal irradiance (GHI)",
@@ -253,6 +253,38 @@ class MaterialInput(BaseModel):
     source_reference: str | None = None
     # Stage 2. Per-parameter provenance keyed by field name.
     parameter_sources: dict[str, ParameterSource] | None = None
+    # Stage 36 (ADR 0036). Optional lumped clothing heat capacity C_cl [J/(m^2 K) of DuBois area]
+    # and UV-band transmittance tau_uv. Omitted when None so stored request/context hashes stay byte-identical.
+    clothing_heat_capacity_j_m2k: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=20000.0,
+        description=(
+            "Optional lumped clothing heat capacity C_cl per unit DuBois body area [J/(m^2 K)]. "
+            "When > 0 on clothed scenarios, integrates transient clothing surface temperature as a 3rd ODE state."
+        ),
+        json_schema_extra={"unit": "J/(m^2 K)"},
+    )
+    ultraviolet_transmittance: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Optional ultraviolet (290-400 nm) transmittance tau_uv for erythemally weighted UV/UPF diagnostics. "
+            "Defaults to solar_transmittance when None."
+        ),
+        json_schema_extra={"unit": "-"},
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_material_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("clothing_heat_capacity_j_m2k") is None:
+                data.pop("clothing_heat_capacity_j_m2k", None)
+            if data.get("ultraviolet_transmittance") is None:
+                data.pop("ultraviolet_transmittance", None)
+        return data
 
     @model_validator(mode="after")
     def validate_optical_properties(self):
@@ -374,6 +406,8 @@ class ClothingSummary(BaseModel):
     infrared_emissivity_outside_window: float | None = None
     # Stage 12
     infrared_emissivity_ground_facing: float | None = None
+    # Stage 36 (ADR 0036)
+    clothing_heat_capacity_j_m2k: float | None = None
 
 class BodyThermalSummary(BaseModel):
     """Heat capacities derived from PersonInput (Stage 3, ADR 0001)."""
@@ -389,10 +423,13 @@ class BodyThermalSummary(BaseModel):
     walking_speed_m_s: float | None = None
 
 class WaterBalanceSummary(BaseModel):
-    """Cumulative regulatory sweat secretion and body-mass dehydration (Stage 32, ADR 0032)."""
+    """Cumulative regulatory sweat secretion, respiratory water loss, and body-mass dehydration (ADR 0032 / ADR 0036)."""
 
     total_sweat_loss_g: float
     dehydration_percent_body_mass: float
+    respiratory_water_loss_g: float | None = None
+    total_water_loss_g: float | None = None
+    total_dehydration_percent_body_mass: float | None = None
 
 
 class ActivityPhaseSummary(BaseModel):
@@ -453,6 +490,32 @@ class SimulationSummary(BaseModel):
 
 
 
+UvProtectionCategory = Literal["excellent", "very_good", "good", "low"]
+
+
+class GarmentUvSummary(BaseModel):
+    """Per-garment ultraviolet attenuation and UPF protection summary (Stage 36, ADR 0036)."""
+
+    ultraviolet_transmittance: float
+    transmittance_source: Literal["material_input", "solar_transmittance_fallback"]
+    skin_uv_dose_sed: float
+    effective_upf: float
+    protection_category: UvProtectionCategory
+
+
+class UvExposureSummary(BaseModel):
+    """Ambient and beneath-garment erythemal UV exposure diagnostics over an exposure window (Stage 36, ADR 0036)."""
+
+    peak_uv_index: float
+    mean_uv_index: float
+    ambient_erythemal_dose_j_m2: float
+    ambient_uv_dose_sed: float
+    elevation_m: float
+    control: GarmentUvSummary
+    radiative_cooling: GarmentUvSummary
+    skin_uv_dose_reduction_sed: float
+
+
 class SimulationResponse(BaseModel):
     model_name: str
     model_version: str
@@ -464,6 +527,8 @@ class SimulationResponse(BaseModel):
     warning: str
     # Stage 2. Optional so previously stored results still load.
     model_metadata: ModelMetadata | None = None
+    # Stage 36 (ADR 0036). Populated on weather-driven simulations with solar geometry.
+    uv_exposure: UvExposureSummary | None = None
 
 class BenchmarkTolerances(BaseModel):
     """Acceptance thresholds on the maximum absolute trajectory difference."""
@@ -483,6 +548,13 @@ class GaggeBenchmarkRequest(BaseModel):
         if self.person.activity_schedule is not None:
             raise ValueError(
                 "Gagge reference benchmark requires constant conditions and does not support activity_schedule"
+            )
+        if (
+            self.material.clothing_heat_capacity_j_m2k is not None
+            and self.material.clothing_heat_capacity_j_m2k > 0.0
+        ):
+            raise ValueError(
+                "Gagge reference benchmark assumes massless quasi-steady clothing and does not support clothing_heat_capacity_j_m2k > 0"
             )
         return self
 

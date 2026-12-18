@@ -23,9 +23,13 @@ class SurrogateArtifactOutdatedError(SurrogateArtifactError):
 
 def save_bundle(bundle: dict, path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
-    joblib.dump(bundle, temporary, compress=3)
-    os.replace(temporary, path)
+    temporary = path.parent / f".t-{uuid4().hex[:12]}.tmp"
+    try:
+        joblib.dump(bundle, temporary, compress=3)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return file_sha256(path)
 
 

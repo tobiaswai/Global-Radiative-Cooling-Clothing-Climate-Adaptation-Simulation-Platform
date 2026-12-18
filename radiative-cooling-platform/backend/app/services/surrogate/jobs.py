@@ -22,6 +22,7 @@ from app.schemas.surrogate import (
 )
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
+from app.services.surrogate.model_context import context_label, is_canonical_context
 from app.services.two_node import MODEL_VERSION
 from app.services.surrogate.temporal import report_training_years, temporal_validation_passed
 
@@ -106,6 +107,15 @@ def model_regressor_type(m: SurrogateModel) -> str:
 
 
 def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
+    ctx_label = ""
+    canonical_ctx = True
+    if m.spec_json:
+        try:
+            parsed_spec = SurrogateDatasetCreate.model_validate(m.spec_json)
+            ctx_label = context_label(parsed_spec)
+            canonical_ctx = is_canonical_context(parsed_spec)
+        except Exception:  # noqa: BLE001
+            pass
     return SurrogateModelResponse(
         id=m.id, name=m.name, dataset_id=m.dataset_id, status=m.status, accepted=m.accepted,
         targets=list(m.targets_json), model_version=m.model_version,
@@ -120,6 +130,8 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         training_years=report_training_years(m.report_json, m.spec_json),
         temporal_validated_uses=[u for u in MODEL_USES if temporal_validation_passed(m.report_json, u)],
         temporal_mae=temporal_mae(m.report_json),
+        context_label=ctx_label,
+        canonical_context=canonical_ctx,
     )
 
 

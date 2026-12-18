@@ -473,6 +473,17 @@ export default function SurrogatePage() {
                   setHyperparams((prev) => ({ ...prev, upper_quantile }))
                 }
               />
+              <OptionalNumberField
+                label="City hold-out folds"
+                value={hyperparams.city_holdout_folds}
+                placeholder="Exact leave-one-city"
+                min={3}
+                max={50}
+                step={1}
+                onChange={(city_holdout_folds) =>
+                  setHyperparams((prev) => ({ ...prev, city_holdout_folds }))
+                }
+              />
             </div>
             <button
               type="button"
@@ -735,6 +746,16 @@ export default function SurrogatePage() {
                       <p className="font-mono text-xs text-slate-500">
                         {m.id.slice(0, 8)}
                       </p>
+                      {m.context_label && (
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          {m.canonical_context === false && (
+                            <span className="mr-1.5 rounded-full bg-violet-950 px-1.5 py-0.5 text-[10px] text-violet-300">
+                              specialized
+                            </span>
+                          )}
+                          {m.context_label}
+                        </p>
+                      )}
                     </td>
                     <td className="px-5 py-3">
                       {m.status}

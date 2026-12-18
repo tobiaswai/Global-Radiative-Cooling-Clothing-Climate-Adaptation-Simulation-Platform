@@ -138,9 +138,15 @@ async def prepare_samples(
                 ):
                     start = datetime(month_year, month, day, request.local_start_hour)
                     try:
+                        gap_kwargs = (
+                            {"max_gap_fill_steps": v_assumptions.weather_gap_fill_hours}
+                            if v_assumptions.weather_gap_fill_hours > 0
+                            else {}
+                        )
                         sliced = slice_weather_time_series(
                             weather=month_weather, start_time_local=start,
                             duration_minutes=request.duration_minutes, padding_hours=pad_hours,
+                            **gap_kwargs,
                         )
                         interpolator = WeatherInterpolator.from_series(
                             sliced, assumptions=v_assumptions

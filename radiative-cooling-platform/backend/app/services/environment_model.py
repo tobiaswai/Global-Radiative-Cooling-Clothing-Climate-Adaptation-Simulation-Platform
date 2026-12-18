@@ -110,6 +110,8 @@ def weather_request_options(assumptions: EnvironmentAssumptions) -> dict:
     options: dict = {"extra_variables": required_weather_variables(assumptions)}
     if assumptions.weather_source != DEFAULT_WEATHER_SOURCE:
         options["source"] = assumptions.weather_source
+    if assumptions.weather_gap_fill_hours > 0:
+        options["max_gap_fill_steps"] = assumptions.weather_gap_fill_hours
     return options
 
 

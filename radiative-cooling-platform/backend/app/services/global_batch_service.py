@@ -176,6 +176,8 @@ def city_result_to_response(
         annual_mean_heat_load_reduction_w_m2=(
             (analytics.get("two_sided_comfort") or {}).get("annual_mean_heat_load_reduction_w_m2")
         ),
+        uv_exposure=analytics.get("uv_exposure"),
+        mean_uv_dose_sed=(analytics.get("uv_exposure") or {}).get("mean_uv_dose_sed"),
     )
 
 
@@ -209,6 +211,7 @@ def batch_to_response(batch: GlobalBatchJob) -> GlobalBatchResponse:
         last_heartbeat_at=getattr(batch, "last_heartbeat_at", None),
         cancel_requested_at=getattr(batch, "cancel_requested_at", None),
         series_id=(getattr(batch, "request_json", None) or {}).get("series_id"),
+        diurnal_group_id=(getattr(batch, "request_json", None) or {}).get("diurnal_group_id"),
     )
 
 

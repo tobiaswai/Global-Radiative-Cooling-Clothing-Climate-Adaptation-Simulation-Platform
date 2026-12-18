@@ -130,6 +130,7 @@ export type OptimizationCreate = {
   surrogate_assist?: SurrogateAssistSpec;
   assumption_variants?: AssumptionVariant[] | null;
   assumption_aggregation?: CityAggregationMode;
+  variant_surrogate_model_ids?: Record<string, string> | null;
 };
 
 export type OptimizationEstimate = {
@@ -223,6 +224,16 @@ export type InitializationReport = {
   lhs_members?: number;
   predicted_best?: { parameters: Record<string, number>; predicted: Record<string, number> } | null;
   predicted_best_physics?: Record<string, number | null> | null;
+  variant_model_ids?: Record<string, string>;
+  per_variant?: Record<
+    string,
+    {
+      model_id: string;
+      in_domain_samples: number;
+      out_of_domain_samples: number;
+      anchor_simulations: number;
+    }
+  >;
 };
 
 export type SurrogateRoundRecord = {

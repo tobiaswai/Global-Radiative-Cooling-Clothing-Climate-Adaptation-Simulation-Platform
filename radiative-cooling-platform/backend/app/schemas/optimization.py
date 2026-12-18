@@ -320,6 +320,8 @@ class OptimizationCreate(BaseModel):
         max_length=6,
     )
     assumption_aggregation: CityAggregation = "worst_case"
+    # Stage 35 (ADR 0035): optional per-variant surrogate model IDs for assumption_variants warm-start.
+    variant_surrogate_model_ids: dict[str, str] | None = None
     
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
@@ -413,6 +415,8 @@ class OptimizationCreate(BaseModel):
             if not data.get("assumption_variants"):
                 data.pop("assumption_variants", None)
                 data.pop("assumption_aggregation", None)
+            if not data.get("variant_surrogate_model_ids"):
+                data.pop("variant_surrogate_model_ids", None)
         return data
 
     def samples_per_month(self, month: int, year: int | None = None) -> int:
@@ -421,22 +425,41 @@ class OptimizationCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_initialization(self):
-        if self.initialization == "surrogate" or self.search_mode == "surrogate_assisted":
+        if not self.assumption_variants and self.variant_surrogate_model_ids is not None:
+            raise ValueError("variant_surrogate_model_ids requires assumption_variants")
+        if self.search_mode == "surrogate_assisted":
+            if self.assumption_variants:
+                raise ValueError(
+                    "assumption_variants robust optimization requires search_mode='physics'"
+                )
             if not self.surrogate_model_id:
                 raise ValueError("surrogate_model_id is required when the surrogate is used")
+            if self.initialization != "latinhypercube":
+                raise ValueError(
+                    "search_mode 'surrogate_assisted' already uses the surrogate; "
+                    "keep initialization 'latinhypercube'"
+                )
         if self.initialization == "surrogate":
             n = self.surrogate_candidate_count
             if n < 64 or n > 8192 or n & (n - 1):
                 raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
-        if self.search_mode == "surrogate_assisted" and self.initialization != "latinhypercube":
-            raise ValueError("search_mode 'surrogate_assisted' already uses the surrogate; "
-                             "keep initialization 'latinhypercube'")
-        if self.assumption_variants:
-            if self.search_mode != "physics" or self.initialization != "latinhypercube":
-                raise ValueError(
-                    "assumption_variants robust optimization requires search_mode='physics' and "
-                    "initialization='latinhypercube' (surrogate models are bound to a single fixed context)"
-                )
+            if self.assumption_variants:
+                expected_keys = {v.key for v in self.assumption_variants}
+                if not self.variant_surrogate_model_ids:
+                    raise ValueError(
+                        "variant_surrogate_model_ids is required when initialization='surrogate' is combined with assumption_variants"
+                    )
+                provided = {
+                    k: str(mid).strip()
+                    for k, mid in self.variant_surrogate_model_ids.items()
+                }
+                if set(provided.keys()) != expected_keys or any(not mid for mid in provided.values()):
+                    raise ValueError(
+                        "variant_surrogate_model_ids keys must match assumption_variants keys with non-empty model IDs"
+                    )
+                self.variant_surrogate_model_ids = provided
+            elif not self.surrogate_model_id:
+                raise ValueError("surrogate_model_id is required when the surrogate is used")
         return self
 
 

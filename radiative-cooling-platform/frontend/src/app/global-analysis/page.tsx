@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createGlobalBatch,
+  createGlobalBatchDiurnal,
   createGlobalBatchSeries,
   estimateGlobalBatch,
   getGlobalBatch,
@@ -25,6 +26,12 @@ import {
   toggleSeriesYear,
   validateSeriesYears,
 } from "@/lib/global-batch-series";
+import {
+  CANDIDATE_DIURNAL_HOURS,
+  formatLocalHour,
+  toggleDiurnalHour,
+  validateDiurnalHours,
+} from "@/lib/global-batch-diurnal";
 
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
@@ -202,8 +209,9 @@ function GlobalAnalysisForm() {
     setError,
   ] = useState("");
 
-  const [analysisMode, setAnalysisMode] = useState<"single" | "series">("single");
+  const [analysisMode, setAnalysisMode] = useState<"single" | "series" | "diurnal">("single");
   const [seriesYears, setSeriesYears] = useState<number[]>([2021, 2022, 2023]);
+  const [diurnalHours, setDiurnalHours] = useState<number[]>([8, 12, 16, 20]);
 
   useEffect(() => {
     let disposed = false;
@@ -556,6 +564,12 @@ function GlobalAnalysisForm() {
         setError(seriesErr);
         return;
       }
+    } else if (analysisMode === "diurnal") {
+      const diurnalErr = validateDiurnalHours(diurnalHours);
+      if (diurnalErr) {
+        setError(diurnalErr);
+        return;
+      }
     }
 
     try {
@@ -569,6 +583,13 @@ function GlobalAnalysisForm() {
           years: seriesYears,
         });
         router.push(`/global-analysis/series/${series.series_id}`);
+      } else if (analysisMode === "diurnal") {
+        const diurnal = await createGlobalBatchDiurnal({
+          name: request.name,
+          base: request,
+          start_hours: diurnalHours,
+        });
+        router.push(`/global-analysis/diurnal/${diurnal.diurnal_group_id}`);
       } else {
         const batch =
           await createGlobalBatch(request);
@@ -583,7 +604,9 @@ function GlobalAnalysisForm() {
           caughtError,
           analysisMode === "series"
             ? "Unable to create the multi-year analysis series."
-            : "Unable to create the analysis batch.",
+            : analysisMode === "diurnal"
+              ? "Unable to create the multi-window diurnal profile."
+              : "Unable to create the analysis batch.",
         ),
       );
     } finally {
@@ -613,6 +636,12 @@ function GlobalAnalysisForm() {
             </p>
           </div>
           <div className="flex flex-wrap gap-4">
+            <Link
+              href="/global-analysis/diurnal"
+              className="text-sm text-cyan-300 hover:underline"
+            >
+              Diurnal profiles →
+            </Link>
             <Link
               href="/global-analysis/series"
               className="text-sm text-cyan-300 hover:underline"
@@ -696,8 +725,97 @@ function GlobalAnalysisForm() {
               >
                 Multi-Year Climatology Series (2–10 yrs)
               </button>
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("diurnal")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  analysisMode === "diurnal"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Multi-Window Diurnal Profile (2–6 hrs)
+              </button>
             </div>
           </div>
+
+          {analysisMode === "diurnal" && (
+            <div className="mt-4 rounded-xl border border-cyan-900/70 bg-cyan-950/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-cyan-200">
+                  Diurnal Local Start Hours ({diurnalHours.length} selected, 2–6 required; Stage 36):
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDiurnalHours([8, 12, 16, 20])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    4-Window Day/Evening (08, 12, 16, 20)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiurnalHours([8, 12, 16])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Daytime 3-Window (08, 12, 16)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiurnalHours([6, 10, 14, 18, 22])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    5-Window Full Cycle
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {CANDIDATE_DIURNAL_HOURS.map((hr) => {
+                  const active = diurnalHours.includes(hr);
+                  return (
+                    <button
+                      key={hr}
+                      type="button"
+                      onClick={() => setDiurnalHours((curr) => toggleDiurnalHour(curr, hr))}
+                      className={`rounded-lg border px-3 py-1 font-mono text-xs ${
+                        active
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
+                      }`}
+                    >
+                      {formatLocalHour(hr)}
+                    </button>
+                  );
+                })}
+              </div>
+              {(request.minimum_solar_radiation_w_m2 !== null ||
+                request.minimum_air_temperature_c !== null) && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-800/70 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+                  <span>
+                    Evening/early-morning windows may have solar irradiance below 300 W/m². Disable
+                    the daytime solar/air eligibility filter to compare all windows uniformly.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRequest((current) => ({
+                        ...current,
+                        minimum_air_temperature_c: null,
+                        minimum_solar_radiation_w_m2: null,
+                      }))
+                    }
+                    className="rounded-md bg-amber-400 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-300"
+                  >
+                    Use All-Window Eligibility
+                  </button>
+                </div>
+              )}
+              <p className="mt-2 text-xs text-slate-400">
+                Submits {diurnalHours.length} linked batches across local start hours and computes
+                diurnal window mean, min–max spread, best hour, and worst hour per city.
+              </p>
+            </div>
+          )}
 
           {analysisMode === "series" && (
             <div className="mt-4 rounded-xl border border-cyan-900/70 bg-cyan-950/30 p-4">
@@ -936,6 +1054,7 @@ function GlobalAnalysisForm() {
               }
               min={0}
               max={23}
+              disabled={analysisMode === "diurnal"}
               onChange={(localStartHour) =>
                 setRequest((current) => ({
                   ...current,
@@ -1675,7 +1794,9 @@ function GlobalAnalysisForm() {
               ? "Submitting Analysis..."
               : analysisMode === "series"
                 ? `Start Multi-Year Series (${seriesYears.length} yrs)`
-                : "Start Global Analysis"}
+                : analysisMode === "diurnal"
+                  ? `Start Diurnal Profile (${diurnalHours.length} windows)`
+                  : "Start Global Analysis"}
           </button>
         </div>
       </div>

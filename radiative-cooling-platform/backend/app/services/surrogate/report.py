@@ -103,7 +103,12 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
             )
 
     for split in report.splits:
-        lines += ["", f"## {split.split} ({split.fold_count} folds)", "", "All rows:", "",
+        fold_label = (
+            f"{split.fold_count} grouped city folds"
+            if split.split == "leave_one_city" and training.city_holdout_folds is not None
+            else f"{split.fold_count} folds"
+        )
+        lines += ["", f"## {split.split} ({fold_label})", "", "All rows:", "",
                   *_metrics_table(split.metrics)]
         if split.in_domain_metrics:
             lines += ["", f"In-domain rows ({split.in_domain_share:.1%} of all):", "",

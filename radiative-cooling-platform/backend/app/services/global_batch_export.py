@@ -66,6 +66,16 @@ def two_sided_comfort_of(result: Any) -> dict[str, Any]:
     return analytics.get("two_sided_comfort") or {}
 
 
+def uv_exposure_of(result: Any) -> dict[str, Any]:
+    direct = get_attribute(result, "uv_exposure", None)
+    if isinstance(direct, dict):
+        return direct
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if not isinstance(analytics, dict):
+        return {}
+    return analytics.get("uv_exposure") or {}
+
+
 def analytics_metric_of(result: Any, name: str) -> Any:
     direct = get_attribute(result, name, None)
     if direct is not None:
@@ -235,6 +245,7 @@ def build_geojson_properties(
         "annual_mean_heat_load_reduction_w_m2": two_sided_comfort_of(result).get(
             "annual_mean_heat_load_reduction_w_m2"
         ),
+        "mean_uv_dose_sed": uv_exposure_of(result).get("mean_uv_dose_sed"),
     }
 
 

@@ -17,7 +17,7 @@ CitySource = Literal["surrogate", "physics_required"]
 REQUIRED_TARGET = "mean_skin_cooling_c"
 MAX_ATLAS_MATERIALS = 8
 MAX_ATLAS_CITIES = 100
-MAX_GRID_POINTS = 400
+MAX_GRID_POINTS = 600
 ALLOWED_GRID_RESOLUTIONS: tuple[float, ...] = (2.5, 5.0, 10.0)
 
 
@@ -217,6 +217,12 @@ class AtlasCityPrediction(BaseModel):
     skin_excess_degree_hours_avoided: TargetPrediction | None = None
     degree_hours_extrapolated: bool = False
     rank: int | None = None  # rank of this material among the queried ones in this city (1 = coolest)
+    # Stage 35 (ADR 0035): Stage-32 heat-load, two-sided comfort/overcooling, and sweat/dehydration layers.
+    annual_mean_heat_load_reduction_w_m2: TargetPrediction | None = None
+    net_comfort_benefit_degree_hours: TargetPrediction | None = None
+    overcooling_degree_hours: TargetPrediction | None = None
+    rc_mean_sweat_loss_g: TargetPrediction | None = None
+    peak_dehydration_percent: TargetPrediction | None = None
 
 
 class AtlasMaterialSummary(BaseModel):
@@ -224,6 +230,7 @@ class AtlasMaterialSummary(BaseModel):
     physics_required_city_count: int
     mean_annual_skin_cooling_c: float | None
     mean_annual_set_cooling_c: float | None = None
+    mean_annual_heat_load_reduction_w_m2: float | None = None
     best_city_id: str | None
     worst_city_id: str | None
 

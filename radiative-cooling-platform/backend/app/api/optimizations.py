@@ -25,7 +25,7 @@ from app.worker.optimization_tasks import run_optimization_task
 from app.services.optimization.jobs import request_optimization_cancel
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
-from app.services.optimization.warm_start import compatibility_issues
+from app.services.optimization.warm_start import compatibility_issues, variant_optimization_request
 from app.services.surrogate.jobs import model_is_usable
 
 
@@ -135,6 +135,37 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
         return
     use = ("surrogate-assisted search" if request.search_mode == "surrogate_assisted"
            else "surrogate warm start")
+    if request.assumption_variants and request.initialization == "surrogate":
+        all_issues: list[str] = []
+        mapping = request.variant_surrogate_model_ids or {}
+        for variant in request.assumption_variants:
+            mid = mapping.get(variant.key)
+            model = session.get(SurrogateModel, mid) if mid else None
+            if model is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Surrogate model '{mid}' for variant '{variant.key}' not found",
+                )
+            if not model_is_usable(model, "ranking"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{use} requires a current model accepted for ranking (variant '{variant.key}')",
+                )
+            v_req = variant_optimization_request(request, variant)
+            v_issues = compatibility_issues(
+                SurrogateDatasetCreate.model_validate(model.spec_json),
+                list(model.targets_json),
+                v_req,
+            )
+            all_issues.extend(f"[{variant.key}] {msg}" for msg in v_issues)
+        if all_issues:
+            raise HTTPException(status_code=422, detail={
+                "code": "SURROGATE_CONTEXT_MISMATCH",
+                "message": "The surrogate model(s) do not cover all assumption variants: " + "; ".join(all_issues),
+                "issues": all_issues,
+            })
+        return
+
     model = session.get(SurrogateModel, request.surrogate_model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")

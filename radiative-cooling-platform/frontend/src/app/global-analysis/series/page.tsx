@@ -64,6 +64,12 @@ export default function GlobalBatchSeriesListPage() {
           </div>
           <div className="flex flex-wrap gap-3">
             <Link
+              href="/global-analysis/diurnal"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Diurnal Profiles
+            </Link>
+            <Link
               href="/global-analysis/batches"
               className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
             >

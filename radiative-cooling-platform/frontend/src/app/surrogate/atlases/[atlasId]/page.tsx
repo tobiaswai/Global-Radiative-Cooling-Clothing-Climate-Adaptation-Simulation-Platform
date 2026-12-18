@@ -357,57 +357,85 @@ export default function AtlasDetailPage() {
               {current && current.cities.length > 0 && (
                 <>
                   {current.message && <p className="mb-3 text-sm text-amber-300">{current.message}</p>}
-                  {current.cities.some((c) => c.annual_mean_set_cooling_c != null) && (
-                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-slate-400">Map metric:</span>
-                      <button
-                        type="button"
-                        aria-pressed={mapMetric === "annual_mean_skin_cooling_c"}
-                        onClick={() => setMapMetric("annual_mean_skin_cooling_c")}
-                        className={`rounded-lg border px-3 py-1 ${
-                          mapMetric === "annual_mean_skin_cooling_c"
-                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
-                            : "border-slate-700 text-slate-400"
-                        }`}
-                      >
-                        Skin cooling (°C)
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={mapMetric === "annual_mean_set_cooling_c"}
-                        onClick={() => setMapMetric("annual_mean_set_cooling_c")}
-                        className={`rounded-lg border px-3 py-1 ${
-                          mapMetric === "annual_mean_set_cooling_c"
-                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
-                            : "border-slate-700 text-slate-400"
-                        }`}
-                      >
-                        SET* cooling (°C)
-                      </button>
-                    </div>
-                  )}
-                  <AtlasMap
-                    cities={current.cities}
-                    gridResolutionDeg={
-                      result.grid?.resolution_deg ??
-                      detail.request.grid?.resolution_deg ??
-                      null
-                    }
-                    metric={
-                      current.cities.some((c) => c.annual_mean_set_cooling_c != null)
-                        ? mapMetric
-                        : "annual_mean_skin_cooling_c"
-                    }
-                  />
+                  {(() => {
+                    const metricOptions: { key: AtlasMapMetric; label: string; available: boolean }[] = [
+                      {
+                        key: "annual_mean_skin_cooling_c",
+                        label: "Skin cooling (°C)",
+                        available: true,
+                      },
+                      {
+                        key: "annual_mean_set_cooling_c",
+                        label: "SET* cooling (°C)",
+                        available: current.cities.some((c) => c.annual_mean_set_cooling_c != null),
+                      },
+                      {
+                        key: "annual_mean_heat_load_reduction_w_m2",
+                        label: "Heat-load reduction (W/m²)",
+                        available: current.cities.some((c) => c.annual_mean_heat_load_reduction_w_m2 != null),
+                      },
+                      {
+                        key: "net_comfort_benefit_degree_hours",
+                        label: "Net comfort benefit (°C·h)",
+                        available: current.cities.some((c) => c.net_comfort_benefit_degree_hours != null),
+                      },
+                      {
+                        key: "overcooling_degree_hours",
+                        label: "Overcooling penalty (°C·h)",
+                        available: current.cities.some((c) => c.overcooling_degree_hours != null),
+                      },
+                    ];
+                    const availableOptions = metricOptions.filter((opt) => opt.available);
+                    const activeMetric = availableOptions.some((opt) => opt.key === mapMetric)
+                      ? mapMetric
+                      : "annual_mean_skin_cooling_c";
+                    return (
+                      <>
+                        {availableOptions.length > 1 && (
+                          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-slate-400">Map metric:</span>
+                            {availableOptions.map((opt) => (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                aria-pressed={activeMetric === opt.key}
+                                onClick={() => setMapMetric(opt.key)}
+                                className={`rounded-lg border px-3 py-1 ${
+                                  activeMetric === opt.key
+                                    ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                                    : "border-slate-700 text-slate-400"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <AtlasMap
+                          cities={current.cities}
+                          gridResolutionDeg={
+                            result.grid?.resolution_deg ??
+                            detail.request.grid?.resolution_deg ??
+                            null
+                          }
+                          metric={activeMetric}
+                        />
+                      </>
+                    );
+                  })()}
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
                     {current.summary && (
-                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
+                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-6">
                         <Stat label="Cities predicted" value={String(current.summary.surrogate_city_count)} />
                         <Stat label="Physics required" value={String(current.summary.physics_required_city_count)} />
                         <Stat label="Mean skin cooling" value={formatNumber(current.summary.mean_annual_skin_cooling_c, 2, " °C")} />
                         <Stat
                           label="Mean SET* cooling"
                           value={formatNumber(current.summary.mean_annual_set_cooling_c ?? null, 2, " °C")}
+                        />
+                        <Stat
+                          label="Mean heat-load red."
+                          value={formatNumber(current.summary.mean_annual_heat_load_reduction_w_m2 ?? null, 1, " W/m²")}
                         />
                         <Stat label="Best / worst"
                           value={`${cityName(current.summary.best_city_id)} / ${cityName(current.summary.worst_city_id)}`} />

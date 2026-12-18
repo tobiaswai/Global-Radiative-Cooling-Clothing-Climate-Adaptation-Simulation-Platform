@@ -15,6 +15,10 @@ import {
   trustsAggregateValues,
 } from "@/lib/atlas";
 import { acceptedUses } from "@/lib/screening";
+import {
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import {
@@ -78,7 +82,11 @@ function NewAtlasContent() {
         const capable = modelList.items.filter(isAtlasCapable);
         setModels(capable);
         setCities(cityList);
-        setModelId((current) => current ?? capable[0]?.id ?? null);
+        setModelId(
+          (current) =>
+            current ??
+            pickPreferredSurrogateModel(capable, { preferAccepted: true }),
+        );
         setModelsLoaded(true);
       })
       .catch((caught: unknown) => {
@@ -238,7 +246,7 @@ function NewAtlasContent() {
               value={modelId ?? ""}
               options={models.map((m) => ({
                 value: m.id,
-                label: `${m.name} · ${m.target_mode} · ${acceptedUses(m).join("+")}`,
+                label: formatSurrogateModelOptionLabel(m, acceptedUses(m).join("+")),
               }))}
               onChange={setModelId}
             />

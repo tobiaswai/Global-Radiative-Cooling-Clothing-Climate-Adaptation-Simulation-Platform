@@ -618,6 +618,16 @@
                 }
               ]
             },
+            "annual_mean_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "annual_mean_set_cooling_c": {
               "anyOf": [
                 {
@@ -671,6 +681,36 @@
               "title": "Longitude",
               "type": "number"
             },
+            "net_comfort_benefit_degree_hours": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "overcooling_degree_hours": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "peak_dehydration_percent": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "rank": {
               "anyOf": [
                 {
@@ -681,6 +721,16 @@
                 }
               ],
               "title": "Rank"
+            },
+            "rc_mean_sweat_loss_g": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/TargetPrediction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "skin_excess_degree_hours_avoided": {
               "anyOf": [
@@ -1396,6 +1446,17 @@
                 }
               ],
               "title": "Best City Id"
+            },
+            "mean_annual_heat_load_reduction_w_m2": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Annual Heat Load Reduction W M2"
             },
             "mean_annual_set_cooling_c": {
               "anyOf": [
@@ -2727,6 +2788,17 @@
               ],
               "title": "Clothing Area Factor Source"
             },
+            "clothing_heat_capacity_j_m2k": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Clothing Heat Capacity J M2K"
+            },
             "dry_resistance_m2k_w": {
               "title": "Dry Resistance M2K W",
               "type": "number"
@@ -3388,6 +3460,17 @@
         },
         "DailyAdaptationResult": {
           "properties": {
+            "ambient_uv_dose_sed": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ambient Uv Dose Sed"
+            },
             "average_core_improvement_c": {
               "title": "Average Core Improvement C",
               "type": "number"
@@ -3550,6 +3633,17 @@
               ],
               "title": "Mean Surround Temperature C"
             },
+            "peak_uv_index": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Peak Uv Index"
+            },
             "rc_core_excess_degree_hours": {
               "anyOf": [
                 {
@@ -3604,6 +3698,17 @@
                 }
               ],
               "title": "Rc Skin Excess Degree Hours"
+            },
+            "rc_skin_uv_dose_sed": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rc Skin Uv Dose Sed"
             },
             "rc_sweat_loss_g": {
               "anyOf": [
@@ -3703,6 +3808,161 @@
             "upper"
           ],
           "title": "DecisionVariable",
+          "type": "object"
+        },
+        "DiurnalCityProfile": {
+          "properties": {
+            "city_id": {
+              "title": "City Id",
+              "type": "string"
+            },
+            "city_name": {
+              "title": "City Name",
+              "type": "string"
+            },
+            "completed_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Completed Hours",
+              "type": "array"
+            },
+            "country": {
+              "title": "Country",
+              "type": "string"
+            },
+            "latitude": {
+              "title": "Latitude",
+              "type": "number"
+            },
+            "longitude": {
+              "title": "Longitude",
+              "type": "number"
+            },
+            "metrics": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/DiurnalMetricProfile"
+              },
+              "title": "Metrics",
+              "type": "object"
+            },
+            "missing_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Missing Hours",
+              "type": "array"
+            }
+          },
+          "required": [
+            "city_id",
+            "city_name",
+            "country",
+            "latitude",
+            "longitude",
+            "completed_hours",
+            "missing_hours",
+            "metrics"
+          ],
+          "title": "DiurnalCityProfile",
+          "type": "object"
+        },
+        "DiurnalMetricProfile": {
+          "properties": {
+            "best_hour": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Best Hour"
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Maximum"
+            },
+            "metric": {
+              "title": "Metric",
+              "type": "string"
+            },
+            "minimum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Minimum"
+            },
+            "n_windows": {
+              "title": "N Windows",
+              "type": "integer"
+            },
+            "spread": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Spread"
+            },
+            "values_by_hour": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "title": "Values By Hour",
+              "type": "object"
+            },
+            "window_mean": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Window Mean"
+            },
+            "worst_hour": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Worst Hour"
+            }
+          },
+          "required": [
+            "metric",
+            "n_windows"
+          ],
+          "title": "DiurnalMetricProfile",
           "type": "object"
         },
         "EnergyDiagnostics": {
@@ -3943,6 +4203,16 @@
               "source_type": "literature",
               "title": "Urban Canyon Aspect Ratio"
             },
+            "weather_gap_fill_hours": {
+              "default": 0,
+              "description": "Maximum interior missing hourly steps (0-3) linearly interpolated before exposure-window validation; 0 preserves strict no-interpolation gap rejection",
+              "maximum": 3.0,
+              "minimum": 0.0,
+              "reference": "ADR 0036",
+              "source_type": "assumed",
+              "title": "Weather Gap Fill Hours",
+              "type": "integer"
+            },
             "weather_source": {
               "default": "open_meteo_era5",
               "description": "Public weather data source of the hourly boundary conditions",
@@ -3991,7 +4261,7 @@
             "air_temperature_c": {
               "default": 38.0,
               "maximum": 70.0,
-              "minimum": -50.0,
+              "minimum": -90.0,
               "title": "Air Temperature C",
               "type": "number"
             },
@@ -4048,7 +4318,7 @@
             "mean_radiant_temperature_c": {
               "default": 45.0,
               "maximum": 150.0,
-              "minimum": -50.0,
+              "minimum": -100.0,
               "title": "Mean Radiant Temperature C",
               "type": "number"
             },
@@ -4063,7 +4333,7 @@
               "anyOf": [
                 {
                   "maximum": 70.0,
-                  "minimum": -100.0,
+                  "minimum": -140.0,
                   "type": "number"
                 },
                 {
@@ -4103,7 +4373,7 @@
             },
             "wind_speed_m_s": {
               "default": 1.5,
-              "maximum": 30.0,
+              "maximum": 60.0,
               "minimum": 0.0,
               "title": "Wind Speed M S",
               "type": "number"
@@ -4498,6 +4768,50 @@
           "title": "GaggeModelOutput",
           "type": "object"
         },
+        "GarmentUvSummary": {
+          "description": "Per-garment ultraviolet attenuation and UPF protection summary (Stage 36, ADR 0036).",
+          "properties": {
+            "effective_upf": {
+              "title": "Effective Upf",
+              "type": "number"
+            },
+            "protection_category": {
+              "enum": [
+                "excellent",
+                "very_good",
+                "good",
+                "low"
+              ],
+              "title": "Protection Category",
+              "type": "string"
+            },
+            "skin_uv_dose_sed": {
+              "title": "Skin Uv Dose Sed",
+              "type": "number"
+            },
+            "transmittance_source": {
+              "enum": [
+                "material_input",
+                "solar_transmittance_fallback"
+              ],
+              "title": "Transmittance Source",
+              "type": "string"
+            },
+            "ultraviolet_transmittance": {
+              "title": "Ultraviolet Transmittance",
+              "type": "number"
+            }
+          },
+          "required": [
+            "ultraviolet_transmittance",
+            "transmittance_source",
+            "skin_uv_dose_sed",
+            "effective_upf",
+            "protection_category"
+          ],
+          "title": "GarmentUvSummary",
+          "type": "object"
+        },
         "GenerationRecord": {
           "properties": {
             "best_feasible": {
@@ -4596,6 +4910,19 @@
               "minimum": 1.0,
               "title": "Daily Stride Days",
               "type": "integer"
+            },
+            "diurnal_group_id": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diurnal Group Id"
             },
             "duration_minutes": {
               "default": 120,
@@ -4856,6 +5183,17 @@
               "title": "Created At",
               "type": "string"
             },
+            "diurnal_group_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diurnal Group Id"
+            },
             "error_message": {
               "anyOf": [
                 {
@@ -5010,6 +5348,291 @@
             "city_results"
           ],
           "title": "GlobalBatchDetail",
+          "type": "object"
+        },
+        "GlobalBatchDiurnalCreate": {
+          "properties": {
+            "base": {
+              "$ref": "#/components/schemas/GlobalBatchCreate"
+            },
+            "name": {
+              "default": "Multi-window diurnal climate adaptation profile",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "start_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 6,
+              "minItems": 2,
+              "title": "Start Hours",
+              "type": "array"
+            }
+          },
+          "required": [
+            "base",
+            "start_hours"
+          ],
+          "title": "GlobalBatchDiurnalCreate",
+          "type": "object"
+        },
+        "GlobalBatchDiurnalDetail": {
+          "properties": {
+            "batches": {
+              "items": {
+                "$ref": "#/components/schemas/GlobalBatchDiurnalMember"
+              },
+              "title": "Batches",
+              "type": "array"
+            },
+            "cities": {
+              "items": {
+                "$ref": "#/components/schemas/DiurnalCityProfile"
+              },
+              "title": "Cities",
+              "type": "array"
+            },
+            "completed_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Completed Hours",
+              "type": "array"
+            },
+            "diurnal_group_id": {
+              "title": "Diurnal Group Id",
+              "type": "string"
+            },
+            "duration_minutes": {
+              "title": "Duration Minutes",
+              "type": "integer"
+            },
+            "missing_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Missing Hours",
+              "type": "array"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "start_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Start Hours",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "partial_completed",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "warnings": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Warnings",
+              "type": "array"
+            },
+            "year": {
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "diurnal_group_id",
+            "name",
+            "year",
+            "duration_minutes",
+            "start_hours",
+            "status",
+            "progress",
+            "completed_hours",
+            "missing_hours",
+            "batches",
+            "cities"
+          ],
+          "title": "GlobalBatchDiurnalDetail",
+          "type": "object"
+        },
+        "GlobalBatchDiurnalListResponse": {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/GlobalBatchDiurnalSummaryItem"
+              },
+              "title": "Items",
+              "type": "array"
+            },
+            "total": {
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "items",
+            "total"
+          ],
+          "title": "GlobalBatchDiurnalListResponse",
+          "type": "object"
+        },
+        "GlobalBatchDiurnalMember": {
+          "properties": {
+            "batch_id": {
+              "title": "Batch Id",
+              "type": "string"
+            },
+            "completed_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Completed At"
+            },
+            "completed_city_count": {
+              "title": "Completed City Count",
+              "type": "integer"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "duration_minutes": {
+              "title": "Duration Minutes",
+              "type": "integer"
+            },
+            "local_start_hour": {
+              "title": "Local Start Hour",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "progress": {
+              "title": "Progress",
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "partial_completed",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "total_city_count": {
+              "title": "Total City Count",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "batch_id",
+            "local_start_hour",
+            "duration_minutes",
+            "name",
+            "status",
+            "progress",
+            "completed_city_count",
+            "total_city_count",
+            "created_at"
+          ],
+          "title": "GlobalBatchDiurnalMember",
+          "type": "object"
+        },
+        "GlobalBatchDiurnalSummaryItem": {
+          "properties": {
+            "batch_count": {
+              "title": "Batch Count",
+              "type": "integer"
+            },
+            "completed_batch_count": {
+              "title": "Completed Batch Count",
+              "type": "integer"
+            },
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "diurnal_group_id": {
+              "title": "Diurnal Group Id",
+              "type": "string"
+            },
+            "duration_minutes": {
+              "title": "Duration Minutes",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "start_hours": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Start Hours",
+              "type": "array"
+            },
+            "status": {
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "partial_completed",
+                "failed"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "year": {
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "diurnal_group_id",
+            "name",
+            "year",
+            "duration_minutes",
+            "start_hours",
+            "batch_count",
+            "completed_batch_count",
+            "status",
+            "created_at"
+          ],
+          "title": "GlobalBatchDiurnalSummaryItem",
           "type": "object"
         },
         "GlobalBatchEstimateResponse": {
@@ -5180,6 +5803,17 @@
               "format": "date-time",
               "title": "Created At",
               "type": "string"
+            },
+            "diurnal_group_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diurnal Group Id"
             },
             "error_message": {
               "anyOf": [
@@ -5969,6 +6603,17 @@
               ],
               "title": "Maximum Skin Improvement C"
             },
+            "mean_uv_dose_sed": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mean Uv Dose Sed"
+            },
             "metric_definitions": {
               "anyOf": [
                 {
@@ -6154,6 +6799,18 @@
                   "type": "null"
                 }
               ]
+            },
+            "uv_exposure": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Uv Exposure"
             }
           },
           "required": [
@@ -6659,6 +7316,21 @@
               "title": "Clothing Area Factor",
               "unit": "-"
             },
+            "clothing_heat_capacity_j_m2k": {
+              "anyOf": [
+                {
+                  "maximum": 20000.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional lumped clothing heat capacity C_cl per unit DuBois body area [J/(m^2 K)]. When > 0 on clothed scenarios, integrates transient clothing surface temperature as a 3rd ODE state.",
+              "title": "Clothing Heat Capacity J M2K",
+              "unit": "J/(m^2 K)"
+            },
             "clothing_insulation_clo": {
               "default": 0.5,
               "description": "Intrinsic dry thermal insulation of the garment",
@@ -6815,6 +7487,21 @@
                 }
               ],
               "title": "Source Type"
+            },
+            "ultraviolet_transmittance": {
+              "anyOf": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional ultraviolet (290-400 nm) transmittance tau_uv for erythemally weighted UV/UPF diagnostics. Defaults to solar_transmittance when None.",
+              "title": "Ultraviolet Transmittance",
+              "unit": "-"
             }
           },
           "required": [
@@ -7978,6 +8665,71 @@
           "title": "MetricConstraint",
           "type": "object"
         },
+        "ModelCompatibility": {
+          "description": "Compatibility verdict of one ranking-capable surrogate model against an optimization spec (Stage 35).",
+          "properties": {
+            "accepted_uses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Accepted Uses",
+              "type": "array"
+            },
+            "canonical_context": {
+              "default": true,
+              "title": "Canonical Context",
+              "type": "boolean"
+            },
+            "compatible": {
+              "title": "Compatible",
+              "type": "boolean"
+            },
+            "context_label": {
+              "default": "",
+              "title": "Context Label",
+              "type": "string"
+            },
+            "issues": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Issues",
+              "type": "array"
+            },
+            "model_id": {
+              "title": "Model Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "variant_issues": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Issues"
+            }
+          },
+          "required": [
+            "model_id",
+            "name",
+            "compatible"
+          ],
+          "title": "ModelCompatibility",
+          "type": "object"
+        },
         "ModelMetadata": {
           "description": "Written into every simulation response for traceability.",
           "properties": {
@@ -8714,6 +9466,20 @@
               "minItems": 1,
               "title": "Variables",
               "type": "array"
+            },
+            "variant_surrogate_model_ids": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Variant Surrogate Model Ids"
             },
             "year": {
               "default": 2023,
@@ -12814,6 +13580,16 @@
             "summary": {
               "$ref": "#/components/schemas/SimulationSummary"
             },
+            "uv_exposure": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UvExposureSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "warning": {
               "title": "Warning",
               "type": "string"
@@ -14543,6 +15319,11 @@
               ],
               "title": "Bundle Format"
             },
+            "canonical_context": {
+              "default": true,
+              "title": "Canonical Context",
+              "type": "boolean"
+            },
             "completed_at": {
               "anyOf": [
                 {
@@ -14554,6 +15335,11 @@
                 }
               ],
               "title": "Completed At"
+            },
+            "context_label": {
+              "default": "",
+              "title": "Context Label",
+              "type": "string"
             },
             "created_at": {
               "format": "date-time",
@@ -14813,6 +15599,11 @@
               ],
               "title": "Bundle Format"
             },
+            "canonical_context": {
+              "default": true,
+              "title": "Canonical Context",
+              "type": "boolean"
+            },
             "completed_at": {
               "anyOf": [
                 {
@@ -14824,6 +15615,11 @@
                 }
               ],
               "title": "Completed At"
+            },
+            "context_label": {
+              "default": "",
+              "title": "Context Label",
+              "type": "string"
             },
             "created_at": {
               "format": "date-time",
@@ -15006,6 +15802,16 @@
               "format": "date",
               "title": "Sample Date",
               "type": "string"
+            },
+            "scenario_override": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SurrogateScenarioOverride"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -15103,6 +15909,11 @@
               "format": "date",
               "title": "Sample Date",
               "type": "string"
+            },
+            "scenario_overridden": {
+              "default": false,
+              "title": "Scenario Overridden",
+              "type": "boolean"
             },
             "stale": {
               "title": "Stale",
@@ -15282,6 +16093,59 @@
             "improved"
           ],
           "title": "SurrogateRoundRecord",
+          "type": "object"
+        },
+        "SurrogateScenarioOverride": {
+          "description": "Optional physics-only scenario override for interactive sweeps (Stage 35, ADR 0035).",
+          "properties": {
+            "duration_minutes": {
+              "anyOf": [
+                {
+                  "maximum": 480.0,
+                  "minimum": 30.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duration Minutes"
+            },
+            "environment_assumptions": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EnvironmentAssumptions"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "local_start_hour": {
+              "anyOf": [
+                {
+                  "maximum": 23.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Local Start Hour"
+            },
+            "person": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PersonInput"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "title": "SurrogateScenarioOverride",
           "type": "object"
         },
         "SurrogateSearchReport": {
@@ -15482,6 +16346,19 @@
               "default": true,
               "title": "Calibrate Aggregate Intervals",
               "type": "boolean"
+            },
+            "city_holdout_folds": {
+              "anyOf": [
+                {
+                  "maximum": 50.0,
+                  "minimum": 3.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "City Holdout Folds"
             },
             "dataset_id": {
               "title": "Dataset Id",
@@ -16115,6 +16992,53 @@
           "title": "TwoSidedComfortSummary",
           "type": "object"
         },
+        "UvExposureSummary": {
+          "description": "Ambient and beneath-garment erythemal UV exposure diagnostics over an exposure window (Stage 36, ADR 0036).",
+          "properties": {
+            "ambient_erythemal_dose_j_m2": {
+              "title": "Ambient Erythemal Dose J M2",
+              "type": "number"
+            },
+            "ambient_uv_dose_sed": {
+              "title": "Ambient Uv Dose Sed",
+              "type": "number"
+            },
+            "control": {
+              "$ref": "#/components/schemas/GarmentUvSummary"
+            },
+            "elevation_m": {
+              "title": "Elevation M",
+              "type": "number"
+            },
+            "mean_uv_index": {
+              "title": "Mean Uv Index",
+              "type": "number"
+            },
+            "peak_uv_index": {
+              "title": "Peak Uv Index",
+              "type": "number"
+            },
+            "radiative_cooling": {
+              "$ref": "#/components/schemas/GarmentUvSummary"
+            },
+            "skin_uv_dose_reduction_sed": {
+              "title": "Skin Uv Dose Reduction Sed",
+              "type": "number"
+            }
+          },
+          "required": [
+            "peak_uv_index",
+            "mean_uv_index",
+            "ambient_erythemal_dose_j_m2",
+            "ambient_uv_dose_sed",
+            "elevation_m",
+            "control",
+            "radiative_cooling",
+            "skin_uv_dose_reduction_sed"
+          ],
+          "title": "UvExposureSummary",
+          "type": "object"
+        },
         "ValidationError": {
           "properties": {
             "ctx": {
@@ -16595,15 +17519,48 @@
           "type": "object"
         },
         "WaterBalanceSummary": {
-          "description": "Cumulative regulatory sweat secretion and body-mass dehydration (Stage 32, ADR 0032).",
+          "description": "Cumulative regulatory sweat secretion, respiratory water loss, and body-mass dehydration (ADR 0032 / ADR 0036).",
           "properties": {
             "dehydration_percent_body_mass": {
               "title": "Dehydration Percent Body Mass",
               "type": "number"
             },
+            "respiratory_water_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Respiratory Water Loss G"
+            },
+            "total_dehydration_percent_body_mass": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Total Dehydration Percent Body Mass"
+            },
             "total_sweat_loss_g": {
               "title": "Total Sweat Loss G",
               "type": "number"
+            },
+            "total_water_loss_g": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Total Water Loss G"
             }
           },
           "required": [
@@ -17612,6 +18569,16 @@
             "summary": {
               "$ref": "#/components/schemas/SimulationSummary"
             },
+            "uv_exposure": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UvExposureSummary"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "warning": {
               "title": "Warning",
               "type": "string"
@@ -18349,6 +19316,238 @@
             }
           },
           "summary": "Get Supported Cities",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/diurnal": {
+        "get": {
+          "operationId": "list_global_batch_diurnal_api_v1_global_batches_diurnal_get",
+          "parameters": [
+            {
+              "in": "query",
+              "name": "limit",
+              "required": false,
+              "schema": {
+                "default": 20,
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Limit",
+                "type": "integer"
+              }
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "required": false,
+              "schema": {
+                "default": 0,
+                "minimum": 0,
+                "title": "Offset",
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/GlobalBatchDiurnalListResponse"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Global Batch Diurnal",
+          "tags": [
+            "global-batches"
+          ]
+        },
+        "post": {
+          "operationId": "create_global_batch_diurnal_api_v1_global_batches_diurnal_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalBatchDiurnalCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "202": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/GlobalBatchDiurnalDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Create Global Batch Diurnal",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/diurnal/{diurnal_group_id}": {
+        "get": {
+          "operationId": "get_global_batch_diurnal_api_v1_global_batches_diurnal__diurnal_group_id__get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "diurnal_group_id",
+              "required": true,
+              "schema": {
+                "title": "Diurnal Group Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/GlobalBatchDiurnalDetail"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Global Batch Diurnal",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/diurnal/{diurnal_group_id}/export": {
+        "get": {
+          "operationId": "export_global_batch_diurnal_api_v1_global_batches_diurnal__diurnal_group_id__export_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "diurnal_group_id",
+              "required": true,
+              "schema": {
+                "title": "Diurnal Group Id",
+                "type": "string"
+              }
+            },
+            {
+              "in": "query",
+              "name": "format",
+              "required": false,
+              "schema": {
+                "default": "csv",
+                "pattern": "^(csv|json)$",
+                "title": "Format",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Export Global Batch Diurnal",
+          "tags": [
+            "global-batches"
+          ]
+        }
+      },
+      "/api/v1/global-batches/diurnal/{diurnal_group_id}/geojson": {
+        "get": {
+          "operationId": "get_global_batch_diurnal_geojson_api_v1_global_batches_diurnal__diurnal_group_id__geojson_get",
+          "parameters": [
+            {
+              "in": "path",
+              "name": "diurnal_group_id",
+              "required": true,
+              "schema": {
+                "title": "Diurnal Group Id",
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "additionalProperties": true,
+                    "title": "Response Get Global Batch Diurnal Geojson Api V1 Global Batches Diurnal  Diurnal Group Id  Geojson Get",
+                    "type": "object"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "Get Global Batch Diurnal Geojson",
           "tags": [
             "global-batches"
           ]
@@ -21743,6 +22942,52 @@
           ]
         }
       },
+      "/api/v1/surrogate/models/compatible": {
+        "post": {
+          "description": "Evaluate every current ranking-capable surrogate model against an optimization specification.",
+          "operationId": "list_compatible_models_api_v1_surrogate_models_compatible_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptimizationCreate"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "items": {
+                      "$ref": "#/components/schemas/ModelCompatibility"
+                    },
+                    "title": "Response List Compatible Models Api V1 Surrogate Models Compatible Post",
+                    "type": "array"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            }
+          },
+          "summary": "List Compatible Models",
+          "tags": [
+            "surrogate"
+          ]
+        }
+      },
       "/api/v1/surrogate/models/{model_id}": {
         "get": {
           "operationId": "get_model_api_v1_surrogate_models__model_id__get",
@@ -22485,7 +23730,7 @@
       },
       "/api/v1/weather/history/export": {
         "get": {
-          "description": "Export cleaned hourly meteorological time series (up to 1 full year) as UTF-8 BOM CSV or JSON (Stage 26 & 27).",
+          "description": "Export cleaned hourly meteorological time series (up to 1 full year) as CSV, JSON, or Parquet (Stage 26, 27 & 36).",
           "operationId": "export_weather_history_api_v1_weather_history_export_get",
           "parameters": [
             {
@@ -22540,7 +23785,7 @@
               "required": false,
               "schema": {
                 "default": "csv",
-                "pattern": "^(csv|json)$",
+                "pattern": "^(csv|json|parquet)$",
                 "title": "Format",
                 "type": "string"
               }

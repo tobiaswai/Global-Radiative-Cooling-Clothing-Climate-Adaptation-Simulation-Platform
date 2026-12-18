@@ -10,6 +10,7 @@ import {
   searchModeOf,
   validateAssist,
 } from "@/lib/surrogate-assist";
+import { formatSurrogateModelOptionLabel } from "@/lib/surrogate-context";
 import type { OptimizationCreate, SearchMode, SurrogateAssistSpec, SurrogateRule } from "@/types/optimization";
 import type { SurrogateModel } from "@/types/surrogate";
 
@@ -108,7 +109,7 @@ export function SearchModeFields({
             value={request.surrogate_model_id ?? ""}
             disabled={disabled}
             options={surrogates.length
-              ? surrogates.map((m) => ({ value: m.id, label: `${m.name} · ${m.target_mode}` }))
+              ? surrogates.map((m) => ({ value: m.id, label: formatSurrogateModelOptionLabel(m) }))
               : [{ value: "", label: "No model accepted for ranking" }]}
             onChange={(id) => onModelChange(id || null)}
           />

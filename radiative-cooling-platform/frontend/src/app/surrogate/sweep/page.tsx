@@ -6,8 +6,11 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { Data, PlotMouseEvent } from "plotly.js";
 
+import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
+import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
+import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   getCities,
@@ -24,9 +27,15 @@ import {
   surrogateSweepToCsv,
   triggerTextDownload,
 } from "@/lib/client-export";
+import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
+import {
+  buildScenarioOverridePayload,
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { modelTemporalStatus } from "@/lib/temporal";
 import {
   materialPresetToInput,
@@ -42,7 +51,12 @@ import {
 } from "@/lib/sweep-2d";
 import type { MaterialListItem, MaterialPresetItem } from "@/types/material";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
-import type { City, MaterialInput } from "@/types/simulation";
+import type {
+  City,
+  EnvironmentAssumptions,
+  MaterialInput,
+  PersonInput,
+} from "@/types/simulation";
 import type {
   SurrogateModel,
   SurrogateModelContext,
@@ -113,6 +127,21 @@ function SweepContent() {
   } | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
+  const [scenarioOverrideEnabled, setScenarioOverrideEnabled] = useState(false);
+  const [overridePerson, setOverridePerson] = useState<PersonInput>({
+    met: 2.4,
+    walking_speed_m_s: 1.1,
+    body_mass_kg: 70,
+    body_surface_area_m2: 1.8,
+    initial_core_temperature_c: 36.8,
+    initial_skin_temperature_c: 33.7,
+    position: "standing",
+  });
+  const [overrideStartHour, setOverrideStartHour] = useState(12);
+  const [overrideDurationMinutes, setOverrideDurationMinutes] = useState(120);
+  const [overrideEnv, setOverrideEnv] = useState<EnvironmentAssumptions>(
+    DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -136,9 +165,7 @@ function SweepContent() {
         setSelectedId(
           (current) =>
             current ??
-            usable.find((m) => m.accepted)?.id ??
-            usable[0]?.id ??
-            null,
+            pickPreferredSurrogateModel(usable, { preferAccepted: true }),
         );
       })
       .catch((caught: unknown) => {
@@ -176,6 +203,12 @@ function SweepContent() {
         }
         setTarget(d.targets[0]);
         setQuickLoadNote("");
+        if (ctx) {
+          setOverridePerson(ctx.person);
+          setOverrideStartHour(ctx.local_start_hour);
+          setOverrideDurationMinutes(ctx.duration_minutes);
+          setOverrideEnv(ctx.environment_assumptions);
+        }
       })
       .catch((caught: unknown) => {
         if (!disposed) {
@@ -192,6 +225,7 @@ function SweepContent() {
   }, [selectedId]);
 
   const effective2DResolution = useMemo(() => {
+    if (scenarioOverrideEnabled) return SWEEP_2D_FALLBACK_RESOLUTION;
     if (resolution2D === "21") return SWEEP_2D_FAST_RESOLUTION;
     if (resolution2D === "7") return SWEEP_2D_FALLBACK_RESOLUTION;
     if (!detail) return SWEEP_2D_FAST_RESOLUTION;
@@ -202,7 +236,7 @@ function SweepContent() {
         "unvalidated_extrapolation";
     const surrogateTrusted = detail.accepted && !detail.stale && temporalTrusted;
     return surrogateTrusted ? SWEEP_2D_FAST_RESOLUTION : SWEEP_2D_FALLBACK_RESOLUTION;
-  }, [detail, resolution2D, sampleDate]);
+  }, [detail, resolution2D, sampleDate, scenarioOverrideEnabled]);
 
   const grid2D = useMemo(() => {
     if (!detail || sweepDimension !== "2d") return null;
@@ -217,6 +251,24 @@ function SweepContent() {
     });
   }, [detail, sweepDimension, xVariable2D, yVariable2D, parameters, effective2DResolution]);
 
+  const scenarioOverridePayload = useMemo(
+    () =>
+      buildScenarioOverridePayload({
+        enabled: scenarioOverrideEnabled,
+        person: overridePerson,
+        localStartHour: overrideStartHour,
+        durationMinutes: overrideDurationMinutes,
+        environmentAssumptions: overrideEnv,
+      }),
+    [
+      scenarioOverrideEnabled,
+      overridePerson,
+      overrideStartHour,
+      overrideDurationMinutes,
+      overrideEnv,
+    ],
+  );
+
   const requestKey =
     detail && cityId && sampleDate
       ? JSON.stringify({
@@ -229,6 +281,7 @@ function SweepContent() {
           xVariable2D,
           yVariable2D,
           effective2DResolution,
+          scenarioOverridePayload,
         })
       : "";
   const pointKey = detail
@@ -237,6 +290,7 @@ function SweepContent() {
         cityId,
         sampleDate,
         parameters,
+        scenarioOverridePayload,
       })
     : "";
 
@@ -265,8 +319,9 @@ function SweepContent() {
         city_id: cityId,
         sample_date: sampleDate,
         materials: [parameters, ...sweepMaterials],
-        mode: "surrogate",
+        mode: scenarioOverridePayload ? "physics" : "surrogate",
         physics_fallback: true,
+        ...(scenarioOverridePayload ? { scenario_override: scenarioOverridePayload } : {}),
       })
         .then((data) => {
           if (!disposed) {
@@ -288,7 +343,7 @@ function SweepContent() {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [detail, cityId, sampleDate, parameters, sweepDimension, sweepVariable, grid2D, requestKey]);
+  }, [detail, cityId, sampleDate, parameters, sweepDimension, sweepVariable, grid2D, requestKey, scenarioOverridePayload]);
 
   function applyLoadedGarment(label: string, garment: MaterialInput) {
     if (!detail) return;
@@ -338,8 +393,9 @@ function SweepContent() {
         city_id: cityId,
         sample_date: sampleDate,
         materials: [parameters],
-        mode: "both",
+        mode: scenarioOverridePayload ? "physics" : "both",
         physics_fallback: true,
+        ...(scenarioOverridePayload ? { scenario_override: scenarioOverridePayload } : {}),
       });
       setVerification({ key: pointKey, data });
     } catch (caught) {
@@ -376,6 +432,7 @@ function SweepContent() {
 
   const xs = sweepDimension === "1d" ? sweep.map((p) => p.parameters[sweepVariable]) : [];
   const value = (i: number) => sweep[i]?.surrogate?.[target];
+  const hasSurrogateValues = sweep.some((p) => p.surrogate?.[target] != null);
   const hasPhysicsFallback = sweep.some((p) => p.source === "physics");
   const allPhysicsFallback =
     sweep.length > 0 && sweep.every((p) => p.source === "physics");
@@ -385,37 +442,41 @@ function SweepContent() {
   const chart1D: Data[] =
     sweepDimension === "1d"
       ? [
-          {
-            x: xs,
-            y: sweep.map((_, i) => value(i)?.upper ?? null),
-            type: "scatter",
-            mode: "lines",
-            line: { width: 0 },
-            showlegend: false,
-            hoverinfo: "skip",
-          },
-          {
-            x: xs,
-            y: sweep.map((_, i) => value(i)?.lower ?? null),
-            type: "scatter",
-            mode: "lines",
-            line: { width: 0 },
-            fill: "tonexty",
-            fillcolor: "rgba(34,211,238,0.16)",
-            name: `${quantiles} surrogate interval`,
-          },
-          {
-            x: xs,
-            y: sweep.map((_, i) => value(i)?.value ?? null),
-            type: "scatter",
-            mode: "lines",
-            name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
-            line: {
-              color: "#22d3ee",
-              width: allPhysicsFallback ? 2 : 3,
-              dash: allPhysicsFallback ? "dot" : "solid",
-            },
-          },
+          ...(hasSurrogateValues
+            ? [
+                {
+                  x: xs,
+                  y: sweep.map((_, i) => value(i)?.upper ?? null),
+                  type: "scatter" as const,
+                  mode: "lines" as const,
+                  line: { width: 0 },
+                  showlegend: false,
+                  hoverinfo: "skip" as const,
+                },
+                {
+                  x: xs,
+                  y: sweep.map((_, i) => value(i)?.lower ?? null),
+                  type: "scatter" as const,
+                  mode: "lines" as const,
+                  line: { width: 0 },
+                  fill: "tonexty" as const,
+                  fillcolor: "rgba(34,211,238,0.16)",
+                  name: `${quantiles} surrogate interval`,
+                },
+                {
+                  x: xs,
+                  y: sweep.map((_, i) => value(i)?.value ?? null),
+                  type: "scatter" as const,
+                  mode: "lines" as const,
+                  name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
+                  line: {
+                    color: "#22d3ee",
+                    width: allPhysicsFallback ? 2 : 3,
+                    dash: (allPhysicsFallback ? "dot" : "solid") as "dot" | "solid",
+                  },
+                },
+              ]
+            : []),
           ...(hasPhysicsFallback
             ? [
                 {
@@ -425,7 +486,9 @@ function SweepContent() {
                   mode: (allPhysicsFallback ? "lines" : "lines+markers") as
                     | "lines"
                     | "lines+markers",
-                  name: "Physics (fallback enforced)",
+                  name: current?.scenario_overridden
+                    ? "Physics (scenario override)"
+                    : "Physics (fallback enforced)",
                   line: { color: "#10b981", width: 3 },
                   marker: { color: "#10b981", size: 7 },
                 },
@@ -575,7 +638,7 @@ function SweepContent() {
               const uses = acceptedUses(m).join("+") || "rejected";
               return {
                 value: m.id,
-                label: `${m.name} · ${m.target_mode} · ${uses}${m.stale ? " (stale)" : ""}`,
+                label: formatSurrogateModelOptionLabel(m, uses),
               };
             })}
             onChange={setSelectedId}
@@ -610,6 +673,67 @@ function SweepContent() {
             />
           )}
         </section>
+
+        {detail && (
+          <details className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-200">
+              Scenario override (physics only) — activity schedule, start hour, duration &amp; environment
+              {scenarioOverrideEnabled && (
+                <span className="ml-2 rounded-full bg-emerald-950 px-2.5 py-0.5 text-xs text-emerald-300">
+                  active (direct ODE physics)
+                </span>
+              )}
+            </summary>
+            <p className="mt-2 max-w-4xl text-xs text-slate-400">
+              Surrogate models are bound to their training context ({detail.context_label || `start ${detail.local_start_hour}:00, ${detail.duration_minutes} min`}).
+              Enabling scenario override evaluates the 1D ({SWEEP_POINTS} pts) or 2D ({SWEEP_2D_FALLBACK_RESOLUTION}×{SWEEP_2D_FALLBACK_RESOLUTION} pts) sweep directly with the two-node ODE physics solver under custom activity/schedule, time-of-day, or microclimate assumptions.
+            </p>
+            <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-sm text-slate-200">
+              <input
+                type="checkbox"
+                checked={scenarioOverrideEnabled}
+                onChange={(e) => setScenarioOverrideEnabled(e.target.checked)}
+                className="h-4 w-4 accent-emerald-400"
+              />
+              <span>Enable custom scenario override (enforces mode=&quot;physics&quot;)</span>
+            </label>
+            {scenarioOverrideEnabled && (
+              <div className="mt-5 space-y-6 border-t border-slate-800 pt-5">
+                <div className="grid gap-5 sm:grid-cols-2 max-w-xl">
+                  <NumberField
+                    label="Local start hour"
+                    value={overrideStartHour}
+                    min={0}
+                    max={23}
+                    step={1}
+                    onChange={(v) => setOverrideStartHour(Math.trunc(v))}
+                  />
+                  <NumberField
+                    label="Exposure duration (min)"
+                    value={overrideDurationMinutes}
+                    min={30}
+                    max={480}
+                    step={10}
+                    onChange={(v) => setOverrideDurationMinutes(Math.trunc(v))}
+                  />
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <h3 className="mb-3 text-sm font-semibold text-slate-200">Person &amp; Activity Schedule</h3>
+                  <PersonInputFields
+                    person={overridePerson}
+                    durationMinutes={overrideDurationMinutes}
+                    onChange={setOverridePerson}
+                    onDurationChange={(mins) => setOverrideDurationMinutes(Math.trunc(mins))}
+                  />
+                </div>
+                <EnvironmentAssumptionsFields
+                  value={overrideEnv}
+                  onChange={setOverrideEnv}
+                />
+              </div>
+            )}
+          </details>
+        )}
 
         {detail && (
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">

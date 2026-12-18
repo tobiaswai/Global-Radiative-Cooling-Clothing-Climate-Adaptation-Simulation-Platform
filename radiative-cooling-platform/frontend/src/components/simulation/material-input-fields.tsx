@@ -18,6 +18,8 @@ type PhysicalKey = Exclude<
   | "source_type"
   | "source_reference"
   | "absorbed_solar_to_body_fraction"
+  | "clothing_heat_capacity_j_m2k"
+  | "ultraviolet_transmittance"
 >;
 
 type MaterialInputFieldsProps = {
@@ -37,6 +39,8 @@ export function MaterialInputFields({
 }: MaterialInputFieldsProps) {
   const linked = Boolean(material.material_version_id);
   const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+  const [fabricGsm, setFabricGsm] = useState<number>(180);
+  const [fabricCp, setFabricCp] = useState<number>(1300);
 
   useEffect(() => {
     if (!enableLibrary) return;
@@ -62,6 +66,27 @@ export function MaterialInputFields({
       next.source_reference = null;
     }
     onChange(next);
+  }
+
+  function updateOptionalExtension(
+    key: "clothing_heat_capacity_j_m2k" | "ultraviolet_transmittance",
+    value: number | null,
+  ) {
+    const next: MaterialInput = { ...material };
+    if (value === null || value === undefined) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+    onChange(next);
+  }
+
+  function deriveClothingHeatCapacity() {
+    const fCl =
+      material.clothing_area_factor ??
+      1 + 0.15 * material.clothing_insulation_clo;
+    const cCl = Number(((fabricGsm / 1000) * fabricCp * fCl).toFixed(2));
+    updateOptionalExtension("clothing_heat_capacity_j_m2k", cCl);
   }
 
   function applyPreset(slug: string) {
@@ -237,6 +262,74 @@ export function MaterialInputFields({
           disabled={disabled}
           onChange={(value) => updatePhysical("projected_solar_area_factor", value)}
         />
+        <OptionalNumberField
+          label="Clothing Heat Capacity (C_cl)"
+          suffix="J/(m²·K)"
+          value={material.clothing_heat_capacity_j_m2k ?? null}
+          placeholder="Quasi-steady (0 / empty)"
+          min={0}
+          max={20000}
+          step={10}
+          disabled={disabled}
+          hint="Optional 3rd ODE state for transient garment thermal inertia (Stage 36)."
+          onChange={(value) => updateOptionalExtension("clothing_heat_capacity_j_m2k", value)}
+        />
+        <OptionalNumberField
+          label="UV Transmittance (290–400 nm, τ_UV)"
+          value={material.ultraviolet_transmittance ?? null}
+          placeholder="Fallback to solar τ"
+          min={0}
+          max={1}
+          step={0.005}
+          disabled={disabled}
+          hint="Used for UPF and skin SED UV exposure diagnostics (Stage 36)."
+          onChange={(value) => updateOptionalExtension("ultraviolet_transmittance", value)}
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Derive <span className="font-mono text-slate-300">C_cl = (gsm / 1000) · c_p · f_cl</span>{" "}
+            from fabric areal density and specific heat:
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1">
+              <span>gsm</span>
+              <input
+                type="number"
+                min={20}
+                max={1000}
+                step={10}
+                value={fabricGsm}
+                disabled={disabled}
+                onChange={(e) => setFabricGsm(Math.max(0, Number(e.target.value) || 0))}
+                className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-200"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <span>c_p [J/(kg·K)]</span>
+              <input
+                type="number"
+                min={500}
+                max={3000}
+                step={50}
+                value={fabricCp}
+                disabled={disabled}
+                onChange={(e) => setFabricCp(Math.max(0, Number(e.target.value) || 0))}
+                className="w-20 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-200"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={deriveClothingHeatCapacity}
+              className="rounded border border-cyan-800 px-2.5 py-1 font-medium text-cyan-300 hover:bg-cyan-950 disabled:opacity-50"
+            >
+              Apply C_cl
+            </button>
+          </div>
+        </div>
       </div>
 
       {spectral && (

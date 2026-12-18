@@ -512,6 +512,7 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
                     "metric_definitions": analysis.get("metric_definitions", {}),
                     "heat_stress": analysis.get("heat_stress"),
                     "two_sided_comfort": analysis.get("two_sided_comfort"),
+                    "uv_exposure": analysis.get("uv_exposure"),
                 },
                 monthly_json=monthly_json,
                 completed_month_count=analysis["completed_month_count"],

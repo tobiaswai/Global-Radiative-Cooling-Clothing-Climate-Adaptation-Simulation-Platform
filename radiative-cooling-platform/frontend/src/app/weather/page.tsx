@@ -103,7 +103,7 @@ export default function WeatherDataPage() {
           <p className="mb-5 mt-1 text-sm text-slate-400">
             Inspect cleaned hourly temperature, humidity, wind, shortwave
             (GHI/DNI/DHI), cloud cover, soil temperature, and CERES downwelling
-            longwave for any city and export raw CSV or JSON tables.
+            longwave for any city and export raw CSV, JSON, or Apache Parquet tables.
           </p>
           <WeatherHistoryPanel cities={cities} onFetched={refreshCatalog} />
         </section>
