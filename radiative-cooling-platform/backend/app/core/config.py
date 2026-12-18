@@ -48,13 +48,20 @@ class Settings(BaseSettings):
         validation_alias="NUMBA_CACHE_DIR",
     )
 
+    # Stage 37 (ADR 0037): Optional single shared API access token.
+    # Leave unset/empty in local development to keep authentication disabled.
+    api_access_token: str | None = Field(
+        default=None,
+        validation_alias="API_ACCESS_TOKEN",
+    )
+
     cors_origins: str = "http://localhost:3000"
     cors_methods: str = (
         "GET,POST,PUT,PATCH,DELETE,OPTIONS"
     )
     cors_headers: str = (
         "Accept,Authorization,Content-Type,Origin,"
-        "X-Requested-With,Last-Event-ID"
+        "X-Requested-With,Last-Event-ID,X-API-Token"
     )
     cors_expose_headers: str = "Content-Disposition"
     cors_allow_credentials: bool = True
@@ -87,13 +94,22 @@ class Settings(BaseSettings):
 
     @property
     def cors_header_list(self) -> list[str]:
-        return split_csv_setting(self.cors_headers)
+        headers = split_csv_setting(self.cors_headers)
+        existing_lower = {item.lower() for item in headers}
+        for auth_header in ("Authorization", "X-API-Token"):
+            if auth_header.lower() not in existing_lower:
+                headers.append(auth_header)
+        return headers
 
     @property
     def cors_exposed_header_list(self) -> list[str]:
         return split_csv_setting(
             self.cors_expose_headers
         )
+
+    @property
+    def auth_enabled(self) -> bool:
+        return bool(self.api_access_token and self.api_access_token.strip())
     
     # Stage 7 reliability
     CITY_LEASE_TTL_SECONDS: int = 180        # lease validity window

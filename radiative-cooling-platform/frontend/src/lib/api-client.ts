@@ -41,7 +41,11 @@ import type {
   OptimizationJobDetail,
   OptimizationJobList,
 } from "@/types/optimization";
-import type { OpsStatus } from "@/types/ops";
+import { apiFetch, withAccessToken } from "@/lib/api-fetch";
+import type {
+  OpsStatus,
+  StaleCancellationRecoveryResponse,
+} from "@/types/ops";
 import type {
   City,
   MaterialInput,
@@ -147,7 +151,7 @@ async function postJson<T>(
   body: unknown,
   fallback: string,
 ): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -161,7 +165,7 @@ async function putJson<T>(
   body: unknown,
   fallback: string,
 ): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -171,7 +175,7 @@ async function putJson<T>(
 }
 
 async function getJson<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     cache: "no-store",
   });
   if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
@@ -181,7 +185,7 @@ async function getJson<T>(path: string, fallback: string): Promise<T> {
 export async function runSimulation(
   request: SimulationRequest,
 ): Promise<SimulationResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/run`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/simulations/run`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -199,7 +203,7 @@ export async function runSimulation(
 }
 
 export async function getCities(): Promise<City[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/weather/cities`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/weather/cities`, {
     cache: "no-store",
   });
 
@@ -233,7 +237,7 @@ export async function getWeatherHistory(
     parameters.set("include_physical_extras", "true");
   }
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/weather/history?${parameters.toString()}`,
     {
       cache: "no-store",
@@ -263,13 +267,15 @@ export function getWeatherHistoryExportUrl(
     source,
     format,
   });
-  return `${API_BASE_URL}/api/v1/weather/history/export?${parameters.toString()}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/weather/history/export?${parameters.toString()}`,
+  );
 }
 
 export async function runWeatherSimulation(
   request: WeatherSimulationRequest,
 ): Promise<WeatherSimulationResponse> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/run-weather`,
     {
       method: "POST",
@@ -292,7 +298,7 @@ export async function runWeatherSimulation(
 export async function createSimulationJob(
   request: WeatherSimulationRequest,
 ): Promise<SimulationJob> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/jobs`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/simulations/jobs`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -312,7 +318,7 @@ export async function createSimulationJob(
 export async function getSimulationJob(
   jobId: string,
 ): Promise<SimulationJobDetail> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs/${encodeURIComponent(jobId)}`,
     {
       cache: "no-store",
@@ -342,7 +348,7 @@ export async function getSimulationJobs(
     parameters.set("material_version_id", materialVersionId);
   }
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs?${parameters.toString()}`,
     {
       cache: "no-store",
@@ -361,7 +367,7 @@ export async function getSimulationJobs(
 export async function getSimulationResult(
   jobId: string,
 ): Promise<WeatherSimulationResponse> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs/${encodeURIComponent(jobId)}/result`,
     {
       cache: "no-store",
@@ -380,7 +386,7 @@ export async function getSimulationResult(
 export async function cancelSimulationJob(
   jobId: string,
 ): Promise<SimulationJob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs/${encodeURIComponent(jobId)}/cancel`,
     {
       method: "POST",
@@ -397,9 +403,9 @@ export async function cancelSimulationJob(
 }
 
 export function getSimulationEventsUrl(jobId: string): string {
-  return (
+  return withAccessToken(
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
-    `${encodeURIComponent(jobId)}/events`
+      `${encodeURIComponent(jobId)}/events`,
   );
 }
 
@@ -411,7 +417,7 @@ export async function getMaterials(
   if (search) parameters.set("search", search);
   if (includeArchived) parameters.set("include_archived", "true");
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials?${parameters}`,
     {
       cache: "no-store",
@@ -431,7 +437,7 @@ export async function updateMaterial(
   materialId: string,
   update: MaterialUpdate,
 ): Promise<Material> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
     {
       method: "PATCH",
@@ -450,7 +456,7 @@ export async function updateMaterial(
 }
 
 export async function deleteMaterial(materialId: string): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
     { method: "DELETE" },
   );
@@ -466,7 +472,7 @@ export async function createMaterialVersion(
   materialId: string,
   version: MaterialVersionInput,
 ): Promise<MaterialVersion> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}/versions`,
     {
       method: "POST",
@@ -485,7 +491,7 @@ export async function createMaterialVersion(
 }
 
 export async function getMaterial(materialId: string): Promise<Material> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
     { cache: "no-store" },
   );
@@ -496,7 +502,7 @@ export async function getMaterial(materialId: string): Promise<Material> {
 export async function createMaterial(
   request: MaterialCreate,
 ): Promise<Material> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/materials`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/materials`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -513,7 +519,7 @@ export async function uploadMaterialSpectrum(
   const formData = new FormData();
   formData.append("spectrum_type", spectrumType);
   formData.append("file", file);
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra`,
     { method: "POST", body: formData },
   );
@@ -524,7 +530,7 @@ export async function uploadMaterialSpectrum(
 export async function getMaterialSimulationInput(
   versionId: string,
 ): Promise<MaterialInput> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}/simulation-input`,
     { cache: "no-store" },
   );
@@ -542,7 +548,7 @@ export async function getMaterialSimulationInput(
 }
 
 export async function getMaterialFieldManifest(): Promise<MaterialFieldManifest> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/model/material-fields`,
   );
 
@@ -556,7 +562,7 @@ export async function getMaterialFieldManifest(): Promise<MaterialFieldManifest>
 }
 
 export async function getModelMetadata(): Promise<ModelMetadata> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/model/metadata`);
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/model/metadata`);
 
   if (!response.ok) {
     throw new Error(
@@ -568,7 +574,7 @@ export async function getModelMetadata(): Promise<ModelMetadata> {
 }
 
 export async function getModelParameters(): Promise<ModelParameterManifest> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/model/parameters`);
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/model/parameters`);
 
   if (!response.ok) {
     throw new Error(
@@ -583,14 +589,14 @@ export function getSimulationExportUrl(
   jobId: string,
   format: "csv" | "weather_csv" | "json",
 ): string {
-  return (
+  return withAccessToken(
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
-    `${jobId}/export?format=${format}`
+      `${jobId}/export?format=${format}`,
   );
 }
 
 export async function getGlobalCities(): Promise<GlobalCity[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/global-batches/cities`,
     { cache: "no-store" },
   );
@@ -657,7 +663,9 @@ export async function retryFailedGlobalBatchCities(
 }
 
 export function getGlobalBatchExportUrl(batchId: string): string {
-  return `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`,
+  );
 }
 
 export async function createGlobalBatchSeries(
@@ -706,7 +714,9 @@ export function getGlobalBatchSeriesExportUrl(
   seriesId: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`,
+  );
 }
 
 export async function createGlobalBatchDiurnal(
@@ -755,13 +765,15 @@ export function getGlobalBatchDiurnalExportUrl(
   groupId: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}/export?format=${format}`,
+  );
 }
 
 export async function compareWithGagge(
   request: GaggeBenchmarkRequest,
 ): Promise<GaggeBenchmarkResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/benchmarks/gagge`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/benchmarks/gagge`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -785,7 +797,7 @@ export async function getMaterialVersions(
     limit: String(limit),
   });
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions?${parameters}`,
     { cache: "no-store" },
   );
@@ -800,7 +812,9 @@ export async function getMaterialVersions(
 }
 
 export function getGlobalBatchEventsUrl(batchId: string): string {
-  return `${API_BASE_URL}/api/v1/global-batches/${encodeURIComponent(batchId)}/events`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/${encodeURIComponent(batchId)}/events`,
+  );
 }
 
 export async function listGlobalBatches(
@@ -811,7 +825,7 @@ export async function listGlobalBatches(
     limit: String(limit),
     offset: String(offset),
   });
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/global-batches?${parameters}`,
     {
       cache: "no-store",
@@ -831,7 +845,7 @@ export async function getGlobalBatchCityCheckpoints(
   batchId: string,
   cityResultId: string,
 ): Promise<CityCheckpointList> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/global-batches/${encodeURIComponent(batchId)}` +
       `/cities/${encodeURIComponent(cityResultId)}/checkpoints`,
     { cache: "no-store" },
@@ -847,7 +861,7 @@ export async function getGlobalBatchCityCheckpoints(
 }
 
 export async function getOpsStatus(): Promise<OpsStatus> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ops/status`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/ops/status`, {
     cache: "no-store",
   });
 
@@ -858,6 +872,21 @@ export async function getOpsStatus(): Promise<OpsStatus> {
   }
 
   return response.json() as Promise<OpsStatus>;
+}
+
+export function recoverStaleCancellations(
+  olderThanMinutes = 30,
+  dryRun = false,
+): Promise<StaleCancellationRecoveryResponse> {
+  const parameters = new URLSearchParams({
+    older_than_minutes: String(olderThanMinutes),
+    dry_run: dryRun ? "true" : "false",
+  });
+  return postJson<StaleCancellationRecoveryResponse>(
+    `/api/v1/ops/recover-stale-cancellations?${parameters.toString()}`,
+    {},
+    "Unable to recover stale cancelling jobs",
+  );
 }
 
 export function estimateOptimization(request: OptimizationCreate) {
@@ -879,7 +908,7 @@ export function createOptimization(request: OptimizationCreate) {
 export async function cancelOptimization(
   id: string,
 ): Promise<OptimizationJob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/cancel`,
     { method: "POST" },
   );
@@ -899,7 +928,7 @@ export async function listOptimizations(
     limit: String(limit),
     offset: String(offset),
   });
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/optimizations?${parameters}`,
     { cache: "no-store" },
   );
@@ -914,7 +943,7 @@ export async function listOptimizations(
 export async function getOptimization(
   id: string,
 ): Promise<OptimizationJobDetail> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}`,
     { cache: "no-store" },
   );
@@ -930,7 +959,7 @@ export async function getSpectrumBandSummary(
   versionId: string,
   spectrumType: "mir_emissivity" | "mir_transmittance",
 ): Promise<SpectrumBandSummary> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}` +
       `/spectra/${spectrumType}/band-summary`,
     { cache: "no-store" },
@@ -997,7 +1026,7 @@ export async function deriveStandaloneSpectra(options: {
   if (options.existingInfraredTransmittance != null) {
     formData.append("existing_infrared_transmittance", String(options.existingInfraredTransmittance));
   }
-  const response = await fetch(`${API_BASE_URL}/api/v1/materials/derive-spectra`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/materials/derive-spectra`, {
     method: "POST",
     body: formData,
   });
@@ -1086,14 +1115,18 @@ export const predictSurrogate = (body: SurrogatePredictRequest) =>
   );
 
 export function getSurrogateReportUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`,
+  );
 }
 
 export function getSurrogateModelExportUrl(
   id: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/export?format=${format}`,
+  );
 }
 
 export const estimateScreening = (body: ScreeningCreate) =>
@@ -1148,7 +1181,9 @@ export function getComparisonExportUrl(
   ids: string[],
   baseline?: string | null,
 ): string {
-  return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`,
+  );
 }
 
 function simulationComparisonQuery(
@@ -1194,14 +1229,18 @@ export function getSimulationComparisonExportUrl(
     coreThresholdC?: number;
   },
 ): string {
-  return `${API_BASE_URL}/api/v1/comparisons/simulations/export?${simulationComparisonQuery(ids, {
-    ...options,
-    kind,
-  })}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/comparisons/simulations/export?${simulationComparisonQuery(ids, {
+      ...options,
+      kind,
+    })}`,
+  );
 }
 
 export function getOptimizationExportUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`,
+  );
 }
 
 import type {
@@ -1228,7 +1267,9 @@ export const cancelRobustnessStudy = (id: string) =>
   postJson<RobustnessStudy>(`/api/v1/robustness-studies/${encodeURIComponent(id)}/cancel`, {}, "Unable to cancel study");
 
 export function getRobustnessExportUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`,
+  );
 }
 
 import type {
@@ -1269,7 +1310,7 @@ export async function exportAtlasQuery(
   materials: AtlasMaterial[],
   format: "csv" | "json" = "csv",
 ): Promise<Blob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}${atlasPath(id, `/query/export?format=${encodeURIComponent(format)}`)}`,
     {
       method: "POST",
@@ -1325,7 +1366,7 @@ export const createCustomSite = (body: CustomSiteCreate) =>
   postJson<CustomSiteCreated>(`${WEATHER}/sites`, body, "Unable to register site");
 
 export async function archiveCustomSite(siteId: string): Promise<CustomSite> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}${WEATHER}/sites/${encodeURIComponent(siteId)}`,
     { method: "DELETE" },
   );
@@ -1395,7 +1436,9 @@ export function getScreeningExportUrl(
   screeningId: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/surrogate/screenings/${encodeURIComponent(screeningId)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/surrogate/screenings/${encodeURIComponent(screeningId)}/export?format=${format}`,
+  );
 }
 
 export const getWeatherRefreshConfig = () =>

@@ -15,6 +15,7 @@ backend/app/services/execution_profile.py
 backend/app/services/exposure_statistics.py
 backend/app/services/gagge_benchmark.py
 backend/app/services/gagge_reference.py
+backend/app/services/global_batch_diurnal.py
 backend/app/services/global_batch_export.py
 backend/app/services/global_batch_series.py
 backend/app/services/global_batch_service.py
@@ -69,6 +70,7 @@ backend/app/services/surrogate/generation.py
 backend/app/services/surrogate/grid.py
 backend/app/services/surrogate/inference.py
 backend/app/services/surrogate/jobs.py
+backend/app/services/surrogate/model_context.py
 backend/app/services/surrogate/model_export.py
 backend/app/services/surrogate/predictor.py
 backend/app/services/surrogate/registry.py
@@ -80,6 +82,7 @@ backend/app/services/surrogate/temporal.py
 backend/app/services/surrogate/training.py
 backend/app/services/thermal_comfort.py
 backend/app/services/two_node.py
+backend/app/services/uv_exposure.py
 backend/app/services/weather.py
 backend/app/services/weather_catalog.py
 backend/app/services/weather_comparison.py
@@ -392,7 +395,9 @@ from app.services.stored_requests import load_stored_request
 MIN_BATCHES = 2
 MAX_BATCHES = 6
 MIN_RANK_CITIES = 3
-REQUEST_DIFF_EXCLUDED = frozenset({"name", "city_ids", "execution_profile", "resume_from_checkpoint", "series_id"})
+REQUEST_DIFF_EXCLUDED = frozenset(
+    {"name", "city_ids", "execution_profile", "resume_from_checkpoint", "series_id", "diurnal_group_id"}
+)
 
 
 def _stress(field: str) -> Callable[[Any], float | None]:
@@ -636,6 +641,7 @@ REQUEST_HASH_EXCLUDED_FIELDS = frozenset(
         "comfort_band_lower_set_c",
         "comfort_band_upper_set_c",
         "series_id",
+        "diurnal_group_id",
     }
 )
 
@@ -869,6 +875,7 @@ from app.services.weather_quality import WeatherDataError
 from app.services.weather_simulation import (
     execute_weather_simulation_with_weather,
 )
+from app.services.uv_exposure import summarize_city_uv_exposure
 
 from app.services.environment_model import weather_request_options
 
@@ -938,6 +945,8 @@ class CityClimateAdaptationSummary(TypedDict):
     overcooling_degree_hours: float | None
     overcooling_weighted_days: int | None
     annual_mean_heat_load_reduction_w_m2: float | None
+    uv_exposure: dict | None
+    mean_uv_dose_sed: float | None
 
 
 def build_metric_definitions(request: GlobalBatchCreate) -> dict:
@@ -1038,6 +1047,17 @@ def build_metric_definitions(request: GlobalBatchCreate) -> dict:
             ),
             "inputs": {"comfort_band_lower_set_c": request.comfort_band_lower_set_c},
             "statistics_window": "exposure window; exact piecewise-linear integral",
+        },
+        "mean_uv_dose_sed": {
+            "display_name": "Mean outdoor erythemal UV dose per exposure window (SED)",
+            "formula": "sum_samples weight_days * (integral E_ery(t) dt / 100) / sum_samples weight_days",
+            "unit": "SED",
+            "interpretation": (
+                "Day-weighted mean ambient Standard Erythema Dose (1 SED = 100 J/m^2 CIE erythemal "
+                "exposure) during the configured exposure window, incorporating solar altitude, "
+                "elevation (+7%/km), and Haurwitz cloud modification."
+            ),
+            "statistics_window": "exposure window (300 s quadrature grid)",
         },
     }
 
@@ -1309,11 +1329,17 @@ async def analyze_city_climate_adaptation(
             )
 
             try:
+                gap_kwargs = (
+                    {"max_gap_fill_steps": request.environment_assumptions.weather_gap_fill_hours}
+                    if request.environment_assumptions.weather_gap_fill_hours > 0
+                    else {}
+                )
                 sample_weather = slice_weather_time_series(
                     weather=month_weather,
                     start_time_local=start_time_local,
                     duration_minutes=request.duration_minutes,
                     padding_hours=pad_hours,
+                    **gap_kwargs,
                 )
 
                 simulation_request = WeatherSimulationRequest(
@@ -1428,6 +1454,15 @@ async def analyze_city_climate_adaptation(
                     mean_surround_temperature_c=_series_mean(
                         simulation.radiative_cooling, "surround_temperature_c"
                     ),
+                    ambient_uv_dose_sed=(
+                        None if simulation.uv_exposure is None else simulation.uv_exposure.ambient_uv_dose_sed
+                    ),
+                    rc_skin_uv_dose_sed=(
+                        None if simulation.uv_exposure is None else simulation.uv_exposure.radiative_cooling.skin_uv_dose_sed
+                    ),
+                    peak_uv_index=(
+                        None if simulation.uv_exposure is None else simulation.uv_exposure.peak_uv_index
+                    ),
                     **stress,
                     **two_sided_sample,
                 )
@@ -1520,6 +1555,11 @@ async def analyze_city_climate_adaptation(
         comfort_band_lower_set_c=request.comfort_band_lower_set_c,
         comfort_band_upper_set_c=request.comfort_band_upper_set_c,
     )
+    uv_city_summary = summarize_city_uv_exposure(
+        all_samples,
+        control_material=request.control_material,
+        rc_material=request.rc_material,
+    )
 
     report(96, "generating_city_summary")
 
@@ -1601,6 +1641,10 @@ async def analyze_city_climate_adaptation(
         ),
         "annual_mean_heat_load_reduction_w_m2": (
             None if two_sided_summary is None else two_sided_summary.get("annual_mean_heat_load_reduction_w_m2")
+        ),
+        "uv_exposure": uv_city_summary,
+        "mean_uv_dose_sed": (
+            None if uv_city_summary is None else uv_city_summary.get("mean_uv_dose_sed")
         ),
     }
 
@@ -2296,6 +2340,8 @@ def weather_request_options(assumptions: EnvironmentAssumptions) -> dict:
     options: dict = {"extra_variables": required_weather_variables(assumptions)}
     if assumptions.weather_source != DEFAULT_WEATHER_SOURCE:
         options["source"] = assumptions.weather_source
+    if assumptions.weather_gap_fill_hours > 0:
+        options["max_gap_fill_steps"] = assumptions.weather_gap_fill_hours
     return options
 
 
@@ -3187,6 +3233,386 @@ def run_gagge_reference(
     )
 ```
 
+### File: `backend/app/services/global_batch_diurnal.py`
+```python
+"""Multi-window diurnal global climate adaptation aggregation and export (Stage 36, ADR 0036)."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+
+from app.schemas.global_batch_diurnal import (
+    DIURNAL_METRIC_KEYS,
+    LOWER_IS_BETTER_DIURNAL_METRICS,
+    DiurnalCityProfile,
+    DiurnalMetricProfile,
+    GlobalBatchDiurnalDetail,
+    GlobalBatchDiurnalMember,
+    GlobalBatchDiurnalSummaryItem,
+)
+from app.services.global_batch_export import (
+    analytics_metric_of,
+    get_attribute,
+    heat_stress_of,
+    two_sided_comfort_of,
+)
+from app.services.global_batch_series import (
+    ACTIVE_STATUSES,
+    USABLE_BATCH_STATUSES,
+    derive_series_status,
+)
+
+_HOUR_SUFFIX_RE = re.compile(r"\s*\[\d{1,2}:00\]\s*$")
+
+
+def _extract_diurnal_city_metric(result: Any, metric: str) -> float | None:
+    val: Any = None
+    if metric == "annual_average_skin_improvement_c":
+        val = get_attribute(result, "annual_average_skin_improvement_c")
+    elif metric == "annual_average_set_improvement_c":
+        val = analytics_metric_of(result, "annual_average_set_improvement_c")
+    elif metric == "climate_adaptation_rate_percent":
+        val = get_attribute(result, "climate_adaptation_rate_percent")
+    elif metric == "skin_excess_degree_hours_avoided":
+        val = heat_stress_of(result).get("skin_excess_degree_hours_avoided")
+    elif metric in (
+        "net_comfort_benefit_degree_hours",
+        "overcooling_degree_hours",
+        "annual_mean_heat_load_reduction_w_m2",
+    ):
+        val = two_sided_comfort_of(result).get(metric)
+    else:
+        val = analytics_metric_of(result, metric)
+
+    if val is None:
+        return None
+    f = float(val)
+    return f if math.isfinite(f) else None
+
+
+def compute_diurnal_metric_profile(
+    metric: str,
+    values_by_hour: Mapping[int, float | None],
+    all_hours: Sequence[int],
+) -> DiurnalMetricProfile:
+    ordered_pairs = [
+        (int(h), float(values_by_hour[h]))
+        for h in all_hours
+        if values_by_hour.get(h) is not None
+    ]
+    str_map = {
+        str(int(h)): (None if values_by_hour.get(h) is None else round(float(values_by_hour[h]), 6))
+        for h in all_hours
+    }
+    n = len(ordered_pairs)
+    if n == 0:
+        return DiurnalMetricProfile(metric=metric, n_windows=0, values_by_hour=str_map)
+
+    vs = np.asarray([p[1] for p in ordered_pairs], dtype=float)
+    mean_val = round(float(np.mean(vs)), 6)
+    min_val = round(float(np.min(vs)), 6)
+    max_val = round(float(np.max(vs)), 6)
+    spread_val = round(float(np.max(vs) - np.min(vs)), 6)
+
+    lower_is_better = metric in LOWER_IS_BETTER_DIURNAL_METRICS
+    if lower_is_better:
+        best_hour = min(ordered_pairs, key=lambda p: (p[1], p[0]))[0]
+        worst_hour = max(ordered_pairs, key=lambda p: (p[1], -p[0]))[0]
+    else:
+        best_hour = max(ordered_pairs, key=lambda p: (p[1], -p[0]))[0]
+        worst_hour = min(ordered_pairs, key=lambda p: (p[1], p[0]))[0]
+
+    return DiurnalMetricProfile(
+        metric=metric,
+        n_windows=n,
+        window_mean=mean_val,
+        minimum=min_val,
+        maximum=max_val,
+        spread=spread_val,
+        best_hour=best_hour,
+        worst_hour=worst_hour,
+        values_by_hour=str_map,
+    )
+
+
+def infer_diurnal_name(batches: Sequence[Any]) -> str:
+    for b in batches:
+        raw_name = str((get_attribute(b, "request_json", {}) or {}).get("name") or "")
+        if raw_name:
+            stripped = _HOUR_SUFFIX_RE.sub("", raw_name).strip()
+            if stripped:
+                return stripped
+    return "Multi-window diurnal climate adaptation profile"
+
+
+def summarize_diurnal_item(
+    diurnal_group_id: str,
+    batches: Sequence[Any],
+) -> GlobalBatchDiurnalSummaryItem:
+    sorted_batches = sorted(
+        batches,
+        key=lambda b: int((get_attribute(b, "request_json", {}) or {}).get("local_start_hour", 0)),
+    )
+    first_req = get_attribute(sorted_batches[0], "request_json", {}) or {}
+    year = int(first_req.get("year", 2023))
+    duration_minutes = int(first_req.get("duration_minutes", 120))
+    hours = [
+        int((get_attribute(b, "request_json", {}) or {}).get("local_start_hour", 0))
+        for b in sorted_batches
+    ]
+    statuses = [str(get_attribute(b, "status", "failed")) for b in sorted_batches]
+    created_dates = [
+        get_attribute(b, "created_at")
+        for b in sorted_batches
+        if get_attribute(b, "created_at") is not None
+    ]
+    return GlobalBatchDiurnalSummaryItem(
+        diurnal_group_id=diurnal_group_id,
+        name=infer_diurnal_name(sorted_batches),
+        year=year,
+        duration_minutes=duration_minutes,
+        start_hours=hours,
+        batch_count=len(sorted_batches),
+        completed_batch_count=sum(s == "completed" for s in statuses),
+        status=derive_series_status(statuses),
+        created_at=min(created_dates),
+    )
+
+
+def build_diurnal_detail(
+    diurnal_group_id: str,
+    batches: Sequence[Any],
+    *,
+    diurnal_name: str | None = None,
+) -> GlobalBatchDiurnalDetail:
+    if not batches:
+        raise ValueError(f"No batches found for diurnal_group_id '{diurnal_group_id}'")
+
+    sorted_batches = sorted(
+        batches,
+        key=lambda b: int((get_attribute(b, "request_json", {}) or {}).get("local_start_hour", 0)),
+    )
+    first_req = get_attribute(sorted_batches[0], "request_json", {}) or {}
+    year = int(first_req.get("year", 2023))
+    duration_minutes = int(first_req.get("duration_minutes", 120))
+    all_hours = [
+        int((get_attribute(b, "request_json", {}) or {}).get("local_start_hour", 0))
+        for b in sorted_batches
+    ]
+    statuses = [str(get_attribute(b, "status", "failed")) for b in sorted_batches]
+    overall_status = derive_series_status(statuses)
+    overall_progress = round(
+        sum(int(get_attribute(b, "progress", 0)) for b in sorted_batches)
+        / max(1, len(sorted_batches))
+    )
+
+    members: list[GlobalBatchDiurnalMember] = []
+    usable_hours: list[int] = []
+    city_meta: dict[str, tuple[str, str, float, float]] = {}
+    city_hour_results: dict[str, dict[int, Any]] = {}
+
+    for b, hr in zip(sorted_batches, all_hours, strict=True):
+        req_json = get_attribute(b, "request_json", {}) or {}
+        b_status = str(get_attribute(b, "status", "failed"))
+        members.append(
+            GlobalBatchDiurnalMember(
+                batch_id=str(get_attribute(b, "id")),
+                local_start_hour=hr,
+                duration_minutes=int(req_json.get("duration_minutes", duration_minutes)),
+                name=str(req_json.get("name") or f"Batch [{hr:02d}:00]"),
+                status=b_status,  # type: ignore[arg-type]
+                progress=int(get_attribute(b, "progress", 0)),
+                completed_city_count=int(get_attribute(b, "completed_city_count", 0)),
+                total_city_count=int(get_attribute(b, "total_city_count", 0)),
+                created_at=get_attribute(b, "created_at"),
+                completed_at=get_attribute(b, "completed_at"),
+            )
+        )
+        if b_status in USABLE_BATCH_STATUSES:
+            usable_hours.append(hr)
+
+        for cr in get_attribute(b, "city_results", []) or []:
+            cid = str(get_attribute(cr, "city_id"))
+            if cid not in city_meta:
+                city_meta[cid] = (
+                    str(get_attribute(cr, "city_name", cid)),
+                    str(get_attribute(cr, "country", "")),
+                    float(get_attribute(cr, "latitude", 0.0)),
+                    float(get_attribute(cr, "longitude", 0.0)),
+                )
+            if b_status in USABLE_BATCH_STATUSES and get_attribute(cr, "status") == "completed":
+                city_hour_results.setdefault(cid, {})[hr] = cr
+
+    missing_hours = [h for h in all_hours if h not in usable_hours]
+    warnings: list[str] = []
+    if overall_status in ACTIVE_STATUSES:
+        warnings.append(
+            "Diurnal profile group is still running; statistics reflect completed local-hour windows so far."
+        )
+    if missing_hours and overall_status not in ACTIVE_STATUSES:
+        warnings.append(
+            "Unfinished or failed local-hour windows excluded from diurnal profile: "
+            + ", ".join(f"{h:02d}:00" for h in missing_hours)
+        )
+
+    cities_out: list[DiurnalCityProfile] = []
+    for cid in sorted(city_meta.keys()):
+        c_name, country, lat, lon = city_meta[cid]
+        hr_map = city_hour_results.get(cid, {})
+        comp_hrs = sorted(hr_map.keys())
+        miss_hrs = [h for h in all_hours if h not in hr_map]
+        metrics_dict: dict[str, DiurnalMetricProfile] = {}
+        for m_key in DIURNAL_METRIC_KEYS:
+            vals = {
+                h: _extract_diurnal_city_metric(hr_map[h], m_key) if h in hr_map else None
+                for h in all_hours
+            }
+            metrics_dict[m_key] = compute_diurnal_metric_profile(m_key, vals, all_hours)
+
+        cities_out.append(
+            DiurnalCityProfile(
+                city_id=cid,
+                city_name=c_name,
+                country=country,
+                latitude=lat,
+                longitude=lon,
+                completed_hours=comp_hrs,
+                missing_hours=miss_hrs,
+                metrics=metrics_dict,
+            )
+        )
+
+    return GlobalBatchDiurnalDetail(
+        diurnal_group_id=diurnal_group_id,
+        name=diurnal_name or infer_diurnal_name(sorted_batches),
+        year=year,
+        duration_minutes=duration_minutes,
+        start_hours=all_hours,
+        status=overall_status,
+        progress=overall_progress,
+        completed_hours=usable_hours,
+        missing_hours=missing_hours,
+        batches=members,
+        cities=cities_out,
+        warnings=warnings,
+    )
+
+
+def build_diurnal_geojson(detail: GlobalBatchDiurnalDetail) -> dict[str, Any]:
+    """GeoJSON FeatureCollection of diurnal window means compatible with GlobalAdaptationMap."""
+    features = []
+    for city in detail.cities:
+        m = city.metrics
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": "Point",
+                    "coordinates": [city.longitude, city.latitude],
+                },
+                "properties": {
+                    "city_id": city.city_id,
+                    "city_name": city.city_name,
+                    "country": city.country,
+                    "status": "completed" if city.completed_hours else "queued",
+                    "climate_adaptation_rate_percent": m["climate_adaptation_rate_percent"].window_mean,
+                    "exposure_coverage_percent": None,
+                    "annual_average_skin_improvement_c": m["annual_average_skin_improvement_c"].window_mean,
+                    "annual_average_core_improvement_c": None,
+                    "annual_average_set_improvement_c": m["annual_average_set_improvement_c"].window_mean,
+                    "maximum_skin_improvement_c": None,
+                    "effective_cooling_hours": None,
+                    "sampled_day_count": len(city.completed_hours),
+                    "eligible_sample_count": len(city.completed_hours),
+                    "skin_excess_degree_hours_avoided": m["skin_excess_degree_hours_avoided"].window_mean,
+                    "net_comfort_benefit_degree_hours": m["net_comfort_benefit_degree_hours"].window_mean,
+                    "overcooling_degree_hours": m["overcooling_degree_hours"].window_mean,
+                    "annual_mean_heat_load_reduction_w_m2": m[
+                        "annual_mean_heat_load_reduction_w_m2"
+                    ].window_mean,
+                },
+            }
+        )
+    return {
+        "type": "FeatureCollection",
+        "metadata": {
+            "diurnal_group_id": detail.diurnal_group_id,
+            "name": detail.name,
+            "status": detail.status,
+            "year": detail.year,
+            "duration_minutes": detail.duration_minutes,
+            "start_hours": detail.start_hours,
+            "completed_hours": detail.completed_hours,
+        },
+        "features": features,
+    }
+
+
+def export_diurnal_csv(detail: GlobalBatchDiurnalDetail) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    hour_cols = [f"value_{h:02d}00" for h in detail.start_hours]
+    writer.writerow(
+        [
+            "diurnal_group_id",
+            "year",
+            "duration_minutes",
+            "city_id",
+            "city_name",
+            "country",
+            "latitude",
+            "longitude",
+            "metric",
+            "n_windows",
+            "window_mean",
+            "minimum",
+            "maximum",
+            "spread",
+            "best_hour",
+            "worst_hour",
+            *hour_cols,
+        ]
+    )
+    for city in detail.cities:
+        for metric_key in DIURNAL_METRIC_KEYS:
+            mp = city.metrics[metric_key]
+            writer.writerow(
+                [
+                    detail.diurnal_group_id,
+                    detail.year,
+                    detail.duration_minutes,
+                    city.city_id,
+                    city.city_name,
+                    city.country,
+                    city.latitude,
+                    city.longitude,
+                    mp.metric,
+                    mp.n_windows,
+                    mp.window_mean,
+                    mp.minimum,
+                    mp.maximum,
+                    mp.spread,
+                    mp.best_hour,
+                    mp.worst_hour,
+                    *[mp.values_by_hour.get(str(h)) for h in detail.start_hours],
+                ]
+            )
+    return output.getvalue()
+
+
+def export_diurnal_json(detail: GlobalBatchDiurnalDetail) -> str:
+    return json.dumps(detail.model_dump(mode="json"), indent=2, ensure_ascii=False)
+
+```
+
 ### File: `backend/app/services/global_batch_export.py`
 ```python
 import csv
@@ -3255,6 +3681,16 @@ def two_sided_comfort_of(result: Any) -> dict[str, Any]:
     if not isinstance(analytics, dict):
         return {}
     return analytics.get("two_sided_comfort") or {}
+
+
+def uv_exposure_of(result: Any) -> dict[str, Any]:
+    direct = get_attribute(result, "uv_exposure", None)
+    if isinstance(direct, dict):
+        return direct
+    analytics = get_attribute(result, "analytics_json", {}) or {}
+    if not isinstance(analytics, dict):
+        return {}
+    return analytics.get("uv_exposure") or {}
 
 
 def analytics_metric_of(result: Any, name: str) -> Any:
@@ -3426,6 +3862,7 @@ def build_geojson_properties(
         "annual_mean_heat_load_reduction_w_m2": two_sided_comfort_of(result).get(
             "annual_mean_heat_load_reduction_w_m2"
         ),
+        "mean_uv_dose_sed": uv_exposure_of(result).get("mean_uv_dose_sed"),
     }
 
 
@@ -5234,6 +5671,8 @@ def city_result_to_response(
         annual_mean_heat_load_reduction_w_m2=(
             (analytics.get("two_sided_comfort") or {}).get("annual_mean_heat_load_reduction_w_m2")
         ),
+        uv_exposure=analytics.get("uv_exposure"),
+        mean_uv_dose_sed=(analytics.get("uv_exposure") or {}).get("mean_uv_dose_sed"),
     )
 
 
@@ -5267,6 +5706,7 @@ def batch_to_response(batch: GlobalBatchJob) -> GlobalBatchResponse:
         last_heartbeat_at=getattr(batch, "last_heartbeat_at", None),
         cancel_requested_at=getattr(batch, "cancel_requested_at", None),
         series_id=(getattr(batch, "request_json", None) or {}).get("series_id"),
+        diurnal_group_id=(getattr(batch, "request_json", None) or {}).get("diurnal_group_id"),
     )
 
 
@@ -7796,9 +8236,15 @@ async def prepare_samples(
                 ):
                     start = datetime(month_year, month, day, request.local_start_hour)
                     try:
+                        gap_kwargs = (
+                            {"max_gap_fill_steps": v_assumptions.weather_gap_fill_hours}
+                            if v_assumptions.weather_gap_fill_hours > 0
+                            else {}
+                        )
                         sliced = slice_weather_time_series(
                             weather=month_weather, start_time_local=start,
                             duration_minutes=request.duration_minutes, padding_hours=pad_hours,
+                            **gap_kwargs,
                         )
                         interpolator = WeatherInterpolator.from_series(
                             sliced, assumptions=v_assumptions
@@ -10740,15 +11186,17 @@ decides where the search starts, so reported results remain physics results.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
-from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
 from scipy.stats import qmc
 
-from app.schemas.optimization import OptimizationCreate
+from app.schemas.assumption_variant import AssumptionVariant, resolve_variant_context
+from app.schemas.optimization import CityAggregation, OptimizationCreate
 from app.schemas.provenance import MATERIAL_PHYSICAL_FIELD_ORDER
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.optimization.evaluator import MaterialEvaluator, PreparedSample
@@ -10823,6 +11271,29 @@ def compatibility_issues(model_spec: SurrogateDatasetCreate, targets: Sequence[s
     return issues
 
 
+def variant_optimization_request(
+    request: OptimizationCreate,
+    variant: AssumptionVariant,
+) -> OptimizationCreate:
+    """Project one AssumptionVariant into an equivalent single-context OptimizationCreate."""
+    v_env, v_person = resolve_variant_context(
+        request.environment_assumptions,
+        request.person,
+        variant,
+    )
+    return request.model_copy(
+        update={
+            "environment_assumptions": v_env,
+            "person": v_person,
+            "assumption_variants": None,
+            "variant_surrogate_model_ids": None,
+            "initialization": "latinhypercube",
+            "search_mode": "physics",
+            "surrogate_model_id": None,
+        }
+    )
+
+
 def _engine(kind, d: int, seed: int):
     try:  # SciPy >= 1.15
         return kind(d=d, rng=np.random.default_rng(seed))
@@ -10858,14 +11329,12 @@ def _fallback(report: dict, reason: str) -> WarmStart:
     return WarmStart(None, report)
 
 
-def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
-                     samples: Sequence[PreparedSample], bundle: dict, model_id: str) -> WarmStart:
-    spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
-    targets = list(bundle["targets"])
-    report: dict = {"strategy": "surrogate", "requested": "surrogate", "model_id": model_id, "warnings": []}
+def _sample_candidates(
+    request: OptimizationCreate,
+    evaluator: MaterialEvaluator,
+) -> tuple[Any, int, list[tuple[np.ndarray, dict[str, float], Any]]]:
     space = build_search_space(request)
     names = space.names
-
     exponent = int(math.log2(request.surrogate_candidate_count))
     unit = _engine(qmc.Sobol, len(names), request.seed or 0).random_base2(m=exponent)
     has_transmittance_simplex = any(
@@ -10879,16 +11348,25 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
         )
     else:
         points = qmc.scale(unit, space.lower, space.upper)
-    candidates = []
+    candidates: list[tuple[np.ndarray, dict[str, float], Any]] = []
     for x in points:
         parameters = {n: float(v) for n, v in zip(names, x)}
         material = evaluator.material_for(parameters)
         if material is not None:
             candidates.append((np.asarray(x, dtype=float), parameters, material))
-    report["candidates_scored"] = int(len(points))
-    report["valid_candidates"] = len(candidates)
-    if not candidates:
-        return _fallback(report, "every surrogate candidate is physically impossible")
+    return space, int(len(points)), candidates
+
+
+def _predict_candidates(
+    samples: Sequence[PreparedSample],
+    candidates: Sequence[tuple[np.ndarray, dict[str, float], Any]],
+    bundle: dict,
+    *,
+    targets: Sequence[str],
+    city_aggregation: CityAggregation,
+) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] | None, int, int, int]:
+    spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+    target_list = list(targets)
     # Model variables that the optimization does not vary take the value of the
     # actual candidate garment (e.g. a uniform garment has eps_g == eps), not the
     # model's base value, so the surrogate sees the garment physics will simulate.
@@ -10896,15 +11374,17 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
         {"material_index": i, **{n: variable_value(m, n) for n in spec.variable_names}}
         for i, (_, _, m) in enumerate(candidates)
     ])
-    quantities = pd.DataFrame([{"material_index": i, **material_quantities(m)}
-                               for i, (_, _, m) in enumerate(candidates)])
+    quantities = pd.DataFrame([
+        {"material_index": i, **material_quantities(m)}
+        for i, (_, _, m) in enumerate(candidates)
+    ])
 
     anchored = is_anchored(bundle)
     anchor = anchor_material(spec) if anchored else None
     city_order = list(dict.fromkeys(s.city_id for s in samples if s.city_id))
     multi_city = len(city_order) > 1
-    accumulator = None if multi_city else Accumulator(targets, len(candidates))
-    by_city = {cid: Accumulator(targets, len(candidates)) for cid in city_order} if multi_city else {}
+    accumulator = None if multi_city else Accumulator(target_list, len(candidates))
+    by_city = {cid: Accumulator(target_list, len(candidates)) for cid in city_order} if multi_city else {}
     in_domain = out_of_domain = anchor_runs = 0
     for sample in samples:
         values = weather_features(sample.interpolator, spec.duration_minutes)
@@ -10916,23 +11396,33 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
             continue
         in_domain += 1
         table = with_features(bundle, spec, material_table.assign(**values), quantities)
+        raw_preds = predict_table(bundle, table)
+        subset_preds = {t: raw_preds[t] for t in target_list}
         if multi_city:
-            by_city[sample.city_id].add(sample.weight_days, predict_table(bundle, table))
+            by_city[sample.city_id].add(sample.weight_days, subset_preds)
         else:
-            accumulator.add(sample.weight_days, predict_table(bundle, table))
-    report.update(in_domain_samples=in_domain, out_of_domain_samples=out_of_domain,
-                  anchor_simulations=anchor_runs)
-    if in_domain == 0:
-        return _fallback(report, "no sample day lies inside the surrogate training domain")
-    if out_of_domain:
-        report["warnings"].append(f"{out_of_domain} sample day(s) outside the surrogate domain were "
-                                  "ignored when ranking initial candidates")
+            assert accumulator is not None
+            accumulator.add(sample.weight_days, subset_preds)
 
+    if in_domain == 0:
+        return None, 0, out_of_domain, anchor_runs
     if multi_city:
         active_city_results = [by_city[cid].result() for cid in city_order if by_city[cid].weight > 0]
-        predicted = aggregate_city_triples(active_city_results, targets, mode=request.city_aggregation)
+        predicted = aggregate_city_triples(active_city_results, target_list, mode=city_aggregation)
     else:
+        assert accumulator is not None
         predicted = accumulator.result()
+    return predicted, in_domain, out_of_domain, anchor_runs
+
+
+def _rank_and_populate(
+    request: OptimizationCreate,
+    space: Any,
+    candidates: Sequence[tuple[np.ndarray, dict[str, float], Any]],
+    predicted: Mapping[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
+    targets: Sequence[str],
+    report: dict,
+) -> WarmStart:
     objective = ObjectiveFunction(request)  # reference only shifts the score; ranking is unchanged
     scores = np.empty(len(candidates))
     for i, (_, parameters, _) in enumerate(candidates):
@@ -10942,13 +11432,15 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
     ranked = np.vstack([candidates[i][0] for i in order])
 
     size = population_size(request)
-    population = mix_population(ranked, space.lower, space.upper, size,
-                                request.surrogate_init_fraction, request.seed)
+    population = mix_population(
+        ranked, space.lower, space.upper, size, request.surrogate_init_fraction, request.seed
+    )
     best = int(order[0])
+    surrogate_count = int(min(len(ranked), max(1, round(request.surrogate_init_fraction * size)), size))
     report.update(
         population_size=size,
-        surrogate_members=int(min(len(ranked), max(1, round(request.surrogate_init_fraction * size)), size)),
-        lhs_members=int(size - min(len(ranked), max(1, round(request.surrogate_init_fraction * size)), size)),
+        surrogate_members=surrogate_count,
+        lhs_members=int(size - surrogate_count),
         predicted_best={
             "parameters": {k: round(v, 6) for k, v in candidates[best][1].items()},
             "predicted": {t: round(float(predicted[t][0][best]), 6) for t in targets},
@@ -10956,6 +11448,124 @@ def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
         predicted_best_physics=None,
     )
     return WarmStart(population, report)
+
+
+def build_warm_start(request: OptimizationCreate, evaluator: MaterialEvaluator,
+                     samples: Sequence[PreparedSample], bundle: dict, model_id: str) -> WarmStart:
+    targets = list(bundle["targets"])
+    report: dict = {"strategy": "surrogate", "requested": "surrogate", "model_id": model_id, "warnings": []}
+    space, total_scored, candidates = _sample_candidates(request, evaluator)
+    report["candidates_scored"] = total_scored
+    report["valid_candidates"] = len(candidates)
+    if not candidates:
+        return _fallback(report, "every surrogate candidate is physically impossible")
+
+    predicted, in_domain, out_of_domain, anchor_runs = _predict_candidates(
+        samples,
+        candidates,
+        bundle,
+        targets=targets,
+        city_aggregation=request.city_aggregation,
+    )
+    report.update(
+        in_domain_samples=in_domain,
+        out_of_domain_samples=out_of_domain,
+        anchor_simulations=anchor_runs,
+    )
+    if predicted is None or in_domain == 0:
+        return _fallback(report, "no sample day lies inside the surrogate training domain")
+    if out_of_domain:
+        report["warnings"].append(
+            f"{out_of_domain} sample day(s) outside the surrogate domain were "
+            "ignored when ranking initial candidates"
+        )
+    return _rank_and_populate(request, space, candidates, predicted, targets, report)
+
+
+def build_variant_warm_start(
+    request: OptimizationCreate,
+    evaluator: MaterialEvaluator,
+    samples: Sequence[PreparedSample],
+    bundles_by_variant: Mapping[str, tuple[str, dict]],
+) -> WarmStart:
+    """Multi-variant surrogate warm-start across assumption_variants (Stage 35, ADR 0035)."""
+    variants = list(request.assumption_variants or [])
+    if not variants:
+        raise ValueError("build_variant_warm_start requires assumption_variants")
+    variant_model_ids = {v.key: bundles_by_variant[v.key][0] for v in variants if v.key in bundles_by_variant}
+    primary_model_id = next(iter(variant_model_ids.values()), None)
+    report: dict = {
+        "strategy": "surrogate",
+        "requested": "surrogate",
+        "model_id": primary_model_id,
+        "variant_model_ids": variant_model_ids,
+        "per_variant": {},
+        "warnings": [],
+    }
+    space, total_scored, candidates = _sample_candidates(request, evaluator)
+    report["candidates_scored"] = total_scored
+    report["valid_candidates"] = len(candidates)
+    if not candidates:
+        return _fallback(report, "every surrogate candidate is physically impossible")
+
+    first_bundle = bundles_by_variant[variants[0].key][1]
+    common_targets = [
+        t
+        for t in first_bundle["targets"]
+        if all(t in bundles_by_variant[v.key][1]["targets"] for v in variants)
+    ]
+    missing = sorted(required_metrics(request) - set(common_targets))
+    if missing:
+        return _fallback(report, "variant models do not share required targets: " + ", ".join(missing))
+
+    variant_triples: list[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]] = []
+    total_in = total_out = total_anchors = 0
+    for variant in variants:
+        v_model_id, v_bundle = bundles_by_variant[variant.key]
+        v_samples = [s for s in samples if s.variant_key == variant.key]
+        predicted_v, in_dom, out_dom, anchor_runs = _predict_candidates(
+            v_samples,
+            candidates,
+            v_bundle,
+            targets=common_targets,
+            city_aggregation=request.city_aggregation,
+        )
+        report["per_variant"][variant.key] = {
+            "model_id": v_model_id,
+            "in_domain_samples": in_dom,
+            "out_of_domain_samples": out_dom,
+            "anchor_simulations": anchor_runs,
+        }
+        total_in += in_dom
+        total_out += out_dom
+        total_anchors += anchor_runs
+        if predicted_v is None or in_dom == 0:
+            report.update(
+                in_domain_samples=total_in,
+                out_of_domain_samples=total_out,
+                anchor_simulations=total_anchors,
+            )
+            return _fallback(
+                report,
+                f"variant '{variant.key}' had no sample day inside its surrogate training domain",
+            )
+        if out_dom:
+            report["warnings"].append(
+                f"variant '{variant.key}': {out_dom} sample day(s) outside the surrogate domain were ignored"
+            )
+        variant_triples.append(predicted_v)
+
+    report.update(
+        in_domain_samples=total_in,
+        out_of_domain_samples=total_out,
+        anchor_simulations=total_anchors,
+    )
+    combined = aggregate_city_triples(
+        variant_triples,
+        common_targets,
+        mode=request.assumption_aggregation,
+    )
+    return _rank_and_populate(request, space, candidates, combined, common_targets, report)
 ```
 
 ### File: `backend/app/services/planck.py`
@@ -13747,9 +14357,10 @@ from app.schemas.surrogate import DEFAULT_MAE_THRESHOLDS, SurrogateDatasetCreate
 from app.services.climate_adaptation import get_next_month_start, is_exposure_eligible
 from app.services.environment_model import padding_hours_for, weather_request_options
 from app.services.exposure_statistics import time_weighted_mean
-from app.services.global_batch_export import analytics_metric_of, heat_stress_of
+from app.services.global_batch_export import analytics_metric_of, heat_stress_of, two_sided_comfort_of
 from app.services.heat_stress import excess_degree_hours
 from app.services.optimization.evaluator import SampleWindowSpec, prepare_samples
+from app.services.optimization.metrics import set_discomfort_and_cold_dh
 from app.services.weather import get_historical_weather_range
 from app.services.optimization.variables import candidate_material
 from app.services.surrogate.anchors import anchor_material, base_parameters
@@ -13767,6 +14378,11 @@ COOLING = "mean_skin_cooling_c"
 CORE = "mean_core_cooling_c"
 SET_COOLING = "mean_set_cooling_c"
 DOSE = "skin_excess_degree_hours"
+HEAT_LOAD_REDUCTION = "mean_heat_load_reduction_w_m2"
+COMFORT_BENEFIT = "mean_comfort_benefit_degree_hours"
+COLD_DOSE = "set_cold_degree_hours"
+SWEAT_LOSS = "mean_sweat_loss_g"
+PEAK_DEHYDRATION = "peak_dehydration_percent"
 BOUND_TOLERANCE = 1e-9
 SHARE_TOLERANCE = 1e-12
 
@@ -13774,6 +14390,9 @@ METRIC_COOLING = "annual_mean_skin_cooling_c"
 METRIC_SET_COOLING = "annual_mean_set_cooling_c"
 METRIC_RATE = "adaptation_rate_percent"
 METRIC_DOSE = "skin_excess_degree_hours_avoided"
+METRIC_HEAT_LOAD = "annual_mean_heat_load_reduction_w_m2"
+METRIC_NET_COMFORT = "net_comfort_benefit_degree_hours"
+METRIC_OVERCOOLING = "overcooling_degree_hours"
 VERIFY_METRICS: tuple[str, ...] = (METRIC_COOLING, METRIC_RATE, METRIC_DOSE)
 VERIFY_MAE_FACTOR = 1.5
 VERIFY_MIN_SPEARMAN = 0.8
@@ -13797,6 +14416,29 @@ def window_exposure(interpolator: WeatherInterpolator, duration_minutes: int) ->
     air = np.interp(knots, relative, interpolator.temperatures)
     ghi = np.maximum(0.0, np.interp(knots, relative, interpolator.ghi_values))
     return time_weighted_mean(knots, air), time_weighted_mean(knots, ghi)
+
+
+def _control_two_sided_fields(control: Any, spec: SurrogateDatasetCreate) -> dict[str, float | None]:
+    minutes = [float(p.minute) for p in control.time_series]
+    c_sets = [getattr(p, "set_temperature_c", None) for p in control.time_series]
+    ctrl_ddh: float | None = None
+    ctrl_cdh: float | None = None
+    if c_sets and all(v is not None for v in c_sets):
+        d_val, c_val = set_discomfort_and_cold_dh(
+            minutes,
+            [float(v) for v in c_sets if v is not None],
+            spec.comfort_band_lower_set_c,
+            spec.comfort_band_upper_set_c,
+        )
+        ctrl_ddh = round(d_val, 6)
+        ctrl_cdh = round(c_val, 6)
+    wb = getattr(control, "water_balance", None)
+    ctrl_sweat = None if wb is None else round(float(wb.total_sweat_loss_g), 4)
+    return {
+        "control_set_discomfort_degree_hours": ctrl_ddh,
+        "control_set_cold_degree_hours": ctrl_cdh,
+        "control_sweat_loss_g": ctrl_sweat,
+    }
 
 
 def atlas_window(spec: SurrogateDatasetCreate, request: AtlasCreate, city_id: str) -> SampleWindowSpec:
@@ -13880,6 +14522,7 @@ async def build_atlas_context(
                     mean_air_temperature_c=air, mean_solar_radiation_w_m2=ghi, request=request)),
                 "control_skin_excess_degree_hours": excess_degree_hours(
                     sample.control, "skin_temperature_c", spec.skin_threshold_c),
+                **_control_two_sided_fields(sample.control, spec),
                 "in_domain": not violations,
                 "domain_violations": ",".join(violations),
                 **values,
@@ -14038,15 +14681,16 @@ def summarize_cities(
                 for p in ("p", "lo", "hi")
             ]
 
+        row_weights = rows["weight_days"].to_numpy(dtype=float)
+        scale = (total / covered) if covered > 0 else 1.0
+
         dose, extrapolated = None, False
         if f"p:{DOSE}" in rows.columns and covered > 0:
-            weights = rows["weight_days"].to_numpy(dtype=float)
             control = rows["control_skin_excess_degree_hours"].to_numpy(dtype=float)
-            scale = total / covered
             extrapolated = share < 1.0 - SHARE_TOLERANCE
 
             def avoided_raw(column: str) -> float:
-                return float(np.dot(weights, control - rows[column].to_numpy(dtype=float))) * scale
+                return float(np.dot(row_weights, control - rows[column].to_numpy(dtype=float))) * scale
 
             val_dose = avoided_raw(f"p:{DOSE}")
             lo_dose = avoided_raw(f"hi:{DOSE}")
@@ -14061,6 +14705,81 @@ def summarize_cities(
                 upper=round(hi_dose, 4),
             )
 
+        heat_frame = eligible if float(eligible_weights.sum()) > 0 else rows
+        heat_weights = eligible_weights if float(eligible_weights.sum()) > 0 else row_weights
+        heat_load = _triple(
+            heat_weights,
+            heat_frame,
+            HEAT_LOAD_REDUCTION,
+            float(margins[HEAT_LOAD_REDUCTION]) if HEAT_LOAD_REDUCTION in margins else None,
+        )
+
+        net_comfort = None
+        if f"p:{COMFORT_BENEFIT}" in rows.columns and covered > 0:
+            extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
+            val_cb = float(np.dot(row_weights, rows[f"p:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale
+            lo_cb = min(float(np.dot(row_weights, rows[f"lo:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
+            hi_cb = max(float(np.dot(row_weights, rows[f"hi:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
+            if COMFORT_BENEFIT in margins:
+                scaled_m = total * float(margins[COMFORT_BENEFIT])
+                lo_cb = min(lo_cb - scaled_m, val_cb)
+                hi_cb = max(hi_cb + scaled_m, val_cb)
+            net_comfort = TargetPrediction(
+                value=round(val_cb, 4),
+                lower=round(lo_cb, 4),
+                upper=round(hi_cb, 4),
+            )
+
+        overcooling = None
+        if (
+            f"p:{COLD_DOSE}" in rows.columns
+            and covered > 0
+            and "control_set_cold_degree_hours" in rows.columns
+            and bool(rows["control_set_cold_degree_hours"].notna().all())
+        ):
+            extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
+            ctrl_cdh = rows["control_set_cold_degree_hours"].to_numpy(dtype=float)
+            val_oc = float(np.dot(row_weights, np.maximum(0.0, rows[f"p:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale
+            lo_oc = min(
+                float(np.dot(row_weights, np.maximum(0.0, rows[f"lo:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                val_oc,
+            )
+            hi_oc = max(
+                float(np.dot(row_weights, np.maximum(0.0, rows[f"hi:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                val_oc,
+            )
+            if COLD_DOSE in margins:
+                scaled_m = total * float(margins[COLD_DOSE])
+                lo_oc = min(lo_oc - scaled_m, val_oc)
+                hi_oc = max(hi_oc + scaled_m, val_oc)
+            overcooling = TargetPrediction(
+                value=round(val_oc, 4),
+                lower=round(lo_oc, 4),
+                upper=round(hi_oc, 4),
+            )
+
+        rc_sweat = _triple(
+            row_weights,
+            rows,
+            SWEAT_LOSS,
+            float(margins[SWEAT_LOSS]) if SWEAT_LOSS in margins else None,
+        )
+
+        peak_dehydration = None
+        if f"p:{PEAK_DEHYDRATION}" in rows.columns and len(rows) > 0:
+            val_dh = float(np.max(rows[f"p:{PEAK_DEHYDRATION}"].to_numpy(dtype=float)))
+            lo_dh = min(float(np.max(rows[f"lo:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
+            hi_dh = max(float(np.max(rows[f"hi:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
+            if PEAK_DEHYDRATION in margins:
+                m_dh = float(margins[PEAK_DEHYDRATION])
+                lo_dh = min(lo_dh - m_dh, val_dh)
+                hi_dh = max(hi_dh + m_dh, val_dh)
+            peak_dehydration = TargetPrediction(
+                value=round(val_dh, 6),
+                lower=round(lo_dh, 6),
+                upper=round(hi_dh, 6),
+            )
+
         trusted = values_trusted and share >= request.minimum_in_domain_share - SHARE_TOLERANCE
         out.append(AtlasCityPrediction(
             city_id=city.id, city_name=city.name, country=city.country, latitude=city.latitude,
@@ -14072,6 +14791,11 @@ def summarize_cities(
             adaptation_rate_percent=rates[0], adaptation_rate_lower_percent=rates[1],
             adaptation_rate_upper_percent=rates[2],
             skin_excess_degree_hours_avoided=dose, degree_hours_extrapolated=extrapolated,
+            annual_mean_heat_load_reduction_w_m2=heat_load,
+            net_comfort_benefit_degree_hours=net_comfort,
+            overcooling_degree_hours=overcooling,
+            rc_mean_sweat_loss_g=rc_sweat,
+            peak_dehydration_percent=peak_dehydration,
         ))
     return out
 
@@ -14081,11 +14805,14 @@ def material_summary(cities: Sequence[AtlasCityPrediction]) -> AtlasMaterialSumm
                if c.source == "surrogate" and c.annual_mean_skin_cooling_c is not None}
     trusted_set = [c.annual_mean_set_cooling_c.value for c in cities
                    if c.source == "surrogate" and c.annual_mean_set_cooling_c is not None]
+    trusted_heat = [c.annual_mean_heat_load_reduction_w_m2.value for c in cities
+                    if c.source == "surrogate" and c.annual_mean_heat_load_reduction_w_m2 is not None]
     return AtlasMaterialSummary(
         surrogate_city_count=sum(c.source == "surrogate" for c in cities),
         physics_required_city_count=sum(c.source == "physics_required" for c in cities),
         mean_annual_skin_cooling_c=round(float(np.mean(list(trusted.values()))), 6) if trusted else None,
         mean_annual_set_cooling_c=round(float(np.mean(trusted_set)), 6) if trusted_set else None,
+        mean_annual_heat_load_reduction_w_m2=round(float(np.mean(trusted_heat)), 4) if trusted_heat else None,
         best_city_id=max(trusted, key=trusted.get) if trusted else None,
         worst_city_id=min(trusted, key=trusted.get) if trusted else None,
     )
@@ -14215,6 +14942,10 @@ ATLAS_CSV_HEADER = [
     "adaptation_rate_percent", "adaptation_rate_lower_percent", "adaptation_rate_upper_percent",
     "skin_excess_degree_hours_avoided", "degree_hours_extrapolated", "rank",
     "annual_mean_set_cooling_c", "set_cooling_lower", "set_cooling_upper",
+    "annual_mean_heat_load_reduction_w_m2", "heat_load_reduction_lower", "heat_load_reduction_upper",
+    "net_comfort_benefit_degree_hours", "net_comfort_benefit_lower", "net_comfort_benefit_upper",
+    "overcooling_degree_hours", "overcooling_lower", "overcooling_upper",
+    "rc_mean_sweat_loss_g", "peak_dehydration_percent",
 ]
 
 
@@ -14226,6 +14957,9 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
         for c in material.cities:
             cooling, dose = c.annual_mean_skin_cooling_c, c.skin_excess_degree_hours_avoided
             set_cool = c.annual_mean_set_cooling_c
+            heat_load = c.annual_mean_heat_load_reduction_w_m2
+            net_comfort = c.net_comfort_benefit_degree_hours
+            overcool = c.overcooling_degree_hours
             writer.writerow([
                 material.label, c.city_id, c.city_name, c.country, c.latitude, c.longitude, c.source,
                 c.in_domain_share, c.eligible_weighted_days,
@@ -14236,6 +14970,17 @@ def atlas_query_csv(response: AtlasQueryResponse) -> str:
                 None if set_cool is None else set_cool.value,
                 None if set_cool is None else set_cool.lower,
                 None if set_cool is None else set_cool.upper,
+                None if heat_load is None else heat_load.value,
+                None if heat_load is None else heat_load.lower,
+                None if heat_load is None else heat_load.upper,
+                None if net_comfort is None else net_comfort.value,
+                None if net_comfort is None else net_comfort.lower,
+                None if net_comfort is None else net_comfort.upper,
+                None if overcool is None else overcool.value,
+                None if overcool is None else overcool.lower,
+                None if overcool is None else overcool.upper,
+                None if c.rc_mean_sweat_loss_g is None else c.rc_mean_sweat_loss_g.value,
+                None if c.peak_dehydration_percent is None else c.peak_dehydration_percent.value,
             ])
     return output.getvalue()
 
@@ -14264,6 +15009,8 @@ def verification_batch_request(
         minimum_solar_radiation_w_m2=request.minimum_solar_radiation_w_m2,
         exposure_match_mode=request.exposure_match_mode,
         skin_threshold_c=spec.skin_threshold_c, core_threshold_c=spec.core_threshold_c,
+        comfort_band_lower_set_c=spec.comfort_band_lower_set_c,
+        comfort_band_upper_set_c=spec.comfort_band_upper_set_c,
         person=spec.person, control_material=spec.control_material,
         rc_material=material.model_copy(update={"name": label[:100]}),
         environment_assumptions=spec.environment_assumptions,
@@ -14280,6 +15027,12 @@ def _atlas_value(city: AtlasCityPrediction, metric: str) -> tuple[float, float, 
         value = city.annual_mean_skin_cooling_c
     elif metric == METRIC_SET_COOLING:
         value = city.annual_mean_set_cooling_c
+    elif metric == METRIC_HEAT_LOAD:
+        value = city.annual_mean_heat_load_reduction_w_m2
+    elif metric == METRIC_NET_COMFORT:
+        value = city.net_comfort_benefit_degree_hours
+    elif metric == METRIC_OVERCOOLING:
+        value = city.overcooling_degree_hours
     else:
         value = city.skin_excess_degree_hours_avoided
     return None if value is None else (value.value, value.lower, value.upper)
@@ -14292,6 +15045,8 @@ def _physics_value(result: Any, metric: str) -> float | None:
         value = analytics_metric_of(result, "annual_average_set_improvement_c")
     elif metric == METRIC_RATE:
         value = result.climate_adaptation_rate_percent
+    elif metric in (METRIC_HEAT_LOAD, METRIC_NET_COMFORT, METRIC_OVERCOOLING):
+        value = two_sided_comfort_of(result).get(metric)
     else:
         value = heat_stress_of(result).get("skin_excess_degree_hours_avoided")
     return None if value is None else float(value)
@@ -14307,14 +15062,20 @@ def _spearman(a: Sequence[float], b: Sequence[float]) -> float | None:
 def compare_with_batch(
     material: AtlasMaterialResult, city_results: Sequence[Any], *, atlas_id: str, batch_id: str,
     batch_status: str, minimum_share: float, cooling_threshold: float,
+    heat_load_threshold: float = DEFAULT_MAE_THRESHOLDS[HEAT_LOAD_REDUCTION],
 ) -> AtlasVerificationComparison:
     physics = {r.city_id: r for r in city_results}
-    has_set_cooling = any(c.annual_mean_set_cooling_c is not None for c in material.cities)
-    active_metrics: tuple[str, ...] = (
-        (METRIC_COOLING, METRIC_SET_COOLING, METRIC_RATE, METRIC_DOSE)
-        if has_set_cooling
-        else VERIFY_METRICS
-    )
+    active_list: list[str] = [METRIC_COOLING]
+    if any(c.annual_mean_set_cooling_c is not None for c in material.cities):
+        active_list.append(METRIC_SET_COOLING)
+    active_list.extend([METRIC_RATE, METRIC_DOSE])
+    if any(c.annual_mean_heat_load_reduction_w_m2 is not None for c in material.cities):
+        active_list.append(METRIC_HEAT_LOAD)
+    if any(c.net_comfort_benefit_degree_hours is not None for c in material.cities):
+        active_list.append(METRIC_NET_COMFORT)
+    if any(c.overcooling_degree_hours is not None for c in material.cities):
+        active_list.append(METRIC_OVERCOOLING)
+    active_metrics: tuple[str, ...] = tuple(active_list)
     rows: list[AtlasComparisonRow] = []
     pairs: dict[str, list[tuple[float, float, bool]]] = {m: [] for m in active_metrics}
 
@@ -14354,6 +15115,9 @@ def compare_with_batch(
         METRIC_SET_COOLING: None,
         METRIC_RATE: VERIFY_RATE_MAE_PP,
         METRIC_DOSE: None,
+        METRIC_HEAT_LOAD: VERIFY_MAE_FACTOR * heat_load_threshold,
+        METRIC_NET_COMFORT: None,
+        METRIC_OVERCOOLING: None,
     }
     metrics: list[AtlasMetricSummary] = []
     for metric in active_metrics:
@@ -14410,6 +15174,11 @@ def compare_with_batch(
 def cooling_threshold_of(bundle: dict) -> float:
     thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
     return float(thresholds[COOLING])
+
+
+def heat_load_threshold_of(bundle: dict) -> float:
+    thresholds = {**DEFAULT_MAE_THRESHOLDS, **bundle.get("training", {}).get("mae_thresholds", {})}
+    return float(thresholds[HEAT_LOAD_REDUCTION])
 
 
 # --------------------------------------------------------------------------
@@ -14512,20 +15281,28 @@ def file_sha256(path: Path) -> str:
 
 def _temporary(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    return path.with_name(f"{path.name}.{uuid4().hex}.tmp")
+    return path.parent / f".t-{uuid4().hex[:12]}.tmp"
 
 
 def write_frame(frame: pd.DataFrame, path: Path) -> str:
     temporary = _temporary(path)
-    frame.to_parquet(temporary, index=False)
-    os.replace(temporary, path)
+    try:
+        frame.to_parquet(temporary, index=False)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return file_sha256(path)
 
 
 def write_json(path: Path, payload: Any) -> None:
     temporary = _temporary(path)
-    temporary.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8")
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def load_frame(paths: Iterable[str]) -> pd.DataFrame:
@@ -15349,17 +16126,19 @@ from app.schemas.surrogate import (
     SurrogateDatasetCreate,
     SurrogatePredictRequest,
     SurrogatePredictResponse,
+    SurrogateScenarioOverride,
     TargetPrediction,
     TemporalStatus,
 )
 from app.schemas.weather import WeatherTimeSeries
-from app.services.environment_model import weather_request_options
+from app.services.environment_model import padding_hours_for, weather_request_options
 from app.services.optimization.evaluator import PreparedSample
 from app.services.optimization.variables import candidate_material, variable_value
 from app.services.surrogate.generation import anchor_context_values
-from app.services.surrogate.context import current_fingerprint
+from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.features import material_quantities, weather_features
 from app.services.surrogate.generation import evaluate_material
+from app.services.surrogate.model_context import is_canonical_context
 from app.services.surrogate.predictor import bundle_target_mode, is_anchored, predict_table, with_features
 from app.services.surrogate.registry import load_bundle
 from app.services.surrogate.domain import ContextDomain, box_mask, bundle_context_domain, bundle_material_domain
@@ -15389,20 +16168,48 @@ def resolve_model(session: Session, model_id: str | None) -> SurrogateModel:
         if model is None or model.status != "completed":
             raise SurrogateModelNotFoundError(f"Surrogate model {model_id} not found or not trained")
         return model
-    model = session.scalar(
-        select(SurrogateModel)
-        .where(
-            SurrogateModel.status == "completed",
-            SurrogateModel.accepted.is_(True),
-            SurrogateModel.bundle_format.in_(sorted(SUPPORTED_BUNDLE_FORMATS)),
-            SurrogateModel.model_version == MODEL_VERSION,  # Stage 15: never auto-select stale models
-        )
-        .order_by(SurrogateModel.completed_at.desc())
-        .limit(1)
+    candidates = list(
+        session.scalars(
+            select(SurrogateModel)
+            .where(
+                SurrogateModel.status == "completed",
+                SurrogateModel.accepted.is_(True),
+                SurrogateModel.bundle_format.in_(sorted(SUPPORTED_BUNDLE_FORMATS)),
+                SurrogateModel.model_version == MODEL_VERSION,  # Stage 15: never auto-select stale models
+            )
+            .order_by(SurrogateModel.completed_at.desc(), SurrogateModel.created_at.desc())
+        ).all()
     )
-    if model is None:
+    if not candidates:
         raise SurrogateModelNotFoundError("No accepted surrogate model is available")
-    return model
+    for candidate in candidates:
+        try:
+            if candidate.spec_json and is_canonical_context(
+                SurrogateDatasetCreate.model_validate(candidate.spec_json)
+            ):
+                return candidate
+        except Exception:  # noqa: BLE001
+            continue
+    return candidates[0]
+
+
+def apply_scenario_override(
+    spec: SurrogateDatasetCreate,
+    override: SurrogateScenarioOverride | None,
+) -> tuple[SurrogateDatasetCreate, bool]:
+    """Apply optional physics-only scenario overrides and re-validate (including schedule duration)."""
+    if override is None or not override.has_overrides:
+        return spec, False
+    payload = spec.model_dump(mode="json")
+    if override.person is not None:
+        payload["person"] = override.person.model_dump(mode="json")
+    if override.local_start_hour is not None:
+        payload["local_start_hour"] = int(override.local_start_hour)
+    if override.duration_minutes is not None:
+        payload["duration_minutes"] = int(override.duration_minutes)
+    if override.environment_assumptions is not None:
+        payload["environment_assumptions"] = override.environment_assumptions.model_dump(mode="json")
+    return SurrogateDatasetCreate.model_validate(payload), True
 
 
 def bundle_spec(bundle: dict) -> SurrogateDatasetCreate:
@@ -15495,7 +16302,7 @@ def clear_context_cache() -> None:
 
 
 def _context_for(model_id: str, weather: WeatherTimeSeries, spec: SurrogateDatasetCreate) -> _Context:
-    key = (model_id, weather.city.id, weather.source.payload_sha256,
+    key = (model_id, context_sha256(spec), weather.city.id, weather.source.payload_sha256,
            weather.requested_start_time.isoformat(), weather.requested_end_time.isoformat())
     cached = _context_cache.get(key)
     if cached is not None:
@@ -15571,10 +16378,15 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
                          request: SurrogatePredictRequest, weather: WeatherTimeSeries,
                          started: float | None = None,
                          temporal_status_value: TemporalStatus | None = None,
-                         training_years: list[int] | None = None) -> SurrogatePredictResponse:
+                         training_years: list[int] | None = None,
+                         spec: SurrogateDatasetCreate | None = None) -> SurrogatePredictResponse:
     started = perf_counter() if started is None else started
-    spec = bundle_spec(bundle)
-    stale = bundle_is_stale(bundle, spec)
+    raw_spec = bundle_spec(bundle)
+    stale = bundle_is_stale(bundle, raw_spec)
+    if spec is None:
+        spec, overridden = apply_scenario_override(raw_spec, request.scenario_override)
+    else:
+        overridden = request.scenario_override is not None and request.scenario_override.has_overrides
     unvalidated_temporal = temporal_status_value == "unvalidated_extrapolation"
     trusted_model = accepted and not stale and not unvalidated_temporal
     targets: list[str] = list(bundle["targets"])
@@ -15687,6 +16499,7 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         context_distance_threshold=None if domain is None else round(domain.threshold, 4),
         material_distance_threshold=None if mat_domain is None else round(mat_domain.threshold, 4),
         temporal_status=temporal_status_value,
+        scenario_overridden=overridden,
     )
 
 
@@ -15696,19 +16509,23 @@ async def run_prediction(session: Session, request: SurrogatePredictRequest) -> 
     training_years, validated = model_temporal(model, "prediction")
     status = temporal_status(request.sample_date.year, training_years, validated)
     bundle = await anyio.to_thread.run_sync(load_bundle, model.artifact_path, model.artifact_sha256)
-    spec = bundle_spec(bundle)
+    raw_spec = bundle_spec(bundle)
+    spec, _ = apply_scenario_override(raw_spec, request.scenario_override)
     city = get_city(request.city_id)
+    pad = padding_hours_for(spec.environment_assumptions)
+    pad_kwargs = {"padding_hours": pad} if pad != 1 else {}
     weather = await get_historical_weather(
         city=city,
         start_time_local=datetime.combine(request.sample_date, time(spec.local_start_hour)),
         duration_minutes=spec.duration_minutes,
+        **pad_kwargs,
         **weather_request_options(spec.environment_assumptions),
     )
     model_id, model_name, accepted = model.id, model.name, model.accepted
     return await anyio.to_thread.run_sync(lambda: predict_from_weather(
         bundle=bundle, model_id=model_id, model_name=model_name, accepted=accepted,
         request=request.model_copy(update={"city_id": city.id}), weather=weather, started=started,
-        temporal_status_value=status, training_years=training_years,
+        temporal_status_value=status, training_years=training_years, spec=spec,
     ))
 ```
 
@@ -15738,6 +16555,7 @@ from app.schemas.surrogate import (
 )
 from app.services.optimization.variables import variable_value
 from app.services.surrogate.context import current_fingerprint
+from app.services.surrogate.model_context import context_label, is_canonical_context
 from app.services.two_node import MODEL_VERSION
 from app.services.surrogate.temporal import report_training_years, temporal_validation_passed
 
@@ -15822,6 +16640,15 @@ def model_regressor_type(m: SurrogateModel) -> str:
 
 
 def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
+    ctx_label = ""
+    canonical_ctx = True
+    if m.spec_json:
+        try:
+            parsed_spec = SurrogateDatasetCreate.model_validate(m.spec_json)
+            ctx_label = context_label(parsed_spec)
+            canonical_ctx = is_canonical_context(parsed_spec)
+        except Exception:  # noqa: BLE001
+            pass
     return SurrogateModelResponse(
         id=m.id, name=m.name, dataset_id=m.dataset_id, status=m.status, accepted=m.accepted,
         targets=list(m.targets_json), model_version=m.model_version,
@@ -15836,6 +16663,8 @@ def model_to_response(m: SurrogateModel) -> SurrogateModelResponse:
         training_years=report_training_years(m.report_json, m.spec_json),
         temporal_validated_uses=[u for u in MODEL_USES if temporal_validation_passed(m.report_json, u)],
         temporal_mae=temporal_mae(m.report_json),
+        context_label=ctx_label,
+        canonical_context=canonical_ctx,
     )
 
 
@@ -15870,6 +16699,81 @@ def screening_to_detail(s: SurrogateScreening) -> ScreeningDetail:
         request=ScreeningCreate.model_validate(s.request_json),
         result=None if s.result_json is None else ScreeningResult.model_validate(s.result_json),
     )
+```
+
+### File: `backend/app/services/surrogate/model_context.py`
+```python
+"""Surrogate model context classification and human-readable labels (Stage 35, ADR 0035)."""
+
+from __future__ import annotations
+
+from app.schemas.activity import SCHEDULE_TEMPLATES
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.surrogate import SurrogateDatasetCreate
+
+CANONICAL_START_HOUR = 12
+CANONICAL_DURATION_MINUTES = 120
+
+
+def is_canonical_context(spec: SurrogateDatasetCreate) -> bool:
+    """Return True for the standard open-site midday 120-min constant-activity context.
+
+    Specialized context models (e.g., morning commute schedule or urban street-canyon geometry)
+    return False so default model auto-selection prefers general-purpose canonical models.
+    """
+    if spec.person.activity_schedule is not None:
+        return False
+    if spec.local_start_hour != CANONICAL_START_HOUR or spec.duration_minutes != CANONICAL_DURATION_MINUTES:
+        return False
+
+    env = spec.environment_assumptions
+    default_env = EnvironmentAssumptions()
+    return (
+        env.urban_canyon_aspect_ratio is None
+        and env.ground_model == default_env.ground_model
+        and abs(env.sky_view_factor - default_env.sky_view_factor) <= 1e-9
+        and env.sky_temperature_method == default_env.sky_temperature_method
+        and env.mean_radiant_temperature_method == default_env.mean_radiant_temperature_method
+    )
+
+
+def _schedule_short_label(spec: SurrogateDatasetCreate) -> str:
+    schedule = spec.person.activity_schedule
+    if not schedule:
+        return f"{spec.person.met:g} met, v={spec.person.walking_speed_m_s:g} m/s"
+    dumped = [p.model_dump(mode="json") for p in schedule]
+    for template in SCHEDULE_TEMPLATES.values():
+        if [p.model_dump(mode="json") for p in template.phases] == dumped:
+            if template.name == "commute_120":
+                return "Commute 120"
+            if template.name == "outdoor_work_120":
+                return "Outdoor work 120"
+            return template.label
+    return f"{len(schedule)}-phase schedule"
+
+
+def context_label(spec: SurrogateDatasetCreate) -> str:
+    """Concise human-readable summary of a surrogate model's fixed scenario context."""
+    parts = [
+        _schedule_short_label(spec),
+        f"{spec.local_start_hour:02d}:00",
+        f"{spec.duration_minutes} min",
+    ]
+    env = spec.environment_assumptions
+    default_env = EnvironmentAssumptions()
+    if env.urban_canyon_aspect_ratio is not None:
+        parts.append(f"canyon H/W={env.urban_canyon_aspect_ratio:g}")
+    elif abs(env.sky_view_factor - default_env.sky_view_factor) > 1e-9:
+        parts.append(f"SVF={env.sky_view_factor:g}")
+    else:
+        parts.append("open site")
+
+    if env.ground_model != default_env.ground_model:
+        parts.append(f"ground={env.ground_model}")
+    if env.account_for_elevation_pressure:
+        parts.append("ISA pressure")
+    return " · ".join(parts)
+
 ```
 
 ### File: `backend/app/services/surrogate/model_export.py`
@@ -16180,9 +17084,13 @@ class SurrogateArtifactOutdatedError(SurrogateArtifactError):
 
 def save_bundle(bundle: dict, path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
-    joblib.dump(bundle, temporary, compress=3)
-    os.replace(temporary, path)
+    temporary = path.parent / f".t-{uuid4().hex[:12]}.tmp"
+    try:
+        joblib.dump(bundle, temporary, compress=3)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     return file_sha256(path)
 
 
@@ -16310,7 +17218,12 @@ def render_validation_report(*, name: str, model_id: str, dataset_id: str | None
             )
 
     for split in report.splits:
-        lines += ["", f"## {split.split} ({split.fold_count} folds)", "", "All rows:", "",
+        fold_label = (
+            f"{split.fold_count} grouped city folds"
+            if split.split == "leave_one_city" and training.city_holdout_folds is not None
+            else f"{split.fold_count} folds"
+        )
+        lines += ["", f"## {split.split} ({fold_label})", "", "All rows:", "",
                   *_metrics_table(split.metrics)]
         if split.in_domain_metrics:
             lines += ["", f"In-domain rows ({split.in_domain_share:.1%} of all):", "",
@@ -17269,11 +18182,13 @@ Stage 25 selectable MLP neural network ensemble with spread + conformal uncertai
 
 from __future__ import annotations
 
+import os
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from time import perf_counter
 
+import joblib
 import numpy as np
 import pandas as pd
 import sklearn
@@ -17314,6 +18229,8 @@ from app.services.surrogate.anchors import (
     OPTIONAL_SET_ANCHOR_METRICS,
     REGIME_FEATURE_SET,
     anchor_column,
+    anchor_material,
+    base_parameters,
 )
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.domain import (
@@ -17326,9 +18243,14 @@ from app.services.surrogate.domain import (
 )
 from app.services.surrogate.features import (
     DERIVED_FEATURES,
+    FALLBACK_SKY_OFFSET,
+    HEMISPHERE_FRACTION,
+    KELVIN_OFFSET,
     MATERIAL_QUANTITIES,
+    SIGMA,
     WEATHER_FEATURES,
     derived_features,
+    effective_radiation_area_ratio,
     material_quantities,
     weather_feature_names,
 )
@@ -17480,6 +18402,130 @@ class TargetEstimator:
         return point, lower, upper
 
 
+@dataclass(frozen=True)
+class AnchorBoundaryProjector:
+    """Localized Shepard/Coons Gaussian boundary projector enforcing r(x_ctx, m_anchor) == 0 (ADR 0035)."""
+
+    var_indices: tuple[int, ...]
+    anchor_values: tuple[float, ...]
+    var_spans: tuple[float, ...]
+    sigma: float = 0.52
+    has_derived: bool = False
+    ghi_idx: int = -1
+    dni_idx: int = -1
+    dhi_idx: int = -1
+    air_idx: int = -1
+    sky_idx: int = -1
+    surround_idx: int = -1
+    inc_idx: int = -1
+    abs_idx: int = -1
+    sky_ex_idx: int = -1
+    gnd_ex_idx: int = -1
+    area_ratio: float = 0.73
+    sky_view_factor: float = 0.5
+    ground_albedo: float = 0.2
+    q_solar_absorptance: float = 0.0
+    q_projected_area_factor: float = 0.25
+    q_emissivity_sky: float = 0.9
+    q_emissivity_ground: float = 0.9
+
+    def project(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        xa = features.copy()
+        v_idx = list(self.var_indices)
+        a_vec = np.asarray(self.anchor_values, dtype=float)
+        spans = np.maximum(np.asarray(self.var_spans, dtype=float), 1e-9)
+        diff = (features[:, v_idx] - a_vec) / spans
+        xa[:, v_idx] = a_vec
+
+        if self.has_derived:
+            ghi = xa[:, self.ghi_idx]
+            dni = xa[:, self.dni_idx]
+            dhi = xa[:, self.dhi_idx]
+            split = np.isfinite(dni) & np.isfinite(dhi)
+            diffuse = (
+                HEMISPHERE_FRACTION
+                * self.area_ratio
+                * (self.sky_view_factor * np.nan_to_num(dhi) + self.ground_albedo * ghi)
+            )
+            incident = np.where(
+                split,
+                self.q_projected_area_factor * np.nan_to_num(dni) + diffuse,
+                self.q_projected_area_factor * ghi,
+            )
+            air_c = xa[:, self.air_idx]
+            sky_c = xa[:, self.sky_idx]
+            air_k = air_c + KELVIN_OFFSET
+            sky_k = np.where(np.isfinite(sky_c), sky_c, air_c - FALLBACK_SKY_OFFSET) + KELVIN_OFFSET
+            surround_k = xa[:, self.surround_idx] + KELVIN_OFFSET
+
+            xa[:, self.inc_idx] = incident
+            xa[:, self.abs_idx] = self.q_solar_absorptance * incident
+            xa[:, self.sky_ex_idx] = (
+                self.q_emissivity_sky * self.sky_view_factor * SIGMA * (air_k**4 - sky_k**4)
+            )
+            xa[:, self.gnd_ex_idx] = (
+                self.q_emissivity_ground * (1.0 - self.sky_view_factor) * SIGMA * (surround_k**4 - air_k**4)
+            )
+
+        dist2 = np.sum(diff**2, axis=1)
+        weights = np.exp(-0.5 * dist2 / (self.sigma**2))
+        return xa, weights
+
+
+def build_anchor_projector(
+    spec: SurrogateDatasetCreate,
+    columns: Sequence[str],
+    feature_set: str,
+    target_mode: str,
+    *,
+    sigma: float = 0.52,
+) -> AnchorBoundaryProjector | None:
+    if target_mode != ANCHORED or not spec.variables:
+        return None
+    col_idx = {c: i for i, c in enumerate(columns)}
+    if any(v.name not in col_idx for v in spec.variables):
+        return None
+    anc_p = base_parameters(spec)
+    var_indices = tuple(col_idx[v.name] for v in spec.variables)
+    anchor_values = tuple(float(anc_p[v.name]) for v in spec.variables)
+    var_spans = tuple(float(v.upper - v.lower) for v in spec.variables)
+    has_derived = feature_set in DERIVED_FEATURE_SETS and all(c in col_idx for c in DERIVED_FEATURES)
+    if not has_derived:
+        return AnchorBoundaryProjector(
+            var_indices=var_indices,
+            anchor_values=anchor_values,
+            var_spans=var_spans,
+            sigma=sigma,
+            has_derived=False,
+        )
+    anc_q = material_quantities(anchor_material(spec))
+    assumptions = spec.environment_assumptions
+    return AnchorBoundaryProjector(
+        var_indices=var_indices,
+        anchor_values=anchor_values,
+        var_spans=var_spans,
+        sigma=sigma,
+        has_derived=True,
+        ghi_idx=col_idx["ghi_mean_w_m2"],
+        dni_idx=col_idx["dni_mean_w_m2"],
+        dhi_idx=col_idx["dhi_mean_w_m2"],
+        air_idx=col_idx["air_temperature_mean_c"],
+        sky_idx=col_idx["sky_temperature_mean_c"],
+        surround_idx=col_idx["surround_temperature_mean_c"],
+        inc_idx=col_idx["incident_solar_mean_w_m2"],
+        abs_idx=col_idx["absorbed_solar_proxy_w_m2"],
+        sky_ex_idx=col_idx["sky_exchange_proxy_w_m2"],
+        gnd_ex_idx=col_idx["ground_exchange_proxy_w_m2"],
+        area_ratio=float(effective_radiation_area_ratio(spec.person.position)),
+        sky_view_factor=float(assumptions.sky_view_factor),
+        ground_albedo=float(assumptions.ground_albedo),
+        q_solar_absorptance=float(anc_q["q_solar_absorptance"]),
+        q_projected_area_factor=float(anc_q["q_projected_area_factor"]),
+        q_emissivity_sky=float(anc_q["q_emissivity_sky"]),
+        q_emissivity_ground=float(anc_q["q_emissivity_ground"]),
+    )
+
+
 @dataclass
 class MlpEnsembleEstimator:
     """Small neural network bootstrap ensemble with Gaussian spread + conformal margin (ADR 0025)."""
@@ -17490,13 +18536,24 @@ class MlpEnsembleEstimator:
     lower_z: float
     upper_z: float
     margin: float = 0.0
+    anchor_projector: AnchorBoundaryProjector | None = None
 
     def raw_bounds(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         scaled_x = self.feature_scaler.transform(features)
-        member_predictions = np.vstack([
-            self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
-            for member in self.members
-        ])
+        proj = getattr(self, "anchor_projector", None)
+        if proj is not None:
+            anchor_x, weights = proj.project(features)
+            scaled_ax = self.feature_scaler.transform(anchor_x)
+            member_predictions = np.vstack([
+                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+                - weights * self.target_scaler.inverse_transform(member.predict(scaled_ax).reshape(-1, 1)).ravel()
+                for member in self.members
+            ])
+        else:
+            member_predictions = np.vstack([
+                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+                for member in self.members
+            ])
         point = np.mean(member_predictions, axis=0)
         if len(self.members) > 1:
             spread = np.std(member_predictions, axis=0, ddof=1)
@@ -17534,6 +18591,7 @@ def _fit_mlp_ensemble_core(
     features: np.ndarray,
     target: np.ndarray,
     training: SurrogateTrainingCreate,
+    anchor_projector: AnchorBoundaryProjector | None = None,
 ) -> MlpEnsembleEstimator:
     feature_scaler = StandardScaler().fit(features)
     target_scaler = StandardScaler().fit(target.reshape(-1, 1))
@@ -17542,10 +18600,16 @@ def _fit_mlp_ensemble_core(
 
     n_rows = len(features)
     solver = "lbfgs" if n_rows <= LBFGS_MAX_ROWS else "adam"
-    alpha = max(float(training.l2_regularization), 1e-2)
+    large_adam = solver == "adam" and n_rows >= 20_000
+    alpha = (
+        max(float(training.l2_regularization), 1e-5)
+        if large_adam
+        else max(float(training.l2_regularization), 1e-2)
+    )
     hidden = tuple(int(w) for w in training.mlp_hidden_layers)
     max_iter = min(int(training.max_iter), 400)
     lr_init = min(float(training.learning_rate), 0.01)
+    tol = 1e-6 if large_adam else 1e-4
 
     rng = np.random.default_rng(training.random_seed)
     subsample_size = max(4, int(round(0.8 * n_rows)))
@@ -17553,13 +18617,18 @@ def _fit_mlp_ensemble_core(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
         for idx in range(training.mlp_ensemble_size):
-            if idx == 0 or n_rows < 6:
+            if idx == 0 or n_rows < 6 or large_adam:
                 sample_idx = np.arange(n_rows)
             else:
                 sample_idx = rng.choice(n_rows, size=subsample_size, replace=True)
             member_seed = int((training.random_seed * 1009 + idx * 997) % (2**31 - 1))
             use_early_stopping = solver == "adam" and len(sample_idx) >= 200
-            adam_batch = min(1024, max(200, len(sample_idx) // 6))
+            adam_batch = (
+                512
+                if large_adam
+                else min(1024, max(200, len(sample_idx) // 6))
+            )
+            no_change = 20 if (large_adam and use_early_stopping) else (15 if use_early_stopping else 10)
             mlp = MLPRegressor(
                 hidden_layer_sizes=hidden,
                 activation="relu",
@@ -17568,8 +18637,9 @@ def _fit_mlp_ensemble_core(
                 batch_size=adam_batch if solver == "adam" else "auto",
                 learning_rate_init=lr_init,
                 max_iter=max_iter,
+                tol=tol,
                 early_stopping=use_early_stopping,
-                n_iter_no_change=15 if use_early_stopping else 10,
+                n_iter_no_change=no_change,
                 random_state=member_seed,
             )
             mlp.fit(scaled_x[sample_idx], scaled_y[sample_idx])
@@ -17582,6 +18652,7 @@ def _fit_mlp_ensemble_core(
         lower_z=float(norm.ppf(training.lower_quantile)),
         upper_z=float(norm.ppf(training.upper_quantile)),
         margin=0.0,
+        anchor_projector=anchor_projector,
     )
 
 
@@ -17632,6 +18703,7 @@ def fit_target(
     target: np.ndarray,
     training: SurrogateTrainingCreate,
     groups: np.ndarray | None = None,
+    anchor_projector: AnchorBoundaryProjector | None = None,
 ) -> SurrogateTargetEstimator:
     if training.regressor_type == "mlp_ensemble":
         margin = 0.0
@@ -17641,7 +18713,12 @@ def fit_target(
                 oof_lower = np.empty(len(target), dtype=float)
                 oof_upper = np.empty(len(target), dtype=float)
                 for fit_index, cal_index in GroupKFold(n_splits=n_groups).split(features, groups=groups):
-                    cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                    cal_ensemble = _fit_mlp_ensemble_core(
+                        features[fit_index],
+                        target[fit_index],
+                        training,
+                        anchor_projector=anchor_projector,
+                    )
                     _, raw_l, raw_u = cal_ensemble.raw_bounds(features[cal_index])
                     oof_lower[cal_index] = raw_l
                     oof_upper[cal_index] = raw_u
@@ -17658,7 +18735,12 @@ def fit_target(
                     random_state=training.random_seed,
                 )
                 fit_index, calibration_index = next(splitter.split(features, groups=groups))
-                cal_ensemble = _fit_mlp_ensemble_core(features[fit_index], target[fit_index], training)
+                cal_ensemble = _fit_mlp_ensemble_core(
+                    features[fit_index],
+                    target[fit_index],
+                    training,
+                    anchor_projector=anchor_projector,
+                )
                 _, raw_lower, raw_upper = cal_ensemble.raw_bounds(features[calibration_index])
                 margin = conformal_margin(
                     target[calibration_index],
@@ -17666,7 +18748,12 @@ def fit_target(
                     raw_upper,
                     alpha=1.0 - training.nominal_coverage,
                 )
-        final_ensemble = _fit_mlp_ensemble_core(features, target, training)
+        final_ensemble = _fit_mlp_ensemble_core(
+            features,
+            target,
+            training,
+            anchor_projector=anchor_projector,
+        )
         final_ensemble.margin = margin
         return final_ensemble
 
@@ -17691,11 +18778,46 @@ def fit_target(
     )
 
 
-def _folds(groups: np.ndarray, split: str) -> list[tuple[np.ndarray, np.ndarray]]:
+def _training_n_jobs() -> int:
+    raw = os.environ.get("SURROGATE_TRAINING_N_JOBS", "1").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 1
+
+
+def _fit_predict_fold(
+    features_train: np.ndarray,
+    residual_train: np.ndarray,
+    features_test: np.ndarray,
+    training: SurrogateTrainingCreate,
+    fold_groups: np.ndarray,
+    anchor_projector: AnchorBoundaryProjector | None = None,
+) -> np.ndarray:
+    estimator = fit_target(
+        features_train,
+        residual_train,
+        training,
+        fold_groups,
+        anchor_projector=anchor_projector,
+    )
+    return np.vstack(estimator.predict(features_test))
+
+
+def _folds(
+    groups: np.ndarray,
+    split: str,
+    training: SurrogateTrainingCreate | None = None,
+) -> list[tuple[np.ndarray, np.ndarray]]:
     distinct = len(np.unique(groups))
     if distinct < 2:
         return []
-    splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct)) if split == "grouped_kfold" else LeaveOneGroupOut()
+    if split == "grouped_kfold":
+        splitter = GroupKFold(n_splits=min(GROUPED_FOLDS, distinct))
+    elif split == "leave_one_city" and training is not None and training.city_holdout_folds is not None:
+        splitter = GroupKFold(n_splits=min(int(training.city_holdout_folds), distinct))
+    else:
+        splitter = LeaveOneGroupOut()
     return list(splitter.split(groups, groups=groups))
 
 
@@ -17767,29 +18889,62 @@ def _cross_validate_with_oof(
     split: str,
     offsets: dict[str, np.ndarray] | None = None,
     domain_columns: list[str] | None = None,
+    anchor_projector: AnchorBoundaryProjector | None = None,
 ) -> tuple[SplitReport, dict[str, np.ndarray], np.ndarray] | None:
     """Metrics on the absolute metric (anchor added back); returns out-of-fold triples for aggregate calibration."""
     groups = _groups(frame, split)
-    folds = _folds(groups, split)
+    folds = _folds(groups, split, training)
     if not folds:
         return None
 
     offsets = offsets or {t: np.zeros(len(frame)) for t in targets}
     observed = {t: frame[t].to_numpy(dtype=float) for t in targets}
+    residuals = {t: observed[t] - offsets[t] for t in targets}
     out_of_fold = {t: np.full((3, len(frame)), np.nan) for t in targets}
     check_domain = split in ACCEPTANCE_SPLITS and bool(domain_columns)
     in_domain = np.ones(len(frame), dtype=bool)
+    fold_groups_list = [calibration_groups(frame.iloc[tr]) for tr, _ in folds]
+    n_jobs = _training_n_jobs()
 
-    for train_index, test_index in folds:
-        fold_groups = calibration_groups(frame.iloc[train_index])
-        for t in targets:
-            residual = observed[t] - offsets[t]
-            estimator = fit_target(features[train_index], residual[train_index], training, fold_groups)
-            out_of_fold[t][:, test_index] = np.vstack(estimator.predict(features[test_index])) + offsets[t][test_index]
-        if check_domain:
-            in_domain[test_index] = fold_domain_mask(
-                frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+    if n_jobs > 1 and len(folds) * len(targets) > 1:
+        tasks = [(fold_idx, t) for fold_idx in range(len(folds)) for t in targets]
+        with joblib.parallel_config(backend="loky", n_jobs=n_jobs, inner_max_num_threads=1):
+            preds = joblib.Parallel()(
+                joblib.delayed(_fit_predict_fold)(
+                    features[folds[fold_idx][0]],
+                    residuals[t][folds[fold_idx][0]],
+                    features[folds[fold_idx][1]],
+                    training,
+                    fold_groups_list[fold_idx],
+                    anchor_projector,
+                )
+                for fold_idx, t in tasks
             )
+        for (fold_idx, t), pred in zip(tasks, preds, strict=True):
+            _, test_index = folds[fold_idx]
+            out_of_fold[t][:, test_index] = pred + offsets[t][test_index]
+        if check_domain:
+            for train_index, test_index in folds:
+                in_domain[test_index] = fold_domain_mask(
+                    frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+                )
+    else:
+        for fold_idx, (train_index, test_index) in enumerate(folds):
+            fold_groups = fold_groups_list[fold_idx]
+            for t in targets:
+                pred = _fit_predict_fold(
+                    features[train_index],
+                    residuals[t][train_index],
+                    features[test_index],
+                    training,
+                    fold_groups,
+                    anchor_projector,
+                )
+                out_of_fold[t][:, test_index] = pred + offsets[t][test_index]
+            if check_domain:
+                in_domain[test_index] = fold_domain_mask(
+                    frame.iloc[train_index], frame.iloc[test_index], domain_columns, training.domain_quantile
+                )
 
     group_mae = {
         str(group): {
@@ -17984,12 +19139,24 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
     ]
     features = frame[columns].to_numpy(dtype=float)
     offsets = target_offsets(frame, targets, training.target_mode)
+    anchor_projector = (
+        build_anchor_projector(spec, columns, training.feature_set, training.target_mode)
+        if (training.regressor_type == "mlp_ensemble" and len(frame) >= 20_000)
+        else None
+    )
 
     splits: list[SplitReport] = []
     oof_by_split: dict[str, tuple[dict[str, np.ndarray], np.ndarray]] = {}
     for split in effective_validation_splits(frame, training.validation_splits):
         cv_res = _cross_validate_with_oof(
-            frame, features, targets, training, split, offsets, domain_columns
+            frame,
+            features,
+            targets,
+            training,
+            split,
+            offsets,
+            domain_columns,
+            anchor_projector=anchor_projector,
         )
         if cv_res is not None:
             split_report, oof_triples, basis_mask = cv_res
@@ -18017,9 +19184,31 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
         )
 
     groups = calibration_groups(frame)
-    estimators = {
-        t: fit_target(features, frame[t].to_numpy(dtype=float) - offsets[t], training, groups) for t in targets
-    }
+    n_jobs = _training_n_jobs()
+    if n_jobs > 1 and len(targets) > 1:
+        with joblib.parallel_config(backend="loky", n_jobs=min(n_jobs, len(targets)), inner_max_num_threads=1):
+            fitted = joblib.Parallel()(
+                joblib.delayed(fit_target)(
+                    features,
+                    frame[t].to_numpy(dtype=float) - offsets[t],
+                    training,
+                    groups,
+                    anchor_projector,
+                )
+                for t in targets
+            )
+        estimators = dict(zip(targets, fitted, strict=True))
+    else:
+        estimators = {
+            t: fit_target(
+                features,
+                frame[t].to_numpy(dtype=float) - offsets[t],
+                training,
+                groups,
+                anchor_projector=anchor_projector,
+            )
+            for t in targets
+        }
 
     timing = features[:TIMING_ROWS]
     timer = perf_counter()
@@ -18501,6 +19690,9 @@ class HeatFluxes:
     sky_window_emissivity: float | None = None
     # Stage 32 (ADR 0032): regulatory sweat secretion rate [g/(h m^2)]
     regulatory_sweat_rate_g_h_m2: float = 0.0
+    # Stage 36 (ADR 0036): respiratory latent heat flux [W/m^2] and transient clothing node storage [W/m^2]
+    respiration_latent: float = 0.0
+    clothing_storage: float = 0.0
 
     @property
     def environmental_heat_load_w_m2(self) -> float:
@@ -18522,6 +19714,22 @@ class HeatFluxes:
 
 def clamp(value: float, lower: float, upper: float) -> float:
     return max(lower, min(value, upper))
+
+
+def clothing_heat_capacity_from_fabric(
+    areal_density_g_m2: float,
+    specific_heat_j_kgk: float,
+    area_factor: float = 1.15,
+) -> float:
+    """Derive lumped clothing heat capacity C_cl [J/(m^2 K) of DuBois area] from fabric gsm, c_p, and f_cl (ADR 0036)."""
+    if areal_density_g_m2 < 0.0 or specific_heat_j_kgk < 0.0 or area_factor <= 0.0:
+        raise ValueError(
+            "Fabric areal density and specific heat must be >= 0 and area_factor must be > 0"
+        )
+    return round(
+        (float(areal_density_g_m2) / 1000.0) * float(specific_heat_j_kgk) * float(area_factor),
+        4,
+    )
 
 
 def effective_radiation_area_ratio(position: BodyPosition) -> float:
@@ -18640,6 +19848,8 @@ def calculate_fluxes(
     material: MaterialInput,
     clothing: ClothingResistances | None = None,
     optics: LongwaveOptics | None = None,
+    *,
+    clothing_surface_temperature_override_c: float | None = None,
 ) -> HeatFluxes:
     if clothing is None:
         clothing = resolve_clothing(material)
@@ -18692,19 +19902,26 @@ def calculate_fluxes(
         field = None
         environment_fourth = environment_radiant_fourth_power_k4(environment)
 
-    surface_c = clothing_surface_temperature_c(
-        skin_temperature_c=skin_temperature_c,
-        air_temperature_c=air_temperature_c,
-        environment_fourth_k4=environment_fourth,
-        clothing=effective_clothing,
-        convection_coefficient=convection_coefficient,
-        emissivity=material.infrared_emissivity,
-        radiation_area_ratio=area_ratio,
-        absorbed_solar_w_m2=solar.absorbed_by_textile_w_m2,
-        optics=optics,
-        field=field,
-        zones=zones,
+    use_dynamic_cl = (
+        clothing_surface_temperature_override_c is not None
+        and effective_clothing.dry_resistance_m2k_w >= NUDE_RESISTANCE_THRESHOLD_M2K_W
     )
+    if use_dynamic_cl and clothing_surface_temperature_override_c is not None:
+        surface_c = float(clothing_surface_temperature_override_c)
+    else:
+        surface_c = clothing_surface_temperature_c(
+            skin_temperature_c=skin_temperature_c,
+            air_temperature_c=air_temperature_c,
+            environment_fourth_k4=environment_fourth,
+            clothing=effective_clothing,
+            convection_coefficient=convection_coefficient,
+            emissivity=material.infrared_emissivity,
+            radiation_area_ratio=area_ratio,
+            absorbed_solar_w_m2=solar.absorbed_by_textile_w_m2,
+            optics=optics,
+            field=field,
+            zones=zones,
+        )
     surface_k = surface_c + KELVIN_OFFSET
     skin_k = skin_temperature_c + KELVIN_OFFSET
 
@@ -18742,6 +19959,14 @@ def calculate_fluxes(
     )
 
     longwave_radiation = longwave_surface + longwave_transmitted
+    if use_dynamic_cl:
+        clothing_storage = (
+            (skin_temperature_c - surface_c) / effective_clothing.dry_resistance_m2k_w
+            + solar.absorbed_by_textile_w_m2
+            - (convection + longwave_surface)
+        )
+    else:
+        clothing_storage = 0.0
 
     # --- evaporation --------------------------------------------------------
     ambient_vapor_pressure_kpa = (
@@ -18834,6 +20059,8 @@ def calculate_fluxes(
         longwave_window=longwave_window,
         sky_window_emissivity=None if field is None else field.sky_window_emissivity,
         regulatory_sweat_rate_g_h_m2=regulatory_sweating_g_h_m2,
+        respiration_latent=respiration_latent,
+        clothing_storage=clothing_storage,
     )
 
 
@@ -18891,6 +20118,8 @@ def _energy_diagnostics(
     *,
     integrated_net_heat_override: float | None = None,
     diagnostic_interval_seconds: float | None = None,
+    clothing_temperatures: np.ndarray | None = None,
+    clothing_heat_capacity_j_m2k: float = 0.0,
 ) -> EnergyDiagnostics:
     integrated_net_heat = (
         float(integrated_net_heat_override)
@@ -18902,6 +20131,10 @@ def _energy_diagnostics(
         capacities.core_j_m2k * (core_temperatures[-1] - core_temperatures[0])
         + capacities.skin_j_m2k * (skin_temperatures[-1] - skin_temperatures[0])
     )
+    if clothing_temperatures is not None and clothing_heat_capacity_j_m2k > 0.0:
+        stored_energy_change += float(
+            clothing_heat_capacity_j_m2k * (clothing_temperatures[-1] - clothing_temperatures[0])
+        )
 
     residual = stored_energy_change - integrated_net_heat
     denominator = max(abs(stored_energy_change), abs(integrated_net_heat), 1.0)
@@ -18976,13 +20209,37 @@ def _make_time_series_point(
     )
 
 
-def _water_balance_summary(integrated_sweat_g_m2: float, person: PersonInput) -> WaterBalanceSummary:
+def _water_balance_summary(
+    integrated_sweat_g_m2: float,
+    person: PersonInput,
+    *,
+    integrated_resp_latent_j_m2: float = 0.0,
+) -> WaterBalanceSummary:
     total_g = float(integrated_sweat_g_m2) * person.body_surface_area_m2
     dehydration_pct = total_g / (person.body_mass_kg * 1000.0) * 100.0
+    resp_g = (
+        float(integrated_resp_latent_j_m2)
+        * person.body_surface_area_m2
+        / (LATENT_HEAT_PER_GRAM_HOUR * 3600.0)
+    )
+    combined_g = total_g + resp_g
+    combined_dehydration_pct = combined_g / (person.body_mass_kg * 1000.0) * 100.0
     return WaterBalanceSummary(
         total_sweat_loss_g=round(total_g, 4),
         dehydration_percent_body_mass=round(dehydration_pct, 4),
+        respiratory_water_loss_g=round(resp_g, 4),
+        total_water_loss_g=round(combined_g, 4),
+        total_dehydration_percent_body_mass=round(combined_dehydration_pct, 4),
     )
+
+
+def clothing_thermal_mass_notes(c_cl: float, active: bool) -> list[str]:
+    if not active:
+        return []
+    return [
+        f"transient clothing thermal mass enabled (C_cl = {c_cl:.2f} J/(m^2 K) of DuBois area, "
+        "3rd ODE state T_cl, ADR 0036)"
+    ]
 
 
 def schedule_notes(schedule: Sequence[ActivityPhase] | None) -> list[str]:
@@ -19043,41 +20300,97 @@ def _integrate(
     output_times = _output_times(duration_seconds, output_interval_minutes * 60.0)
     eval_times = _diagnostic_times(duration_seconds, output_times)
 
+    raw_c_cl = material.clothing_heat_capacity_j_m2k
+    c_cl_active = bool(
+        raw_c_cl is not None
+        and raw_c_cl > 0.0
+        and clothing.dry_resistance_m2k_w * 0.35 >= NUDE_RESISTANCE_THRESHOLD_M2K_W
+    )
+    c_cl = float(raw_c_cl) if c_cl_active and raw_c_cl is not None else 0.0
+
     time_series: list[TimeSeriesPoint] = []
     activity_phases_summary: list[ActivityPhaseSummary] | None = None
+    integrated_resp_latent_j_m2 = 0.0
 
     if not schedule:
-        def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
-            fluxes = calculate_fluxes(
-                core_temperature_c=float(state[0]),
-                skin_temperature_c=float(state[1]),
-                environment=environment_at(float(time_seconds)),
+        if not c_cl_active:
+            def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
+                fluxes = calculate_fluxes(
+                    core_temperature_c=float(state[0]),
+                    skin_temperature_c=float(state[1]),
+                    environment=environment_at(float(time_seconds)),
+                    person=person,
+                    material=material,
+                    clothing=clothing,
+                    optics=optics,
+                )
+
+                core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+                # absorbed_solar = textile absorption (routed through the surface
+                # balance, which already raised convection/longwave) + transmission.
+                skin_storage = (
+                    fluxes.core_to_skin
+                    + fluxes.absorbed_solar
+                    - fluxes.convection
+                    - fluxes.longwave_radiation
+                    - fluxes.evaporation
+                )
+
+                return [
+                    core_storage / capacities.core_j_m2k,
+                    skin_storage / capacities.skin_j_m2k,
+                ]
+
+            y0_init = [person.initial_core_temperature_c, person.initial_skin_temperature_c]
+        else:
+            init_fluxes = calculate_fluxes(
+                core_temperature_c=person.initial_core_temperature_c,
+                skin_temperature_c=person.initial_skin_temperature_c,
+                environment=initial_environment,
                 person=person,
                 material=material,
                 clothing=clothing,
                 optics=optics,
             )
 
-            core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
-            # absorbed_solar = textile absorption (routed through the surface
-            # balance, which already raised convection/longwave) + transmission.
-            skin_storage = (
-                fluxes.core_to_skin
-                + fluxes.absorbed_solar
-                - fluxes.convection
-                - fluxes.longwave_radiation
-                - fluxes.evaporation
-            )
+            def derivatives(time_seconds: float, state: np.ndarray) -> list[float]:
+                fluxes = calculate_fluxes(
+                    core_temperature_c=float(state[0]),
+                    skin_temperature_c=float(state[1]),
+                    environment=environment_at(float(time_seconds)),
+                    person=person,
+                    material=material,
+                    clothing=clothing,
+                    optics=optics,
+                    clothing_surface_temperature_override_c=float(state[2]),
+                )
 
-            return [
-                core_storage / capacities.core_j_m2k,
-                skin_storage / capacities.skin_j_m2k,
+                core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+                skin_storage = (
+                    fluxes.core_to_skin
+                    + fluxes.absorbed_solar
+                    - fluxes.convection
+                    - fluxes.longwave_radiation
+                    - fluxes.evaporation
+                    - fluxes.clothing_storage
+                )
+
+                return [
+                    core_storage / capacities.core_j_m2k,
+                    skin_storage / capacities.skin_j_m2k,
+                    fluxes.clothing_storage / c_cl,
+                ]
+
+            y0_init = [
+                person.initial_core_temperature_c,
+                person.initial_skin_temperature_c,
+                float(init_fluxes.clothing_surface_temperature_c),
             ]
 
         solution = solve_ivp(
             fun=derivatives,
             t_span=(0.0, duration_seconds),
-            y0=[person.initial_core_temperature_c, person.initial_skin_temperature_c],
+            y0=y0_init,
             t_eval=eval_times,
             method=SOLVER_METHOD,
             rtol=SOLVER_RTOL,
@@ -19091,13 +20404,18 @@ def _integrate(
         times = np.asarray(solution.t, dtype=float)
         core_array = np.asarray(solution.y[0], dtype=float)
         skin_array = np.asarray(solution.y[1], dtype=float)
+        clothing_array = np.asarray(solution.y[2], dtype=float) if c_cl_active else None
         is_output = np.isin(times, output_times)
 
         net_heat: list[float] = []
         sweat_rates: list[float] = []
+        resp_latents: list[float] = []
 
-        for time_seconds, core_c, skin_c, emit in zip(times, core_array, skin_array, is_output, strict=True):
+        for pt_idx, (time_seconds, core_c, skin_c, emit) in enumerate(
+            zip(times, core_array, skin_array, is_output, strict=True)
+        ):
             environment = environment_at(float(time_seconds))
+            cl_override = None if clothing_array is None else float(clothing_array[pt_idx])
             fluxes = calculate_fluxes(
                 core_temperature_c=float(core_c),
                 skin_temperature_c=float(skin_c),
@@ -19106,9 +20424,11 @@ def _integrate(
                 material=material,
                 clothing=clothing,
                 optics=optics,
+                clothing_surface_temperature_override_c=cl_override,
             )
             net_heat.append(fluxes.net_body_gain)
             sweat_rates.append(fluxes.regulatory_sweat_rate_g_h_m2)
+            resp_latents.append(fluxes.respiration_latent)
 
             if not emit:
                 continue
@@ -19125,8 +20445,16 @@ def _integrate(
             )
 
         integrated_sweat_g_m2 = float(np.trapezoid(np.asarray(sweat_rates), times)) / 3600.0
+        integrated_resp_latent_j_m2 = float(np.trapezoid(np.asarray(resp_latents), times))
         diagnostics = _energy_diagnostics(
-            times, core_array, skin_array, np.asarray(net_heat), solution.nfev, capacities
+            times,
+            core_array,
+            skin_array,
+            np.asarray(net_heat),
+            solution.nfev,
+            capacities,
+            clothing_temperatures=clothing_array,
+            clothing_heat_capacity_j_m2k=c_cl,
         )
     else:
         schedule_eval_times = _diagnostic_times(
@@ -19140,9 +20468,35 @@ def _integrate(
         stitched_times: list[float] = []
         stitched_core: list[float] = []
         stitched_skin: list[float] = []
+        stitched_clothing: list[float] = []
         activity_phases_summary = []
 
-        current_y0 = [person.initial_core_temperature_c, person.initial_skin_temperature_c]
+        if not c_cl_active:
+            current_y0 = [person.initial_core_temperature_c, person.initial_skin_temperature_c]
+        else:
+            phase0_person = person.model_copy(
+                update={
+                    "met": schedule[0].met,
+                    "walking_speed_m_s": schedule[0].walking_speed_m_s,
+                    "position": schedule[0].position,
+                    "activity_schedule": None,
+                }
+            )
+            init_fluxes = calculate_fluxes(
+                core_temperature_c=person.initial_core_temperature_c,
+                skin_temperature_c=person.initial_skin_temperature_c,
+                environment=initial_environment,
+                person=phase0_person,
+                material=material,
+                clothing=clothing,
+                optics=optics,
+            )
+            current_y0 = [
+                person.initial_core_temperature_c,
+                person.initial_skin_temperature_c,
+                float(init_fluxes.clothing_surface_temperature_c),
+            ]
+
         elapsed_minutes = 0
         num_phases = len(schedule)
 
@@ -19180,34 +20534,67 @@ def _integrate(
             ]
             seg_times = np.unique(np.concatenate([[t_start], in_span, [t_end]]))
 
-            def phase_derivatives(
-                time_seconds: float,
-                state: np.ndarray,
-                _phase: ActivityPhase = phase,
-                _person: PersonInput = phase_person,
-            ) -> list[float]:
-                env_t = apply_phase_environment(environment_at(float(time_seconds)), _phase)
-                fluxes = calculate_fluxes(
-                    core_temperature_c=float(state[0]),
-                    skin_temperature_c=float(state[1]),
-                    environment=env_t,
-                    person=_person,
-                    material=material,
-                    clothing=clothing,
-                    optics=optics,
-                )
-                core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
-                skin_storage = (
-                    fluxes.core_to_skin
-                    + fluxes.absorbed_solar
-                    - fluxes.convection
-                    - fluxes.longwave_radiation
-                    - fluxes.evaporation
-                )
-                return [
-                    core_storage / capacities.core_j_m2k,
-                    skin_storage / capacities.skin_j_m2k,
-                ]
+            if not c_cl_active:
+                def phase_derivatives(
+                    time_seconds: float,
+                    state: np.ndarray,
+                    _phase: ActivityPhase = phase,
+                    _person: PersonInput = phase_person,
+                ) -> list[float]:
+                    env_t = apply_phase_environment(environment_at(float(time_seconds)), _phase)
+                    fluxes = calculate_fluxes(
+                        core_temperature_c=float(state[0]),
+                        skin_temperature_c=float(state[1]),
+                        environment=env_t,
+                        person=_person,
+                        material=material,
+                        clothing=clothing,
+                        optics=optics,
+                    )
+                    core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+                    skin_storage = (
+                        fluxes.core_to_skin
+                        + fluxes.absorbed_solar
+                        - fluxes.convection
+                        - fluxes.longwave_radiation
+                        - fluxes.evaporation
+                    )
+                    return [
+                        core_storage / capacities.core_j_m2k,
+                        skin_storage / capacities.skin_j_m2k,
+                    ]
+            else:
+                def phase_derivatives(
+                    time_seconds: float,
+                    state: np.ndarray,
+                    _phase: ActivityPhase = phase,
+                    _person: PersonInput = phase_person,
+                ) -> list[float]:
+                    env_t = apply_phase_environment(environment_at(float(time_seconds)), _phase)
+                    fluxes = calculate_fluxes(
+                        core_temperature_c=float(state[0]),
+                        skin_temperature_c=float(state[1]),
+                        environment=env_t,
+                        person=_person,
+                        material=material,
+                        clothing=clothing,
+                        optics=optics,
+                        clothing_surface_temperature_override_c=float(state[2]),
+                    )
+                    core_storage = fluxes.metabolism - fluxes.respiration - fluxes.core_to_skin
+                    skin_storage = (
+                        fluxes.core_to_skin
+                        + fluxes.absorbed_solar
+                        - fluxes.convection
+                        - fluxes.longwave_radiation
+                        - fluxes.evaporation
+                        - fluxes.clothing_storage
+                    )
+                    return [
+                        core_storage / capacities.core_j_m2k,
+                        skin_storage / capacities.skin_j_m2k,
+                        fluxes.clothing_storage / c_cl,
+                    ]
 
             seg_solution = solve_ivp(
                 fun=phase_derivatives,
@@ -19226,16 +20613,23 @@ def _integrate(
             s_t = np.asarray(seg_solution.t, dtype=float)
             s_core = np.asarray(seg_solution.y[0], dtype=float)
             s_skin = np.asarray(seg_solution.y[1], dtype=float)
-            current_y0 = [float(s_core[-1]), float(s_skin[-1])]
+            s_cl = np.asarray(seg_solution.y[2], dtype=float) if c_cl_active else None
+            current_y0 = (
+                [float(s_core[-1]), float(s_skin[-1])]
+                if s_cl is None
+                else [float(s_core[-1]), float(s_skin[-1]), float(s_cl[-1])]
+            )
 
             seg_net_heat: list[float] = []
             seg_sweat: list[float] = []
+            seg_resp_latent: list[float] = []
             seg_is_output = np.isin(s_t, output_times)
 
             for pt_idx, (time_seconds, core_c, skin_c, emit) in enumerate(
                 zip(s_t, s_core, s_skin, seg_is_output, strict=True)
             ):
                 env_t = apply_phase_environment(environment_at(float(time_seconds)), phase)
+                cl_override = None if s_cl is None else float(s_cl[pt_idx])
                 fluxes = calculate_fluxes(
                     core_temperature_c=float(core_c),
                     skin_temperature_c=float(skin_c),
@@ -19244,15 +20638,19 @@ def _integrate(
                     material=material,
                     clothing=clothing,
                     optics=optics,
+                    clothing_surface_temperature_override_c=cl_override,
                 )
                 seg_net_heat.append(fluxes.net_body_gain)
                 seg_sweat.append(fluxes.regulatory_sweat_rate_g_h_m2)
+                seg_resp_latent.append(fluxes.respiration_latent)
 
                 # Deduplicate interior boundaries across stitched audit arrays.
                 if idx == 0 or pt_idx > 0:
                     stitched_times.append(float(time_seconds))
                     stitched_core.append(float(core_c))
                     stitched_skin.append(float(skin_c))
+                    if s_cl is not None:
+                        stitched_clothing.append(float(s_cl[pt_idx]))
 
                 # Boundary ownership: [t_start, t_end) belongs to phase idx; final endpoint belongs to last phase.
                 at_end_boundary = pt_idx == len(s_t) - 1
@@ -19270,10 +20668,12 @@ def _integrate(
 
             integrated_net_heat_total += float(np.trapezoid(np.asarray(seg_net_heat), s_t))
             integrated_sweat_g_m2 += float(np.trapezoid(np.asarray(seg_sweat), s_t)) / 3600.0
+            integrated_resp_latent_j_m2 += float(np.trapezoid(np.asarray(seg_resp_latent), s_t))
 
         times = np.asarray(stitched_times, dtype=float)
         core_array = np.asarray(stitched_core, dtype=float)
         skin_array = np.asarray(stitched_skin, dtype=float)
+        clothing_array = np.asarray(stitched_clothing, dtype=float) if c_cl_active else None
         diagnostics = _energy_diagnostics(
             times,
             core_array,
@@ -19283,12 +20683,18 @@ def _integrate(
             capacities,
             integrated_net_heat_override=integrated_net_heat_total,
             diagnostic_interval_seconds=SCHEDULE_DIAGNOSTIC_INTERVAL_SECONDS,
+            clothing_temperatures=clothing_array,
+            clothing_heat_capacity_j_m2k=c_cl,
         )
 
     from app.services.thermal_comfort import attach_thermal_comfort_series
 
     attach_thermal_comfort_series(time_series, person)
-    water_balance = _water_balance_summary(integrated_sweat_g_m2, person)
+    water_balance = _water_balance_summary(
+        integrated_sweat_g_m2,
+        person,
+        integrated_resp_latent_j_m2=integrated_resp_latent_j_m2,
+    )
 
     return ScenarioResult(
         material_name=material.name,
@@ -19308,6 +20714,7 @@ def _integrate(
             infrared_emissivity_window=round(optics.window, 6) if optics.selective else None,
             infrared_emissivity_outside_window=round(optics.outside, 6) if optics.selective else None,
             infrared_emissivity_ground_facing=material.infrared_emissivity_ground_facing,
+            clothing_heat_capacity_j_m2k=round(c_cl, 4) if c_cl_active else None,
         ),
         assumptions_applied=(
             assumptions_applied(clothing, solar_split_available=solar_split_available)
@@ -19320,6 +20727,7 @@ def _integrate(
             )
             + barometric_notes(initial_environment)
             + solar_altitude_notes(initial_environment)
+            + clothing_thermal_mass_notes(c_cl, c_cl_active)
         ),
         body=BodyThermalSummary(
             body_mass_kg=person.body_mass_kg,
@@ -19445,6 +20853,269 @@ def activity_notes(person: PersonInput, *, pumping_enabled: bool = False) -> lis
     ]
 ```
 
+### File: `backend/app/services/uv_exposure.py`
+```python
+"""Erythemal ultraviolet (UV) exposure, Standard Erythema Dose (SED), and UPF diagnostics (Stage 36, ADR 0036).
+
+Model summary
+-------------
+* Solar elevation ``beta(t)`` is evaluated on a 300 s grid over the exposure window using
+  ``solar_position.solar_altitude_deg``.
+* Clear-sky UV Index follows the Madronich (2007) / WHO power-law parameterization with
+  altitude enhancement (+7 % per km above sea level; Blumthaler et al. 1997):
+      ``UVI_clear(t) = 12.5 * (sin beta)^2.42 * (1 + 0.07 * max(0, elev_m / 1000))``  for ``beta > 0``.
+* Cloud / aerosol attenuation uses an empirical shortwave Cloud Modification Factor (CMF)
+  referenced to Haurwitz (1945) clear-sky global horizontal irradiance:
+      ``GHI_clear(t) = 1098 * mu0 * exp(-0.057 / mu0)``  [W/m^2],
+      ``CMF(t) = clip(GHI(t) / GHI_clear(t), 0.0, 1.2)``  when ``GHI_clear(t) > 5 W/m^2`` else ``0``.
+* CIE erythemal irradiance ``E_ery(t) = UVI(t) / 40`` [W/m^2] (1 UVI = 25 mW/m^2);
+  1 Standard Erythema Dose (SED) = 100 J/m^2 (ISO/CIE 17166).
+* Garment UV transmittance uses ``MaterialInput.ultraviolet_transmittance`` when supplied,
+  otherwise falls back to ``MaterialInput.solar_transmittance``. Effective UPF is capped at
+  50.0 (``50+`` rating under AS/NZS 4399 and EN 13758-1).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone
+from math import exp, radians, sin
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import numpy as np
+
+from app.schemas.environment import EnvironmentAssumptions
+from app.schemas.simulation import (
+    GarmentUvSummary,
+    MaterialInput,
+    UvExposureSummary,
+    UvProtectionCategory,
+)
+from app.schemas.weather import WeatherTimeSeries
+from app.services.solar_position import solar_altitude_deg
+
+UV_GRID_STEP_SECONDS = 300.0
+CLEAR_SKY_NOON_UVI_SEA_LEVEL = 12.5
+CLEAR_SKY_ZENITH_EXPONENT = 2.42
+ELEVATION_UV_GAIN_PER_KM = 0.07
+HAURWITZ_A_W_M2 = 1098.0
+HAURWITZ_B = 0.057
+MIN_CLEAR_SKY_GHI_W_M2 = 5.0
+MAX_CMF = 1.2
+UVI_PER_W_M2_ERYTHEMAL = 40.0
+JOULES_PER_M2_PER_SED = 100.0
+MAX_RATED_UPF = 50.0
+
+
+def classify_upf(effective_upf: float) -> UvProtectionCategory:
+    """AS/NZS 4399 / EN 13758-1 UPF protection category."""
+    if effective_upf >= 40.0:
+        return "excellent"
+    if effective_upf >= 25.0:
+        return "very_good"
+    if effective_upf >= 15.0:
+        return "good"
+    return "low"
+
+
+def resolve_garment_uv(
+    material: MaterialInput,
+    ambient_uv_dose_sed: float,
+) -> GarmentUvSummary:
+    if material.ultraviolet_transmittance is not None:
+        tau_uv = float(material.ultraviolet_transmittance)
+        source = "material_input"
+    else:
+        tau_uv = float(material.solar_transmittance)
+        source = "solar_transmittance_fallback"
+
+    tau_uv = min(1.0, max(0.0, tau_uv))
+    skin_sed = float(ambient_uv_dose_sed) * tau_uv
+    effective_upf = round(min(MAX_RATED_UPF, 1.0 / max(tau_uv, 1e-6)), 2)
+    return GarmentUvSummary(
+        ultraviolet_transmittance=round(tau_uv, 6),
+        transmittance_source=source,  # type: ignore[arg-type]
+        skin_uv_dose_sed=round(skin_sed, 4),
+        effective_upf=effective_upf,
+        protection_category=classify_upf(effective_upf),
+    )
+
+
+def instantaneous_uv_index(
+    *,
+    solar_altitude_deg_value: float,
+    ghi_w_m2: float,
+    elevation_m: float = 0.0,
+) -> float:
+    """Estimate instantaneous UV Index from solar altitude, GHI, and site elevation."""
+    if solar_altitude_deg_value <= 0.0:
+        return 0.0
+    mu0 = sin(radians(min(90.0, float(solar_altitude_deg_value))))
+    if mu0 <= 1e-6:
+        return 0.0
+
+    elev_factor = 1.0 + ELEVATION_UV_GAIN_PER_KM * max(0.0, float(elevation_m) / 1000.0)
+    uvi_clear = CLEAR_SKY_NOON_UVI_SEA_LEVEL * (mu0 ** CLEAR_SKY_ZENITH_EXPONENT) * elev_factor
+    ghi_clear = HAURWITZ_A_W_M2 * mu0 * exp(-HAURWITZ_B / mu0)
+    if ghi_clear <= MIN_CLEAR_SKY_GHI_W_M2:
+        return 0.0
+    cmf = min(MAX_CMF, max(0.0, max(0.0, float(ghi_w_m2)) / ghi_clear))
+    return uvi_clear * cmf
+
+
+def _ensure_aware_in_city_tz(dt: datetime, tz_name: str) -> datetime:
+    if dt.tzinfo is not None:
+        return dt
+    try:
+        return dt.replace(tzinfo=ZoneInfo(tz_name))
+    except (ZoneInfoNotFoundError, ValueError):
+        return dt.replace(tzinfo=timezone.utc)
+
+
+def compute_uv_exposure(
+    *,
+    weather: WeatherTimeSeries,
+    duration_minutes: int,
+    control_material: MaterialInput,
+    rc_material: MaterialInput,
+    assumptions: EnvironmentAssumptions | None = None,
+) -> UvExposureSummary:
+    """Compute window-integrated erythemal UV exposure and UPF attenuation for control & RC garments."""
+    assumptions = assumptions or EnvironmentAssumptions()
+    duration_s = max(0.0, float(duration_minutes) * 60.0)
+
+    t_grid = np.arange(0.0, duration_s + 0.1, UV_GRID_STEP_SECONDS, dtype=float)
+    if len(t_grid) == 0:
+        t_grid = np.asarray([0.0], dtype=float)
+    if t_grid[-1] < duration_s:
+        t_grid = np.append(t_grid, duration_s)
+
+    tz_name = weather.city.timezone
+    start_aware = _ensure_aware_in_city_tz(weather.requested_start_time, tz_name)
+    start_utc = start_aware.astimezone(timezone.utc)
+
+    rel_seconds = np.asarray(
+        [
+            _ensure_aware_in_city_tz(p.timestamp, tz_name).timestamp() - start_aware.timestamp()
+            for p in weather.points
+        ],
+        dtype=float,
+    )
+    ghi_points = np.asarray([max(0.0, float(p.ghi_w_m2)) for p in weather.points], dtype=float)
+
+    if len(rel_seconds) == 0:
+        ghi_grid = np.zeros_like(t_grid)
+    elif assumptions.radiation_time_convention == "preceding_hour_mean_step":
+        indices = np.searchsorted(rel_seconds, t_grid, side="left")
+        indices = np.clip(indices, 0, len(ghi_points) - 1)
+        ghi_grid = ghi_points[indices]
+    else:
+        ghi_grid = np.interp(t_grid, rel_seconds, ghi_points)
+
+    lat = float(weather.city.latitude)
+    lon = float(weather.city.longitude)
+    elev_m = float(weather.city.elevation_m)
+
+    uvi_values = np.asarray(
+        [
+            instantaneous_uv_index(
+                solar_altitude_deg_value=solar_altitude_deg(
+                    lat,
+                    lon,
+                    start_utc + timedelta(seconds=float(t_sec)),
+                ),
+                ghi_w_m2=float(ghi_val),
+                elevation_m=elev_m,
+            )
+            for t_sec, ghi_val in zip(t_grid, ghi_grid, strict=True)
+        ],
+        dtype=float,
+    )
+
+    erythemal_w_m2 = uvi_values / UVI_PER_W_M2_ERYTHEMAL
+    ambient_j_m2 = float(np.trapezoid(erythemal_w_m2, t_grid)) if len(t_grid) > 1 else 0.0
+    ambient_sed = ambient_j_m2 / JOULES_PER_M2_PER_SED
+    peak_uvi = float(np.max(uvi_values)) if len(uvi_values) > 0 else 0.0
+    mean_uvi = (
+        float(np.trapezoid(uvi_values, t_grid) / duration_s)
+        if duration_s > 0.0 and len(t_grid) > 1
+        else peak_uvi
+    )
+
+    ctrl_uv = resolve_garment_uv(control_material, ambient_sed)
+    rc_uv = resolve_garment_uv(rc_material, ambient_sed)
+
+    return UvExposureSummary(
+        peak_uv_index=round(peak_uvi, 3),
+        mean_uv_index=round(mean_uvi, 3),
+        ambient_erythemal_dose_j_m2=round(ambient_j_m2, 2),
+        ambient_uv_dose_sed=round(ambient_sed, 4),
+        elevation_m=round(elev_m, 1),
+        control=ctrl_uv,
+        radiative_cooling=rc_uv,
+        skin_uv_dose_reduction_sed=round(
+            ctrl_uv.skin_uv_dose_sed - rc_uv.skin_uv_dose_sed,
+            4,
+        ),
+    )
+
+
+def summarize_city_uv_exposure(
+    samples: Sequence[Any],
+    *,
+    control_material: MaterialInput,
+    rc_material: MaterialInput,
+) -> dict[str, Any] | None:
+    """Aggregate day-weighted UV dose and peak UV index across sampled exposure windows."""
+    valid = [
+        s
+        for s in samples
+        if getattr(s, "ambient_uv_dose_sed", None) is not None
+    ]
+    if not valid:
+        return None
+
+    total_weight = sum(int(getattr(s, "weight_days", 1)) for s in valid)
+    if total_weight <= 0:
+        return None
+
+    annual_ambient_sed = sum(
+        float(getattr(s, "ambient_uv_dose_sed", 0.0) or 0.0) * int(getattr(s, "weight_days", 1))
+        for s in valid
+    )
+    mean_ambient_sed = annual_ambient_sed / total_weight
+
+    annual_rc_skin_sed = sum(
+        float(getattr(s, "rc_skin_uv_dose_sed", 0.0) or 0.0) * int(getattr(s, "weight_days", 1))
+        for s in valid
+    )
+    mean_rc_skin_sed = annual_rc_skin_sed / total_weight
+
+    peaks = [
+        float(getattr(s, "peak_uv_index"))
+        for s in valid
+        if getattr(s, "peak_uv_index", None) is not None
+    ]
+    max_peak_uvi = max(peaks) if peaks else 0.0
+
+    ctrl_ref = resolve_garment_uv(control_material, mean_ambient_sed)
+    rc_ref = resolve_garment_uv(rc_material, mean_ambient_sed)
+
+    return {
+        "total_weighted_days": total_weight,
+        "mean_uv_dose_sed": round(mean_ambient_sed, 4),
+        "mean_rc_skin_uv_dose_sed": round(mean_rc_skin_sed, 4),
+        "annual_ambient_uv_dose_sed": round(annual_ambient_sed, 2),
+        "annual_rc_skin_uv_dose_sed": round(annual_rc_skin_sed, 2),
+        "max_peak_uv_index": round(max_peak_uvi, 3),
+        "control_effective_upf": ctrl_ref.effective_upf,
+        "rc_effective_upf": rc_ref.effective_upf,
+        "rc_protection_category": rc_ref.protection_category,
+    }
+
+```
+
 ### File: `backend/app/services/weather.py`
 ```python
 from __future__ import annotations
@@ -19486,6 +21157,7 @@ from app.services.weather_quality import (
     DEFAULT_STEP_SECONDS,
     WeatherInsufficientCoverageError,
     ensure_window_covered,
+    fill_short_gaps,
     normalize_timeline,
     payload_sha256,
 )
@@ -19972,6 +21644,7 @@ async def get_historical_weather(
     *,
     force_refresh: bool = False,
     padding_hours: int = 1,
+    max_gap_fill_steps: int = 0,
 ) -> WeatherTimeSeries:
     start_time = normalize_local_datetime(start_time_local, city.timezone)
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
@@ -19984,6 +21657,8 @@ async def get_historical_weather(
         extra_kwargs["source"] = source
     if force_refresh:
         extra_kwargs["force_refresh"] = True
+    if max_gap_fill_steps > 0:
+        extra_kwargs["max_gap_fill_steps"] = max_gap_fill_steps
     return await get_historical_weather_range(
         city=city,
         start_time_local=start_time,
@@ -20003,6 +21678,7 @@ async def get_historical_weather_range(
     extra_variables: tuple[str, ...] = (),
     source: str | None = None,
     force_refresh: bool = False,
+    max_gap_fill_steps: int = 0,
 ) -> WeatherTimeSeries:
     """Fetch, normalise and validate an hourly series for a local time range.
 
@@ -20070,6 +21746,12 @@ async def get_historical_weather_range(
                     superset_raw,
                     expected_step_seconds=DEFAULT_STEP_SECONDS,
                 )
+                if max_gap_fill_steps > 0:
+                    superset_cleaned, superset_quality = fill_short_gaps(
+                        superset_cleaned,
+                        superset_quality,
+                        max_missing_steps=max_gap_fill_steps,
+                    )
                 if require_window_coverage:
                     ensure_window_covered(
                         superset_cleaned,
@@ -20087,6 +21769,12 @@ async def get_historical_weather_range(
                     sliced_pts,
                     expected_step_seconds=DEFAULT_STEP_SECONDS,
                 )
+                if max_gap_fill_steps > 0 and superset_quality.notes:
+                    fill_notes = [n for n in superset_quality.notes if "linearly interpolated" in n]
+                    if fill_notes:
+                        sliced_quality = sliced_quality.model_copy(
+                            update={"notes": [*sliced_quality.notes, *fill_notes]}
+                        )
                 digest = payload_sha256(superset_payload)
                 return WeatherTimeSeries(
                     city=city_to_response(city),
@@ -20115,11 +21803,19 @@ async def get_historical_weather_range(
 
     raw_points = provider.parse(payload, city)
 
-    cleaned_points, quality = normalize_timeline(
+    raw_cleaned_points, raw_quality = normalize_timeline(
         raw_points,
         expected_step_seconds=DEFAULT_STEP_SECONDS,  # hourly data was requested; never infer
     )
-    
+    if max_gap_fill_steps > 0:
+        cleaned_points, quality = fill_short_gaps(
+            raw_cleaned_points,
+            raw_quality,
+            max_missing_steps=max_gap_fill_steps,
+        )
+    else:
+        cleaned_points, quality = raw_cleaned_points, raw_quality
+
     if require_window_coverage:
         ensure_window_covered(
             cleaned_points,
@@ -20145,7 +21841,7 @@ async def get_historical_weather_range(
     digest = payload_sha256(payload)
     _record_catalog(
         params=params, city=city, source_id=provider.descriptor.id,
-        points=cleaned_points, quality=quality, digest=digest,
+        points=raw_cleaned_points, quality=raw_quality, digest=digest,
         from_cache=from_cache, extra_variables=extra_variables,
     )
     if force_refresh and not from_cache and req_start_iso and req_end_iso:
@@ -20192,6 +21888,7 @@ def slice_weather_time_series(
     start_time_local: datetime,
     duration_minutes: int,
     padding_hours: int = 1,
+    max_gap_fill_steps: int = 0,
 ) -> WeatherTimeSeries:
     """Cut a padded sub-series and enforce coverage of the exposure window."""
     start_time = normalize_local_datetime(
@@ -20202,16 +21899,33 @@ def slice_weather_time_series(
     end_time = (to_utc(start_time) + timedelta(minutes=duration_minutes)).astimezone(
         ZoneInfo(weather.city.timezone)
     )
-    
+
+    points = weather.points
+    source_meta = weather.source
     step_seconds = (
-        weather.source.quality.expected_step_seconds
-        if weather.source.quality is not None
+        source_meta.quality.expected_step_seconds
+        if source_meta.quality is not None
         else DEFAULT_STEP_SECONDS
     )
+    if max_gap_fill_steps > 0:
+        base_quality = (
+            source_meta.quality
+            if source_meta.quality is not None
+            else normalize_timeline(points, expected_step_seconds=step_seconds)[1]
+        )
+        filled_pts, filled_quality = fill_short_gaps(
+            points,
+            base_quality,
+            max_missing_steps=max_gap_fill_steps,
+        )
+        if len(filled_pts) != len(points):
+            points = filled_pts
+            source_meta = source_meta.model_copy(update={"quality": filled_quality})
+
     # Validate against the FULL prefetched series first, so that a window
     # outside the data reports "does not cover" rather than "fewer than two".
     ensure_window_covered(
-        weather.points,
+        points,
         window_start=start_time,
         window_end=end_time,
         step_seconds=step_seconds,
@@ -20223,7 +21937,7 @@ def slice_weather_time_series(
 
     selected_points = [
         point
-        for point in weather.points
+        for point in points
         if query_start <= point.timestamp <= query_end
     ]
 
@@ -20232,7 +21946,7 @@ def slice_weather_time_series(
         requested_start_time=start_time,
         requested_end_time=end_time,
         points=selected_points,
-        source=weather.source,
+        source=source_meta,
     )
 
 async def download_open_meteo_payload(
@@ -21253,6 +22967,44 @@ def export_weather_history_csv(series: WeatherTimeSeries) -> str:
     return output.getvalue()
 
 
+def export_weather_history_parquet(series: WeatherTimeSeries) -> bytes:
+    """Serialize cleaned hourly weather points to Apache Parquet with Zstandard compression (Stage 36, ADR 0036)."""
+    import pandas as pd
+
+    source_id = series.source.source_id or DEFAULT_WEATHER_SOURCE
+    digest = series.source.payload_sha256
+    rows = [
+        {
+            "timestamp": pt.timestamp.isoformat(),
+            "city_id": series.city.id,
+            "source_id": source_id,
+            "air_temperature_c": float(pt.air_temperature_c),
+            "relative_humidity_percent": float(pt.relative_humidity_percent),
+            "wind_speed_m_s": float(pt.wind_speed_m_s),
+            "ghi_w_m2": float(pt.ghi_w_m2),
+            "direct_radiation_w_m2": float(pt.direct_radiation_w_m2),
+            "diffuse_radiation_w_m2": float(pt.diffuse_radiation_w_m2),
+            "dni_w_m2": float(pt.dni_w_m2),
+            "cloud_cover_percent": (
+                None if pt.cloud_cover_percent is None else float(pt.cloud_cover_percent)
+            ),
+            "soil_temperature_c": (
+                None if pt.soil_temperature_c is None else float(pt.soil_temperature_c)
+            ),
+            "longwave_down_w_m2": (
+                None if pt.longwave_down_w_m2 is None else float(pt.longwave_down_w_m2)
+            ),
+            "payload_sha256": digest,
+        }
+        for pt in series.points
+    ]
+    columns = [*WEATHER_HISTORY_CSV_HEADERS, "payload_sha256"]
+    df = pd.DataFrame(rows, columns=columns)
+    buf = io.BytesIO()
+    df.to_parquet(buf, engine="pyarrow", compression="zstd", index=False)
+    return buf.getvalue()
+
+
 def monthly_prefetch_window(
     year: int,
     month: int,
@@ -21778,6 +23530,92 @@ def normalize_timeline(
     return deduplicated, report
 
 
+_MANDATORY_WEATHER_FLOAT_FIELDS: tuple[str, ...] = (
+    "air_temperature_c",
+    "relative_humidity_percent",
+    "wind_speed_m_s",
+    "ghi_w_m2",
+    "direct_radiation_w_m2",
+    "diffuse_radiation_w_m2",
+    "dni_w_m2",
+)
+
+_OPTIONAL_WEATHER_FLOAT_FIELDS: tuple[str, ...] = (
+    "cloud_cover_percent",
+    "soil_temperature_c",
+    "longwave_down_w_m2",
+)
+
+
+def fill_short_gaps(
+    points: Sequence[WeatherPoint],
+    report: WeatherQualityReport,
+    *,
+    max_missing_steps: int,
+) -> tuple[list[WeatherPoint], WeatherQualityReport]:
+    """Linearly interpolate interior gaps with ``1 <= missing_steps <= max_missing_steps`` (Stage 36, ADR 0036).
+
+    Gaps wider than ``max_missing_steps`` are left untouched so ``ensure_window_covered`` still
+    rejects them with ``WeatherGapInWindowError``. Every filled gap is audited in ``report.notes``.
+    """
+    if max_missing_steps <= 0 or len(points) < 2:
+        return list(points), report
+
+    step_seconds = report.expected_step_seconds or DEFAULT_STEP_SECONDS
+    filled_points: list[WeatherPoint] = [points[0]]
+    filled_gap_count = 0
+    interpolated_point_count = 0
+
+    for prev, curr in zip(points, points[1:]):
+        delta_seconds = curr.timestamp.timestamp() - prev.timestamp.timestamp()
+        if delta_seconds > step_seconds * (1.0 + STEP_TOLERANCE_FRACTION):
+            missing_steps = max(1, int(round(delta_seconds / step_seconds)) - 1)
+            if 1 <= missing_steps <= max_missing_steps:
+                for k in range(1, missing_steps + 1):
+                    frac = k / float(missing_steps + 1)
+                    ts = prev.timestamp + timedelta(seconds=step_seconds * k)
+                    interp_kwargs: dict[str, object] = {"timestamp": ts}
+                    for field_name in _MANDATORY_WEATHER_FLOAT_FIELDS:
+                        v0 = float(getattr(prev, field_name))
+                        v1 = float(getattr(curr, field_name))
+                        interp_kwargs[field_name] = v0 + frac * (v1 - v0)
+                    for opt_name in _OPTIONAL_WEATHER_FLOAT_FIELDS:
+                        o0 = getattr(prev, opt_name, None)
+                        o1 = getattr(curr, opt_name, None)
+                        interp_kwargs[opt_name] = (
+                            None
+                            if o0 is None or o1 is None
+                            else float(o0) + frac * (float(o1) - float(o0))
+                        )
+                    filled_points.append(WeatherPoint(**interp_kwargs))  # type: ignore[arg-type]
+                    interpolated_point_count += 1
+                filled_gap_count += 1
+        filled_points.append(curr)
+
+    if filled_gap_count == 0:
+        return list(points), report
+
+    remaining_gaps = detect_gaps(filled_points, step_seconds)
+    updated_notes = [
+        *report.notes,
+        (
+            f"linearly interpolated {interpolated_point_count} missing point(s) across "
+            f"{filled_gap_count} short gap(s) (max_missing_steps={max_missing_steps}, ADR 0036)"
+        ),
+    ]
+    updated_report = WeatherQualityReport(
+        expected_step_seconds=step_seconds,
+        point_count=len(filled_points),
+        first_timestamp=filled_points[0].timestamp,
+        last_timestamp=filled_points[-1].timestamp,
+        was_sorted=report.was_sorted,
+        duplicates_removed=report.duplicates_removed,
+        gaps=remaining_gaps,
+        notes=updated_notes,
+    )
+    return filled_points, updated_report
+
+
 def ensure_window_covered(
     points: Sequence[WeatherPoint],
     *,
@@ -21865,6 +23703,7 @@ from app.services.weather import (
 from app.services.model_parameters import build_model_metadata
 
 from app.services.environment_model import padding_hours_for, weather_request_options
+from app.services.uv_exposure import compute_uv_exposure
 
 MODEL_NAME = "Weather-driven transient two-node prototype"
 
@@ -21917,6 +23756,19 @@ def execute_weather_simulation_with_weather(
 
     report(90, "generating_summary")
 
+    uv_summary = (
+        compute_uv_exposure(
+            weather=weather,
+            duration_minutes=request.duration_minutes,
+            control_material=request.control_material,
+            rc_material=request.rc_material,
+            assumptions=assumptions,
+        )
+        if hasattr(weather, "city")
+        and hasattr(weather, "points")
+        and hasattr(weather, "requested_start_time")
+        else None
+    )
 
     return WeatherSimulationResponse(
         model_name=MODEL_NAME,
@@ -21931,6 +23783,7 @@ def execute_weather_simulation_with_weather(
         environment_model_note=" ".join(assumptions.describe()),
         environment_assumptions=assumptions,
         model_metadata=build_model_metadata(),
+        uv_exposure=uv_summary,
     )
 
 

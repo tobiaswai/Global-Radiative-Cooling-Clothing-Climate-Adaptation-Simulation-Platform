@@ -889,3 +889,59 @@ npm run dev
 
 ---
 
+## 18. Full-Stack Docker Deployment (`compose.full.yaml`)
+
+For a single-command containerized deployment (PostgreSQL, Redis, FastAPI `v0.5.0` with automatic `alembic upgrade head`, Celery Worker subscribed to all 5 queues, Celery Beat, and standalone Next.js 16 frontend), use `compose.full.yaml`. It binds to isolated project volumes and non-conflicting host ports (`5433`, `6380`, `8001`, `3001`) so it can run alongside or independently of the development `compose.yaml`:
+
+```bash
+cd radiative-cooling-platform
+docker compose -f compose.full.yaml up --build -d
+docker compose -f compose.full.yaml ps
+```
+
+| Full-Stack Container Service | Host URL / Port |
+|---|---|
+| Standalone Next.js 16 Frontend | `http://localhost:3001` |
+| FastAPI Backend (`v0.5.0`) | `http://localhost:8001` |
+| Health Check (always unauthenticated) | `http://localhost:8001/api/v1/health` |
+| PostgreSQL 17 (isolated volume) | `localhost:5433` |
+| Redis 7 (isolated volume) | `localhost:6380` |
+
+To stop the full-stack deployment while keeping its volumes intact:
+
+```bash
+cd radiative-cooling-platform
+docker compose -f compose.full.yaml down
+```
+
+---
+
+## 19. Optional Shared API Access Token & End-to-End Reproducibility
+
+### 19.1 Optional `API_ACCESS_TOKEN`
+
+By default, `API_ACCESS_TOKEN` is unset and authentication is completely disabled for zero-friction local development. To protect a shared lab or cloud instance:
+
+1. Set `API_ACCESS_TOKEN` in `backend/.env` or pass it to `compose.full.yaml`:
+   ```bash
+   API_ACCESS_TOKEN="your-shared-lab-token" docker compose -f compose.full.yaml up --build -d
+   ```
+2. Open the web application and click the **API Token** button in the top-right navigation bar to save the token in your browser (`localStorage` key `rc_api_access_token`). All REST calls (`Authorization: Bearer <token>`), SSE `EventSource` streams (`?access_token=<token>`), and CSV/JSON/Parquet downloads will authenticate automatically, while `GET /api/v1/health` and CORS `OPTIONS` preflight requests remain open for container healthchecks.
+
+### 19.2 Reproducing the Consolidated Technical Report & Acceptance Gates
+
+From the repository root:
+
+```bash
+# Preview the 10-step reproducibility pipeline without executing:
+python scripts/reproduce_all.py --dry-run
+
+# Rebuild only the English consolidated final report and 6 300-DPI figures:
+python scripts/reproduce_all.py --only final_report
+
+# Run the complete verification, audit, and report pipeline:
+python scripts/reproduce_all.py
+```
+
+---
+

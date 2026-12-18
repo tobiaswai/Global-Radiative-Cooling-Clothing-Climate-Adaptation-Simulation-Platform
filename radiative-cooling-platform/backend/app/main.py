@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import FastAPI
 
+from app.core.auth import add_api_token_middleware
 from app.core.config import get_settings
 from app.core.cors import add_cors_middleware
 from app.core.runtime import configure_runtime
@@ -24,8 +25,12 @@ app = FastAPI(
         "Backend API for simulating and evaluating radiative cooling "
         "clothing under global climate conditions."
     ),
-    version="0.4.0",
+    version="0.5.0",
 )
+
+# Register auth middleware before CORS so CORSMiddleware runs outermost
+# and attaches CORS headers even on 401 responses.
+add_api_token_middleware(app)
 
 add_cors_middleware(
     app,

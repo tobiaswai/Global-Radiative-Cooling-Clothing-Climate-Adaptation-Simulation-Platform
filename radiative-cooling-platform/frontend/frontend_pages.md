@@ -6,6 +6,8 @@ frontend/src/app/benchmarks/gagge/page.tsx
 frontend/src/app/global-analysis/[batchId]/page.tsx
 frontend/src/app/global-analysis/batches/page.tsx
 frontend/src/app/global-analysis/compare/page.tsx
+frontend/src/app/global-analysis/diurnal/[groupId]/page.tsx
+frontend/src/app/global-analysis/diurnal/page.tsx
 frontend/src/app/global-analysis/page.tsx
 frontend/src/app/global-analysis/series/[seriesId]/page.tsx
 frontend/src/app/global-analysis/series/page.tsx
@@ -44,6 +46,7 @@ frontend/src/components/atlas/atlas-map.tsx
 frontend/src/components/atlas/atlas-material-editor.tsx
 frontend/src/components/atlas/atlas-results-table.tsx
 frontend/src/components/atlas/atlas-verification-panel.tsx
+frontend/src/components/auth/api-token-dialog.tsx
 frontend/src/components/global-adaptation-map.tsx
 frontend/src/components/global/batch-reliability-panel.tsx
 frontend/src/components/global/checkpoint-timeline.tsx
@@ -1933,6 +1936,12 @@ export default function GlobalBatchListPage() {
               </span>
             )}
             <Link
+              href="/global-analysis/diurnal"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Diurnal Profiles
+            </Link>
+            <Link
               href="/global-analysis/series"
               className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
             >
@@ -1991,6 +2000,16 @@ export default function GlobalBatchListPage() {
                           className="text-violet-300 hover:underline"
                         >
                           series {batch.series_id.slice(0, 8)}
+                        </Link>
+                      </p>
+                    )}
+                    {batch.diurnal_group_id && (
+                      <p className="mt-1 text-xs">
+                        <Link
+                          href={`/global-analysis/diurnal/${batch.diurnal_group_id}`}
+                          className="text-emerald-300 hover:underline"
+                        >
+                          diurnal {batch.diurnal_group_id.slice(0, 8)}
                         </Link>
                       </p>
                     )}
@@ -2289,6 +2308,610 @@ function CompareContent() {
 }
 ```
 
+### File: `frontend/src/app/global-analysis/diurnal/[groupId]/page.tsx`
+```tsx
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import type { Data } from "plotly.js";
+
+import {
+  getGlobalBatchDiurnal,
+  getGlobalBatchDiurnalExportUrl,
+  getGlobalBatchDiurnalGeoJson,
+} from "@/lib/api-client";
+import { formatNumber } from "@/lib/format";
+import {
+  DIURNAL_METRIC_LABELS,
+  DIURNAL_METRIC_UNITS,
+  formatLocalHour,
+} from "@/lib/global-batch-diurnal";
+import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
+import {
+  DIURNAL_METRIC_KEYS,
+  type DiurnalMetricKey,
+  type GeoJsonFeatureCollection,
+  type GlobalBatchDiurnalDetail,
+} from "@/types/global-batch";
+
+const GlobalAdaptationMap = dynamic(
+  () => import("@/components/global-adaptation-map"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-[32rem] items-center justify-center rounded-2xl bg-slate-950 text-slate-400">
+        Loading diurnal window-mean map…
+      </div>
+    ),
+  },
+);
+
+const Plot = dynamic(() => import("react-plotly.js"), { ssr: false });
+
+export default function GlobalBatchDiurnalDetailPage() {
+  const { groupId } = useParams<{ groupId: string }>();
+  const [detail, setDetail] = useState<GlobalBatchDiurnalDetail | null>(null);
+  const [geoJson, setGeoJson] = useState<GeoJsonFeatureCollection | null>(null);
+  const [metric, setMetric] = useState<DiurnalMetricKey>(
+    "net_comfort_benefit_degree_hours",
+  );
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+
+    async function load() {
+      try {
+        const next = await getGlobalBatchDiurnal(groupId);
+        if (disposed) return;
+        setDetail(next);
+        setError("");
+        if (next.completed_hours.length > 0) {
+          getGlobalBatchDiurnalGeoJson(groupId)
+            .then((geo) => {
+              if (!disposed) setGeoJson(geo);
+            })
+            .catch(() => {
+              // Optional map overlay
+            });
+        }
+        if (!isTerminalBatchStatus(next.status)) {
+          timer = window.setTimeout(load, 4000);
+        }
+      } catch (caught) {
+        if (!disposed) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Unable to load diurnal profile detail.",
+          );
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [groupId]);
+
+  const chartTraces = useMemo<Data[]>(() => {
+    if (!detail || detail.cities.length === 0) return [];
+    const xLabels = detail.start_hours.map((h) => formatLocalHour(h));
+    return detail.cities
+      .filter((c) => c.metrics[metric]?.n_windows > 0)
+      .slice(0, 12)
+      .map((city) => ({
+        type: "scatter",
+        mode: "lines+markers",
+        name: city.city_name,
+        x: xLabels,
+        y: detail.start_hours.map(
+          (h) => city.metrics[metric]?.values_by_hour?.[String(h)] ?? null,
+        ),
+        connectgaps: true,
+      }));
+  }, [detail, metric]);
+
+  if (!detail) {
+    return (
+      <main className="min-h-screen bg-slate-950 p-10 text-white">
+        <div className="mx-auto max-w-7xl">
+          {error ? (
+            <div className="rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+              {error}
+            </div>
+          ) : (
+            <p className="text-slate-400">Loading multi-window diurnal profile…</p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  const unit = DIURNAL_METRIC_UNITS[metric];
+  const label = DIURNAL_METRIC_LABELS[metric];
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-[95rem] space-y-8 px-6 py-10">
+        <nav className="flex items-center gap-2 text-sm text-slate-400">
+          <Link href="/global-analysis" className="hover:text-white">
+            Global Analysis
+          </Link>
+          <span>/</span>
+          <Link href="/global-analysis/diurnal" className="hover:text-white">
+            Diurnal Profiles
+          </Link>
+          <span>/</span>
+          <span className="text-slate-200">{detail.name}</span>
+        </nav>
+
+        <header className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div>
+            <p className="text-xs uppercase tracking-wide text-cyan-400">
+              Multi-Window Diurnal Climate Adaptation Profile (Stage 36)
+            </p>
+            <h1 className="mt-2 text-3xl font-bold">{detail.name}</h1>
+            <p className="mt-2 text-sm text-slate-400">
+              Group ID:{" "}
+              <span className="font-mono text-slate-300">
+                {detail.diurnal_group_id}
+              </span>{" "}
+              · Year: <span className="font-mono text-slate-200">{detail.year}</span> ·
+              Windows:{" "}
+              <span className="font-mono text-slate-200">
+                {detail.start_hours.map((h) => formatLocalHour(h)).join(", ")}
+              </span>{" "}
+              ({detail.duration_minutes} min each) · Status:{" "}
+              <span className="font-semibold text-cyan-300">{detail.status}</span> (
+              {detail.progress}%)
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {detail.batches.length >= 2 && (
+              <Link
+                href={`/global-analysis/compare?ids=${detail.batches
+                  .slice(0, 6)
+                  .map((b) => b.batch_id)
+                  .join(",")}`}
+                className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800"
+              >
+                Compare Child Windows
+              </Link>
+            )}
+            <a
+              href={getGlobalBatchDiurnalExportUrl(
+                detail.diurnal_group_id,
+                "csv",
+              )}
+              className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              Export Diurnal CSV
+            </a>
+            <a
+              href={getGlobalBatchDiurnalExportUrl(
+                detail.diurnal_group_id,
+                "json",
+              )}
+              className="rounded-lg border border-cyan-700 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-950"
+            >
+              Export JSON
+            </a>
+          </div>
+        </header>
+
+        {detail.warnings.length > 0 && (
+          <section className="rounded-2xl border border-amber-800 bg-amber-950/30 p-5 text-sm text-amber-200">
+            <ul className="list-inside list-disc space-y-1">
+              {detail.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="text-xl font-semibold">Member Local-Hour Window Batches</h2>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-left text-sm">
+              <thead className="border-b border-slate-700 text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">Local Start Hour</th>
+                  <th className="px-3 py-2">Duration</th>
+                  <th className="px-3 py-2">Batch</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">Progress</th>
+                  <th className="px-3 py-2">Cities Completed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.batches.map((b) => (
+                  <tr key={b.batch_id} className="border-b border-slate-800">
+                    <td className="px-3 py-2 font-mono font-semibold text-cyan-300">
+                      {formatLocalHour(b.local_start_hour)}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-xs text-slate-300">
+                      {b.duration_minutes} min
+                    </td>
+                    <td className="px-3 py-2">
+                      <Link
+                        href={`/global-analysis/${b.batch_id}`}
+                        className="font-mono text-slate-200 hover:text-cyan-300 hover:underline"
+                      >
+                        {b.batch_id.slice(0, 8)}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2">{b.status.replace("_", " ")}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-3">
+                        <div className="h-2 w-28 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full bg-cyan-400"
+                            style={{ width: `${b.progress}%` }}
+                          />
+                        </div>
+                        <span className="text-xs text-slate-400">{b.progress}%</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2 text-slate-300">
+                      {b.completed_city_count} / {b.total_city_count}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {geoJson && geoJson.features.length > 0 && (
+          <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <h2 className="mb-4 text-xl font-semibold">
+              Diurnal Window-Mean Map (
+              {detail.completed_hours.map((h) => formatLocalHour(h)).join(", ")})
+            </h2>
+            <GlobalAdaptationMap data={geoJson} />
+          </section>
+        )}
+
+        <section className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-semibold">
+                Diurnal Exposure Window Profile — {label} ({unit})
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Tracks time-of-day shifts between solar-dominated daytime cooling and nocturnal /
+                evening radiative overcooling across local hours.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {DIURNAL_METRIC_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setMetric(key)}
+                  className={`rounded-lg border px-3 py-1.5 ${
+                    metric === key
+                      ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                      : "border-slate-700 text-slate-400 hover:border-slate-500"
+                  }`}
+                >
+                  {DIURNAL_METRIC_LABELS[key]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {chartTraces.length > 0 && (
+            <div className="h-80 w-full rounded-xl border border-slate-800 bg-slate-950 p-2">
+              <Plot
+                data={chartTraces}
+                layout={{
+                  autosize: true,
+                  paper_bgcolor: "rgba(0,0,0,0)",
+                  plot_bgcolor: "rgba(0,0,0,0)",
+                  font: { color: "#cbd5e1", size: 11 },
+                  margin: { l: 55, r: 20, t: 20, b: 50 },
+                  yaxis: {
+                    title: { text: `${label} (${unit})` },
+                    gridcolor: "#1e293b",
+                  },
+                  xaxis: {
+                    title: { text: "Local Exposure Start Hour" },
+                    gridcolor: "#1e293b",
+                  },
+                  legend: { orientation: "h", y: 1.15 },
+                }}
+                config={{ displayModeBar: false, responsive: true }}
+                style={{ width: "100%", height: "100%" }}
+              />
+            </div>
+          )}
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[68rem] text-left text-sm">
+              <thead className="border-b border-slate-700 text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">City</th>
+                  <th className="px-3 py-2">Windows (n)</th>
+                  <th className="px-3 py-2">Window Mean ({unit})</th>
+                  <th className="px-3 py-2">Spread ({unit})</th>
+                  <th className="px-3 py-2">Best Hour</th>
+                  <th className="px-3 py-2">Worst Hour</th>
+                  <th className="px-3 py-2">Min .. Max</th>
+                  {detail.start_hours.map((h) => (
+                    <th key={h} className="px-3 py-2 font-mono">
+                      {formatLocalHour(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {detail.cities.map((city) => {
+                  const stat = city.metrics[metric];
+                  return (
+                    <tr key={city.city_id} className="border-b border-slate-800">
+                      <td className="px-3 py-2">
+                        <span className="font-medium text-slate-200">
+                          {city.city_name}
+                        </span>
+                        <span className="ml-2 text-xs text-slate-500">
+                          {city.country}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 font-mono">
+                        {stat?.n_windows ?? 0}
+                      </td>
+                      <td className="px-3 py-2 font-mono font-semibold text-cyan-300">
+                        {formatNumber(stat?.window_mean ?? null, 3)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-slate-300">
+                        {formatNumber(stat?.spread ?? null, 3)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-emerald-300">
+                        {formatLocalHour(stat?.best_hour)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-amber-300">
+                        {formatLocalHour(stat?.worst_hour)}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-xs text-slate-300">
+                        {stat?.minimum != null && stat?.maximum != null
+                          ? `${formatNumber(stat.minimum, 3)} .. ${formatNumber(stat.maximum, 3)}`
+                          : "—"}
+                      </td>
+                      {detail.start_hours.map((h) => (
+                        <td
+                          key={h}
+                          className="px-3 py-2 font-mono text-xs text-slate-400"
+                        >
+                          {formatNumber(
+                            stat?.values_by_hour?.[String(h)] ?? null,
+                            3,
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+```
+
+### File: `frontend/src/app/global-analysis/diurnal/page.tsx`
+```tsx
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { listGlobalBatchDiurnal } from "@/lib/api-client";
+import { formatLocalHour } from "@/lib/global-batch-diurnal";
+import { isTerminalBatchStatus } from "@/lib/global-batch-progress";
+import { formatRelativeTime } from "@/lib/relative-time";
+import type { GlobalBatchDiurnalSummaryItem } from "@/types/global-batch";
+
+const PAGE_SIZE = 20;
+const REFRESH_MS = 10000;
+
+export default function GlobalBatchDiurnalListPage() {
+  const [items, setItems] = useState<GlobalBatchDiurnalSummaryItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | null = null;
+
+    async function load() {
+      try {
+        const response = await listGlobalBatchDiurnal(PAGE_SIZE, offset);
+        if (disposed) return;
+        setItems(response.items);
+        setTotal(response.total);
+        setError("");
+        if (response.items.some((s) => !isTerminalBatchStatus(s.status))) {
+          timer = window.setTimeout(load, REFRESH_MS);
+        }
+      } catch (caught) {
+        if (!disposed) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "Unable to load diurnal profile groups.",
+          );
+        }
+      } finally {
+        if (!disposed) setLoading(false);
+      }
+    }
+
+    void load();
+    return () => {
+      disposed = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [offset]);
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-sm text-cyan-400">Global Analysis · Stage 36</p>
+            <h1 className="mt-2 text-3xl font-bold">Multi-Window Diurnal Profiles</h1>
+            <p className="mt-2 max-w-3xl text-sm text-slate-400">
+              Grouped multi-hour global adaptation batches comparing morning, midday, afternoon,
+              and evening local exposure windows across cities.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/global-analysis/series"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Multi-Year Series
+            </Link>
+            <Link
+              href="/global-analysis/batches"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Single-Year Batches
+            </Link>
+            <Link
+              href="/global-analysis"
+              className="rounded-lg bg-cyan-400 px-5 py-2.5 font-semibold text-slate-950 hover:bg-cyan-300"
+            >
+              New Analysis / Diurnal
+            </Link>
+          </div>
+        </header>
+
+        {error && (
+          <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
+        )}
+
+        <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-5 py-4">Group</th>
+                <th className="px-5 py-4">Name</th>
+                <th className="px-5 py-4">Year</th>
+                <th className="px-5 py-4">Local Start Hours</th>
+                <th className="px-5 py-4">Duration</th>
+                <th className="px-5 py-4">Status</th>
+                <th className="px-5 py-4">Completed Windows</th>
+                <th className="px-5 py-4">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((group) => (
+                <tr key={group.diurnal_group_id} className="border-t border-slate-800 bg-slate-950">
+                  <td className="px-5 py-4">
+                    <Link
+                      href={`/global-analysis/diurnal/${group.diurnal_group_id}`}
+                      className="font-mono text-cyan-300 hover:underline"
+                    >
+                      {group.diurnal_group_id.slice(0, 8)}
+                    </Link>
+                  </td>
+                  <td className="px-5 py-4 text-slate-200">{group.name}</td>
+                  <td className="px-5 py-4 font-mono text-slate-300">{group.year}</td>
+                  <td className="px-5 py-4 font-mono text-xs text-slate-300">
+                    {group.start_hours.map((h) => formatLocalHour(h)).join(", ")}
+                  </td>
+                  <td className="px-5 py-4 font-mono text-xs text-slate-300">
+                    {group.duration_minutes} min
+                  </td>
+                  <td className="px-5 py-4">
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-medium ${statusClass(group.status)}`}
+                    >
+                      {group.status.replace("_", " ")}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-slate-300">
+                    {group.completed_batch_count} / {group.batch_count}
+                  </td>
+                  <td className="px-5 py-4 text-slate-400">
+                    {formatRelativeTime(group.created_at)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {loading && <div className="p-10 text-center text-slate-400">Loading…</div>}
+          {!loading && items.length === 0 && (
+            <div className="p-10 text-center text-slate-400">
+              No multi-window diurnal profile groups yet. Switch to &quot;Multi-Window Diurnal
+              Profile&quot; on the Global Analysis form to launch one.
+            </div>
+          )}
+        </section>
+
+        <div className="mt-6 flex items-center justify-between text-sm text-slate-400">
+          <span>
+            {total === 0 ? "0" : `${offset + 1}–${Math.min(offset + PAGE_SIZE, total)}`} of {total}
+          </span>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              disabled={offset === 0}
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              className="rounded-lg border border-slate-700 px-4 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={offset + PAGE_SIZE >= total}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+              className="rounded-lg border border-slate-700 px-4 py-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case "completed":
+      return "bg-emerald-950 text-emerald-300";
+    case "partial_completed":
+      return "bg-amber-950 text-amber-300";
+    case "running":
+      return "bg-cyan-950 text-cyan-300";
+    case "failed":
+      return "bg-red-950 text-red-300";
+    default:
+      return "bg-slate-800 text-slate-300";
+  }
+}
+
+```
+
 ### File: `frontend/src/app/global-analysis/page.tsx`
 ```tsx
 "use client";
@@ -2304,6 +2927,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createGlobalBatch,
+  createGlobalBatchDiurnal,
   createGlobalBatchSeries,
   estimateGlobalBatch,
   getGlobalBatch,
@@ -2318,6 +2942,12 @@ import {
   toggleSeriesYear,
   validateSeriesYears,
 } from "@/lib/global-batch-series";
+import {
+  CANDIDATE_DIURNAL_HOURS,
+  formatLocalHour,
+  toggleDiurnalHour,
+  validateDiurnalHours,
+} from "@/lib/global-batch-diurnal";
 
 import { MaterialInputFields } from "@/components/simulation/material-input-fields";
 import { PersonInputFields } from "@/components/simulation/person-input-fields";
@@ -2495,8 +3125,9 @@ function GlobalAnalysisForm() {
     setError,
   ] = useState("");
 
-  const [analysisMode, setAnalysisMode] = useState<"single" | "series">("single");
+  const [analysisMode, setAnalysisMode] = useState<"single" | "series" | "diurnal">("single");
   const [seriesYears, setSeriesYears] = useState<number[]>([2021, 2022, 2023]);
+  const [diurnalHours, setDiurnalHours] = useState<number[]>([8, 12, 16, 20]);
 
   useEffect(() => {
     let disposed = false;
@@ -2849,6 +3480,12 @@ function GlobalAnalysisForm() {
         setError(seriesErr);
         return;
       }
+    } else if (analysisMode === "diurnal") {
+      const diurnalErr = validateDiurnalHours(diurnalHours);
+      if (diurnalErr) {
+        setError(diurnalErr);
+        return;
+      }
     }
 
     try {
@@ -2862,6 +3499,13 @@ function GlobalAnalysisForm() {
           years: seriesYears,
         });
         router.push(`/global-analysis/series/${series.series_id}`);
+      } else if (analysisMode === "diurnal") {
+        const diurnal = await createGlobalBatchDiurnal({
+          name: request.name,
+          base: request,
+          start_hours: diurnalHours,
+        });
+        router.push(`/global-analysis/diurnal/${diurnal.diurnal_group_id}`);
       } else {
         const batch =
           await createGlobalBatch(request);
@@ -2876,7 +3520,9 @@ function GlobalAnalysisForm() {
           caughtError,
           analysisMode === "series"
             ? "Unable to create the multi-year analysis series."
-            : "Unable to create the analysis batch.",
+            : analysisMode === "diurnal"
+              ? "Unable to create the multi-window diurnal profile."
+              : "Unable to create the analysis batch.",
         ),
       );
     } finally {
@@ -2906,6 +3552,12 @@ function GlobalAnalysisForm() {
             </p>
           </div>
           <div className="flex flex-wrap gap-4">
+            <Link
+              href="/global-analysis/diurnal"
+              className="text-sm text-cyan-300 hover:underline"
+            >
+              Diurnal profiles →
+            </Link>
             <Link
               href="/global-analysis/series"
               className="text-sm text-cyan-300 hover:underline"
@@ -2989,8 +3641,97 @@ function GlobalAnalysisForm() {
               >
                 Multi-Year Climatology Series (2–10 yrs)
               </button>
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("diurnal")}
+                className={`rounded-lg px-3 py-1.5 font-medium ${
+                  analysisMode === "diurnal"
+                    ? "bg-cyan-400 text-slate-950"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                Multi-Window Diurnal Profile (2–6 hrs)
+              </button>
             </div>
           </div>
+
+          {analysisMode === "diurnal" && (
+            <div className="mt-4 rounded-xl border border-cyan-900/70 bg-cyan-950/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-cyan-200">
+                  Diurnal Local Start Hours ({diurnalHours.length} selected, 2–6 required; Stage 36):
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDiurnalHours([8, 12, 16, 20])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    4-Window Day/Evening (08, 12, 16, 20)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiurnalHours([8, 12, 16])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    Daytime 3-Window (08, 12, 16)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiurnalHours([6, 10, 14, 18, 22])}
+                    className="rounded-lg border border-cyan-800 px-2.5 py-1 text-cyan-300 hover:bg-cyan-950"
+                  >
+                    5-Window Full Cycle
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {CANDIDATE_DIURNAL_HOURS.map((hr) => {
+                  const active = diurnalHours.includes(hr);
+                  return (
+                    <button
+                      key={hr}
+                      type="button"
+                      onClick={() => setDiurnalHours((curr) => toggleDiurnalHour(curr, hr))}
+                      className={`rounded-lg border px-3 py-1 font-mono text-xs ${
+                        active
+                          ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                          : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
+                      }`}
+                    >
+                      {formatLocalHour(hr)}
+                    </button>
+                  );
+                })}
+              </div>
+              {(request.minimum_solar_radiation_w_m2 !== null ||
+                request.minimum_air_temperature_c !== null) && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-800/70 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+                  <span>
+                    Evening/early-morning windows may have solar irradiance below 300 W/m². Disable
+                    the daytime solar/air eligibility filter to compare all windows uniformly.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRequest((current) => ({
+                        ...current,
+                        minimum_air_temperature_c: null,
+                        minimum_solar_radiation_w_m2: null,
+                      }))
+                    }
+                    className="rounded-md bg-amber-400 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-300"
+                  >
+                    Use All-Window Eligibility
+                  </button>
+                </div>
+              )}
+              <p className="mt-2 text-xs text-slate-400">
+                Submits {diurnalHours.length} linked batches across local start hours and computes
+                diurnal window mean, min–max spread, best hour, and worst hour per city.
+              </p>
+            </div>
+          )}
 
           {analysisMode === "series" && (
             <div className="mt-4 rounded-xl border border-cyan-900/70 bg-cyan-950/30 p-4">
@@ -3229,6 +3970,7 @@ function GlobalAnalysisForm() {
               }
               min={0}
               max={23}
+              disabled={analysisMode === "diurnal"}
               onChange={(localStartHour) =>
                 setRequest((current) => ({
                   ...current,
@@ -3968,7 +4710,9 @@ function GlobalAnalysisForm() {
               ? "Submitting Analysis..."
               : analysisMode === "series"
                 ? `Start Multi-Year Series (${seriesYears.length} yrs)`
-                : "Start Global Analysis"}
+                : analysisMode === "diurnal"
+                  ? `Start Diurnal Profile (${diurnalHours.length} windows)`
+                  : "Start Global Analysis"}
           </button>
         </div>
       </div>
@@ -4691,6 +5435,12 @@ export default function GlobalBatchSeriesListPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
+            <Link
+              href="/global-analysis/diurnal"
+              className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
+            >
+              Diurnal Profiles
+            </Link>
             <Link
               href="/global-analysis/batches"
               className="rounded-lg border border-slate-700 px-5 py-2.5 text-slate-200 hover:bg-slate-800"
@@ -6229,17 +6979,31 @@ export default function MaterialsPage() {
 ```tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { getOpsStatus } from "@/lib/api-client";
+import { getOpsStatus, recoverStaleCancellations } from "@/lib/api-client";
 import { formatRelativeTime } from "@/lib/relative-time";
-import type { OpsStatus } from "@/types/ops";
+import type {
+  OpsStatus,
+  StaleCancellationRecoveryResponse,
+} from "@/types/ops";
 
 const REFRESH_MS = 10000;
 
 export default function OperationsPage() {
   const [status, setStatus] = useState<OpsStatus | null>(null);
   const [error, setError] = useState("");
+  const [olderThanMinutes, setOlderThanMinutes] = useState(30);
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+  const [recoveryResult, setRecoveryResult] =
+    useState<StaleCancellationRecoveryResponse | null>(null);
+  const [recoveryError, setRecoveryError] = useState("");
+
+  const loadStatus = useCallback(async () => {
+    const response = await getOpsStatus();
+    setStatus(response);
+    setError("");
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -6252,7 +7016,10 @@ export default function OperationsPage() {
           setError("");
         }
       } catch (caught) {
-        if (!disposed) setError(caught instanceof Error ? caught.message : "Unable to load status.");
+        if (!disposed)
+          setError(
+            caught instanceof Error ? caught.message : "Unable to load status.",
+          );
       }
     }
 
@@ -6265,20 +7032,59 @@ export default function OperationsPage() {
     };
   }, []);
 
+  async function handleRecover(dryRun: boolean) {
+    setRecoveryLoading(true);
+    setRecoveryError("");
+    try {
+      const result = await recoverStaleCancellations(olderThanMinutes, dryRun);
+      setRecoveryResult(result);
+      if (!dryRun) {
+        await loadStatus();
+      }
+    } catch (caught) {
+      setRecoveryError(
+        caught instanceof Error
+          ? caught.message
+          : "Stale cancellation recovery failed.",
+      );
+    } finally {
+      setRecoveryLoading(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-6xl px-6 py-10">
-        <header>
-          <p className="text-sm text-cyan-400">Operations</p>
-          <h1 className="mt-2 text-3xl font-bold">Pipeline Health</h1>
-          <p className="mt-3 max-w-3xl text-slate-400">
-            Celery workers, lease state and recovery bounds for the global analysis pipeline.
-            Refreshes every {REFRESH_MS / 1000} seconds.
-          </p>
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-sm text-cyan-400">Operations</p>
+            <h1 className="mt-2 text-3xl font-bold">Pipeline Health</h1>
+            <p className="mt-3 max-w-3xl text-slate-400">
+              Celery workers, lease state, authentication enforcement, and
+              non-destructive recovery for the global analysis pipeline.
+              Refreshes every {REFRESH_MS / 1000} seconds.
+            </p>
+          </div>
+          {status && (
+            <div
+              className={`rounded-full border px-3.5 py-1.5 text-xs font-medium ${
+                status.auth_enabled
+                  ? "border-emerald-800 bg-emerald-950/70 text-emerald-300"
+                  : "border-slate-800 bg-slate-900 text-slate-400"
+              }`}
+            >
+              API Token Enforcement:{" "}
+              <span className="font-semibold text-white">
+                {status.auth_enabled ? "Enabled" : "Disabled (Local Dev)"}
+              </span>
+            </div>
+          )}
         </header>
 
         {error && (
-          <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">{error}</div>
+          <div className="mt-6 rounded-lg border border-red-900 bg-red-950 p-4 text-red-300">
+            {error}
+          </div>
         )}
 
         {!status ? (
@@ -6301,10 +7107,23 @@ export default function OperationsPage() {
                 value={String(status.leases.expired_leases)}
                 tone={status.leases.expired_leases > 0 ? "red" : "slate"}
               />
-              <Card label="Live leases" value={String(status.leases.live_leases)} tone="cyan" />
-              <Card label="Running cities" value={String(status.leases.running_cities)} />
-              <Card label="Queued cities" value={String(status.leases.queued_cities)} />
-              <Card label="Running batches" value={String(status.leases.running_batches)} />
+              <Card
+                label="Live leases"
+                value={String(status.leases.live_leases)}
+                tone="cyan"
+              />
+              <Card
+                label="Running cities"
+                value={String(status.leases.running_cities)}
+              />
+              <Card
+                label="Queued cities"
+                value={String(status.leases.queued_cities)}
+              />
+              <Card
+                label="Running batches"
+                value={String(status.leases.running_batches)}
+              />
               <Card
                 label="Cancelling batches"
                 value={String(status.leases.cancelling_batches)}
@@ -6313,32 +7132,141 @@ export default function OperationsPage() {
             </section>
 
             <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-semibold">
+                    Stale Cancellation Recovery
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Transition orphaned{" "}
+                    <span className="font-mono text-amber-300">cancelling</span>{" "}
+                    batches and simulation jobs (with no active worker lease) to
+                    terminal{" "}
+                    <span className="font-mono text-slate-200">cancelled</span>{" "}
+                    /{" "}
+                    <span className="font-mono text-slate-200">
+                      partial_completed
+                    </span>{" "}
+                    without deleting any historical database rows.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="flex items-center gap-2 text-xs text-slate-300">
+                    <span>Older than (min):</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={43200}
+                      value={olderThanMinutes}
+                      onChange={(event) =>
+                        setOlderThanMinutes(
+                          Math.max(1, Number(event.target.value) || 30),
+                        )
+                      }
+                      className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={recoveryLoading}
+                    onClick={() => void handleRecover(true)}
+                    className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    Dry-Run Preview
+                  </button>
+                  <button
+                    type="button"
+                    disabled={recoveryLoading}
+                    onClick={() => void handleRecover(false)}
+                    className="rounded-lg bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                  >
+                    Recover Stale Cancelling Jobs
+                  </button>
+                </div>
+              </div>
+
+              {recoveryError && (
+                <div className="mt-4 rounded-lg border border-red-900 bg-red-950/80 p-3 text-xs text-red-300">
+                  {recoveryError}
+                </div>
+              )}
+
+              {recoveryResult && (
+                <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-cyan-300">
+                      {recoveryResult.dry_run
+                        ? "Dry-Run Preview Result"
+                        : "Recovery Executed"}
+                    </span>
+                    <span className="text-slate-400">
+                      Batches: {recoveryResult.recovered_batch_ids.length} ·
+                      Jobs: {recoveryResult.recovered_job_ids.length} ·
+                      Transitioned cities:{" "}
+                      {recoveryResult.transitioned_city_count}
+                    </span>
+                  </div>
+                  {recoveryResult.items.length === 0 ? (
+                    <p className="mt-2 text-slate-400">
+                      No stale cancelling batches or simulation jobs older than{" "}
+                      {recoveryResult.older_than_minutes} minutes were found.
+                    </p>
+                  ) : (
+                    <ul className="mt-2 space-y-1 font-mono text-slate-300">
+                      {recoveryResult.items.map((item) => (
+                        <li key={`${item.kind}-${item.id}`}>
+                          [{item.kind}] {item.id}: {item.previous_status} →{" "}
+                          {item.target_status} ({item.age_minutes} min old,{" "}
+                          {item.transitioned_city_count} cities)
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
               <h2 className="text-xl font-semibold">Recovery Bounds</h2>
               <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                <Pair label="Lease TTL" value={`${status.lease_ttl_seconds} s`} />
-                <Pair label="Heartbeat interval" value={`${status.heartbeat_interval_seconds} s`} />
-                <Pair label="Reaper interval" value={`${status.reaper_interval_seconds} s`} />
+                <Pair
+                  label="Lease TTL"
+                  value={`${status.lease_ttl_seconds} s`}
+                />
+                <Pair
+                  label="Heartbeat interval"
+                  value={`${status.heartbeat_interval_seconds} s`}
+                />
+                <Pair
+                  label="Reaper interval"
+                  value={`${status.reaper_interval_seconds} s`}
+                />
                 <Pair
                   label="Worst-case recovery after kill -9"
                   value={`${status.worst_case_recovery_seconds} s`}
                 />
               </dl>
               <p className="mt-4 text-xs text-slate-500">
-                A city whose worker dies is re-queued no later than lease TTL + reaper interval
-                after its last heartbeat, and resumes from its last durable monthly checkpoint.
+                A city whose worker dies is re-queued no later than lease TTL +
+                reaper interval after its last heartbeat, and resumes from its
+                last durable monthly checkpoint.
               </p>
             </section>
 
             <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
               <div className="flex items-baseline justify-between">
                 <h2 className="text-xl font-semibold">Workers</h2>
-                <span className="text-xs text-slate-500">checked {formatRelativeTime(status.checked_at)}</span>
+                <span className="text-xs text-slate-500">
+                  checked {formatRelativeTime(status.checked_at)}
+                </span>
               </div>
 
               {status.workers.length === 0 ? (
                 <p className="mt-4 text-sm text-red-300">
-                  No worker answered the ping. Jobs will stay queued; expired leases will not be reaped
-                  until a worker consuming the <span className="font-mono">default</span> queue is up.
+                  No worker answered the ping. Jobs will stay queued; expired
+                  leases will not be reaped until a worker consuming the{" "}
+                  <span className="font-mono">default</span> queue is up.
                 </p>
               ) : (
                 <table className="mt-4 w-full text-left text-sm">
@@ -6351,10 +7279,19 @@ export default function OperationsPage() {
                   </thead>
                   <tbody>
                     {status.workers.map((worker) => (
-                      <tr key={worker.name} className="border-b border-slate-800">
-                        <td className="px-3 py-2 font-mono text-slate-200">{worker.name}</td>
-                        <td className="px-3 py-2">{worker.active_task_count}</td>
-                        <td className="px-3 py-2">{worker.reserved_task_count}</td>
+                      <tr
+                        key={worker.name}
+                        className="border-b border-slate-800"
+                      >
+                        <td className="px-3 py-2 font-mono text-slate-200">
+                          {worker.name}
+                        </td>
+                        <td className="px-3 py-2">
+                          {worker.active_task_count}
+                        </td>
+                        <td className="px-3 py-2">
+                          {worker.reserved_task_count}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -6401,6 +7338,7 @@ function Pair({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
 ```
 
 ### File: `frontend/src/app/optimizations/[optimizationId]/page.tsx`
@@ -7175,6 +8113,7 @@ import {
   getRobustnessStudy,
   getSurrogateModelContext,
   getVariantPresets,
+  listCompatibleSurrogateModels,
   listSurrogateModels,
 } from "@/lib/api-client";
 import {
@@ -7204,6 +8143,12 @@ import {
   validateAssist,
   withSearchMode,
 } from "@/lib/surrogate-assist";
+import {
+  buildCompatibilityProbeRequest,
+  findCompatibleModelForVariant,
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
 import {
   MAX_OPTIMIZATION_VARIABLES,
@@ -7222,7 +8167,7 @@ import {
   Sense,
 } from "@/types/optimization";
 import type { City } from "@/types/simulation";
-import type { SurrogateModel } from "@/types/surrogate";
+import type { ModelCompatibility, SurrogateModel } from "@/types/surrogate";
 
 const VARIABLE_DEFAULTS: Record<
   DecisionVariableName,
@@ -7411,6 +8356,7 @@ function NewOptimizationContent() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [surrogates, setSurrogates] = useState<SurrogateModel[]>([]);
+  const [compatibilities, setCompatibilities] = useState<ModelCompatibility[]>([]);
 
   useEffect(() => {
     let disposed = false;
@@ -7521,6 +8467,64 @@ function NewOptimizationContent() {
     };
   }, [request, requestKey]);
 
+  const compatProbeKey = JSON.stringify(buildCompatibilityProbeRequest(request));
+
+  useEffect(() => {
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      listCompatibleSurrogateModels(buildCompatibilityProbeRequest(request))
+        .then((items) => {
+          if (disposed) return;
+          setCompatibilities(items);
+          setRequest((current) => {
+            if (current.assumption_variants && current.assumption_variants.length >= 2) {
+              if (current.initialization !== "surrogate") return current;
+              const existingMap = { ...(current.variant_surrogate_model_ids ?? {}) };
+              let changed = false;
+              for (const v of current.assumption_variants) {
+                const curId = existingMap[v.key];
+                const curOk = items.some(
+                  (c) => c.model_id === curId && (c.variant_issues?.[v.key]?.length ?? 1) === 0,
+                );
+                if (!curId || !curOk) {
+                  const match = findCompatibleModelForVariant(items, v.key);
+                  if (match && match.model_id !== curId) {
+                    existingMap[v.key] = match.model_id;
+                    changed = true;
+                  }
+                }
+              }
+              return changed
+                ? { ...current, variant_surrogate_model_ids: existingMap }
+                : current;
+            }
+            const usesSurrogate =
+              current.initialization === "surrogate" ||
+              searchModeOf(current) === "surrogate_assisted";
+            if (!usesSurrogate) return current;
+            const curOk = items.some(
+              (c) => c.model_id === current.surrogate_model_id && c.compatible,
+            );
+            if (curOk) return current;
+            const best =
+              items.find((c) => c.compatible && c.canonical_context) ??
+              items.find((c) => c.compatible);
+            if (best && best.model_id !== current.surrogate_model_id) {
+              return { ...current, surrogate_model_id: best.model_id };
+            }
+            return current;
+          });
+        })
+        .catch(() => {
+          if (!disposed) setCompatibilities([]);
+        });
+    }, 500);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [compatProbeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const currentEstimate = estimate?.key === requestKey ? estimate : null;
   const robustVariants = request.assumption_variants ?? null;
   const robustEnabled = Boolean(robustVariants && robustVariants.length >= 2);
@@ -7577,28 +8581,66 @@ function NewOptimizationContent() {
   function setInitialization(initialization: InitializationStrategy) {
     setRequest((current) => {
       if (current.assumption_variants && current.assumption_variants.length >= 2) {
-        return { ...current, initialization: "latinhypercube" };
+        if (initialization === "latinhypercube") {
+          const next = { ...current, initialization: "latinhypercube" as const };
+          delete next.variant_surrogate_model_ids;
+          return next;
+        }
+        const fallbackId = pickPreferredSurrogateModel(surrogates) ?? "";
+        const mapping: Record<string, string> = {};
+        for (const v of current.assumption_variants) {
+          mapping[v.key] =
+            current.variant_surrogate_model_ids?.[v.key] ??
+            findCompatibleModelForVariant(compatibilities, v.key)?.model_id ??
+            fallbackId;
+        }
+        return {
+          ...current,
+          search_mode: "physics",
+          initialization: "surrogate",
+          surrogate_model_id: null,
+          variant_surrogate_model_ids: mapping,
+        };
       }
       if (initialization === "surrogate" && searchModeOf(current) === "surrogate_assisted") {
         return current;
       }
+      const preferred =
+        compatibilities.find((c) => c.compatible && c.canonical_context)?.model_id ??
+        compatibilities.find((c) => c.compatible)?.model_id ??
+        pickPreferredSurrogateModel(surrogates);
       return {
         ...current,
         initialization,
         surrogate_model_id:
           initialization === "surrogate"
-            ? current.surrogate_model_id ?? surrogates[0]?.id ?? null
+            ? current.surrogate_model_id ?? preferred
             : current.surrogate_model_id,
       };
     });
   }
 
+  function setVariantModelId(variantKey: string, modelId: string) {
+    setRequest((current) => ({
+      ...current,
+      variant_surrogate_model_ids: {
+        ...(current.variant_surrogate_model_ids ?? {}),
+        [variantKey]: modelId,
+      },
+    }));
+  }
+
   function setSearchMode(searchMode: SearchMode) {
     setRequest((current) => {
       if (current.assumption_variants && current.assumption_variants.length >= 2) {
-        return { ...current, search_mode: "physics", initialization: "latinhypercube" };
+        return { ...current, search_mode: "physics" };
       }
-      return withSearchMode(current, searchMode, surrogates[0]?.id ?? null);
+      return withSearchMode(
+        current,
+        searchMode,
+        compatibilities.find((c) => c.compatible)?.model_id ??
+          pickPreferredSurrogateModel(surrogates),
+      );
     });
   }
 
@@ -7608,6 +8650,7 @@ function NewOptimizationContent() {
         const next = { ...current };
         delete next.assumption_variants;
         delete next.assumption_aggregation;
+        delete next.variant_surrogate_model_ids;
         return next;
       }
       const chosen = variantPresets.filter((p) => defaultVariantKeys.includes(p.key)).slice(0, 6);
@@ -7628,13 +8671,15 @@ function NewOptimizationContent() {
                 person_overrides: {},
               },
             ];
-      return {
+      const next: OptimizationCreate = {
         ...current,
         search_mode: "physics",
         initialization: "latinhypercube",
         assumption_variants: fallback,
         assumption_aggregation: current.assumption_aggregation ?? "worst_case",
       };
+      delete next.variant_surrogate_model_ids;
+      return next;
     });
   }
 
@@ -7644,18 +8689,44 @@ function NewOptimizationContent() {
       const has = existing.some((v) => v.key === preset.key);
       if (has) {
         if (existing.length <= 2) return current;
+        const remaining = existing.filter((v) => v.key !== preset.key);
+        const nextMap = current.variant_surrogate_model_ids
+          ? Object.fromEntries(
+              remaining.map((v) => [
+                v.key,
+                current.variant_surrogate_model_ids?.[v.key] ??
+                  findCompatibleModelForVariant(compatibilities, v.key)?.model_id ??
+                  pickPreferredSurrogateModel(surrogates) ??
+                  "",
+              ]),
+            )
+          : undefined;
         return {
           ...current,
-          assumption_variants: existing.filter((v) => v.key !== preset.key),
+          assumption_variants: remaining,
+          ...(nextMap ? { variant_surrogate_model_ids: nextMap } : {}),
         };
       }
       if (existing.length >= 6) return current;
+      const updated = [...existing, preset];
+      const nextMap =
+        current.initialization === "surrogate"
+          ? Object.fromEntries(
+              updated.map((v) => [
+                v.key,
+                current.variant_surrogate_model_ids?.[v.key] ??
+                  findCompatibleModelForVariant(compatibilities, v.key)?.model_id ??
+                  pickPreferredSurrogateModel(surrogates) ??
+                  "",
+              ]),
+            )
+          : undefined;
       return {
         ...current,
         search_mode: "physics",
-        initialization: "latinhypercube",
-        assumption_variants: [...existing, preset],
+        assumption_variants: updated,
         assumption_aggregation: current.assumption_aggregation ?? "worst_case",
+        ...(nextMap ? { variant_surrogate_model_ids: nextMap } : {}),
       };
     });
   }
@@ -8338,7 +9409,7 @@ function NewOptimizationContent() {
                   Enable joint min-max / mean robust inverse design across environmental &amp; activity variants (2–6 variants)
                 </span>
                 <span className="mt-1 block text-xs text-slate-400">
-                  Evaluates every candidate garment across multiple assumption variants inside a single differential-evolution run (forces direct physics search + Latin hypercube initialization).
+                  Evaluates every candidate garment across multiple assumption variants inside a single differential-evolution run (forces direct physics search; supports either Latin hypercube or per-variant surrogate warm-start initialization).
                 </span>
               </span>
             </label>
@@ -8394,7 +9465,7 @@ function NewOptimizationContent() {
         <Section title="Search strategy">
           {robustEnabled && (
             <p className="mb-3 rounded-lg border border-violet-900 bg-violet-950/30 px-3 py-2 text-xs text-violet-200">
-              Joint assumption-robust search is active: direct physics search and Latin hypercube initialization are locked because surrogate models are bound to a single fixed environmental/person context.
+              Joint assumption-robust search is active: direct physics DE evaluation is enforced across all variants, while per-variant surrogate population warm-start can be configured under Initialization below (Stage 35).
             </p>
           )}
           <SearchModeFields
@@ -8431,21 +9502,32 @@ function NewOptimizationContent() {
             />
             {request.initialization === "surrogate" && (
               <>
-                <SelectField
-                  label="Surrogate model"
-                  value={request.surrogate_model_id ?? ""}
-                  options={
-                    surrogates.length
-                      ? surrogates.map((m) => ({
-                          value: m.id,
-                          label: `${m.name} · ${m.target_mode}`,
-                        }))
-                      : [{ value: "", label: "No accepted model" }]
-                  }
-                  onChange={(id) =>
-                    update("surrogate_model_id", id || null)
-                  }
-                />
+                {!robustEnabled && (
+                  <SelectField
+                    label="Surrogate model"
+                    value={request.surrogate_model_id ?? ""}
+                    options={
+                      surrogates.length
+                        ? surrogates.map((m) => {
+                            const compat = compatibilities.find((c) => c.model_id === m.id);
+                            const tag =
+                              compat === undefined
+                                ? ""
+                                : compat.compatible
+                                  ? "✓ "
+                                  : "✗ ";
+                            return {
+                              value: m.id,
+                              label: `${tag}${formatSurrogateModelOptionLabel(m)}`,
+                            };
+                          })
+                        : [{ value: "", label: "No accepted model" }]
+                    }
+                    onChange={(id) =>
+                      update("surrogate_model_id", id || null)
+                    }
+                  />
+                )}
                 <SelectField
                   label="Candidates scored"
                   value={String(request.surrogate_candidate_count)}
@@ -8469,17 +9551,81 @@ function NewOptimizationContent() {
               </>
             )}
           </div>
-          {(request.initialization === "surrogate" || request.search_mode === "surrogate_assisted") &&
-            request.surrogate_model_id && (
-              <button
-                type="button"
-                onClick={() => void adoptModelContext()}
-                className="mt-4 rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
-              >
-                Adopt model context (person, garments, window, environment,
-                ranges)
-              </button>
-            )}
+          {request.initialization === "surrogate" && robustEnabled && robustVariants && (
+            <div className="mt-4 space-y-3 rounded-xl border border-violet-900/60 bg-violet-950/20 p-4">
+              <p className="text-xs font-semibold text-violet-200">
+                Per-variant surrogate warm-start models (each variant requires a context-matching surrogate):
+              </p>
+              <div className="grid gap-4 md:grid-cols-2">
+                {robustVariants.map((variant) => {
+                  const chosenId = request.variant_surrogate_model_ids?.[variant.key] ?? "";
+                  const chosenCompat = compatibilities.find((c) => c.model_id === chosenId);
+                  const vIssues = chosenCompat?.variant_issues?.[variant.key] ?? [];
+                  return (
+                    <div key={variant.key} className="space-y-1.5">
+                      <SelectField
+                        label={`${variant.label} (${variant.key})`}
+                        value={chosenId}
+                        options={
+                          surrogates.length
+                            ? surrogates.map((m) => {
+                                const c = compatibilities.find((item) => item.model_id === m.id);
+                                const ok = c?.variant_issues?.[variant.key]?.length === 0;
+                                const prefix = c === undefined ? "" : ok ? "✓ " : "✗ ";
+                                return {
+                                  value: m.id,
+                                  label: `${prefix}${formatSurrogateModelOptionLabel(m)}`,
+                                };
+                              })
+                            : [{ value: "", label: "No accepted model" }]
+                        }
+                        onChange={(id) => setVariantModelId(variant.key, id)}
+                      />
+                      {chosenCompat && vIssues.length > 0 && (
+                        <p className="text-xs text-amber-300">
+                          Mismatch: {vIssues.join("; ")}
+                        </p>
+                      )}
+                      {chosenCompat && vIssues.length === 0 && (
+                        <p className="text-xs text-emerald-300">
+                          Context compatible with variant &quot;{variant.key}&quot;.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {!robustEnabled &&
+            (request.initialization === "surrogate" || request.search_mode === "surrogate_assisted") &&
+            request.surrogate_model_id && (() => {
+              const chosenCompat = compatibilities.find(
+                (c) => c.model_id === request.surrogate_model_id,
+              );
+              return (
+                <div className="mt-4 space-y-2">
+                  {chosenCompat && !chosenCompat.compatible && (
+                    <p className="rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                      Context mismatch ({chosenCompat.name}): {chosenCompat.issues.join("; ")}
+                    </p>
+                  )}
+                  {chosenCompat && chosenCompat.compatible && (
+                    <p className="text-xs text-emerald-300">
+                      Selected model &quot;{chosenCompat.name}&quot; matches the current optimization context.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void adoptModelContext()}
+                    className="rounded-lg border border-cyan-800 px-4 py-2 text-sm text-cyan-300"
+                  >
+                    Adopt model context (person, garments, window, environment,
+                    ranges)
+                  </button>
+                </div>
+              );
+            })()}
         </Section>
 
         <Section title="Person">
@@ -11349,6 +12495,46 @@ export default function SimulationJobPage() {
               </div>
             )}
 
+            {(result.radiative_cooling.water_balance?.respiratory_water_loss_g != null ||
+              result.uv_exposure != null) && (
+              <div className="grid gap-4 md:grid-cols-4">
+                {result.radiative_cooling.water_balance?.respiratory_water_loss_g != null && (
+                  <SummaryCard
+                    label="respiratory water loss"
+                    value={result.radiative_cooling.water_balance.respiratory_water_loss_g}
+                    unit="g"
+                    hint={
+                      result.radiative_cooling.water_balance.total_water_loss_g != null
+                        ? `RC total water loss: ${result.radiative_cooling.water_balance.total_water_loss_g.toFixed(1)} g (${(result.radiative_cooling.water_balance.total_dehydration_percent_body_mass ?? 0).toFixed(2)} % BM)`
+                        : "metabolic respiratory latent loss"
+                    }
+                  />
+                )}
+                {result.uv_exposure && (
+                  <>
+                    <SummaryCard
+                      label="peak outdoor UV index"
+                      value={result.uv_exposure.peak_uv_index}
+                      unit="UVI"
+                      hint={`mean ${result.uv_exposure.mean_uv_index.toFixed(2)} UVI · elev ${result.uv_exposure.elevation_m.toFixed(0)} m`}
+                    />
+                    <SummaryCard
+                      label="ambient UV dose"
+                      value={result.uv_exposure.ambient_uv_dose_sed}
+                      unit="SED"
+                      hint={`${result.uv_exposure.ambient_erythemal_dose_j_m2.toFixed(0)} J/m² erythemal`}
+                    />
+                    <SummaryCard
+                      label="RC beneath-garment UV"
+                      value={result.uv_exposure.radiative_cooling.skin_uv_dose_sed}
+                      unit="SED"
+                      hint={`UPF ${result.uv_exposure.radiative_cooling.effective_upf.toFixed(1)} (${result.uv_exposure.radiative_cooling.protection_category.replace("_", " ")})`}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="rounded-xl border border-amber-800 bg-amber-950/50 p-4 text-amber-200">
               <p>{result.warning}</p>
               <p className="mt-2 text-sm">{result.environment_model_note}</p>
@@ -13783,57 +14969,85 @@ export default function AtlasDetailPage() {
               {current && current.cities.length > 0 && (
                 <>
                   {current.message && <p className="mb-3 text-sm text-amber-300">{current.message}</p>}
-                  {current.cities.some((c) => c.annual_mean_set_cooling_c != null) && (
-                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-slate-400">Map metric:</span>
-                      <button
-                        type="button"
-                        aria-pressed={mapMetric === "annual_mean_skin_cooling_c"}
-                        onClick={() => setMapMetric("annual_mean_skin_cooling_c")}
-                        className={`rounded-lg border px-3 py-1 ${
-                          mapMetric === "annual_mean_skin_cooling_c"
-                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
-                            : "border-slate-700 text-slate-400"
-                        }`}
-                      >
-                        Skin cooling (°C)
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={mapMetric === "annual_mean_set_cooling_c"}
-                        onClick={() => setMapMetric("annual_mean_set_cooling_c")}
-                        className={`rounded-lg border px-3 py-1 ${
-                          mapMetric === "annual_mean_set_cooling_c"
-                            ? "border-cyan-400 bg-cyan-950 text-cyan-200"
-                            : "border-slate-700 text-slate-400"
-                        }`}
-                      >
-                        SET* cooling (°C)
-                      </button>
-                    </div>
-                  )}
-                  <AtlasMap
-                    cities={current.cities}
-                    gridResolutionDeg={
-                      result.grid?.resolution_deg ??
-                      detail.request.grid?.resolution_deg ??
-                      null
-                    }
-                    metric={
-                      current.cities.some((c) => c.annual_mean_set_cooling_c != null)
-                        ? mapMetric
-                        : "annual_mean_skin_cooling_c"
-                    }
-                  />
+                  {(() => {
+                    const metricOptions: { key: AtlasMapMetric; label: string; available: boolean }[] = [
+                      {
+                        key: "annual_mean_skin_cooling_c",
+                        label: "Skin cooling (°C)",
+                        available: true,
+                      },
+                      {
+                        key: "annual_mean_set_cooling_c",
+                        label: "SET* cooling (°C)",
+                        available: current.cities.some((c) => c.annual_mean_set_cooling_c != null),
+                      },
+                      {
+                        key: "annual_mean_heat_load_reduction_w_m2",
+                        label: "Heat-load reduction (W/m²)",
+                        available: current.cities.some((c) => c.annual_mean_heat_load_reduction_w_m2 != null),
+                      },
+                      {
+                        key: "net_comfort_benefit_degree_hours",
+                        label: "Net comfort benefit (°C·h)",
+                        available: current.cities.some((c) => c.net_comfort_benefit_degree_hours != null),
+                      },
+                      {
+                        key: "overcooling_degree_hours",
+                        label: "Overcooling penalty (°C·h)",
+                        available: current.cities.some((c) => c.overcooling_degree_hours != null),
+                      },
+                    ];
+                    const availableOptions = metricOptions.filter((opt) => opt.available);
+                    const activeMetric = availableOptions.some((opt) => opt.key === mapMetric)
+                      ? mapMetric
+                      : "annual_mean_skin_cooling_c";
+                    return (
+                      <>
+                        {availableOptions.length > 1 && (
+                          <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-slate-400">Map metric:</span>
+                            {availableOptions.map((opt) => (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                aria-pressed={activeMetric === opt.key}
+                                onClick={() => setMapMetric(opt.key)}
+                                className={`rounded-lg border px-3 py-1 ${
+                                  activeMetric === opt.key
+                                    ? "border-cyan-400 bg-cyan-950 text-cyan-200"
+                                    : "border-slate-700 text-slate-400"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <AtlasMap
+                          cities={current.cities}
+                          gridResolutionDeg={
+                            result.grid?.resolution_deg ??
+                            detail.request.grid?.resolution_deg ??
+                            null
+                          }
+                          metric={activeMetric}
+                        />
+                      </>
+                    );
+                  })()}
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
                     {current.summary && (
-                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
+                      <dl className="grid flex-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-6">
                         <Stat label="Cities predicted" value={String(current.summary.surrogate_city_count)} />
                         <Stat label="Physics required" value={String(current.summary.physics_required_city_count)} />
                         <Stat label="Mean skin cooling" value={formatNumber(current.summary.mean_annual_skin_cooling_c, 2, " °C")} />
                         <Stat
                           label="Mean SET* cooling"
                           value={formatNumber(current.summary.mean_annual_set_cooling_c ?? null, 2, " °C")}
+                        />
+                        <Stat
+                          label="Mean heat-load red."
+                          value={formatNumber(current.summary.mean_annual_heat_load_reduction_w_m2 ?? null, 1, " W/m²")}
                         />
                         <Stat label="Best / worst"
                           value={`${cityName(current.summary.best_city_id)} / ${cityName(current.summary.worst_city_id)}`} />
@@ -13902,6 +15116,10 @@ import {
   trustsAggregateValues,
 } from "@/lib/atlas";
 import { acceptedUses } from "@/lib/screening";
+import {
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import {
@@ -13965,7 +15183,11 @@ function NewAtlasContent() {
         const capable = modelList.items.filter(isAtlasCapable);
         setModels(capable);
         setCities(cityList);
-        setModelId((current) => current ?? capable[0]?.id ?? null);
+        setModelId(
+          (current) =>
+            current ??
+            pickPreferredSurrogateModel(capable, { preferAccepted: true }),
+        );
         setModelsLoaded(true);
       })
       .catch((caught: unknown) => {
@@ -14125,7 +15347,7 @@ function NewAtlasContent() {
               value={modelId ?? ""}
               options={models.map((m) => ({
                 value: m.id,
-                label: `${m.name} · ${m.target_mode} · ${acceptedUses(m).join("+")}`,
+                label: formatSurrogateModelOptionLabel(m, acceptedUses(m).join("+")),
               }))}
               onChange={setModelId}
             />
@@ -16081,6 +17303,17 @@ export default function SurrogatePage() {
                   setHyperparams((prev) => ({ ...prev, upper_quantile }))
                 }
               />
+              <OptionalNumberField
+                label="City hold-out folds"
+                value={hyperparams.city_holdout_folds}
+                placeholder="Exact leave-one-city"
+                min={3}
+                max={50}
+                step={1}
+                onChange={(city_holdout_folds) =>
+                  setHyperparams((prev) => ({ ...prev, city_holdout_folds }))
+                }
+              />
             </div>
             <button
               type="button"
@@ -16343,6 +17576,16 @@ export default function SurrogatePage() {
                       <p className="font-mono text-xs text-slate-500">
                         {m.id.slice(0, 8)}
                       </p>
+                      {m.context_label && (
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          {m.canonical_context === false && (
+                            <span className="mr-1.5 rounded-full bg-violet-950 px-1.5 py-0.5 text-[10px] text-violet-300">
+                              specialized
+                            </span>
+                          )}
+                          {m.context_label}
+                        </p>
+                      )}
                     </td>
                     <td className="px-5 py-3">
                       {m.status}
@@ -16935,8 +18178,12 @@ import {
   OBJECTIVE_LABELS,
   VARIABLE_LABELS,
 } from "@/lib/optimization-labels";
-import { MATERIAL_COUNT_OPTIONS, defaultSense, isUsableModel } from "@/lib/screening";
+import { MATERIAL_COUNT_OPTIONS, acceptedUses, defaultSense, isUsableModel } from "@/lib/screening";
 import { isValidCrossYearMonths } from "@/lib/simulation-comparison";
+import {
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { SAMPLING_STRATEGY_LABELS } from "@/lib/surrogate-training";
 import { TEMPORAL_LABELS, formatYears, modelTemporalStatus } from "@/lib/temporal";
 import type {
@@ -17012,7 +18259,11 @@ function NewScreeningContent() {
         const usable = modelList.items.filter((m) => isUsableModel(m));
         setModels(usable);
         setCities(cityList);
-        setModelId((current) => current ?? usable[0]?.id ?? null);
+        setModelId(
+          (current) =>
+            current ??
+            pickPreferredSurrogateModel(usable, { preferAccepted: true }),
+        );
         setModelsLoaded(true);
       })
       .catch((caught: unknown) => {
@@ -17148,7 +18399,10 @@ function NewScreeningContent() {
         <Section title="Model and scenario">
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
             <SelectField label="Model" value={modelId ?? ""}
-              options={models.map((m) => ({ value: m.id, label: `${m.name} · ${m.target_mode}` }))}
+              options={models.map((m) => ({
+                value: m.id,
+                label: formatSurrogateModelOptionLabel(m, acceptedUses(m).join("+")),
+              }))}
               onChange={setModelId} />
             <label className="block md:col-span-2">
               <span className="mb-2 block text-sm text-slate-300">Name</span>
@@ -17466,8 +18720,11 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import type { Data, PlotMouseEvent } from "plotly.js";
 
+import { NumberField } from "@/components/forms/number-field";
 import { SelectField } from "@/components/forms/select-field";
 import { SaveCandidateButton } from "@/components/materials/save-candidate-button";
+import { EnvironmentAssumptionsFields } from "@/components/simulation/environment-assumptions-fields";
+import { PersonInputFields } from "@/components/simulation/person-input-fields";
 import { TemporalBadge } from "@/components/surrogate/temporal-badge";
 import {
   getCities,
@@ -17484,9 +18741,15 @@ import {
   surrogateSweepToCsv,
   triggerTextDownload,
 } from "@/lib/client-export";
+import { DEFAULT_ENVIRONMENT_ASSUMPTIONS } from "@/lib/environment-assumptions";
 import { formatNumber } from "@/lib/format";
 import { METRIC_LABELS, VARIABLE_LABELS } from "@/lib/optimization-labels";
 import { acceptedUses } from "@/lib/screening";
+import {
+  buildScenarioOverridePayload,
+  formatSurrogateModelOptionLabel,
+  pickPreferredSurrogateModel,
+} from "@/lib/surrogate-context";
 import { modelTemporalStatus } from "@/lib/temporal";
 import {
   materialPresetToInput,
@@ -17502,7 +18765,12 @@ import {
 } from "@/lib/sweep-2d";
 import type { MaterialListItem, MaterialPresetItem } from "@/types/material";
 import type { DecisionVariableName, MetricName } from "@/types/optimization";
-import type { City, MaterialInput } from "@/types/simulation";
+import type {
+  City,
+  EnvironmentAssumptions,
+  MaterialInput,
+  PersonInput,
+} from "@/types/simulation";
 import type {
   SurrogateModel,
   SurrogateModelContext,
@@ -17573,6 +18841,21 @@ function SweepContent() {
   } | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
+  const [scenarioOverrideEnabled, setScenarioOverrideEnabled] = useState(false);
+  const [overridePerson, setOverridePerson] = useState<PersonInput>({
+    met: 2.4,
+    walking_speed_m_s: 1.1,
+    body_mass_kg: 70,
+    body_surface_area_m2: 1.8,
+    initial_core_temperature_c: 36.8,
+    initial_skin_temperature_c: 33.7,
+    position: "standing",
+  });
+  const [overrideStartHour, setOverrideStartHour] = useState(12);
+  const [overrideDurationMinutes, setOverrideDurationMinutes] = useState(120);
+  const [overrideEnv, setOverrideEnv] = useState<EnvironmentAssumptions>(
+    DEFAULT_ENVIRONMENT_ASSUMPTIONS,
+  );
 
   useEffect(() => {
     let disposed = false;
@@ -17596,9 +18879,7 @@ function SweepContent() {
         setSelectedId(
           (current) =>
             current ??
-            usable.find((m) => m.accepted)?.id ??
-            usable[0]?.id ??
-            null,
+            pickPreferredSurrogateModel(usable, { preferAccepted: true }),
         );
       })
       .catch((caught: unknown) => {
@@ -17636,6 +18917,12 @@ function SweepContent() {
         }
         setTarget(d.targets[0]);
         setQuickLoadNote("");
+        if (ctx) {
+          setOverridePerson(ctx.person);
+          setOverrideStartHour(ctx.local_start_hour);
+          setOverrideDurationMinutes(ctx.duration_minutes);
+          setOverrideEnv(ctx.environment_assumptions);
+        }
       })
       .catch((caught: unknown) => {
         if (!disposed) {
@@ -17652,6 +18939,7 @@ function SweepContent() {
   }, [selectedId]);
 
   const effective2DResolution = useMemo(() => {
+    if (scenarioOverrideEnabled) return SWEEP_2D_FALLBACK_RESOLUTION;
     if (resolution2D === "21") return SWEEP_2D_FAST_RESOLUTION;
     if (resolution2D === "7") return SWEEP_2D_FALLBACK_RESOLUTION;
     if (!detail) return SWEEP_2D_FAST_RESOLUTION;
@@ -17662,7 +18950,7 @@ function SweepContent() {
         "unvalidated_extrapolation";
     const surrogateTrusted = detail.accepted && !detail.stale && temporalTrusted;
     return surrogateTrusted ? SWEEP_2D_FAST_RESOLUTION : SWEEP_2D_FALLBACK_RESOLUTION;
-  }, [detail, resolution2D, sampleDate]);
+  }, [detail, resolution2D, sampleDate, scenarioOverrideEnabled]);
 
   const grid2D = useMemo(() => {
     if (!detail || sweepDimension !== "2d") return null;
@@ -17677,6 +18965,24 @@ function SweepContent() {
     });
   }, [detail, sweepDimension, xVariable2D, yVariable2D, parameters, effective2DResolution]);
 
+  const scenarioOverridePayload = useMemo(
+    () =>
+      buildScenarioOverridePayload({
+        enabled: scenarioOverrideEnabled,
+        person: overridePerson,
+        localStartHour: overrideStartHour,
+        durationMinutes: overrideDurationMinutes,
+        environmentAssumptions: overrideEnv,
+      }),
+    [
+      scenarioOverrideEnabled,
+      overridePerson,
+      overrideStartHour,
+      overrideDurationMinutes,
+      overrideEnv,
+    ],
+  );
+
   const requestKey =
     detail && cityId && sampleDate
       ? JSON.stringify({
@@ -17689,6 +18995,7 @@ function SweepContent() {
           xVariable2D,
           yVariable2D,
           effective2DResolution,
+          scenarioOverridePayload,
         })
       : "";
   const pointKey = detail
@@ -17697,6 +19004,7 @@ function SweepContent() {
         cityId,
         sampleDate,
         parameters,
+        scenarioOverridePayload,
       })
     : "";
 
@@ -17725,8 +19033,9 @@ function SweepContent() {
         city_id: cityId,
         sample_date: sampleDate,
         materials: [parameters, ...sweepMaterials],
-        mode: "surrogate",
+        mode: scenarioOverridePayload ? "physics" : "surrogate",
         physics_fallback: true,
+        ...(scenarioOverridePayload ? { scenario_override: scenarioOverridePayload } : {}),
       })
         .then((data) => {
           if (!disposed) {
@@ -17748,7 +19057,7 @@ function SweepContent() {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [detail, cityId, sampleDate, parameters, sweepDimension, sweepVariable, grid2D, requestKey]);
+  }, [detail, cityId, sampleDate, parameters, sweepDimension, sweepVariable, grid2D, requestKey, scenarioOverridePayload]);
 
   function applyLoadedGarment(label: string, garment: MaterialInput) {
     if (!detail) return;
@@ -17798,8 +19107,9 @@ function SweepContent() {
         city_id: cityId,
         sample_date: sampleDate,
         materials: [parameters],
-        mode: "both",
+        mode: scenarioOverridePayload ? "physics" : "both",
         physics_fallback: true,
+        ...(scenarioOverridePayload ? { scenario_override: scenarioOverridePayload } : {}),
       });
       setVerification({ key: pointKey, data });
     } catch (caught) {
@@ -17836,6 +19146,7 @@ function SweepContent() {
 
   const xs = sweepDimension === "1d" ? sweep.map((p) => p.parameters[sweepVariable]) : [];
   const value = (i: number) => sweep[i]?.surrogate?.[target];
+  const hasSurrogateValues = sweep.some((p) => p.surrogate?.[target] != null);
   const hasPhysicsFallback = sweep.some((p) => p.source === "physics");
   const allPhysicsFallback =
     sweep.length > 0 && sweep.every((p) => p.source === "physics");
@@ -17845,37 +19156,41 @@ function SweepContent() {
   const chart1D: Data[] =
     sweepDimension === "1d"
       ? [
-          {
-            x: xs,
-            y: sweep.map((_, i) => value(i)?.upper ?? null),
-            type: "scatter",
-            mode: "lines",
-            line: { width: 0 },
-            showlegend: false,
-            hoverinfo: "skip",
-          },
-          {
-            x: xs,
-            y: sweep.map((_, i) => value(i)?.lower ?? null),
-            type: "scatter",
-            mode: "lines",
-            line: { width: 0 },
-            fill: "tonexty",
-            fillcolor: "rgba(34,211,238,0.16)",
-            name: `${quantiles} surrogate interval`,
-          },
-          {
-            x: xs,
-            y: sweep.map((_, i) => value(i)?.value ?? null),
-            type: "scatter",
-            mode: "lines",
-            name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
-            line: {
-              color: "#22d3ee",
-              width: allPhysicsFallback ? 2 : 3,
-              dash: allPhysicsFallback ? "dot" : "solid",
-            },
-          },
+          ...(hasSurrogateValues
+            ? [
+                {
+                  x: xs,
+                  y: sweep.map((_, i) => value(i)?.upper ?? null),
+                  type: "scatter" as const,
+                  mode: "lines" as const,
+                  line: { width: 0 },
+                  showlegend: false,
+                  hoverinfo: "skip" as const,
+                },
+                {
+                  x: xs,
+                  y: sweep.map((_, i) => value(i)?.lower ?? null),
+                  type: "scatter" as const,
+                  mode: "lines" as const,
+                  line: { width: 0 },
+                  fill: "tonexty" as const,
+                  fillcolor: "rgba(34,211,238,0.16)",
+                  name: `${quantiles} surrogate interval`,
+                },
+                {
+                  x: xs,
+                  y: sweep.map((_, i) => value(i)?.value ?? null),
+                  type: "scatter" as const,
+                  mode: "lines" as const,
+                  name: allPhysicsFallback ? "Surrogate (untrusted reference)" : "Surrogate (trusted)",
+                  line: {
+                    color: "#22d3ee",
+                    width: allPhysicsFallback ? 2 : 3,
+                    dash: (allPhysicsFallback ? "dot" : "solid") as "dot" | "solid",
+                  },
+                },
+              ]
+            : []),
           ...(hasPhysicsFallback
             ? [
                 {
@@ -17885,7 +19200,9 @@ function SweepContent() {
                   mode: (allPhysicsFallback ? "lines" : "lines+markers") as
                     | "lines"
                     | "lines+markers",
-                  name: "Physics (fallback enforced)",
+                  name: current?.scenario_overridden
+                    ? "Physics (scenario override)"
+                    : "Physics (fallback enforced)",
                   line: { color: "#10b981", width: 3 },
                   marker: { color: "#10b981", size: 7 },
                 },
@@ -18035,7 +19352,7 @@ function SweepContent() {
               const uses = acceptedUses(m).join("+") || "rejected";
               return {
                 value: m.id,
-                label: `${m.name} · ${m.target_mode} · ${uses}${m.stale ? " (stale)" : ""}`,
+                label: formatSurrogateModelOptionLabel(m, uses),
               };
             })}
             onChange={setSelectedId}
@@ -18070,6 +19387,67 @@ function SweepContent() {
             />
           )}
         </section>
+
+        {detail && (
+          <details className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-200">
+              Scenario override (physics only) — activity schedule, start hour, duration &amp; environment
+              {scenarioOverrideEnabled && (
+                <span className="ml-2 rounded-full bg-emerald-950 px-2.5 py-0.5 text-xs text-emerald-300">
+                  active (direct ODE physics)
+                </span>
+              )}
+            </summary>
+            <p className="mt-2 max-w-4xl text-xs text-slate-400">
+              Surrogate models are bound to their training context ({detail.context_label || `start ${detail.local_start_hour}:00, ${detail.duration_minutes} min`}).
+              Enabling scenario override evaluates the 1D ({SWEEP_POINTS} pts) or 2D ({SWEEP_2D_FALLBACK_RESOLUTION}×{SWEEP_2D_FALLBACK_RESOLUTION} pts) sweep directly with the two-node ODE physics solver under custom activity/schedule, time-of-day, or microclimate assumptions.
+            </p>
+            <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-sm text-slate-200">
+              <input
+                type="checkbox"
+                checked={scenarioOverrideEnabled}
+                onChange={(e) => setScenarioOverrideEnabled(e.target.checked)}
+                className="h-4 w-4 accent-emerald-400"
+              />
+              <span>Enable custom scenario override (enforces mode=&quot;physics&quot;)</span>
+            </label>
+            {scenarioOverrideEnabled && (
+              <div className="mt-5 space-y-6 border-t border-slate-800 pt-5">
+                <div className="grid gap-5 sm:grid-cols-2 max-w-xl">
+                  <NumberField
+                    label="Local start hour"
+                    value={overrideStartHour}
+                    min={0}
+                    max={23}
+                    step={1}
+                    onChange={(v) => setOverrideStartHour(Math.trunc(v))}
+                  />
+                  <NumberField
+                    label="Exposure duration (min)"
+                    value={overrideDurationMinutes}
+                    min={30}
+                    max={480}
+                    step={10}
+                    onChange={(v) => setOverrideDurationMinutes(Math.trunc(v))}
+                  />
+                </div>
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <h3 className="mb-3 text-sm font-semibold text-slate-200">Person &amp; Activity Schedule</h3>
+                  <PersonInputFields
+                    person={overridePerson}
+                    durationMinutes={overrideDurationMinutes}
+                    onChange={setOverridePerson}
+                    onDurationChange={(mins) => setOverrideDurationMinutes(Math.trunc(mins))}
+                  />
+                </div>
+                <EnvironmentAssumptionsFields
+                  value={overrideEnv}
+                  onChange={setOverrideEnv}
+                />
+              </div>
+            )}
+          </details>
+        )}
 
         {detail && (
           <section className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -19129,7 +20507,7 @@ export default function WeatherDataPage() {
           <p className="mb-5 mt-1 text-sm text-slate-400">
             Inspect cleaned hourly temperature, humidity, wind, shortwave
             (GHI/DNI/DHI), cloud cover, soil temperature, and CERES downwelling
-            longwave for any city and export raw CSV or JSON tables.
+            longwave for any city and export raw CSV, JSON, or Apache Parquet tables.
           </p>
           <WeatherHistoryPanel cities={cities} onFetched={refreshCatalog} />
         </section>
@@ -19183,6 +20561,7 @@ import * as maplibregl from "maplibre-gl";
 import {
   type AtlasMapMetric,
   ATLAS_METRIC_LABELS,
+  ATLAS_METRIC_UNITS,
   COOLING_HIGH_RGB,
   COOLING_LOW_RGB,
   NEGATIVE_COLOR,
@@ -19293,6 +20672,21 @@ export default function AtlasMap({
                     [${formatNumber(num(p.set_lower), 2)}, ${formatNumber(num(p.set_upper), 2)}]</div>`
                 : ""
             }
+            ${
+              num(p.heat_load_value) !== null
+                ? `<div><strong>Heat-load red.:</strong> ${formatNumber(num(p.heat_load_value), 1, " W/m²")}</div>`
+                : ""
+            }
+            ${
+              num(p.net_comfort_value) !== null
+                ? `<div><strong>Net comfort:</strong> ${formatNumber(num(p.net_comfort_value), 1, " °C·h")}</div>`
+                : ""
+            }
+            ${
+              num(p.overcooling_value) !== null
+                ? `<div><strong>Overcooling:</strong> ${formatNumber(num(p.overcooling_value), 1, " °C·h")}</div>`
+                : ""
+            }
             <div><strong>Adaptation rate:</strong> ${formatNumber(num(p.adaptation_rate_percent), 0, " %")}</div>
             <div><strong>In-domain weight:</strong> ${share === null ? "—" : `${(share * 100).toFixed(0)} %`}</div>
             <div><strong>Rank:</strong> ${num(p.rank) ?? "—"}</div>
@@ -19388,15 +20782,19 @@ export default function AtlasMap({
         <div className="flex items-center gap-2">
           <span>{formatNumber(domain[0], 2)}</span>
           <span className="h-2 w-32 rounded" style={{ background: gradient }} />
-          <span>{formatNumber(domain[1], 2)} °C</span>
+          <span>{formatNumber(domain[1], 2)} {ATLAS_METRIC_UNITS[metric] ?? "°C"}</span>
         </div>
-        <p className="flex items-center gap-2">
-          <span
-            className={`h-3 w-3 ${isGrid ? "rounded-xs" : "rounded-full"}`}
-            style={{ backgroundColor: NEGATIVE_COLOR }}
-          />{" "}
-          warmer than control
-        </p>
+        {metric !== "overcooling_degree_hours" && (
+          <p className="flex items-center gap-2">
+            <span
+              className={`h-3 w-3 ${isGrid ? "rounded-xs" : "rounded-full"}`}
+              style={{ backgroundColor: NEGATIVE_COLOR }}
+            />{" "}
+            {metric === "net_comfort_benefit_degree_hours"
+              ? "net comfort loss (overcooling exceeds relief)"
+              : "warmer / higher load than control"}
+          </p>
+        )}
         <p className="flex items-center gap-2">
           <span
             className={`h-3 w-3 border-2 border-amber-500 ${
@@ -19755,6 +21153,30 @@ function Cell({ city }: { city: AtlasCityPrediction | undefined }) {
         °C·h avoided {formatNumber(city.skin_excess_degree_hours_avoided?.value, 1)}
         {city.degree_hours_extrapolated && " *"}
       </p>
+      {city.annual_mean_heat_load_reduction_w_m2 && (
+        <p className="text-sky-300/90">
+          ΔQ_load {formatInterval(city.annual_mean_heat_load_reduction_w_m2, 1)} W/m²
+        </p>
+      )}
+      {city.net_comfort_benefit_degree_hours && (
+        <p className="text-teal-300/90">
+          net SET* {formatInterval(city.net_comfort_benefit_degree_hours, 1)} °C·h
+        </p>
+      )}
+      {city.overcooling_degree_hours && (
+        <p className="text-amber-300/90">
+          overcool {formatInterval(city.overcooling_degree_hours, 1)} °C·h
+        </p>
+      )}
+      {(city.rc_mean_sweat_loss_g || city.peak_dehydration_percent) && (
+        <p className="text-slate-400">
+          {city.rc_mean_sweat_loss_g ? `sweat ${formatNumber(city.rc_mean_sweat_loss_g.value, 0)} g` : ""}
+          {city.rc_mean_sweat_loss_g && city.peak_dehydration_percent ? " · " : ""}
+          {city.peak_dehydration_percent
+            ? `peak dehyd. ${formatNumber(city.peak_dehydration_percent.value, 2)} %`
+            : ""}
+        </p>
+      )}
       {city.rank !== null && <p className="mt-1 font-semibold text-cyan-300">rank {city.rank}</p>}
     </td>
   );
@@ -19930,6 +21352,198 @@ export function AtlasVerificationPanel({ atlasId, record }: { atlasId: string; r
 }
 ```
 
+### File: `frontend/src/components/auth/api-token-dialog.tsx`
+```tsx
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import {
+  getStoredApiToken,
+  setStoredApiToken,
+  subscribeApiToken,
+} from "@/lib/api-fetch";
+
+export function ApiTokenControl({
+  compact = false,
+}: {
+  compact?: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [activeToken, setActiveToken] = useState("");
+  const [draft, setDraft] = useState("");
+  const [showSecret, setShowSecret] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const current = getStoredApiToken();
+      setActiveToken(current);
+      setDraft(current);
+    };
+    sync();
+    return subscribeApiToken(sync);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    function onPointerDown(event: MouseEvent) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setIsOpen(false);
+      }
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
+
+  const hasToken = activeToken.length > 0;
+
+  function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    setStoredApiToken(draft);
+    setIsOpen(false);
+  }
+
+  function handleClear() {
+    setDraft("");
+    setStoredApiToken(null);
+    setIsOpen(false);
+  }
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(getStoredApiToken());
+          setIsOpen((prev) => !prev);
+        }}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        title={
+          hasToken
+            ? "Optional API access token is configured in this browser"
+            : "Configure optional shared API access token (API_ACCESS_TOKEN)"
+        }
+        className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+          hasToken
+            ? "border-emerald-700/70 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-950"
+            : "border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-700 hover:text-white"
+        } ${compact ? "w-full justify-center py-2" : ""}`}
+      >
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            hasToken ? "bg-emerald-400" : "bg-slate-500"
+          }`}
+        />
+        <span>{hasToken ? "Token Active" : "API Token"}</span>
+      </button>
+
+      {isOpen && (
+        <div
+          role="dialog"
+          aria-label="API Access Token Configuration"
+          className="absolute right-0 z-50 mt-2 w-80 rounded-xl border border-slate-800 bg-slate-900/95 p-4 text-left shadow-2xl shadow-black/70 backdrop-blur"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-white">
+              Optional API Access Token
+            </h3>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                hasToken
+                  ? "bg-emerald-950 text-emerald-300 ring-1 ring-emerald-800"
+                  : "bg-slate-800 text-slate-400"
+              }`}
+            >
+              {hasToken ? "Configured" : "Not set"}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+            Leave empty in default local development. Set this only when the
+            FastAPI server enforces{" "}
+            <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-[11px] text-cyan-300">
+              API_ACCESS_TOKEN
+            </code>
+            .
+          </p>
+
+          <form onSubmit={handleSave} className="mt-3 space-y-3">
+            <div>
+              <label
+                htmlFor="rc-api-token-input"
+                className="block text-[11px] font-medium text-slate-300"
+              >
+                Shared Bearer / Access Token
+              </label>
+              <div className="mt-1 flex gap-1.5">
+                <input
+                  id="rc-api-token-input"
+                  type={showSecret ? "text" : "password"}
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  placeholder="Paste API_ACCESS_TOKEN…"
+                  autoComplete="off"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSecret((prev) => !prev)}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                >
+                  {showSecret ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleClear}
+                className="rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Clear
+              </button>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  className="rounded-lg px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+```
+
 ### File: `frontend/src/components/global-adaptation-map.tsx`
 ```tsx
 "use client";
@@ -19948,7 +21562,8 @@ export type GlobalMapMetric =
   | "skin_excess_degree_hours_avoided"
   | "effective_cooling_hours"
   | "net_comfort_benefit_degree_hours"
-  | "overcooling_degree_hours";
+  | "overcooling_degree_hours"
+  | "mean_uv_dose_sed";
 
 export type GlobalMapMetricSpec = {
   key: GlobalMapMetric;
@@ -20066,6 +21681,21 @@ export const GLOBAL_MAP_METRICS: readonly GlobalMapMetricSpec[] = [
       { color: "#ef4444", label: "≥ 60 °C·h (severe cool-season penalty)" },
     ],
   },
+  {
+    key: "mean_uv_dose_sed",
+    shortLabel: "Mean UV dose (SED)",
+    legendTitle: "Mean Window Ambient UV Dose (SED, 1 SED = 100 J/m²)",
+    unit: "SED",
+    radiusStops: [0, 7, 15, 18],
+    colorStops: [0, "#10b981", 3, "#22d3ee", 7, "#f59e0b", 12, "#ef4444"],
+    legendItems: [
+      { color: "#64748b", label: "Not available" },
+      { color: "#10b981", label: "0–2.9 SED (low)" },
+      { color: "#22d3ee", label: "3.0–6.9 SED (moderate)" },
+      { color: "#f59e0b", label: "7.0–11.9 SED (high)" },
+      { color: "#ef4444", label: "≥ 12.0 SED (extreme / high-altitude)" },
+    ],
+  },
 ] as const;
 
 export function getGlobalMapMetricSpec(metric: GlobalMapMetric): GlobalMapMetricSpec {
@@ -20136,6 +21766,9 @@ export default function GlobalAdaptationMap({
     const hasTwoSided = data.features.some(
       (f) => f.properties?.net_comfort_benefit_degree_hours != null,
     );
+    const hasUv = data.features.some(
+      (f) => f.properties?.mean_uv_dose_sed != null,
+    );
     return GLOBAL_MAP_METRICS.filter((m) => {
       if (m.key === "annual_average_set_improvement_c") return hasSet;
       if (
@@ -20144,6 +21777,7 @@ export default function GlobalAdaptationMap({
       ) {
         return hasTwoSided;
       }
+      if (m.key === "mean_uv_dose_sed") return hasUv;
       return true;
     });
   }, [data]);
@@ -20267,6 +21901,7 @@ export default function GlobalAdaptationMap({
         const effectiveCoolingHours = readNullableNumber(properties.effective_cooling_hours);
         const netComfortBenefit = readNullableNumber(properties.net_comfort_benefit_degree_hours);
         const overcoolingPenalty = readNullableNumber(properties.overcooling_degree_hours);
+        const meanUvDose = readNullableNumber(properties.mean_uv_dose_sed);
         const sampledDayCount = readNullableNumber(properties.sampled_day_count);
         const eligibleSampleCount = readNullableNumber(properties.eligible_sample_count);
 
@@ -20290,6 +21925,8 @@ export default function GlobalAdaptationMap({
           netComfortBenefit === null ? "—" : `${netComfortBenefit.toFixed(1)} °C·h`;
         const overcoolingText =
           overcoolingPenalty === null ? "—" : `${overcoolingPenalty.toFixed(1)} °C·h`;
+        const uvDoseText =
+          meanUvDose === null ? "—" : `${meanUvDose.toFixed(2)} SED`;
         const sampleCountText =
           sampledDayCount === null ? "—" : `${eligibleSampleCount ?? 0} / ${sampledDayCount}`;
 
@@ -20320,6 +21957,7 @@ export default function GlobalAdaptationMap({
               <div><strong>Effective cooling:</strong> ${effectiveCoolingHoursText}</div>
               <div><strong>Net SET* comfort benefit:</strong> ${netComfortText}</div>
               <div><strong>Overcooling penalty:</strong> ${overcoolingText}</div>
+              <div><strong>Mean window UV dose:</strong> ${uvDoseText}</div>
               <div><strong>Eligible samples:</strong> ${sampleCountText}</div>
             </div>
           `)
@@ -21229,6 +22867,7 @@ import {
   searchModeOf,
   validateAssist,
 } from "@/lib/surrogate-assist";
+import { formatSurrogateModelOptionLabel } from "@/lib/surrogate-context";
 import type { OptimizationCreate, SearchMode, SurrogateAssistSpec, SurrogateRule } from "@/types/optimization";
 import type { SurrogateModel } from "@/types/surrogate";
 
@@ -21327,7 +22966,7 @@ export function SearchModeFields({
             value={request.surrogate_model_id ?? ""}
             disabled={disabled}
             options={surrogates.length
-              ? surrogates.map((m) => ({ value: m.id, label: `${m.name} · ${m.target_mode}` }))
+              ? surrogates.map((m) => ({ value: m.id, label: formatSurrogateModelOptionLabel(m) }))
               : [{ value: "", label: "No model accepted for ranking" }]}
             onChange={(id) => onModelChange(id || null)}
           />
@@ -22595,6 +24234,18 @@ export function WeatherHistoryPanel({ cities, onFetched }: Props) {
               className="rounded-xl border border-slate-700 px-4 py-2 text-xs text-slate-200 hover:bg-slate-800"
             >
               Download Raw JSON
+            </a>
+            <a
+              href={getWeatherHistoryExportUrl(
+                cityId,
+                startTimeLocal,
+                durationMinutes,
+                source,
+                "parquet",
+              )}
+              className="rounded-xl border border-emerald-700 px-4 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-950"
+            >
+              Download Parquet
             </a>
             <span className="font-mono text-xs text-slate-400">
               {series.points.length} hourly point(s) ·{" "}

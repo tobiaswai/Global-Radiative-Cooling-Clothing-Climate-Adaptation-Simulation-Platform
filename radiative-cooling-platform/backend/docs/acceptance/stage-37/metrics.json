@@ -1,0 +1,107 @@
+{
+  "stage": 37,
+  "adr": "0037-final-report-fullstack-docker-optional-auth-and-ops-hygiene",
+  "release_version": "0.5.0",
+  "model_version": "0.11.0",
+  "generated_at": "2026-12-18T03:29:11.113607+00:00",
+  "elapsed_seconds": 25.793,
+  "overall_verdict": "PASS",
+  "gates": {
+    "GG0_physics_and_asset_invariance": {
+      "passed": true,
+      "model_version": "0.11.0",
+      "golden_model_version": "0.11.0",
+      "parameter_set_sha256": "4e08b169ffe11abb73de5a6b130c0cca4a5880cd848c2f6f9f3e42c189ab524c",
+      "golden_case_exit_code": 0,
+      "protected_canonical_asset_count": 11,
+      "all_canonical_assets_healthy": true
+    },
+    "GG1_final_report_and_reproducer": {
+      "passed": true,
+      "report_bytes": 23846,
+      "figure_count": 6,
+      "figures": [
+        {
+          "name": "fig1_global_10deg_atlas_coverage_and_cooling.png",
+          "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig1_global_10deg_atlas_coverage_and_cooling.png",
+          "bytes": 394808
+        },
+        {
+          "name": "fig2_surrogate_10target_loco_loyo_validation.png",
+          "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig2_surrogate_10target_loco_loyo_validation.png",
+          "bytes": 362349
+        },
+        {
+          "name": "fig3_diurnal_4city_adaptation_profiles.png",
+          "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig3_diurnal_4city_adaptation_profiles.png",
+          "bytes": 425117
+        },
+        {
+          "name": "fig4_transient_clothing_thermal_mass_and_respiration.png",
+          "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig4_transient_clothing_thermal_mass_and_respiration.png",
+          "bytes": 298899
+        },
+        {
+          "name": "fig5_uv_exposure_and_upf_altitude_comparison.png",
+          "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig5_uv_exposure_and_upf_altitude_comparison.png",
+          "bytes": 213461
+        },
+        {
+          "name": "fig6_multivariant_inverse_design_and_canyon_tradeoff.png",
+          "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig6_multivariant_inverse_design_and_canyon_tradeoff.png",
+          "bytes": 239897
+        }
+      ],
+      "checked_local_links": 53,
+      "broken_links": [],
+      "missing_sections": [],
+      "reproduce_all_dry_run_exit_code": 0
+    },
+    "GG2_optional_api_token_security": {
+      "passed": true,
+      "default_unset_passthrough_ok": true,
+      "health_and_options_exempt_ok": true,
+      "unauthenticated_rejected_401_with_cors": true,
+      "bearer_header_ok": true,
+      "x_api_token_header_ok": true,
+      "query_param_access_token_ok": true
+    },
+    "GG3_fullstack_docker_validation": {
+      "passed": true,
+      "backend_dockerfile_exists": true,
+      "frontend_dockerfile_exists": true,
+      "nextjs_standalone_enabled": true,
+      "compose_full_config_exit_code": 0,
+      "service_names": [
+        "api",
+        "beat",
+        "frontend",
+        "postgres",
+        "redis",
+        "worker"
+      ],
+      "all_5_celery_queues_configured": true,
+      "dev_compose_untouched": true
+    },
+    "GG4_stale_recovery_and_readonly_audit": {
+      "passed": true,
+      "cancelling_batches": 0,
+      "cancelling_simulation_jobs": 0,
+      "historical_recovered_batches": {
+        "186ec346-b806-4521-8cc0-2e9fa680be08": "cancelled",
+        "89edda68-4c7e-45fd-881f-291829cb54e4": "cancelled"
+      },
+      "deletions_performed": 0,
+      "backlog_inventory_zero_cancelling": true
+    },
+    "GG5_v050_openapi_contract_parity": {
+      "passed": true,
+      "app_version": "0.5.0",
+      "ordered_route_count": 1,
+      "openapi_path_count": 103,
+      "schema_count": 218,
+      "routes_match": true,
+      "openapi_match": true
+    }
+  }
+}

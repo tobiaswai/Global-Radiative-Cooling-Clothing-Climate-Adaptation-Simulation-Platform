@@ -1,0 +1,282 @@
+{
+  "audited_at": "2026-12-18T03:29:10.242319+00:00",
+  "read_only": true,
+  "deletions_performed": 0,
+  "cancelling_batches": 0,
+  "cancelling_simulation_jobs": 0,
+  "all_canonical_assets_healthy": true,
+  "missing_completed_reference_count": 1,
+  "missing_completed_references": [
+    {
+      "kind": "simulation_job_result",
+      "id": "c113b09a-a51b-4dd0-8b27-f9c2858dd543",
+      "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\radiative-cooling-platform\\backend\\data\\results\\c113b09a-a51b-4dd0-8b27-f9c2858dd543.json.gz"
+    }
+  ],
+  "protected_canonical_assets": [
+    {
+      "label": "S31-M9",
+      "kind": "surrogate_model",
+      "id": "b5b562b2-fc73-4ca9-9deb-083eb3481c03",
+      "name": "S31-M9-16city-3yr-simplex-MLP-ensemble",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 2922597
+    },
+    {
+      "label": "S31-A4",
+      "kind": "surrogate_atlas",
+      "id": "30caae49-e87b-416b-b3fa-22218c1d2fad",
+      "name": "S31-A4-16city-simplex-optics-atlas",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 79030
+    },
+    {
+      "label": "S33-M10",
+      "kind": "surrogate_model",
+      "id": "cd19009a-26d3-46b4-9dae-37c146d72a9d",
+      "name": "S33-M10-16city-3yr-calibrated",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 2924043
+    },
+    {
+      "label": "S34-A6",
+      "kind": "surrogate_atlas",
+      "id": "19f7c365-c455-43a2-9ca6-181169ff40d5",
+      "name": "S34-A6-asia-mena-10deg-land-grid-atlas",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 48024
+    },
+    {
+      "label": "S35-D9",
+      "kind": "surrogate_dataset",
+      "id": "d4ecef21-1e68-4a44-bd48-72153be14612",
+      "name": "S35-D9-44site-3yr-global",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "row_count": 101376,
+      "chunk_count": 1584,
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 71191099
+    },
+    {
+      "label": "S35-M11",
+      "kind": "surrogate_model",
+      "id": "0ef282e6-9593-435a-973a-b5b5fe541a05",
+      "name": "S35-M11-44site-global-10target",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 10715885
+    },
+    {
+      "label": "S35-A7",
+      "kind": "surrogate_atlas",
+      "id": "8fe0c8da-5bdf-4b46-992c-47561d5fe363",
+      "name": "S35-A7-global-10deg-M11",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 492719
+    },
+    {
+      "label": "S35-A7b",
+      "kind": "surrogate_atlas",
+      "id": "ce79ec12-4f45-450c-b81d-b4e15c59c5e0",
+      "name": "S35-A7b-global-10deg-M10",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 495964
+    },
+    {
+      "label": "S35-M12",
+      "kind": "surrogate_model",
+      "id": "95bd63b2-4c2c-4497-a5f0-ba5f8a8def25",
+      "name": "S35-M12-commute-0800",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 6884025
+    },
+    {
+      "label": "S35-M13",
+      "kind": "surrogate_model",
+      "id": "aa06f20a-6c98-4640-8d9e-1f2200c9c65b",
+      "name": "S35-M13-canyon-hw1",
+      "db_present": true,
+      "status": "completed",
+      "model_version": "0.11.0",
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 10503597
+    },
+    {
+      "label": "S36-Diurnal-4City-Summer-2023",
+      "kind": "diurnal_batch_group",
+      "id": "43a356a1-733c-4d28-bd1e-41b23aa10054",
+      "name": null,
+      "db_present": true,
+      "status": "completed",
+      "window_batch_count": 4,
+      "file_exists": true,
+      "sha256_ok": true,
+      "size_bytes": 0
+    }
+  ],
+  "table_summaries": {
+    "materials": {
+      "total": 13
+    },
+    "material_versions": {
+      "total": 15
+    },
+    "simulation_jobs": {
+      "total": 70,
+      "by_status": {
+        "cancelled": 1,
+        "completed": 64,
+        "failed": 5
+      }
+    },
+    "global_batch_jobs": {
+      "total": 61,
+      "by_status": {
+        "cancelled": 5,
+        "completed": 53,
+        "partial_completed": 3
+      }
+    },
+    "global_city_results": {
+      "total": 602,
+      "by_status": {
+        "cancelled": 41,
+        "completed": 561
+      }
+    },
+    "global_city_checkpoints": {
+      "total": 4346
+    },
+    "optimization_jobs": {
+      "total": 199,
+      "by_status": {
+        "cancelled": 7,
+        "completed": 192
+      }
+    },
+    "robustness_studies": {
+      "total": 7,
+      "by_status": {
+        "cancelled": 1,
+        "completed": 6
+      }
+    },
+    "surrogate_datasets": {
+      "total": 28,
+      "by_status": {
+        "cancelled": 10,
+        "completed": 18
+      }
+    },
+    "surrogate_dataset_chunks": {
+      "total": 7976,
+      "by_status": {
+        "cancelled": 2296,
+        "completed": 5680
+      }
+    },
+    "surrogate_models": {
+      "total": 35,
+      "by_status": {
+        "completed": 33,
+        "failed": 2
+      }
+    },
+    "surrogate_screenings": {
+      "total": 9,
+      "by_status": {
+        "completed": 9
+      }
+    },
+    "surrogate_atlases": {
+      "total": 22,
+      "by_status": {
+        "cancelled": 1,
+        "completed": 20,
+        "failed": 1
+      }
+    }
+  },
+  "directory_summaries": [
+    {
+      "directory": "data/surrogate",
+      "exists": true,
+      "file_count": 11599,
+      "total_bytes": 730970561,
+      "total_mb": 697.108,
+      "db_referenced_files": 11341,
+      "standalone_or_cache_files": 258
+    },
+    {
+      "directory": "data/results",
+      "exists": true,
+      "file_count": 63,
+      "total_bytes": 1543219,
+      "total_mb": 1.472,
+      "db_referenced_files": 63,
+      "standalone_or_cache_files": 0
+    },
+    {
+      "directory": "data/cache",
+      "exists": true,
+      "file_count": 3829,
+      "total_bytes": 239744706,
+      "total_mb": 228.638,
+      "db_referenced_files": 0,
+      "standalone_or_cache_files": 3829
+    },
+    {
+      "directory": "data/exports/weather-parquet",
+      "exists": true,
+      "file_count": 5,
+      "total_bytes": 454632,
+      "total_mb": 0.434,
+      "db_referenced_files": 0,
+      "standalone_or_cache_files": 5
+    },
+    {
+      "directory": "data/sites",
+      "exists": true,
+      "file_count": 1,
+      "total_bytes": 420,
+      "total_mb": 0.0,
+      "db_referenced_files": 0,
+      "standalone_or_cache_files": 1
+    }
+  ]
+}

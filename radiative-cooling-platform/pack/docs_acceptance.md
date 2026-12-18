@@ -107,6 +107,13 @@ backend/docs/acceptance/stage-32/README.md
 backend/docs/acceptance/stage-33/README.md
 backend/docs/acceptance/stage-33/validation-report-S33-calibrated.md
 backend/docs/acceptance/stage-34/README.md
+backend/docs/acceptance/stage-35/README.md
+backend/docs/acceptance/stage-35/validation-report-S35-M11.md
+backend/docs/acceptance/stage-35/validation-report-S35-M12-commute.md
+backend/docs/acceptance/stage-35/validation-report-S35-M13-canyon.md
+backend/docs/acceptance/stage-36/README.md
+backend/docs/acceptance/stage-37/README.md
+backend/docs/acceptance/stage-37/artifact-audit.md
 backend/docs/acceptance/stage-4-material-library/pytest-all.txt
 backend/docs/acceptance/stage-5-solar-surface/golden-refresh.md
 backend/docs/acceptance/stage-5-solar-surface/pytest-all.txt
@@ -725,7 +732,7 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 ```markdown
 # Acceptance backlog inventory (generated)
 
-## surrogate_datasets (23)
+## surrogate_datasets (28)
 
 | id | name | status | model_version | created | completed |
 |---|---|---|---|---|---|
@@ -752,8 +759,13 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | 4bdc24f0-081f-4db7-aa64-1a1caa908cb0 | S19-D5 temporal hold-out, 2024 | completed | 0.11.0 | 2026-12-02 | 2026-12-02 |
 | f89cd738-c5c6-4313-af17-c0fc3db44ae6 | DRILL-P0b D3 chunk recovery smoke | completed | 0.11.0 | 2026-12-10 | 2026-12-10 |
 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | S21-D6-selective-3var (8 cities x 4 seasons, 2023) | completed | 0.11.0 | 2026-12-10 | 2026-12-10 |
+| 65369577-191c-4556-a769-5ec1b7e33038 | S28-D7-16city-3yr-full-optics | completed | 0.11.0 | 2026-12-15 | 2026-12-15 |
+| d141df80-3b83-42f5-bc7c-ac23f336af02 | S31-D8-16city-3yr-simplex-optics | completed | 0.11.0 | 2026-12-16 | 2026-12-16 |
+| d4ecef21-1e68-4a44-bd48-72153be14612 | S35-D9-44site-3yr-global | completed | 0.11.0 | 2026-12-17 | 2026-12-17 |
+| 372ebaf7-4e7f-4d9e-8368-c4f6b9396671 | S35-D10-commute-0800 | completed | 0.11.0 | 2026-12-17 | 2026-12-17 |
+| 36584f6c-c965-40eb-b999-eddd336ee0db | S35-D11-canyon-hw1 | completed | 0.11.0 | 2026-12-17 | 2026-12-17 |
 
-## surrogate_dataset_chunks (per dataset) (28)
+## surrogate_dataset_chunks (per dataset) (33)
 
 | dataset_id | status | n | anchored |
 |---|---|---|---|
@@ -763,11 +775,14 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | 2fd6b858-978a-46f2-aff0-cce9fa617b73 | cancelled | 576 | 0 |
 | 3003eff7-b53b-48af-a9bf-d19dafa76406 | cancelled | 44 | 0 |
 | 3003eff7-b53b-48af-a9bf-d19dafa76406 | completed | 4 | 0 |
+| 36584f6c-c965-40eb-b999-eddd336ee0db | completed | 720 | 720 |
+| 372ebaf7-4e7f-4d9e-8368-c4f6b9396671 | completed | 720 | 720 |
 | 3b81862d-1acd-485a-8bc7-835741cbc04b | cancelled | 184 | 0 |
 | 3b81862d-1acd-485a-8bc7-835741cbc04b | completed | 8 | 0 |
 | 46d1d6d0-b332-4660-84c9-e2a9d3ea2947 | cancelled | 114 | 0 |
 | 46d1d6d0-b332-4660-84c9-e2a9d3ea2947 | completed | 78 | 0 |
 | 4bdc24f0-081f-4db7-aa64-1a1caa908cb0 | completed | 48 | 48 |
+| 65369577-191c-4556-a769-5ec1b7e33038 | completed | 576 | 576 |
 | 69cc01ae-0983-456e-a49c-c46d7767d723 | completed | 4 | 4 |
 | 8c1eb022-8f22-43a9-872f-4c8f9a6810e7 | completed | 192 | 192 |
 | 8e020e69-d1b3-4c61-ba19-391c0f8dcdd0 | completed | 4 | 4 |
@@ -779,6 +794,8 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | completed | 192 | 192 |
 | be33e5c0-6102-4434-be16-8a5300357ab2 | cancelled | 4 | 0 |
 | cc6685ce-c657-4061-bc4f-7d8240e149d3 | completed | 4 | 4 |
+| d141df80-3b83-42f5-bc7c-ac23f336af02 | completed | 576 | 576 |
+| d4ecef21-1e68-4a44-bd48-72153be14612 | completed | 1584 | 1584 |
 | e01149e0-c2ca-4b69-b226-d027e1ef6b3b | completed | 48 | 48 |
 | e4eac891-5ec1-412e-985b-670dcbfb1486 | cancelled | 192 | 0 |
 | f7100b29-aad3-4112-95a0-5b0041bd86d8 | cancelled | 48 | 0 |
@@ -786,7 +803,7 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | cancelled | 570 | 0 |
 | fec6d9a9-7688-4773-a1fe-ff515b1b2d95 | completed | 6 | 6 |
 
-## surrogate_models (24)
+## surrogate_models (35)
 
 | id | name | status | accepted | accepted_uses | bundle_format | model_version | dataset_id | created |
 |---|---|---|---|---|---|---|---|---|
@@ -814,8 +831,19 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | d90e8e4e-a109-4faa-8bfd-02013466f8c1 | S21-M6-selective-3var | completed | False | [] | 5 | 0.11.0 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | 2026-12-10 |
 | 3d5b2a88-4809-4f82-b4f3-dfae035020a8 | S21-M6-selective-3var | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | 2026-12-10 |
 | b44592c4-d879-45e9-9ed6-d5d585e95b8f | S20-M6-atlas-D4-regime_informed | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | 11ded729-9c53-43b5-8297-f40c4f1e35ef | 2026-12-10 |
+| 69b397b1-9c70-4349-9cc3-722e3061060e | S27-M7-selective-MLP-ensemble | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | 0e2dd735-23e8-4f90-82eb-b2aa778280c5 | 2026-12-15 |
+| 96f8aebd-6a50-47d2-b7b1-8c83011279c8 | S27-M7-D1-GBDT-L1 | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | b9046f14-8789-4fa7-bc4a-b2da3402fb89 | 2026-12-15 |
+| a05ea9e7-6955-466f-b3b7-00e9e5ec1044 | S28-M8-16city-3yr-full-MLP-ensemble | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | 65369577-191c-4556-a769-5ec1b7e33038 | 2026-12-15 |
+| b5b562b2-fc73-4ca9-9deb-083eb3481c03 | S31-M9-16city-3yr-simplex-MLP-ensemble | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | d141df80-3b83-42f5-bc7c-ac23f336af02 | 2026-12-16 |
+| cd19009a-26d3-46b4-9dae-37c146d72a9d | S33-M10-16city-3yr-calibrated | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | d141df80-3b83-42f5-bc7c-ac23f336af02 | 2026-12-16 |
+| 6aad7136-6e58-4aae-9c51-93af86aceb1e | S35-M11-44site-global-10target | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | d4ecef21-1e68-4a44-bd48-72153be14612 | 2026-12-17 |
+| 95bd63b2-4c2c-4497-a5f0-ba5f8a8def25 | S35-M12-commute-0800 | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | 372ebaf7-4e7f-4d9e-8368-c4f6b9396671 | 2026-12-17 |
+| 651d2b0f-1a76-4271-9a80-56173d2c3302 | S35-M13-canyon-hw1 | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | 36584f6c-c965-40eb-b999-eddd336ee0db | 2026-12-17 |
+| 3d440d4c-b274-495a-9ef3-253d4fee83f4 | S35-M11-44site-global-10target | completed | False | ['ranking', 'aggregate'] | 5 | 0.11.0 | d4ecef21-1e68-4a44-bd48-72153be14612 | 2026-12-17 |
+| aa06f20a-6c98-4640-8d9e-1f2200c9c65b | S35-M13-canyon-hw1 | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | 36584f6c-c965-40eb-b999-eddd336ee0db | 2026-12-17 |
+| 0ef282e6-9593-435a-973a-b5b5fe541a05 | S35-M11-44site-global-10target | completed | True | ['prediction', 'ranking', 'aggregate'] | 5 | 0.11.0 | d4ecef21-1e68-4a44-bd48-72153be14612 | 2026-12-17 |
 
-## surrogate_screenings (8)
+## surrogate_screenings (9)
 
 | id | name | status | model_id | created |
 |---|---|---|---|---|
@@ -827,8 +855,9 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | 93790695-8cd4-452b-8b9f-284a979eb769 | S15-S2 Guangzhou Aug, least demanding garment | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
 | 8e82fa4d-c039-4964-9215-0df17cfdaf4d | S15-S3 = S1 with point ranking | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
 | 70c3f779-1175-4a97-915e-0bbbaca626b3 | S15-S4 = S1 on 2022 weather | completed | b523cd56-68d9-4bc4-b2ba-94a286d9d942 | 2026-11-30 |
+| 2dc7fa7f-1fb4-46e8-ab2b-1e52fe6a18b1 | S27-M7-D1-GBDT-L1 screening | completed | 96f8aebd-6a50-47d2-b7b1-8c83011279c8 | 2026-12-15 |
 
-## surrogate_atlases (12)
+## surrogate_atlases (22)
 
 | id | name | status | model_id | created |
 |---|---|---|---|---|
@@ -844,6 +873,16 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | ad70b926-eaf5-4c7e-bf3e-4c2dfe613778 | S21-Y0b D1 2023 in-training | completed | 14c18b0a-3167-42a0-8da3-f419a194d21a | 2026-12-10 |
 | b850a3fd-0e8b-4d47-b1c9-0aaed182cc2f | S21-Y0b D1 2022 unvalidated | completed | 14c18b0a-3167-42a0-8da3-f419a194d21a | 2026-12-10 |
 | 936acc42-1e86-4651-9307-4931c2769464 | S21-Y0b D4 2024 LOYO-validated | completed | b44592c4-d879-45e9-9ed6-d5d585e95b8f | 2026-12-10 |
+| 30fe3e46-08b2-4aa5-9ae7-81dd48be6512 | S27-M7-D1-GBDT-L1 climate atlas | completed | 96f8aebd-6a50-47d2-b7b1-8c83011279c8 | 2026-12-15 |
+| 86d07bcd-62f7-4623-8998-fc1b25893b17 | S28-A3-16city-full-optics-atlas | completed | a05ea9e7-6955-466f-b3b7-00e9e5ec1044 | 2026-12-15 |
+| 30caae49-e87b-416b-b3fa-22218c1d2fad | S31-A4-16city-simplex-optics-atlas | completed | b5b562b2-fc73-4ca9-9deb-083eb3481c03 | 2026-12-16 |
+| e0980060-1664-47ae-91dc-d789d4fd2056 | S33-A5-16city-calibrated-atlas | completed | cd19009a-26d3-46b4-9dae-37c146d72a9d | 2026-12-16 |
+| 19f7c365-c455-43a2-9ca6-181169ff40d5 | S34-A6-asia-mena-10deg-land-grid-atlas | completed | cd19009a-26d3-46b4-9dae-37c146d72a9d | 2026-12-16 |
+| 4357bde6-e5f7-4962-8068-4ecf6826407c | S35-A7-global-10deg-M11 | completed | 6aad7136-6e58-4aae-9c51-93af86aceb1e | 2026-12-17 |
+| 68fe0d70-442c-4cc5-85df-2ad3128d4c46 | S35-A7b-global-10deg-M10 | completed | cd19009a-26d3-46b4-9dae-37c146d72a9d | 2026-12-17 |
+| 6178f162-95ef-4271-b3b3-7330c85fa4c3 | S35-A7-global-10deg-M11 | completed | 3d440d4c-b274-495a-9ef3-253d4fee83f4 | 2026-12-17 |
+| ce79ec12-4f45-450c-b81d-b4e15c59c5e0 | S35-A7b-global-10deg-M10 | completed | cd19009a-26d3-46b4-9dae-37c146d72a9d | 2026-12-17 |
+| 8fe0c8da-5bdf-4b46-992c-47561d5fe363 | S35-A7-global-10deg-M11 | completed | 0ef282e6-9593-435a-973a-b5b5fe541a05 | 2026-12-18 |
 
 ## optimization_jobs (57)
 
@@ -919,7 +958,7 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | 33361da8-c462-4802-86b9-e7aa5cb8d557 | DRILL-U6 kill child | completed | 2026-12-10 |
 | e6a60975-cec4-4ee9-85f1-1de0c7a0be26 | S21-Y2-GZ-Aug assisted seed 5 – robustness | completed | 2026-12-10 |
 
-## global_batch_jobs (57)
+## global_batch_jobs (61)
 
 | id | name | status | year | created |
 |---|---|---|---|---|
@@ -937,8 +976,8 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | 2c00fb27-7f17-4263-b92a-01cb6c6e1504 | Global climate adaptation analysis | completed | 2025 | 2026-09-24 |
 | 23176508-3d2f-4688-9305-86d565f5939c | Global climate adaptation analysis | completed | 2024 | 2026-09-29 |
 | 37d3548f-e12b-4206-b802-c77e899cbd6d | Global climate adaptation analysis | completed | 2023 | 2026-09-30 |
-| 186ec346-b806-4521-8cc0-2e9fa680be08 | Global climate adaptation analysis | cancelling | 2024 | 2026-10-02 |
-| 89edda68-4c7e-45fd-881f-291829cb54e4 | Global climate adaptation analysis | cancelling | 2023 | 2026-10-02 |
+| 186ec346-b806-4521-8cc0-2e9fa680be08 | Global climate adaptation analysis | cancelled | 2024 | 2026-10-02 |
+| 89edda68-4c7e-45fd-881f-291829cb54e4 | Global climate adaptation analysis | cancelled | 2023 | 2026-10-02 |
 | 0c4b1ec8-3287-4c32-9207-5a9db9fa4514 | Global climate adaptation analysis | completed | 2023 | 2026-10-02 |
 | d92666cd-b65f-4f38-b944-506c342e4e28 | Global climate adaptation analysis | completed | 2019 | 2026-10-05 |
 | 8d80238d-4d6d-4054-9487-2af6efc36e8a | Global climate adaptation analysis | completed | 2023 | 2026-10-08 |
@@ -980,6 +1019,10 @@ f88054f8 S19-A 2022 0e61a0c7 completed model 0e61a0c7 built 12-03 01:07 -> 12-03
 | f0ebd765-4326-4737-b80a-f4013b876406 | Global climate adaptation analysis | completed | 2023 | 2026-12-10 |
 | 5ad8772c-7003-4390-9b33-9f3323b34d86 | Global climate adaptation analysis | completed | 2023 | 2026-12-10 |
 | 0d21737c-e388-4456-b28a-f6a1d8d83d0e | Global climate adaptation analysis (copy) | completed | 2023 | 2026-12-10 |
+| 7ae969b6-3b27-4112-aad6-f136cd8904c1 | S36-Diurnal-4City-Summer-2023 [08:00] | completed | 2023 | 2026-12-18 |
+| c4020372-e6a0-4f35-a927-910b85913546 | S36-Diurnal-4City-Summer-2023 [12:00] | completed | 2023 | 2026-12-18 |
+| daefe4be-cab9-4eda-a555-3b57b8ec8add | S36-Diurnal-4City-Summer-2023 [16:00] | completed | 2023 | 2026-12-18 |
+| 3784acfd-ebcb-4694-9de5-0e833a86ad9e | S36-Diurnal-4City-Summer-2023 [20:00] | completed | 2023 | 2026-12-18 |
 
 ```
 
@@ -7413,6 +7456,2681 @@ Error by regime (acceptance-basis rows):
 | `grid_n030p00_e095p00_z3099` | `30.0°` | `95.0°` | `1.00` | `out-of-domain` |
 | `grid_n030p00_e105p00_z383` | `30.0°` | `105.0°` | `0.67` | `+0.3767` (`[+0.3326, +0.4208]`) |
 | `grid_n030p00_e115p00_z106` | `30.0°` | `115.0°` | `1.00` | `+0.1949` (`[+0.1576, +0.2322]`) |
+
+```
+
+### File: `backend/docs/acceptance/stage-35/README.md`
+```markdown
+# Stage 35 Acceptance Report (`ADR 0035`)
+
+* **Overall Verdict**: **PASS**
+* **Physics Engine Version**: `0.11.0`
+* **New Global & Context Surrogate Assets Persisted**:
+  * Dataset `S35-D9-44site-3yr-global` (`d4ecef21-1e68-4a44-bd48-72153be14612`, `101376` rows across `44` sites)
+  * Global Model `0ef282e6-9593-435a-973a-b5b5fe541a05` (`10` targets, accepted uses `['prediction', 'ranking', 'aggregate']`)
+  * Global `10.0°` Land-Grid Atlas `S35-A7-global-10deg-M11` (`8fe0c8da-5bdf-4b46-992c-47561d5fe363`, `120/127` trusted cells vs `70/127` on `S33-M10`)
+  * Context Models `S35-M12-commute-0800` (`95bd63b2-4c2c-4497-a5f0-ba5f8a8def25`, uses `['prediction', 'ranking', 'aggregate']`) & `S35-M13-canyon-hw1` (`aa06f20a-6c98-4640-8d9e-1f2200c9c65b`, uses `['prediction', 'ranking', 'aggregate']`)
+
+## Gate Summary
+
+| Gate | Requirement | Verdict | Key Empirical Evidence |
+| :--- | :--- | :---: | :--- |
+| `EG0` | PostgreSQL Hash & Asset Invariance | **PASS** | `18` datasets, `3237` checkpoints, `20` atlases, `4` default schemas, `3` trajectories, S31/S33/S34 checksums: `0` mismatches |
+| `EG1` | 44-Site Multi-Target Global Surrogate (`M11`) | **PASS** | `10` targets accepted for `['prediction', 'ranking', 'aggregate']`; LOCO (`11` grouped folds) skin MAE `0.0263 °C`, heat-load MAE `0.3098 W/m²` |
+| `EG2` | Global `10°` Land Atlas & Stage-32 Layers | **PASS** | Trusted land-cell coverage `55.12% -> 94.49%` (`+39.37%` over `S33-M10`); Stage-32 heat-load, net comfort & overcooling layers active (`2340.9 ms`) |
+| `EG3` | Stratified 20-Cell Hold-Out Physics Verification | **PASS** | Trusted hold-out cells `19/20` across `4` textile archetypes (`56` skin / `76` heat-load evaluations): pooled skin MAE `0.036722 °C` (`<= 0.075`; Zeng 2021 `0.000336 °C`, NanoPE `0.032771 °C`, White Cotton `0.035821 °C`, Selective MIR 0.4% corner `0.077961 °C`), rate MAE `1.1467 pp` (`<= 10.0`), heat-load MAE `0.6615 W/m²` (`<= 3.0`) |
+| `EG4` | Context Models, Compatibility & Scenario Override | **PASS** | `M12` (`['prediction', 'ranking', 'aggregate']`) & `M13` (`['prediction', 'ranking', 'aggregate']`) accepted; default resolver picks canonical `M11`; `/compatible` isolates `M12` for 08:00 commute; override max diff `0.00e+00` |
+| `EG5` | Multi-Variant Surrogate Warm-Start | **PASS** | Strategy `surrogate` across Guangzhou Aug `open` (`M11`) + `canyon-hw1` (`M13`); worst-case comfort benefit `12.182324 °C·h` |
+| `EG6` | OpenAPI Contract Parity (`api-contract.json`) | **PASS** | `207` OpenAPI schemas match root `api-contract.json` bit-for-bit |
+
+```
+
+### File: `backend/docs/acceptance/stage-35/validation-report-S35-M11.md`
+```markdown
+# Surrogate validation report – S35-M11-44site-global-10target
+
+- Model: `0ef282e6-9593-435a-973a-b5b5fe541a05`  Dataset: `d4ecef21-1e68-4a44-bd48-72153be14612`
+- Regressor family: `mlp_ensemble` (3 x MLP [128x64], Gaussian spread + split-conformal calibration)
+- Dataset sampling strategy: `sobol_simplex`
+- Rows: 101376; training cities: beijing, cairo, darwin, delhi, dubai, grid_n000p00_e015p00_z389, grid_n010p00_e015p00_z347, grid_n010p00_e045p00_z1573, grid_n020p00_e045p00_z724, grid_n030p00_e015p00_z359, grid_n030p00_e085p00_z5663, grid_n030p00_e095p00_z3099, grid_n030p00_w085p00_z16, grid_n030p00_w105p00_z1222, grid_n040p00_e055p00_z166, grid_n040p00_e105p00_z1553, grid_n040p00_w085p00_z361, grid_n040p00_w105p00_z1592, grid_n050p00_e025p00_z246, grid_n050p00_e085p00_z1698, grid_n050p00_e105p00_z1116, grid_n050p00_w085p00_z174, grid_n060p00_e035p00_z231, grid_n060p00_e085p00_z146, grid_n060p00_e125p00_z562, grid_s010p00_e015p00_z1069, grid_s010p00_w055p00_z258, grid_s020p00_w045p00_z770, grid_s020p00_w065p00_z3176, guangzhou, houston, lagos, lhasa, london, madrid, manaus, melbourne, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Weather years: 2019, 2021, 2023; temporal validation: leave-one-year evaluated (part of acceptance)
+- Interval: quantiles 0.05–0.95 (nominal coverage 90%)
+- Acceptance basis: `in_domain`; minimum in-domain share 0.5; context radius 2.029 (q = 0.95, 36 features); material simplex radius 1.954 (8 variables)
+- Aggregate rule: T_air >= 30.0 C; GHI >= 300.0 W/m² (mode `all`); factor 1 x MAE threshold
+- Feature set: `regime_informed`; target mode: `anchored_residual`
+- Accepted for: **prediction, ranking, aggregate** (prediction = trusted per-day values; aggregate = trusted Atlas city-year means; ranking = screening and warm start, always followed by physics)
+- Verdict (prediction): **ACCEPTED**
+
+## Acceptance checks
+
+| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | top-1 regret | regret limit | passed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| prediction | leave_one_city | mean_skin_cooling_c | in_domain | 0.89 | 0.0263 | 0.05 | 0.931 | — | — | — | yes |
+| ranking | leave_one_city | mean_skin_cooling_c | in_domain | 0.89 | — | — | 0.931 | 0.999 | 0.0009 | 0.05 | yes |
+| aggregate | leave_one_city | mean_skin_cooling_c | in_domain | 0.89 | 0.0124 | 0.05 | 0.931 | — | — | — | yes |
+| prediction | leave_one_city | mean_core_cooling_c | in_domain | 0.89 | 0.0067 | 0.03 | 0.884 | — | — | — | yes |
+| ranking | leave_one_city | mean_core_cooling_c | in_domain | 0.89 | — | — | 0.884 | 0.999 | 0.0008 | 0.03 | yes |
+| aggregate | leave_one_city | mean_core_cooling_c | in_domain | 0.89 | 0.0074 | 0.03 | 0.884 | — | — | — | yes |
+| prediction | leave_one_city | skin_excess_degree_hours | in_domain | 0.89 | 0.0212 | 0.1 | 0.876 | — | — | — | yes |
+| ranking | leave_one_city | skin_excess_degree_hours | in_domain | 0.89 | — | — | 0.876 | 0.999 | 0.0010 | 0.1 | yes |
+| aggregate | leave_one_city | skin_excess_degree_hours | in_domain | 0.89 | 0.0098 | 0.1 | 0.876 | — | — | — | yes |
+| prediction | leave_one_city | peak_core_temperature_c | in_domain | 0.89 | 0.0124 | 0.05 | 0.893 | — | — | — | yes |
+| ranking | leave_one_city | peak_core_temperature_c | in_domain | 0.89 | — | — | 0.893 | 0.998 | 0.0015 | 0.05 | yes |
+| aggregate | leave_one_city | peak_core_temperature_c | in_domain | 0.89 | 0.0169 | 0.05 | 0.893 | — | — | — | yes |
+| prediction | leave_one_city | mean_set_cooling_c | in_domain | 0.89 | 0.0478 | 0.15 | 0.928 | — | — | — | yes |
+| ranking | leave_one_city | mean_set_cooling_c | in_domain | 0.89 | — | — | 0.928 | 1.000 | 0.0009 | 0.15 | yes |
+| aggregate | leave_one_city | mean_set_cooling_c | in_domain | 0.89 | 0.0320 | 0.15 | 0.928 | — | — | — | yes |
+| prediction | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.89 | 0.3098 | 2 | 0.923 | — | — | — | yes |
+| ranking | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.89 | — | — | 0.923 | 1.000 | 0.0379 | 2 | yes |
+| aggregate | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.89 | 0.2011 | 2 | 0.923 | — | — | — | yes |
+| prediction | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.89 | 0.1305 | 0.15 | 0.921 | — | — | — | yes |
+| ranking | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.89 | — | — | 0.921 | 0.999 | 0.0132 | 0.15 | yes |
+| aggregate | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.89 | 0.0631 | 0.15 | 0.921 | — | — | — | yes |
+| prediction | leave_one_city | set_cold_degree_hours | in_domain | 0.89 | 0.0642 | 0.1 | 0.938 | — | — | — | yes |
+| ranking | leave_one_city | set_cold_degree_hours | in_domain | 0.89 | — | — | 0.938 | 0.961 | 0.0034 | 0.1 | yes |
+| aggregate | leave_one_city | set_cold_degree_hours | in_domain | 0.89 | 0.0334 | 0.1 | 0.938 | — | — | — | yes |
+| prediction | leave_one_city | mean_sweat_loss_g | in_domain | 0.89 | 5.2431 | 10 | 0.874 | — | — | — | yes |
+| ranking | leave_one_city | mean_sweat_loss_g | in_domain | 0.89 | — | — | 0.874 | 0.999 | 0.0899 | 10 | yes |
+| aggregate | leave_one_city | mean_sweat_loss_g | in_domain | 0.89 | 2.2506 | 10 | 0.874 | — | — | — | yes |
+| prediction | leave_one_city | peak_dehydration_percent | in_domain | 0.89 | 0.0074 | 0.05 | 0.873 | — | — | — | yes |
+| ranking | leave_one_city | peak_dehydration_percent | in_domain | 0.89 | — | — | 0.873 | 0.999 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_city | peak_dehydration_percent | in_domain | 0.89 | 0.0091 | 0.05 | 0.873 | — | — | — | yes |
+| prediction | leave_one_season | mean_skin_cooling_c | in_domain | 0.91 | 0.0283 | 0.05 | 0.921 | — | — | — | yes |
+| ranking | leave_one_season | mean_skin_cooling_c | in_domain | 0.91 | — | — | 0.921 | 0.999 | 0.0011 | 0.05 | yes |
+| aggregate | leave_one_season | mean_skin_cooling_c | in_domain | 0.91 | 0.0108 | 0.05 | 0.921 | — | — | — | yes |
+| prediction | leave_one_season | mean_core_cooling_c | in_domain | 0.91 | 0.0068 | 0.03 | 0.917 | — | — | — | yes |
+| ranking | leave_one_season | mean_core_cooling_c | in_domain | 0.91 | — | — | 0.917 | 0.999 | 0.0010 | 0.03 | yes |
+| aggregate | leave_one_season | mean_core_cooling_c | in_domain | 0.91 | 0.0072 | 0.03 | 0.917 | — | — | — | yes |
+| prediction | leave_one_season | skin_excess_degree_hours | in_domain | 0.91 | 0.0206 | 0.1 | 0.920 | — | — | — | yes |
+| ranking | leave_one_season | skin_excess_degree_hours | in_domain | 0.91 | — | — | 0.920 | 0.999 | 0.0006 | 0.1 | yes |
+| aggregate | leave_one_season | skin_excess_degree_hours | in_domain | 0.91 | 0.0080 | 0.1 | 0.920 | — | — | — | yes |
+| prediction | leave_one_season | peak_core_temperature_c | in_domain | 0.91 | 0.0125 | 0.05 | 0.921 | — | — | — | yes |
+| ranking | leave_one_season | peak_core_temperature_c | in_domain | 0.91 | — | — | 0.921 | 0.998 | 0.0016 | 0.05 | yes |
+| aggregate | leave_one_season | peak_core_temperature_c | in_domain | 0.91 | 0.0178 | 0.05 | 0.921 | — | — | — | yes |
+| prediction | leave_one_season | mean_set_cooling_c | in_domain | 0.91 | 0.0513 | 0.15 | 0.908 | — | — | — | yes |
+| ranking | leave_one_season | mean_set_cooling_c | in_domain | 0.91 | — | — | 0.908 | 1.000 | 0.0006 | 0.15 | yes |
+| aggregate | leave_one_season | mean_set_cooling_c | in_domain | 0.91 | 0.0323 | 0.15 | 0.908 | — | — | — | yes |
+| prediction | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.91 | 0.3172 | 2 | 0.921 | — | — | — | yes |
+| ranking | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.91 | — | — | 0.921 | 1.000 | 0.0323 | 2 | yes |
+| aggregate | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.91 | 0.1558 | 2 | 0.921 | — | — | — | yes |
+| prediction | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.91 | 0.1401 | 0.15 | 0.911 | — | — | — | yes |
+| ranking | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.91 | — | — | 0.911 | 0.999 | 0.0192 | 0.15 | yes |
+| aggregate | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.91 | 0.0533 | 0.15 | 0.911 | — | — | — | yes |
+| prediction | leave_one_season | set_cold_degree_hours | in_domain | 0.91 | 0.0737 | 0.1 | 0.917 | — | — | — | yes |
+| ranking | leave_one_season | set_cold_degree_hours | in_domain | 0.91 | — | — | 0.917 | 0.964 | 0.0041 | 0.1 | yes |
+| aggregate | leave_one_season | set_cold_degree_hours | in_domain | 0.91 | 0.0350 | 0.1 | 0.917 | — | — | — | yes |
+| prediction | leave_one_season | mean_sweat_loss_g | in_domain | 0.91 | 5.2066 | 10 | 0.919 | — | — | — | yes |
+| ranking | leave_one_season | mean_sweat_loss_g | in_domain | 0.91 | — | — | 0.919 | 0.999 | 0.1192 | 10 | yes |
+| aggregate | leave_one_season | mean_sweat_loss_g | in_domain | 0.91 | 1.9539 | 10 | 0.919 | — | — | — | yes |
+| prediction | leave_one_season | peak_dehydration_percent | in_domain | 0.91 | 0.0075 | 0.05 | 0.914 | — | — | — | yes |
+| ranking | leave_one_season | peak_dehydration_percent | in_domain | 0.91 | — | — | 0.914 | 0.999 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_season | peak_dehydration_percent | in_domain | 0.91 | 0.0097 | 0.05 | 0.914 | — | — | — | yes |
+| prediction | leave_one_year | mean_skin_cooling_c | in_domain | 0.96 | 0.0278 | 0.05 | 0.931 | — | — | — | yes |
+| ranking | leave_one_year | mean_skin_cooling_c | in_domain | 0.96 | — | — | 0.931 | 0.999 | 0.0010 | 0.05 | yes |
+| aggregate | leave_one_year | mean_skin_cooling_c | in_domain | 0.96 | 0.0117 | 0.05 | 0.931 | — | — | — | yes |
+| prediction | leave_one_year | mean_core_cooling_c | in_domain | 0.96 | 0.0066 | 0.03 | 0.919 | — | — | — | yes |
+| ranking | leave_one_year | mean_core_cooling_c | in_domain | 0.96 | — | — | 0.919 | 0.999 | 0.0008 | 0.03 | yes |
+| aggregate | leave_one_year | mean_core_cooling_c | in_domain | 0.96 | 0.0068 | 0.03 | 0.919 | — | — | — | yes |
+| prediction | leave_one_year | skin_excess_degree_hours | in_domain | 0.96 | 0.0208 | 0.1 | 0.929 | — | — | — | yes |
+| ranking | leave_one_year | skin_excess_degree_hours | in_domain | 0.96 | — | — | 0.929 | 0.999 | 0.0008 | 0.1 | yes |
+| aggregate | leave_one_year | skin_excess_degree_hours | in_domain | 0.96 | 0.0092 | 0.1 | 0.929 | — | — | — | yes |
+| prediction | leave_one_year | peak_core_temperature_c | in_domain | 0.96 | 0.0127 | 0.05 | 0.914 | — | — | — | yes |
+| ranking | leave_one_year | peak_core_temperature_c | in_domain | 0.96 | — | — | 0.914 | 0.998 | 0.0018 | 0.05 | yes |
+| aggregate | leave_one_year | peak_core_temperature_c | in_domain | 0.96 | 0.0184 | 0.05 | 0.914 | — | — | — | yes |
+| prediction | leave_one_year | mean_set_cooling_c | in_domain | 0.96 | 0.0529 | 0.15 | 0.919 | — | — | — | yes |
+| ranking | leave_one_year | mean_set_cooling_c | in_domain | 0.96 | — | — | 0.919 | 1.000 | 0.0009 | 0.15 | yes |
+| aggregate | leave_one_year | mean_set_cooling_c | in_domain | 0.96 | 0.0358 | 0.15 | 0.919 | — | — | — | yes |
+| prediction | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.96 | 0.3290 | 2 | 0.920 | — | — | — | yes |
+| ranking | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.96 | — | — | 0.920 | 1.000 | 0.0316 | 2 | yes |
+| aggregate | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.96 | 0.1920 | 2 | 0.920 | — | — | — | yes |
+| prediction | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.96 | 0.1388 | 0.15 | 0.931 | — | — | — | yes |
+| ranking | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.96 | — | — | 0.931 | 0.999 | 0.0164 | 0.15 | yes |
+| aggregate | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.96 | 0.0652 | 0.15 | 0.931 | — | — | — | yes |
+| prediction | leave_one_year | set_cold_degree_hours | in_domain | 0.96 | 0.0706 | 0.1 | 0.916 | — | — | — | yes |
+| ranking | leave_one_year | set_cold_degree_hours | in_domain | 0.96 | — | — | 0.916 | 0.980 | 0.0074 | 0.1 | yes |
+| aggregate | leave_one_year | set_cold_degree_hours | in_domain | 0.96 | 0.0351 | 0.1 | 0.916 | — | — | — | yes |
+| prediction | leave_one_year | mean_sweat_loss_g | in_domain | 0.96 | 5.2924 | 10 | 0.923 | — | — | — | yes |
+| ranking | leave_one_year | mean_sweat_loss_g | in_domain | 0.96 | — | — | 0.923 | 0.999 | 0.1032 | 10 | yes |
+| aggregate | leave_one_year | mean_sweat_loss_g | in_domain | 0.96 | 2.3228 | 10 | 0.923 | — | — | — | yes |
+| prediction | leave_one_year | peak_dehydration_percent | in_domain | 0.96 | 0.0074 | 0.05 | 0.926 | — | — | — | yes |
+| ranking | leave_one_year | peak_dehydration_percent | in_domain | 0.96 | — | — | 0.926 | 0.999 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_year | peak_dehydration_percent | in_domain | 0.96 | 0.0098 | 0.05 | 0.926 | — | — | — | yes |
+
+## Aggregate interval calibration
+
+| target | basis | split | units | nominal | raw coverage | calibrated coverage | raw width | calibrated width | CQR margin |
+|---|---|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | leave_one_city | 3968 | 0.900 | 0.996 | 0.899 | 0.1243 | 0.0655 | -0.0296 |
+| mean_core_cooling_c | eligible | leave_one_city | 3968 | 0.900 | 0.947 | 0.900 | 0.0422 | 0.0353 | -0.0033 |
+| skin_excess_degree_hours | all | leave_one_city | 7872 | 0.900 | 0.996 | 0.884 | 0.0892 | 0.0540 | -0.0174 |
+| peak_core_temperature_c | all | leave_one_city | 7872 | 0.900 | 0.869 | 0.901 | 0.0766 | 0.0830 | +0.0032 |
+| mean_set_cooling_c | eligible | leave_one_city | 3968 | 0.900 | 0.985 | 0.883 | 0.2712 | 0.1690 | -0.0500 |
+| mean_heat_load_reduction_w_m2 | eligible | leave_one_city | 3968 | 0.900 | 0.993 | 0.901 | 1.7661 | 0.9972 | -0.3855 |
+| mean_comfort_benefit_degree_hours | all | leave_one_city | 7872 | 0.900 | 0.999 | 0.902 | 0.7246 | 0.3285 | -0.1982 |
+| set_cold_degree_hours | all | leave_one_city | 7872 | 0.900 | 0.999 | 0.878 | 0.3631 | 0.2222 | -0.0693 |
+| mean_sweat_loss_g | all | leave_one_city | 7872 | 0.900 | 0.998 | 0.898 | 21.9544 | 12.6803 | -4.6403 |
+| peak_dehydration_percent | all | leave_one_city | 7872 | 0.900 | 0.844 | 0.901 | 0.0371 | 0.0437 | +0.0033 |
+
+## grouped_kfold (5 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 101376 | 0.0280 | 0.0419 | 0.9995 | 0.925 | 0.1517 |
+| mean_core_cooling_c | 101376 | 0.0064 | 0.0112 | 0.9995 | 0.927 | 0.0329 |
+| skin_excess_degree_hours | 101376 | 0.0196 | 0.0328 | 0.9999 | 0.935 | 0.1100 |
+| peak_core_temperature_c | 101376 | 0.0117 | 0.0197 | 0.9999 | 0.925 | 0.0599 |
+| mean_set_cooling_c | 101376 | 0.0545 | 0.1261 | 0.9993 | 0.913 | 0.2886 |
+| mean_heat_load_reduction_w_m2 | 101376 | 0.3182 | 0.4474 | 0.9996 | 0.920 | 1.7754 |
+| mean_comfort_benefit_degree_hours | 101376 | 0.1529 | 0.3685 | 0.9979 | 0.913 | 0.7608 |
+| set_cold_degree_hours | 101376 | 0.0798 | 0.2973 | 0.9998 | 0.902 | 0.3458 |
+| mean_sweat_loss_g | 101376 | 4.9431 | 8.4969 | 0.9998 | 0.925 | 25.8949 |
+| peak_dehydration_percent | 101376 | 0.0070 | 0.0122 | 0.9998 | 0.926 | 0.0367 |
+
+## leave_one_city (11 grouped city folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 101376 | 0.0314 | 0.0542 | 0.9992 | 0.921 | 0.1608 |
+| mean_core_cooling_c | 101376 | 0.0072 | 0.0187 | 0.9987 | 0.885 | 0.0302 |
+| skin_excess_degree_hours | 101376 | 0.0211 | 0.0385 | 0.9998 | 0.883 | 0.0907 |
+| peak_core_temperature_c | 101376 | 0.0125 | 0.0206 | 0.9998 | 0.894 | 0.0561 |
+| mean_set_cooling_c | 101376 | 0.0663 | 0.2509 | 0.9972 | 0.911 | 0.3066 |
+| mean_heat_load_reduction_w_m2 | 101376 | 0.3602 | 0.6761 | 0.9992 | 0.912 | 1.8256 |
+| mean_comfort_benefit_degree_hours | 101376 | 0.1651 | 0.4895 | 0.9962 | 0.910 | 0.7713 |
+| set_cold_degree_hours | 101376 | 0.0981 | 0.4869 | 0.9994 | 0.919 | 0.3984 |
+| mean_sweat_loss_g | 101376 | 5.3366 | 11.9536 | 0.9996 | 0.878 | 22.1321 |
+| peak_dehydration_percent | 101376 | 0.0076 | 0.0182 | 0.9995 | 0.876 | 0.0313 |
+
+In-domain rows (88.7% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 89920 | 0.0263 | 0.0382 | 0.9995 | 0.931 | 0.1460 |
+| mean_core_cooling_c | 89920 | 0.0067 | 0.0112 | 0.9996 | 0.884 | 0.0294 |
+| skin_excess_degree_hours | 89920 | 0.0212 | 0.0346 | 0.9998 | 0.876 | 0.0894 |
+| peak_core_temperature_c | 89920 | 0.0124 | 0.0202 | 0.9998 | 0.893 | 0.0563 |
+| mean_set_cooling_c | 89920 | 0.0478 | 0.0664 | 0.9998 | 0.928 | 0.2858 |
+| mean_heat_load_reduction_w_m2 | 89920 | 0.3098 | 0.4247 | 0.9997 | 0.923 | 1.7294 |
+| mean_comfort_benefit_degree_hours | 89920 | 0.1305 | 0.1864 | 0.9994 | 0.921 | 0.7212 |
+| set_cold_degree_hours | 89920 | 0.0642 | 0.1218 | 0.9999 | 0.938 | 0.3596 |
+| mean_sweat_loss_g | 89920 | 5.2431 | 8.8560 | 0.9998 | 0.874 | 22.0392 |
+| peak_dehydration_percent | 89920 | 0.0074 | 0.0126 | 0.9998 | 0.873 | 0.0309 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 1405 | 0.999 | 0.0009 | 0.0000 |
+| mean_core_cooling_c | 1405 | 0.999 | 0.0008 | 0.0027 |
+| skin_excess_degree_hours | 1157 | 0.999 | 0.0010 | 0.0000 |
+| peak_core_temperature_c | 1405 | 0.998 | 0.0015 | 0.0057 |
+| mean_set_cooling_c | 1405 | 1.000 | 0.0009 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 1405 | 1.000 | 0.0379 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 1405 | 0.999 | 0.0132 | 0.0204 |
+| set_cold_degree_hours | 779 | 0.961 | 0.0034 | 0.0000 |
+| mean_sweat_loss_g | 1298 | 0.999 | 0.0899 | 0.0000 |
+| peak_dehydration_percent | 1296 | 0.999 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 3968 | 0.0124 | +0.0051 | 0.1256 |
+| mean_core_cooling_c | eligible | 3968 | 0.0074 | +0.0028 | 0.0841 |
+| skin_excess_degree_hours | all | 7872 | 0.0098 | -0.0036 | 0.1324 |
+| peak_core_temperature_c | all | 7872 | 0.0169 | -0.0028 | 0.2036 |
+| mean_set_cooling_c | eligible | 3968 | 0.0320 | +0.0157 | 0.3695 |
+| mean_heat_load_reduction_w_m2 | eligible | 3968 | 0.2011 | +0.0660 | 1.9489 |
+| mean_comfort_benefit_degree_hours | all | 7872 | 0.0631 | +0.0163 | 0.6153 |
+| set_cold_degree_hours | all | 7872 | 0.0334 | -0.0093 | 0.3861 |
+| mean_sweat_loss_g | all | 7872 | 2.2506 | -0.2582 | 31.8609 |
+| peak_dehydration_percent | all | 7872 | 0.0091 | -0.0005 | 0.1175 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.0471 | -0.0072 | 0.1015 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.0333 | -0.0028 | 0.0725 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0211 | +0.0014 | 0.0459 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0171 | +0.0037 | 0.0359 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0207 | +0.0067 | 0.0440 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.0023 | -0.0002 | 0.0049 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.0034 | -0.0001 | 0.0070 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0073 | +0.0008 | 0.0174 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0097 | +0.0011 | 0.0213 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0134 | +0.0053 | 0.0290 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.0038 | -0.0012 | 0.0077 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.0106 | -0.0006 | 0.0271 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0286 | -0.0045 | 0.0661 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0248 | -0.0050 | 0.0516 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0310 | -0.0077 | 0.0651 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.0029 | +0.0001 | 0.0056 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.0075 | +0.0004 | 0.0164 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0149 | -0.0000 | 0.0345 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0160 | -0.0007 | 0.0342 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0203 | -0.0045 | 0.0436 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.0629 | -0.0076 | 0.1374 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.0518 | -0.0056 | 0.1094 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0430 | +0.0036 | 0.0903 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0397 | +0.0138 | 0.0829 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0553 | +0.0143 | 0.1169 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.3584 | +0.0127 | 0.7774 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.3514 | +0.0216 | 0.7541 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.2854 | +0.0098 | 0.6030 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.2609 | +0.0564 | 0.5521 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.3715 | +0.0693 | 0.7888 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.1395 | -0.0159 | 0.2994 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.1555 | +0.0216 | 0.3316 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.1382 | +0.0180 | 0.2968 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0897 | +0.0251 | 0.1865 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.1133 | +0.0333 | 0.2397 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.1189 | -0.0210 | 0.2555 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.1204 | -0.0157 | 0.2602 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0520 | -0.0062 | 0.1331 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0135 | -0.0026 | 0.0270 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0153 | -0.0047 | 0.0311 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 13248 | 14.7% | 1.2686 | +0.0809 | 2.4683 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 2.7878 | -0.0154 | 6.0358 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 6.4523 | +0.3092 | 15.9014 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 7.4256 | -1.2553 | 16.5160 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 6.8681 | -2.1899 | 14.6762 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 13248 | 14.7% | 0.0020 | +0.0006 | 0.0039 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 16192 | 18.0% | 0.0041 | -0.0002 | 0.0088 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 36864 | 41.0% | 0.0091 | -0.0001 | 0.0224 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 16960 | 18.9% | 0.0105 | -0.0017 | 0.0235 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 6656 | 7.4% | 0.0095 | -0.0027 | 0.0205 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.0402 | -0.0054 | 0.0872 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.0396 | -0.0071 | 0.0856 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0338 | -0.0014 | 0.0771 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0212 | +0.0020 | 0.0455 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.0024 | +0.0004 | 0.0047 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.0031 | -0.0003 | 0.0059 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0050 | +0.0003 | 0.0115 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0081 | +0.0013 | 0.0192 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.0065 | -0.0021 | 0.0097 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.0092 | -0.0006 | 0.0124 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0180 | -0.0021 | 0.0526 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0244 | -0.0047 | 0.0559 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.0033 | -0.0000 | 0.0061 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.0047 | -0.0002 | 0.0090 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0100 | +0.0003 | 0.0247 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0147 | -0.0007 | 0.0335 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.0695 | -0.0247 | 0.1515 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.0584 | -0.0096 | 0.1286 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0502 | -0.0032 | 0.1083 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0447 | +0.0081 | 0.0951 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.3240 | +0.0047 | 0.6870 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.3429 | -0.0008 | 0.7424 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.3386 | -0.0027 | 0.7275 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.2935 | +0.0410 | 0.6248 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.1776 | -0.0195 | 0.3713 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.1462 | -0.0091 | 0.3168 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.1439 | +0.0079 | 0.3071 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.1214 | +0.0239 | 0.2619 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.1471 | -0.0694 | 0.3247 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.1125 | -0.0113 | 0.2351 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0925 | -0.0078 | 0.2266 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0438 | -0.0075 | 0.1180 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 1.7562 | +0.4665 | 3.4552 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 2.3600 | +0.3106 | 4.2504 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 4.3068 | +0.0444 | 10.7660 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 6.1052 | -0.4850 | 14.4451 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 2048 | 2.3% | 0.0030 | +0.0012 | 0.0062 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 7104 | 7.9% | 0.0034 | +0.0005 | 0.0058 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 23360 | 26.0% | 0.0062 | +0.0001 | 0.0154 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 57408 | 63.8% | 0.0086 | -0.0010 | 0.0203 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.0386 | -0.0047 | 0.0845 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0198 | -0.0002 | 0.0433 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0193 | +0.0045 | 0.0408 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.0030 | +0.0000 | 0.0062 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0057 | +0.0003 | 0.0132 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0104 | +0.0019 | 0.0231 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.0079 | -0.0010 | 0.0146 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0287 | -0.0028 | 0.0665 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0284 | -0.0062 | 0.0609 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.0056 | +0.0002 | 0.0128 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0131 | +0.0003 | 0.0305 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0177 | -0.0013 | 0.0382 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.0561 | -0.0073 | 0.1204 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0448 | +0.0031 | 0.0948 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0424 | +0.0113 | 0.0895 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.3518 | +0.0156 | 0.7570 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.2832 | +0.0045 | 0.5993 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.2880 | +0.0437 | 0.6139 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.1490 | +0.0077 | 0.3184 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.1614 | +0.0058 | 0.3417 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.1007 | +0.0279 | 0.2109 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.1181 | -0.0178 | 0.2558 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0767 | -0.0060 | 0.1859 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0140 | -0.0039 | 0.0283 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 2.1901 | +0.0779 | 5.0156 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 5.0379 | +0.5813 | 12.0239 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 7.8448 | -0.9439 | 17.7437 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 32128 | 35.7% | 0.0032 | +0.0002 | 0.0073 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 18624 | 20.7% | 0.0071 | -0.0001 | 0.0167 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 39168 | 43.6% | 0.0110 | -0.0013 | 0.0249 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.0349 | -0.0040 | 0.0781 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0194 | +0.0018 | 0.0420 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0197 | +0.0048 | 0.0416 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.0033 | -0.0000 | 0.0068 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0070 | +0.0008 | 0.0167 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0111 | +0.0022 | 0.0243 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.0109 | -0.0007 | 0.0283 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0287 | -0.0050 | 0.0638 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0296 | -0.0066 | 0.0631 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.0066 | +0.0003 | 0.0150 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0151 | -0.0001 | 0.0349 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0183 | -0.0014 | 0.0392 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.0539 | -0.0060 | 0.1156 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0428 | +0.0072 | 0.0898 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0431 | +0.0119 | 0.0913 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.3393 | +0.0133 | 0.7321 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.2814 | +0.0205 | 0.5900 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.2899 | +0.0448 | 0.6208 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.1522 | +0.0090 | 0.3245 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.1371 | +0.0181 | 0.2932 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0978 | +0.0242 | 0.2018 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.1172 | -0.0166 | 0.2547 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0354 | -0.0047 | 0.0619 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0138 | -0.0028 | 0.0278 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 2.5227 | +0.1984 | 5.6618 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 6.1985 | +0.5161 | 15.1777 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 8.1745 | -1.3776 | 18.1962 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 39680 | 44.1% | 0.0037 | +0.0002 | 0.0081 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 19904 | 22.1% | 0.0087 | -0.0001 | 0.0214 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30336 | 33.7% | 0.0115 | -0.0018 | 0.0256 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| beijing | 0.97 | 0.0384 | 0.0056 | 0.0167 | 0.0107 | 0.0590 | 0.3402 | 0.1387 | 0.0893 | 4.1858 | 0.0066 |
+| cairo | 1.00 | 0.0196 | 0.0061 | 0.0205 | 0.0123 | 0.0433 | 0.2727 | 0.1074 | 0.0482 | 5.0383 | 0.0068 |
+| darwin | 1.00 | 0.0177 | 0.0108 | 0.0253 | 0.0181 | 0.0343 | 0.2351 | 0.0778 | 0.0113 | 7.1105 | 0.0098 |
+| delhi | 0.92 | 0.0198 | 0.0099 | 0.0233 | 0.0147 | 0.0469 | 0.2953 | 0.1095 | 0.0380 | 6.1774 | 0.0079 |
+| dubai | 0.78 | 0.0236 | 0.0156 | 0.0383 | 0.0218 | 0.0686 | 0.4745 | 0.1653 | 0.0230 | 10.0184 | 0.0153 |
+| grid_n000p00_e015p00_z389 | 1.00 | 0.0170 | 0.0086 | 0.0258 | 0.0176 | 0.0419 | 0.2212 | 0.0872 | 0.0150 | 7.2831 | 0.0095 |
+| grid_n010p00_e015p00_z347 | 1.00 | 0.0179 | 0.0109 | 0.0279 | 0.0198 | 0.0407 | 0.3157 | 0.0891 | 0.0145 | 6.3117 | 0.0105 |
+| grid_n010p00_e045p00_z1573 | 1.00 | 0.0192 | 0.0054 | 0.0262 | 0.0124 | 0.0447 | 0.2579 | 0.1597 | 0.0696 | 4.9275 | 0.0064 |
+| grid_n020p00_e045p00_z724 | 0.89 | 0.0192 | 0.0105 | 0.0282 | 0.0168 | 0.0496 | 0.3657 | 0.1410 | 0.0214 | 6.5930 | 0.0094 |
+| grid_n030p00_e015p00_z359 | 1.00 | 0.0244 | 0.0060 | 0.0177 | 0.0090 | 0.0424 | 0.2892 | 0.1147 | 0.0527 | 4.9263 | 0.0063 |
+| grid_n030p00_e085p00_z5663 | 0.00 | 0.1508 | 0.0058 | 0.0079 | 0.0101 | 0.3158 | 1.0696 | 0.5954 | 0.5302 | 3.9369 | 0.0047 |
+| grid_n030p00_e095p00_z3099 | 0.72 | 0.0520 | 0.0042 | 0.0134 | 0.0091 | 0.0833 | 0.4445 | 0.2160 | 0.1571 | 3.1360 | 0.0048 |
+| grid_n030p00_w085p00_z16 | 1.00 | 0.0307 | 0.0080 | 0.0282 | 0.0141 | 0.0515 | 0.3530 | 0.1590 | 0.0911 | 6.9157 | 0.0102 |
+| grid_n030p00_w105p00_z1222 | 1.00 | 0.0220 | 0.0074 | 0.0224 | 0.0128 | 0.0487 | 0.2809 | 0.1367 | 0.0579 | 5.0012 | 0.0073 |
+| grid_n040p00_e055p00_z166 | 1.00 | 0.0292 | 0.0052 | 0.0129 | 0.0091 | 0.0494 | 0.3393 | 0.1336 | 0.0799 | 3.6064 | 0.0050 |
+| grid_n040p00_e105p00_z1553 | 0.75 | 0.0431 | 0.0039 | 0.0162 | 0.0083 | 0.0800 | 0.4650 | 0.2006 | 0.1373 | 2.9467 | 0.0041 |
+| grid_n040p00_w085p00_z361 | 0.94 | 0.0310 | 0.0034 | 0.0121 | 0.0082 | 0.0481 | 0.3052 | 0.1204 | 0.0821 | 2.9138 | 0.0043 |
+| grid_n040p00_w105p00_z1592 | 0.97 | 0.0336 | 0.0053 | 0.0178 | 0.0119 | 0.0583 | 0.3599 | 0.1525 | 0.0981 | 4.0540 | 0.0062 |
+| grid_n050p00_e025p00_z246 | 1.00 | 0.0293 | 0.0028 | 0.0124 | 0.0069 | 0.0398 | 0.2793 | 0.1111 | 0.0764 | 2.4554 | 0.0034 |
+| grid_n050p00_e085p00_z1698 | 0.89 | 0.0434 | 0.0031 | 0.0055 | 0.0040 | 0.0673 | 0.3352 | 0.1539 | 0.1370 | 2.1203 | 0.0029 |
+| grid_n050p00_e105p00_z1116 | 0.94 | 0.0500 | 0.0038 | 0.0056 | 0.0046 | 0.0682 | 0.3860 | 0.1585 | 0.1123 | 2.4674 | 0.0031 |
+| grid_n050p00_w085p00_z174 | 0.89 | 0.0361 | 0.0027 | 0.0107 | 0.0058 | 0.0517 | 0.3363 | 0.1441 | 0.0981 | 2.1133 | 0.0026 |
+| grid_n060p00_e035p00_z231 | 0.97 | 0.0373 | 0.0025 | 0.0081 | 0.0047 | 0.0588 | 0.3231 | 0.1299 | 0.0913 | 1.6775 | 0.0025 |
+| grid_n060p00_e085p00_z146 | 0.97 | 0.0392 | 0.0022 | 0.0042 | 0.0035 | 0.0618 | 0.3522 | 0.1701 | 0.1484 | 1.6659 | 0.0036 |
+| grid_n060p00_e125p00_z562 | 0.75 | 0.0592 | 0.0198 | 0.0252 | 0.0085 | 0.4295 | 1.0103 | 0.8329 | 0.8579 | 9.8163 | 0.0153 |
+| grid_s010p00_e015p00_z1069 | 1.00 | 0.0267 | 0.0113 | 0.0377 | 0.0211 | 0.0491 | 0.3525 | 0.1341 | 0.0292 | 9.9615 | 0.0134 |
+| grid_s010p00_w055p00_z258 | 1.00 | 0.0158 | 0.0099 | 0.0273 | 0.0159 | 0.0367 | 0.2656 | 0.0837 | 0.0116 | 7.6153 | 0.0113 |
+| grid_s020p00_w045p00_z770 | 1.00 | 0.0184 | 0.0083 | 0.0258 | 0.0156 | 0.0400 | 0.2411 | 0.1056 | 0.0181 | 7.1362 | 0.0100 |
+| grid_s020p00_w065p00_z3176 | 0.92 | 0.0260 | 0.0071 | 0.0305 | 0.0132 | 0.0691 | 0.4469 | 0.2093 | 0.1212 | 5.3958 | 0.0084 |
+| guangzhou | 1.00 | 0.0204 | 0.0088 | 0.0293 | 0.0138 | 0.0379 | 0.2851 | 0.1246 | 0.0446 | 5.7108 | 0.0083 |
+| houston | 1.00 | 0.0268 | 0.0075 | 0.0272 | 0.0123 | 0.0504 | 0.3093 | 0.1487 | 0.0884 | 6.0453 | 0.0083 |
+| lagos | 1.00 | 0.0242 | 0.0106 | 0.0366 | 0.0183 | 0.0536 | 0.3642 | 0.1325 | 0.0147 | 9.2776 | 0.0133 |
+| lhasa | 0.00 | 0.0514 | 0.0052 | 0.0172 | 0.0137 | 0.1009 | 0.5233 | 0.2787 | 0.1875 | 3.5911 | 0.0053 |
+| london | 0.00 | 0.0337 | 0.0032 | 0.0089 | 0.0064 | 0.0523 | 0.3587 | 0.1354 | 0.0972 | 2.2747 | 0.0038 |
+| madrid | 1.00 | 0.0314 | 0.0047 | 0.0150 | 0.0100 | 0.0462 | 0.3293 | 0.1608 | 0.1110 | 3.9184 | 0.0062 |
+| manaus | 1.00 | 0.0196 | 0.0121 | 0.0319 | 0.0189 | 0.0296 | 0.2538 | 0.0854 | 0.0162 | 9.9983 | 0.0139 |
+| melbourne | 0.97 | 0.0313 | 0.0046 | 0.0140 | 0.0100 | 0.0505 | 0.3636 | 0.1412 | 0.1011 | 4.8631 | 0.0075 |
+| mexico-city | 1.00 | 0.0194 | 0.0058 | 0.0253 | 0.0140 | 0.0390 | 0.2854 | 0.1515 | 0.0473 | 5.3832 | 0.0078 |
+| nairobi | 1.00 | 0.0188 | 0.0052 | 0.0212 | 0.0125 | 0.0405 | 0.2249 | 0.1379 | 0.0700 | 4.2748 | 0.0060 |
+| phoenix | 1.00 | 0.0245 | 0.0084 | 0.0260 | 0.0179 | 0.0557 | 0.3499 | 0.1239 | 0.0448 | 5.5272 | 0.0084 |
+| riyadh | 0.81 | 0.0254 | 0.0125 | 0.0343 | 0.0200 | 0.0575 | 0.3785 | 0.1427 | 0.0419 | 7.0656 | 0.0092 |
+| sao-paulo | 1.00 | 0.0217 | 0.0065 | 0.0260 | 0.0143 | 0.0370 | 0.2297 | 0.1331 | 0.0482 | 6.4778 | 0.0087 |
+| singapore | 0.97 | 0.0210 | 0.0093 | 0.0239 | 0.0148 | 0.0411 | 0.2648 | 0.0890 | 0.0103 | 8.7900 | 0.0118 |
+| sydney | 1.00 | 0.0223 | 0.0053 | 0.0189 | 0.0108 | 0.0444 | 0.3148 | 0.1416 | 0.0763 | 4.1057 | 0.0061 |
+
+## leave_one_season (4 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 101376 | 0.0324 | 0.0529 | 0.9993 | 0.914 | 0.1647 |
+| mean_core_cooling_c | 101376 | 0.0077 | 0.0243 | 0.9978 | 0.917 | 0.0365 |
+| skin_excess_degree_hours | 101376 | 0.0210 | 0.0364 | 0.9998 | 0.921 | 0.1119 |
+| peak_core_temperature_c | 101376 | 0.0129 | 0.0221 | 0.9998 | 0.921 | 0.0642 |
+| mean_set_cooling_c | 101376 | 0.0653 | 0.2402 | 0.9974 | 0.901 | 0.3040 |
+| mean_heat_load_reduction_w_m2 | 101376 | 0.3663 | 0.6512 | 0.9993 | 0.914 | 1.9456 |
+| mean_comfort_benefit_degree_hours | 101376 | 0.1668 | 0.4801 | 0.9964 | 0.905 | 0.7919 |
+| set_cold_degree_hours | 101376 | 0.1002 | 0.4713 | 0.9994 | 0.911 | 0.4049 |
+| mean_sweat_loss_g | 101376 | 5.4345 | 14.4403 | 0.9994 | 0.922 | 26.9794 |
+| peak_dehydration_percent | 101376 | 0.0079 | 0.0196 | 0.9994 | 0.916 | 0.0385 |
+
+In-domain rows (90.5% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 91776 | 0.0283 | 0.0412 | 0.9995 | 0.921 | 0.1516 |
+| mean_core_cooling_c | 91776 | 0.0068 | 0.0115 | 0.9995 | 0.917 | 0.0336 |
+| skin_excess_degree_hours | 91776 | 0.0206 | 0.0341 | 0.9998 | 0.920 | 0.1092 |
+| peak_core_temperature_c | 91776 | 0.0125 | 0.0205 | 0.9998 | 0.921 | 0.0630 |
+| mean_set_cooling_c | 91776 | 0.0513 | 0.0739 | 0.9997 | 0.908 | 0.2784 |
+| mean_heat_load_reduction_w_m2 | 91776 | 0.3172 | 0.4361 | 0.9997 | 0.921 | 1.7969 |
+| mean_comfort_benefit_degree_hours | 91776 | 0.1401 | 0.2019 | 0.9993 | 0.911 | 0.7420 |
+| set_cold_degree_hours | 91776 | 0.0737 | 0.1377 | 0.9999 | 0.917 | 0.3558 |
+| mean_sweat_loss_g | 91776 | 5.2066 | 8.8348 | 0.9997 | 0.919 | 26.3431 |
+| peak_dehydration_percent | 91776 | 0.0075 | 0.0128 | 0.9997 | 0.914 | 0.0376 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 1434 | 0.999 | 0.0011 | 0.0000 |
+| mean_core_cooling_c | 1434 | 0.999 | 0.0010 | 0.0034 |
+| skin_excess_degree_hours | 1185 | 0.999 | 0.0006 | 0.0000 |
+| peak_core_temperature_c | 1434 | 0.998 | 0.0016 | 0.0062 |
+| mean_set_cooling_c | 1434 | 1.000 | 0.0006 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 1434 | 1.000 | 0.0323 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 1434 | 0.999 | 0.0192 | 0.0286 |
+| set_cold_degree_hours | 825 | 0.964 | 0.0041 | 0.0000 |
+| mean_sweat_loss_g | 1353 | 0.999 | 0.1192 | 0.0000 |
+| peak_dehydration_percent | 1351 | 0.999 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 3840 | 0.0108 | +0.0032 | 0.1015 |
+| mean_core_cooling_c | eligible | 3840 | 0.0072 | +0.0036 | 0.0940 |
+| skin_excess_degree_hours | all | 8448 | 0.0080 | -0.0031 | 0.1325 |
+| peak_core_temperature_c | all | 8448 | 0.0178 | -0.0038 | 0.2190 |
+| mean_set_cooling_c | eligible | 3840 | 0.0323 | +0.0133 | 0.4129 |
+| mean_heat_load_reduction_w_m2 | eligible | 3840 | 0.1558 | +0.0400 | 1.2334 |
+| mean_comfort_benefit_degree_hours | all | 8448 | 0.0533 | +0.0073 | 0.5673 |
+| set_cold_degree_hours | all | 8448 | 0.0350 | -0.0006 | 0.5989 |
+| mean_sweat_loss_g | all | 8448 | 1.9539 | -0.6340 | 26.3157 |
+| peak_dehydration_percent | all | 8448 | 0.0097 | -0.0023 | 0.1723 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.0508 | -0.0047 | 0.1096 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.0357 | -0.0004 | 0.0782 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0225 | +0.0020 | 0.0486 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0178 | +0.0026 | 0.0375 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0208 | +0.0022 | 0.0433 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.0026 | +0.0002 | 0.0056 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.0034 | -0.0000 | 0.0072 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0074 | +0.0007 | 0.0177 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0105 | +0.0026 | 0.0233 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0131 | +0.0055 | 0.0282 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.0033 | -0.0005 | 0.0062 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.0107 | -0.0007 | 0.0268 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0277 | -0.0021 | 0.0638 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0256 | -0.0068 | 0.0538 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0319 | -0.0126 | 0.0673 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.0033 | -0.0000 | 0.0070 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.0074 | +0.0006 | 0.0162 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0152 | -0.0021 | 0.0358 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0168 | -0.0055 | 0.0361 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0207 | -0.0056 | 0.0436 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.0708 | -0.0169 | 0.1485 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.0536 | -0.0019 | 0.1137 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0449 | +0.0044 | 0.0940 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0457 | +0.0118 | 0.0948 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0574 | +0.0146 | 0.1228 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.4011 | +0.0338 | 0.8802 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.3725 | +0.0140 | 0.7973 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.2882 | +0.0044 | 0.6111 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.2445 | +0.0264 | 0.5222 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.3472 | +0.1003 | 0.7372 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.1591 | -0.0011 | 0.3408 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.1640 | +0.0126 | 0.3479 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.1455 | +0.0042 | 0.3181 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0933 | +0.0096 | 0.1976 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.1190 | +0.0328 | 0.2528 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.1451 | -0.0171 | 0.3150 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.1280 | -0.0062 | 0.2720 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0566 | +0.0075 | 0.1417 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0151 | +0.0041 | 0.0312 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0170 | +0.0066 | 0.0336 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 13184 | 14.4% | 1.4134 | -0.7802 | 2.5890 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 2.9312 | -0.5779 | 6.4088 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 6.4603 | +0.0101 | 15.5755 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 7.2671 | -1.3173 | 16.1013 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 7.0772 | -2.3575 | 14.8639 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 13184 | 14.4% | 0.0018 | -0.0002 | 0.0038 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 18560 | 20.2% | 0.0041 | +0.0000 | 0.0091 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 37632 | 41.0% | 0.0092 | +0.0000 | 0.0223 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 16640 | 18.1% | 0.0106 | -0.0024 | 0.0234 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 5760 | 6.3% | 0.0108 | -0.0040 | 0.0231 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.0391 | -0.0065 | 0.0852 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.0423 | -0.0092 | 0.0913 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.0348 | -0.0004 | 0.0785 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0237 | +0.0025 | 0.0510 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.0029 | -0.0002 | 0.0056 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.0032 | -0.0008 | 0.0060 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.0053 | +0.0004 | 0.0119 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0080 | +0.0017 | 0.0190 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.0065 | +0.0015 | 0.0098 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.0088 | +0.0027 | 0.0102 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.0177 | -0.0015 | 0.0508 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0237 | -0.0046 | 0.0551 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.0040 | +0.0004 | 0.0077 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.0053 | -0.0005 | 0.0092 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.0105 | -0.0006 | 0.0257 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0145 | -0.0030 | 0.0337 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.0873 | -0.0423 | 0.1683 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.0608 | -0.0124 | 0.1263 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.0526 | -0.0051 | 0.1126 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0486 | +0.0080 | 0.1027 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.3469 | -0.0292 | 0.7742 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.3599 | -0.0014 | 0.8013 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.3478 | -0.0218 | 0.7482 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.2991 | +0.0413 | 0.6402 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.2178 | +0.0958 | 0.4323 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.1527 | +0.0238 | 0.3306 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.1538 | +0.0000 | 0.3285 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.1310 | +0.0066 | 0.2890 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.1749 | -0.0466 | 0.3432 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.1229 | +0.0008 | 0.2613 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.1018 | +0.0006 | 0.2501 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0537 | +0.0018 | 0.1490 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 1.8362 | -0.3911 | 4.0852 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 2.4635 | +0.0788 | 4.5588 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 4.5144 | -0.1171 | 11.0857 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 5.9132 | -0.8979 | 13.7051 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 1664 | 1.8% | 0.0026 | +0.0007 | 0.0068 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 7360 | 8.0% | 0.0035 | +0.0010 | 0.0072 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 23360 | 25.4% | 0.0065 | -0.0000 | 0.0162 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 59392 | 64.7% | 0.0085 | -0.0012 | 0.0200 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.0411 | -0.0025 | 0.0901 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0215 | +0.0019 | 0.0468 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0202 | +0.0028 | 0.0427 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.0031 | +0.0001 | 0.0067 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0056 | +0.0004 | 0.0127 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0108 | +0.0023 | 0.0244 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.0080 | -0.0004 | 0.0158 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0273 | -0.0022 | 0.0631 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0286 | -0.0060 | 0.0616 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.0059 | +0.0003 | 0.0133 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0132 | -0.0001 | 0.0313 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0182 | -0.0053 | 0.0397 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.0598 | -0.0080 | 0.1266 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0452 | +0.0046 | 0.0956 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0468 | +0.0098 | 0.0979 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.3830 | +0.0256 | 0.8302 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.2897 | +0.0024 | 0.6179 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.2722 | +0.0253 | 0.5781 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.1612 | +0.0073 | 0.3441 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.1693 | +0.0059 | 0.3595 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.1061 | +0.0095 | 0.2269 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.1332 | -0.0107 | 0.2878 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0814 | +0.0085 | 0.1939 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0162 | +0.0066 | 0.0330 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 2.3697 | -0.6314 | 5.6018 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 5.0124 | -0.3113 | 11.6744 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 7.8614 | -0.7480 | 17.6583 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 34240 | 37.3% | 0.0033 | +0.0001 | 0.0079 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 19520 | 21.3% | 0.0071 | +0.0003 | 0.0169 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 38016 | 41.4% | 0.0115 | -0.0019 | 0.0256 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.0372 | -0.0017 | 0.0836 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0212 | +0.0033 | 0.0458 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0203 | +0.0023 | 0.0428 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.0034 | +0.0002 | 0.0072 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0071 | +0.0006 | 0.0171 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0116 | +0.0029 | 0.0257 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.0108 | -0.0005 | 0.0286 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0277 | -0.0031 | 0.0620 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0300 | -0.0068 | 0.0639 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.0068 | +0.0003 | 0.0153 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0153 | -0.0012 | 0.0363 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0189 | -0.0062 | 0.0404 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.0569 | -0.0053 | 0.1208 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0456 | +0.0112 | 0.0951 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0472 | +0.0063 | 0.0998 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.3662 | +0.0223 | 0.7925 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.2811 | +0.0279 | 0.5981 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.2715 | +0.0129 | 0.5758 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.1631 | +0.0112 | 0.3479 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.1461 | +0.0105 | 0.3148 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.1025 | +0.0013 | 0.2171 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.1302 | -0.0078 | 0.2820 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0390 | +0.0103 | 0.0696 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0161 | +0.0058 | 0.0324 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 2.6606 | -0.5425 | 6.0866 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 6.1438 | -0.4122 | 14.7117 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 8.2426 | -0.8517 | 18.2293 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 42240 | 46.0% | 0.0037 | +0.0002 | 0.0086 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20416 | 22.2% | 0.0089 | -0.0003 | 0.0213 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 29120 | 31.7% | 0.0120 | -0.0023 | 0.0263 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| DJF | 0.82 | 0.0423 | 0.0070 | 0.0145 | 0.0083 | 0.0973 | 0.4631 | 0.2261 | 0.1908 | 4.4848 | 0.0067 |
+| JJA | 0.89 | 0.0263 | 0.0105 | 0.0299 | 0.0185 | 0.0573 | 0.3491 | 0.1514 | 0.0547 | 7.0572 | 0.0103 |
+| MAM | 0.93 | 0.0331 | 0.0069 | 0.0211 | 0.0120 | 0.0566 | 0.3589 | 0.1508 | 0.0827 | 4.8958 | 0.0072 |
+| SON | 0.99 | 0.0280 | 0.0065 | 0.0186 | 0.0128 | 0.0501 | 0.2940 | 0.1387 | 0.0726 | 5.3001 | 0.0073 |
+
+## leave_one_year (3 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 101376 | 0.0292 | 0.0445 | 0.9995 | 0.928 | 0.1608 |
+| mean_core_cooling_c | 101376 | 0.0067 | 0.0118 | 0.9995 | 0.918 | 0.0333 |
+| skin_excess_degree_hours | 101376 | 0.0209 | 0.0347 | 0.9998 | 0.930 | 0.1126 |
+| peak_core_temperature_c | 101376 | 0.0127 | 0.0215 | 0.9998 | 0.915 | 0.0621 |
+| mean_set_cooling_c | 101376 | 0.0593 | 0.1637 | 0.9988 | 0.915 | 0.3128 |
+| mean_heat_load_reduction_w_m2 | 101376 | 0.3416 | 0.4804 | 0.9996 | 0.918 | 1.8902 |
+| mean_comfort_benefit_degree_hours | 101376 | 0.1510 | 0.3627 | 0.9979 | 0.929 | 0.8054 |
+| set_cold_degree_hours | 101376 | 0.0810 | 0.2910 | 0.9998 | 0.914 | 0.3657 |
+| mean_sweat_loss_g | 101376 | 5.2960 | 9.2254 | 0.9997 | 0.924 | 27.2848 |
+| peak_dehydration_percent | 101376 | 0.0074 | 0.0130 | 0.9997 | 0.927 | 0.0387 |
+
+In-domain rows (96.1% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 97472 | 0.0278 | 0.0401 | 0.9995 | 0.931 | 0.1566 |
+| mean_core_cooling_c | 97472 | 0.0066 | 0.0112 | 0.9995 | 0.919 | 0.0329 |
+| skin_excess_degree_hours | 97472 | 0.0208 | 0.0343 | 0.9998 | 0.929 | 0.1123 |
+| peak_core_temperature_c | 97472 | 0.0127 | 0.0211 | 0.9998 | 0.914 | 0.0617 |
+| mean_set_cooling_c | 97472 | 0.0529 | 0.0778 | 0.9997 | 0.919 | 0.3021 |
+| mean_heat_load_reduction_w_m2 | 97472 | 0.3290 | 0.4496 | 0.9996 | 0.920 | 1.8512 |
+| mean_comfort_benefit_degree_hours | 97472 | 0.1388 | 0.2006 | 0.9993 | 0.931 | 0.7846 |
+| set_cold_degree_hours | 97472 | 0.0706 | 0.1365 | 0.9999 | 0.916 | 0.3477 |
+| mean_sweat_loss_g | 97472 | 5.2924 | 9.0578 | 0.9997 | 0.923 | 27.2405 |
+| peak_dehydration_percent | 97472 | 0.0074 | 0.0128 | 0.9997 | 0.926 | 0.0386 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 1523 | 0.999 | 0.0010 | 0.0000 |
+| mean_core_cooling_c | 1523 | 0.999 | 0.0008 | 0.0029 |
+| skin_excess_degree_hours | 1223 | 0.999 | 0.0008 | 0.0000 |
+| peak_core_temperature_c | 1523 | 0.998 | 0.0018 | 0.0064 |
+| mean_set_cooling_c | 1523 | 1.000 | 0.0009 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 1523 | 1.000 | 0.0316 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 1523 | 0.999 | 0.0164 | 0.0248 |
+| set_cold_degree_hours | 888 | 0.980 | 0.0074 | 0.0000 |
+| mean_sweat_loss_g | 1403 | 0.999 | 0.1032 | 0.0000 |
+| peak_dehydration_percent | 1401 | 0.999 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 3968 | 0.0117 | +0.0014 | 0.1244 |
+| mean_core_cooling_c | eligible | 3968 | 0.0068 | +0.0028 | 0.0716 |
+| skin_excess_degree_hours | all | 8448 | 0.0092 | -0.0006 | 0.1095 |
+| peak_core_temperature_c | all | 8448 | 0.0184 | -0.0050 | 0.2005 |
+| mean_set_cooling_c | eligible | 3968 | 0.0358 | +0.0195 | 0.4613 |
+| mean_heat_load_reduction_w_m2 | eligible | 3968 | 0.1920 | +0.0785 | 1.8060 |
+| mean_comfort_benefit_degree_hours | all | 8448 | 0.0652 | +0.0192 | 0.8082 |
+| set_cold_degree_hours | all | 8448 | 0.0351 | -0.0069 | 0.4929 |
+| mean_sweat_loss_g | all | 8448 | 2.3228 | -0.2799 | 34.0076 |
+| peak_dehydration_percent | all | 8448 | 0.0098 | -0.0024 | 0.1656 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.0470 | -0.0040 | 0.1008 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.0348 | -0.0060 | 0.0759 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0219 | -0.0008 | 0.0469 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0169 | -0.0003 | 0.0356 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0209 | +0.0048 | 0.0445 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.0025 | +0.0006 | 0.0052 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.0033 | -0.0002 | 0.0070 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0075 | +0.0000 | 0.0179 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0099 | +0.0020 | 0.0218 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0127 | +0.0042 | 0.0269 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.0055 | +0.0025 | 0.0094 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.0112 | +0.0018 | 0.0279 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0287 | +0.0007 | 0.0659 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0246 | -0.0047 | 0.0525 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0318 | -0.0113 | 0.0678 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.0034 | +0.0002 | 0.0069 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.0076 | -0.0003 | 0.0163 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0157 | -0.0006 | 0.0369 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0170 | -0.0049 | 0.0365 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0219 | -0.0102 | 0.0463 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.0723 | +0.0003 | 0.1507 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.0536 | +0.0012 | 0.1132 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0456 | +0.0061 | 0.0961 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0455 | +0.0181 | 0.0968 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0602 | +0.0254 | 0.1253 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.3971 | +0.0115 | 0.8593 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.3787 | +0.0605 | 0.8164 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.2932 | +0.0268 | 0.6261 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.2666 | +0.0580 | 0.5635 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.3690 | +0.1433 | 0.8059 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.1567 | +0.0478 | 0.3285 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.1668 | +0.0289 | 0.3552 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.1400 | -0.0047 | 0.3024 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0945 | +0.0201 | 0.2009 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.1211 | +0.0454 | 0.2605 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.1307 | -0.0081 | 0.2779 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.1188 | -0.0063 | 0.2536 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0546 | -0.0072 | 0.1401 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0153 | -0.0051 | 0.0314 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0149 | -0.0070 | 0.0303 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 17216 | 17.7% | 1.3282 | +0.1321 | 2.7559 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 2.9697 | +0.1304 | 6.4091 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 6.7544 | +0.3761 | 16.4438 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 7.7926 | -1.7074 | 17.0508 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 7.2918 | -2.4738 | 15.9050 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 17216 | 17.7% | 0.0018 | -0.0004 | 0.0037 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 18624 | 19.1% | 0.0041 | -0.0009 | 0.0090 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 37504 | 38.5% | 0.0095 | -0.0013 | 0.0230 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 16832 | 17.3% | 0.0110 | -0.0036 | 0.0240 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 7296 | 7.5% | 0.0103 | -0.0030 | 0.0220 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.0376 | -0.0098 | 0.0818 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.0396 | -0.0082 | 0.0864 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0349 | -0.0037 | 0.0785 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0231 | +0.0000 | 0.0500 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.0027 | +0.0005 | 0.0054 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.0028 | +0.0000 | 0.0054 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0050 | +0.0002 | 0.0112 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0079 | +0.0010 | 0.0189 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.0088 | +0.0034 | 0.0121 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.0097 | +0.0051 | 0.0117 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0185 | +0.0020 | 0.0523 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0236 | -0.0025 | 0.0547 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.0037 | -0.0006 | 0.0071 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.0048 | -0.0003 | 0.0092 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0103 | +0.0005 | 0.0251 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0150 | -0.0031 | 0.0347 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.1001 | +0.0052 | 0.1933 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.0633 | +0.0052 | 0.1366 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0530 | -0.0024 | 0.1135 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0497 | +0.0121 | 0.1053 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.3583 | +0.0243 | 0.7849 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.3656 | +0.0498 | 0.8047 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.3598 | +0.0318 | 0.7678 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.3108 | +0.0499 | 0.6657 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.2088 | +0.0796 | 0.4425 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.1528 | +0.0396 | 0.3323 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.1516 | +0.0193 | 0.3257 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.1291 | +0.0139 | 0.2800 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.1910 | -0.0891 | 0.3712 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.1171 | -0.0048 | 0.2570 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0939 | -0.0069 | 0.2285 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0505 | -0.0038 | 0.1390 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 1.9348 | +0.9304 | 3.5007 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 2.2044 | +0.7027 | 4.1575 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 4.3983 | +0.5754 | 10.8265 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 6.1795 | -0.8076 | 14.5694 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 2432 | 2.5% | 0.0023 | +0.0000 | 0.0048 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 8000 | 8.2% | 0.0030 | +0.0003 | 0.0061 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 24896 | 25.5% | 0.0061 | -0.0006 | 0.0149 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 62144 | 63.8% | 0.0087 | -0.0023 | 0.0204 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.0400 | -0.0048 | 0.0875 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0211 | -0.0002 | 0.0451 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0194 | +0.0002 | 0.0409 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.0030 | +0.0002 | 0.0065 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0056 | -0.0004 | 0.0128 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0106 | +0.0019 | 0.0236 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.0087 | +0.0021 | 0.0148 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0284 | +0.0008 | 0.0652 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0287 | -0.0039 | 0.0620 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.0057 | -0.0001 | 0.0129 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0139 | -0.0002 | 0.0335 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0188 | -0.0044 | 0.0411 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.0620 | +0.0002 | 0.1296 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0455 | +0.0028 | 0.0961 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0478 | +0.0172 | 0.1008 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.3864 | +0.0380 | 0.8335 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.2911 | +0.0341 | 0.6203 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.2919 | +0.0563 | 0.6192 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.1632 | +0.0351 | 0.3454 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.1658 | -0.0122 | 0.3501 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.1020 | +0.0188 | 0.2164 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.1233 | -0.0080 | 0.2628 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0802 | -0.0073 | 0.1975 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0149 | -0.0055 | 0.0307 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 2.2684 | +0.1388 | 5.4161 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 5.2491 | +0.6095 | 12.3631 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 8.2400 | -1.1373 | 18.3830 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 38400 | 39.4% | 0.0032 | -0.0006 | 0.0077 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 19392 | 19.9% | 0.0073 | -0.0011 | 0.0167 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 39680 | 40.7% | 0.0116 | -0.0027 | 0.0258 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.0366 | -0.0040 | 0.0816 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0204 | +0.0008 | 0.0435 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0196 | -0.0004 | 0.0414 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.0032 | +0.0001 | 0.0069 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0073 | -0.0002 | 0.0175 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0113 | +0.0023 | 0.0247 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.0112 | +0.0020 | 0.0268 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0292 | -0.0001 | 0.0644 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0297 | -0.0048 | 0.0642 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.0067 | -0.0001 | 0.0152 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0158 | -0.0010 | 0.0374 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0195 | -0.0051 | 0.0424 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.0590 | +0.0004 | 0.1239 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0445 | +0.0107 | 0.0938 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0493 | +0.0165 | 0.1043 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.3692 | +0.0361 | 0.7989 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.2853 | +0.0295 | 0.6029 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.2973 | +0.0674 | 0.6326 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.1640 | +0.0300 | 0.3462 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.1398 | -0.0064 | 0.2972 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.1003 | +0.0193 | 0.2108 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.1221 | -0.0074 | 0.2629 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0372 | -0.0078 | 0.0602 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0151 | -0.0054 | 0.0309 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 2.5581 | +0.1838 | 5.9108 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 6.5258 | +0.3452 | 15.6683 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 8.5882 | -1.4100 | 18.9710 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 46336 | 47.5% | 0.0036 | -0.0007 | 0.0084 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 20288 | 20.8% | 0.0091 | -0.0014 | 0.0218 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 30848 | 31.6% | 0.0121 | -0.0029 | 0.0265 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2019 | 0.96 | 0.0288 | 0.0067 | 0.0205 | 0.0125 | 0.0539 | 0.3263 | 0.1504 | 0.0777 | 5.2498 | 0.0072 |
+| 2021 | 0.97 | 0.0279 | 0.0064 | 0.0209 | 0.0126 | 0.0594 | 0.3558 | 0.1455 | 0.0780 | 5.1677 | 0.0070 |
+| 2023 | 0.95 | 0.0309 | 0.0071 | 0.0212 | 0.0131 | 0.0645 | 0.3426 | 0.1573 | 0.0874 | 5.4705 | 0.0081 |
+
+## Cost
+
+- Surrogate: 114.5 µs per material (all targets)
+- Physics: 0.0005 s per simulation
+- Speed-up: ~4x
+- Training time: 18152.9 s; scikit-learn 1.9.1
+
+```
+
+### File: `backend/docs/acceptance/stage-35/validation-report-S35-M12-commute.md`
+```markdown
+# Surrogate validation report – S35-M12-commute-0800
+
+- Model: `95bd63b2-4c2c-4497-a5f0-ba5f8a8def25`  Dataset: `372ebaf7-4e7f-4d9e-8368-c4f6b9396671`
+- Regressor family: `mlp_ensemble` (3 x MLP [128x64], Gaussian spread + split-conformal calibration)
+- Dataset sampling strategy: `sobol_simplex`
+- Rows: 46080; training cities: beijing, cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, london, madrid, manaus, melbourne, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Weather years: 2019, 2021, 2023; temporal validation: leave-one-year evaluated (part of acceptance)
+- Interval: quantiles 0.05–0.95 (nominal coverage 90%)
+- Acceptance basis: `in_domain`; minimum in-domain share 0.5; context radius 2.908 (q = 0.95, 36 features); material simplex radius 1.954 (8 variables)
+- Aggregate rule: T_air >= 30.0 C; GHI >= 300.0 W/m² (mode `all`); factor 1 x MAE threshold
+- Feature set: `regime_informed`; target mode: `anchored_residual`
+- Accepted for: **prediction, ranking, aggregate** (prediction = trusted per-day values; aggregate = trusted Atlas city-year means; ranking = screening and warm start, always followed by physics)
+- Verdict (prediction): **ACCEPTED**
+
+## Acceptance checks
+
+| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | top-1 regret | regret limit | passed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| prediction | leave_one_city | mean_skin_cooling_c | in_domain | 0.84 | 0.0206 | 0.05 | 0.910 | — | — | — | yes |
+| ranking | leave_one_city | mean_skin_cooling_c | in_domain | 0.84 | — | — | 0.910 | 0.999 | 0.0009 | 0.05 | yes |
+| aggregate | leave_one_city | mean_skin_cooling_c | in_domain | 0.84 | 0.0160 | 0.05 | 0.910 | — | — | — | yes |
+| prediction | leave_one_city | mean_core_cooling_c | in_domain | 0.84 | 0.0017 | 0.03 | 0.916 | — | — | — | yes |
+| ranking | leave_one_city | mean_core_cooling_c | in_domain | 0.84 | — | — | 0.916 | 0.998 | 0.0002 | 0.03 | yes |
+| aggregate | leave_one_city | mean_core_cooling_c | in_domain | 0.84 | 0.0029 | 0.03 | 0.916 | — | — | — | yes |
+| prediction | leave_one_city | skin_excess_degree_hours | in_domain | 0.84 | 0.0086 | 0.1 | 0.929 | — | — | — | yes |
+| ranking | leave_one_city | skin_excess_degree_hours | in_domain | 0.84 | — | — | 0.929 | 0.953 | 0.0005 | 0.1 | yes |
+| aggregate | leave_one_city | skin_excess_degree_hours | in_domain | 0.84 | 0.0043 | 0.1 | 0.929 | — | — | — | yes |
+| prediction | leave_one_city | peak_core_temperature_c | in_domain | 0.84 | 0.0044 | 0.05 | 0.921 | — | — | — | yes |
+| ranking | leave_one_city | peak_core_temperature_c | in_domain | 0.84 | — | — | 0.921 | 0.995 | 0.0016 | 0.05 | yes |
+| aggregate | leave_one_city | peak_core_temperature_c | in_domain | 0.84 | 0.0070 | 0.05 | 0.921 | — | — | — | yes |
+| prediction | leave_one_city | mean_set_cooling_c | in_domain | 0.84 | 0.0334 | 0.15 | 0.916 | — | — | — | yes |
+| ranking | leave_one_city | mean_set_cooling_c | in_domain | 0.84 | — | — | 0.916 | 0.999 | 0.0021 | 0.15 | yes |
+| aggregate | leave_one_city | mean_set_cooling_c | in_domain | 0.84 | 0.0256 | 0.15 | 0.916 | — | — | — | yes |
+| prediction | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.84 | 0.1757 | 2 | 0.909 | — | — | — | yes |
+| ranking | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.84 | — | — | 0.909 | 0.999 | 0.0068 | 2 | yes |
+| aggregate | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.84 | 0.1638 | 2 | 0.909 | — | — | — | yes |
+| prediction | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.84 | 0.0919 | 0.15 | 0.913 | — | — | — | yes |
+| ranking | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.84 | — | — | 0.913 | 0.997 | 0.0198 | 0.15 | yes |
+| aggregate | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.84 | 0.0439 | 0.15 | 0.913 | — | — | — | yes |
+| prediction | leave_one_city | set_cold_degree_hours | in_domain | 0.84 | 0.0702 | 0.1 | 0.913 | — | — | — | yes |
+| ranking | leave_one_city | set_cold_degree_hours | in_domain | 0.84 | — | — | 0.913 | 0.995 | 0.0041 | 0.1 | yes |
+| aggregate | leave_one_city | set_cold_degree_hours | in_domain | 0.84 | 0.0331 | 0.1 | 0.913 | — | — | — | yes |
+| prediction | leave_one_city | mean_sweat_loss_g | in_domain | 0.84 | 1.7953 | 10 | 0.920 | — | — | — | yes |
+| ranking | leave_one_city | mean_sweat_loss_g | in_domain | 0.84 | — | — | 0.920 | 0.999 | 0.0880 | 10 | yes |
+| aggregate | leave_one_city | mean_sweat_loss_g | in_domain | 0.84 | 0.9142 | 10 | 0.920 | — | — | — | yes |
+| prediction | leave_one_city | peak_dehydration_percent | in_domain | 0.84 | 0.0026 | 0.05 | 0.920 | — | — | — | yes |
+| ranking | leave_one_city | peak_dehydration_percent | in_domain | 0.84 | — | — | 0.920 | 0.999 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_city | peak_dehydration_percent | in_domain | 0.84 | 0.0050 | 0.05 | 0.920 | — | — | — | yes |
+| prediction | leave_one_season | mean_skin_cooling_c | in_domain | 0.89 | 0.0222 | 0.05 | 0.932 | — | — | — | yes |
+| ranking | leave_one_season | mean_skin_cooling_c | in_domain | 0.89 | — | — | 0.932 | 0.999 | 0.0013 | 0.05 | yes |
+| aggregate | leave_one_season | mean_skin_cooling_c | in_domain | 0.89 | 0.0155 | 0.05 | 0.932 | — | — | — | yes |
+| prediction | leave_one_season | mean_core_cooling_c | in_domain | 0.89 | 0.0016 | 0.03 | 0.942 | — | — | — | yes |
+| ranking | leave_one_season | mean_core_cooling_c | in_domain | 0.89 | — | — | 0.942 | 0.998 | 0.0002 | 0.03 | yes |
+| aggregate | leave_one_season | mean_core_cooling_c | in_domain | 0.89 | 0.0024 | 0.03 | 0.942 | — | — | — | yes |
+| prediction | leave_one_season | skin_excess_degree_hours | in_domain | 0.89 | 0.0084 | 0.1 | 0.937 | — | — | — | yes |
+| ranking | leave_one_season | skin_excess_degree_hours | in_domain | 0.89 | — | — | 0.937 | 0.932 | 0.0004 | 0.1 | yes |
+| aggregate | leave_one_season | skin_excess_degree_hours | in_domain | 0.89 | 0.0035 | 0.1 | 0.937 | — | — | — | yes |
+| prediction | leave_one_season | peak_core_temperature_c | in_domain | 0.89 | 0.0043 | 0.05 | 0.947 | — | — | — | yes |
+| ranking | leave_one_season | peak_core_temperature_c | in_domain | 0.89 | — | — | 0.947 | 0.992 | 0.0016 | 0.05 | yes |
+| aggregate | leave_one_season | peak_core_temperature_c | in_domain | 0.89 | 0.0061 | 0.05 | 0.947 | — | — | — | yes |
+| prediction | leave_one_season | mean_set_cooling_c | in_domain | 0.89 | 0.0353 | 0.15 | 0.923 | — | — | — | yes |
+| ranking | leave_one_season | mean_set_cooling_c | in_domain | 0.89 | — | — | 0.923 | 0.999 | 0.0018 | 0.15 | yes |
+| aggregate | leave_one_season | mean_set_cooling_c | in_domain | 0.89 | 0.0287 | 0.15 | 0.923 | — | — | — | yes |
+| prediction | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.89 | 0.1812 | 2 | 0.931 | — | — | — | yes |
+| ranking | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.89 | — | — | 0.931 | 0.999 | 0.0137 | 2 | yes |
+| aggregate | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.89 | 0.1694 | 2 | 0.931 | — | — | — | yes |
+| prediction | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.89 | 0.0915 | 0.15 | 0.937 | — | — | — | yes |
+| ranking | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.89 | — | — | 0.937 | 0.997 | 0.0179 | 0.15 | yes |
+| aggregate | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.89 | 0.0367 | 0.15 | 0.937 | — | — | — | yes |
+| prediction | leave_one_season | set_cold_degree_hours | in_domain | 0.89 | 0.0739 | 0.1 | 0.930 | — | — | — | yes |
+| ranking | leave_one_season | set_cold_degree_hours | in_domain | 0.89 | — | — | 0.930 | 0.996 | 0.0044 | 0.1 | yes |
+| aggregate | leave_one_season | set_cold_degree_hours | in_domain | 0.89 | 0.0294 | 0.1 | 0.930 | — | — | — | yes |
+| prediction | leave_one_season | mean_sweat_loss_g | in_domain | 0.89 | 1.7911 | 10 | 0.946 | — | — | — | yes |
+| ranking | leave_one_season | mean_sweat_loss_g | in_domain | 0.89 | — | — | 0.946 | 0.998 | 0.1154 | 10 | yes |
+| aggregate | leave_one_season | mean_sweat_loss_g | in_domain | 0.89 | 0.7509 | 10 | 0.946 | — | — | — | yes |
+| prediction | leave_one_season | peak_dehydration_percent | in_domain | 0.89 | 0.0026 | 0.05 | 0.939 | — | — | — | yes |
+| ranking | leave_one_season | peak_dehydration_percent | in_domain | 0.89 | — | — | 0.939 | 0.998 | 0.0001 | 0.05 | yes |
+| aggregate | leave_one_season | peak_dehydration_percent | in_domain | 0.89 | 0.0046 | 0.05 | 0.939 | — | — | — | yes |
+| prediction | leave_one_year | mean_skin_cooling_c | in_domain | 0.95 | 0.0220 | 0.05 | 0.936 | — | — | — | yes |
+| ranking | leave_one_year | mean_skin_cooling_c | in_domain | 0.95 | — | — | 0.936 | 0.999 | 0.0012 | 0.05 | yes |
+| aggregate | leave_one_year | mean_skin_cooling_c | in_domain | 0.95 | 0.0132 | 0.05 | 0.936 | — | — | — | yes |
+| prediction | leave_one_year | mean_core_cooling_c | in_domain | 0.95 | 0.0017 | 0.03 | 0.947 | — | — | — | yes |
+| ranking | leave_one_year | mean_core_cooling_c | in_domain | 0.95 | — | — | 0.947 | 0.997 | 0.0003 | 0.03 | yes |
+| aggregate | leave_one_year | mean_core_cooling_c | in_domain | 0.95 | 0.0025 | 0.03 | 0.947 | — | — | — | yes |
+| prediction | leave_one_year | skin_excess_degree_hours | in_domain | 0.95 | 0.0076 | 0.1 | 0.945 | — | — | — | yes |
+| ranking | leave_one_year | skin_excess_degree_hours | in_domain | 0.95 | — | — | 0.945 | 0.940 | 0.0005 | 0.1 | yes |
+| aggregate | leave_one_year | skin_excess_degree_hours | in_domain | 0.95 | 0.0032 | 0.1 | 0.945 | — | — | — | yes |
+| prediction | leave_one_year | peak_core_temperature_c | in_domain | 0.95 | 0.0040 | 0.05 | 0.955 | — | — | — | yes |
+| ranking | leave_one_year | peak_core_temperature_c | in_domain | 0.95 | — | — | 0.955 | 0.994 | 0.0015 | 0.05 | yes |
+| aggregate | leave_one_year | peak_core_temperature_c | in_domain | 0.95 | 0.0060 | 0.05 | 0.955 | — | — | — | yes |
+| prediction | leave_one_year | mean_set_cooling_c | in_domain | 0.95 | 0.0348 | 0.15 | 0.926 | — | — | — | yes |
+| ranking | leave_one_year | mean_set_cooling_c | in_domain | 0.95 | — | — | 0.926 | 1.000 | 0.0020 | 0.15 | yes |
+| aggregate | leave_one_year | mean_set_cooling_c | in_domain | 0.95 | 0.0286 | 0.15 | 0.926 | — | — | — | yes |
+| prediction | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.95 | 0.1825 | 2 | 0.927 | — | — | — | yes |
+| ranking | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.95 | — | — | 0.927 | 0.999 | 0.0113 | 2 | yes |
+| aggregate | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.95 | 0.1436 | 2 | 0.927 | — | — | — | yes |
+| prediction | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.95 | 0.0860 | 0.15 | 0.951 | — | — | — | yes |
+| ranking | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.95 | — | — | 0.951 | 0.998 | 0.0172 | 0.15 | yes |
+| aggregate | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.95 | 0.0349 | 0.15 | 0.951 | — | — | — | yes |
+| prediction | leave_one_year | set_cold_degree_hours | in_domain | 0.95 | 0.0722 | 0.1 | 0.951 | — | — | — | yes |
+| ranking | leave_one_year | set_cold_degree_hours | in_domain | 0.95 | — | — | 0.951 | 0.996 | 0.0041 | 0.1 | yes |
+| aggregate | leave_one_year | set_cold_degree_hours | in_domain | 0.95 | 0.0305 | 0.1 | 0.951 | — | — | — | yes |
+| prediction | leave_one_year | mean_sweat_loss_g | in_domain | 0.95 | 1.7620 | 10 | 0.943 | — | — | — | yes |
+| ranking | leave_one_year | mean_sweat_loss_g | in_domain | 0.95 | — | — | 0.943 | 0.998 | 0.1110 | 10 | yes |
+| aggregate | leave_one_year | mean_sweat_loss_g | in_domain | 0.95 | 0.8299 | 10 | 0.943 | — | — | — | yes |
+| prediction | leave_one_year | peak_dehydration_percent | in_domain | 0.95 | 0.0025 | 0.05 | 0.949 | — | — | — | yes |
+| ranking | leave_one_year | peak_dehydration_percent | in_domain | 0.95 | — | — | 0.949 | 0.998 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_year | peak_dehydration_percent | in_domain | 0.95 | 0.0042 | 0.05 | 0.949 | — | — | — | yes |
+
+## Aggregate interval calibration
+
+| target | basis | split | units | nominal | raw coverage | calibrated coverage | raw width | calibrated width | CQR margin |
+|---|---|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | leave_one_city | 576 | 0.900 | 0.976 | 0.903 | 0.1017 | 0.0749 | -0.0143 |
+| mean_core_cooling_c | eligible | leave_one_city | 576 | 0.900 | 0.964 | 0.892 | 0.0165 | 0.0138 | -0.0016 |
+| skin_excess_degree_hours | all | leave_one_city | 3456 | 0.900 | 0.998 | 0.841 | 0.0448 | 0.0245 | -0.0098 |
+| peak_core_temperature_c | all | leave_one_city | 3456 | 0.900 | 0.874 | 0.900 | 0.0299 | 0.0323 | +0.0011 |
+| mean_set_cooling_c | eligible | leave_one_city | 576 | 0.900 | 0.988 | 0.918 | 0.1934 | 0.1338 | -0.0320 |
+| mean_heat_load_reduction_w_m2 | eligible | leave_one_city | 576 | 0.900 | 0.981 | 0.899 | 1.1661 | 0.8075 | -0.1770 |
+| mean_comfort_benefit_degree_hours | all | leave_one_city | 3456 | 0.900 | 0.998 | 0.900 | 0.4729 | 0.2194 | -0.1271 |
+| set_cold_degree_hours | all | leave_one_city | 3456 | 0.900 | 0.997 | 0.891 | 0.3561 | 0.1655 | -0.0939 |
+| mean_sweat_loss_g | all | leave_one_city | 3456 | 0.900 | 1.000 | 0.897 | 9.7367 | 5.0657 | -2.3237 |
+| peak_dehydration_percent | all | leave_one_city | 3456 | 0.900 | 0.872 | 0.901 | 0.0209 | 0.0229 | +0.0010 |
+
+## grouped_kfold (5 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0216 | 0.0308 | 0.9991 | 0.938 | 0.1242 |
+| mean_core_cooling_c | 46080 | 0.0018 | 0.0033 | 0.9975 | 0.943 | 0.0102 |
+| skin_excess_degree_hours | 46080 | 0.0083 | 0.0159 | 0.9993 | 0.937 | 0.0454 |
+| peak_core_temperature_c | 46080 | 0.0042 | 0.0069 | 0.9992 | 0.951 | 0.0252 |
+| mean_set_cooling_c | 46080 | 0.0347 | 0.0509 | 0.9995 | 0.921 | 0.1947 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.1830 | 0.2599 | 0.9991 | 0.926 | 1.0262 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.0894 | 0.1291 | 0.9972 | 0.938 | 0.5053 |
+| set_cold_degree_hours | 46080 | 0.0708 | 0.1052 | 0.9997 | 0.937 | 0.3927 |
+| mean_sweat_loss_g | 46080 | 1.8097 | 3.4214 | 0.9995 | 0.941 | 10.1938 |
+| peak_dehydration_percent | 46080 | 0.0027 | 0.0049 | 0.9995 | 0.938 | 0.0150 |
+
+## leave_one_city (20 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0246 | 0.0372 | 0.9987 | 0.897 | 0.1193 |
+| mean_core_cooling_c | 46080 | 0.0021 | 0.0040 | 0.9962 | 0.907 | 0.0101 |
+| skin_excess_degree_hours | 46080 | 0.0097 | 0.0196 | 0.9989 | 0.928 | 0.0475 |
+| peak_core_temperature_c | 46080 | 0.0049 | 0.0083 | 0.9989 | 0.918 | 0.0232 |
+| mean_set_cooling_c | 46080 | 0.0407 | 0.0630 | 0.9992 | 0.900 | 0.2055 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.2084 | 0.3078 | 0.9987 | 0.896 | 1.0208 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.1040 | 0.1550 | 0.9960 | 0.906 | 0.5132 |
+| set_cold_degree_hours | 46080 | 0.0790 | 0.1187 | 0.9996 | 0.902 | 0.3795 |
+| mean_sweat_loss_g | 46080 | 2.0876 | 4.1487 | 0.9993 | 0.915 | 10.4415 |
+| peak_dehydration_percent | 46080 | 0.0031 | 0.0063 | 0.9992 | 0.915 | 0.0148 |
+
+In-domain rows (83.9% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 38656 | 0.0206 | 0.0290 | 0.9991 | 0.910 | 0.1079 |
+| mean_core_cooling_c | 38656 | 0.0017 | 0.0028 | 0.9978 | 0.916 | 0.0091 |
+| skin_excess_degree_hours | 38656 | 0.0086 | 0.0150 | 0.9992 | 0.929 | 0.0443 |
+| peak_core_temperature_c | 38656 | 0.0044 | 0.0065 | 0.9992 | 0.921 | 0.0220 |
+| mean_set_cooling_c | 38656 | 0.0334 | 0.0443 | 0.9996 | 0.916 | 0.1891 |
+| mean_heat_load_reduction_w_m2 | 38656 | 0.1757 | 0.2347 | 0.9992 | 0.909 | 0.9375 |
+| mean_comfort_benefit_degree_hours | 38656 | 0.0919 | 0.1278 | 0.9966 | 0.913 | 0.4690 |
+| set_cold_degree_hours | 38656 | 0.0702 | 0.1006 | 0.9995 | 0.913 | 0.3538 |
+| mean_sweat_loss_g | 38656 | 1.7953 | 2.8457 | 0.9996 | 0.920 | 9.6547 |
+| peak_dehydration_percent | 38656 | 0.0026 | 0.0041 | 0.9996 | 0.920 | 0.0137 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 604 | 0.999 | 0.0009 | 0.0000 |
+| mean_core_cooling_c | 604 | 0.998 | 0.0002 | 0.0010 |
+| skin_excess_degree_hours | 550 | 0.953 | 0.0005 | 0.0000 |
+| peak_core_temperature_c | 604 | 0.995 | 0.0016 | 0.0055 |
+| mean_set_cooling_c | 604 | 0.999 | 0.0021 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 604 | 0.999 | 0.0068 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 604 | 0.997 | 0.0198 | 0.0861 |
+| set_cold_degree_hours | 604 | 0.995 | 0.0041 | 0.0000 |
+| mean_sweat_loss_g | 604 | 0.999 | 0.0880 | 0.0000 |
+| peak_dehydration_percent | 604 | 0.999 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 576 | 0.0160 | +0.0011 | 0.0565 |
+| mean_core_cooling_c | eligible | 576 | 0.0029 | -0.0009 | 0.0174 |
+| skin_excess_degree_hours | all | 3456 | 0.0043 | +0.0001 | 0.0376 |
+| peak_core_temperature_c | all | 3456 | 0.0070 | +0.0010 | 0.0799 |
+| mean_set_cooling_c | eligible | 576 | 0.0256 | -0.0007 | 0.1089 |
+| mean_heat_load_reduction_w_m2 | eligible | 576 | 0.1638 | -0.0946 | 0.6708 |
+| mean_comfort_benefit_degree_hours | all | 3456 | 0.0439 | -0.0026 | 0.4041 |
+| set_cold_degree_hours | all | 3456 | 0.0331 | -0.0045 | 0.2707 |
+| mean_sweat_loss_g | all | 3456 | 0.9142 | +0.1166 | 8.0050 |
+| peak_dehydration_percent | all | 3456 | 0.0050 | +0.0007 | 0.0646 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0311 | -0.0053 | 0.0686 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0268 | +0.0008 | 0.0571 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0143 | +0.0013 | 0.0301 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0207 | +0.0004 | 0.0445 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0256 | +0.0022 | 0.0541 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0014 | +0.0001 | 0.0029 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0013 | -0.0000 | 0.0027 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0017 | -0.0002 | 0.0036 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0041 | -0.0007 | 0.0094 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0067 | -0.0002 | 0.0158 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0020 | -0.0004 | 0.0043 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0034 | -0.0001 | 0.0068 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0107 | -0.0007 | 0.0245 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0220 | +0.0036 | 0.0489 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0328 | +0.0095 | 0.0699 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0024 | -0.0005 | 0.0051 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0032 | -0.0003 | 0.0073 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0047 | -0.0002 | 0.0101 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0083 | +0.0009 | 0.0184 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0152 | +0.0010 | 0.0319 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0464 | -0.0163 | 0.1005 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0349 | -0.0035 | 0.0725 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0297 | -0.0018 | 0.0624 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0368 | -0.0005 | 0.0763 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0472 | -0.0007 | 0.0948 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.1817 | -0.0273 | 0.3890 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.1749 | -0.0009 | 0.3708 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.1602 | -0.0140 | 0.3388 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.2490 | -0.0317 | 0.5430 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.3397 | -0.0134 | 0.6810 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0911 | -0.0189 | 0.1941 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0922 | -0.0027 | 0.1982 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0892 | -0.0003 | 0.1940 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.1028 | -0.0005 | 0.2191 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.1297 | -0.0004 | 0.2761 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0778 | -0.0083 | 0.1696 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0821 | -0.0041 | 0.1737 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0618 | -0.0047 | 0.1402 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0563 | -0.0036 | 0.1227 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0858 | +0.0369 | 0.1651 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.9266 | -0.0771 | 1.9426 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 1.3636 | +0.0951 | 2.9127 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 1.7382 | +0.0107 | 3.7010 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 4.2112 | +0.4996 | 9.3393 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 384 | 1.0% | 7.3746 | +1.6146 | 16.1216 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 2496 | 6.5% | 0.0013 | -0.0004 | 0.0028 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 14336 | 37.1% | 0.0020 | -0.0001 | 0.0043 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 18432 | 47.7% | 0.0024 | +0.0001 | 0.0053 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 3008 | 7.8% | 0.0062 | +0.0008 | 0.0140 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 384 | 1.0% | 0.0087 | +0.0003 | 0.0196 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0254 | -0.0031 | 0.0557 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0207 | +0.0011 | 0.0460 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0197 | +0.0005 | 0.0431 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0171 | +0.0086 | 0.0360 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0014 | -0.0000 | 0.0029 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0014 | -0.0000 | 0.0030 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0022 | -0.0003 | 0.0047 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0024 | -0.0001 | 0.0049 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0024 | -0.0004 | 0.0051 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0060 | -0.0008 | 0.0156 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0123 | +0.0010 | 0.0302 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0163 | -0.0009 | 0.0352 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0024 | -0.0004 | 0.0054 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0037 | -0.0004 | 0.0081 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0055 | +0.0001 | 0.0124 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0053 | +0.0010 | 0.0113 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0393 | -0.0146 | 0.0847 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0315 | -0.0030 | 0.0663 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0343 | -0.0010 | 0.0714 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0350 | -0.0070 | 0.0712 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.1873 | -0.0226 | 0.3996 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.1583 | -0.0037 | 0.3340 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.1906 | -0.0149 | 0.4007 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.2206 | -0.0701 | 0.4779 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0854 | -0.0222 | 0.1837 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0837 | +0.0008 | 0.1791 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.1023 | -0.0024 | 0.2226 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0902 | +0.0138 | 0.1847 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0709 | -0.0032 | 0.1541 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0673 | -0.0055 | 0.1481 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0735 | -0.0018 | 0.1619 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0634 | -0.0316 | 0.1427 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 1.2208 | +0.0454 | 2.7654 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 1.4084 | -0.0064 | 3.0169 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 2.2995 | +0.2065 | 4.8651 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 2.7541 | +0.0737 | 6.4728 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 3456 | 8.9% | 0.0017 | -0.0002 | 0.0039 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 18048 | 46.7% | 0.0020 | +0.0001 | 0.0044 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 16448 | 42.5% | 0.0033 | +0.0000 | 0.0070 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 704 | 1.8% | 0.0040 | +0.0004 | 0.0086 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0266 | +0.0001 | 0.0570 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0136 | +0.0017 | 0.0286 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0253 | -0.0041 | 0.0546 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0013 | -0.0000 | 0.0028 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0018 | -0.0002 | 0.0039 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0059 | -0.0015 | 0.0133 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0036 | -0.0001 | 0.0072 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0119 | -0.0006 | 0.0266 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0288 | +0.0076 | 0.0611 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0033 | -0.0003 | 0.0075 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0049 | -0.0002 | 0.0107 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0107 | +0.0015 | 0.0237 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0361 | -0.0050 | 0.0759 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0296 | -0.0016 | 0.0617 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0426 | -0.0003 | 0.0912 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.1782 | -0.0063 | 0.3792 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.1605 | -0.0168 | 0.3377 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.2994 | -0.0117 | 0.6342 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0971 | -0.0030 | 0.2096 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0830 | +0.0001 | 0.1776 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.1240 | -0.0199 | 0.2688 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0845 | -0.0034 | 0.1819 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0547 | -0.0068 | 0.1207 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0684 | +0.0126 | 0.1468 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 1.3296 | +0.0637 | 2.8765 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 1.8945 | +0.0142 | 4.0536 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 5.8071 | +1.1254 | 12.8833 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 19200 | 49.7% | 0.0019 | -0.0001 | 0.0042 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 17664 | 45.7% | 0.0026 | -0.0000 | 0.0057 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 1792 | 4.6% | 0.0085 | +0.0019 | 0.0188 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0254 | +0.0002 | 0.0547 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0131 | +0.0019 | 0.0275 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0233 | -0.0057 | 0.0508 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0014 | +0.0000 | 0.0029 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0019 | -0.0003 | 0.0041 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0054 | -0.0015 | 0.0117 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0045 | -0.0000 | 0.0099 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0129 | -0.0004 | 0.0287 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0258 | +0.0037 | 0.0544 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0036 | -0.0003 | 0.0082 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0051 | -0.0000 | 0.0111 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0093 | +0.0000 | 0.0205 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0360 | -0.0046 | 0.0757 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0288 | -0.0016 | 0.0600 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0396 | +0.0011 | 0.0863 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.1785 | -0.0079 | 0.3787 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.1621 | -0.0188 | 0.3403 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.2677 | +0.0088 | 0.5712 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0996 | -0.0031 | 0.2146 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0780 | +0.0006 | 0.1667 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.1142 | -0.0203 | 0.2433 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0866 | -0.0070 | 0.1852 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0465 | -0.0003 | 0.0988 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0587 | -0.0013 | 0.1247 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 1.3832 | +0.0569 | 2.9619 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 2.0818 | +0.1081 | 4.4574 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 5.0297 | +0.4045 | 11.0807 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 22336 | 57.8% | 0.0020 | -0.0001 | 0.0043 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14784 | 38.2% | 0.0029 | +0.0001 | 0.0062 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1536 | 4.0% | 0.0079 | +0.0015 | 0.0175 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| beijing | 0.69 | 0.0385 | 0.0020 | 0.0077 | 0.0042 | 0.0730 | 0.2972 | 0.1552 | 0.1380 | 1.6116 | 0.0022 |
+| cairo | 0.97 | 0.0174 | 0.0014 | 0.0078 | 0.0035 | 0.0319 | 0.1608 | 0.0871 | 0.0593 | 1.6771 | 0.0022 |
+| darwin | 0.92 | 0.0162 | 0.0032 | 0.0165 | 0.0058 | 0.0313 | 0.1764 | 0.0926 | 0.0452 | 3.0872 | 0.0046 |
+| delhi | 1.00 | 0.0199 | 0.0024 | 0.0125 | 0.0053 | 0.0351 | 0.1841 | 0.0892 | 0.0666 | 2.4869 | 0.0034 |
+| dubai | 0.81 | 0.0312 | 0.0057 | 0.0293 | 0.0127 | 0.0483 | 0.3384 | 0.1758 | 0.1122 | 6.1522 | 0.0100 |
+| guangzhou | 0.97 | 0.0173 | 0.0020 | 0.0095 | 0.0044 | 0.0315 | 0.1980 | 0.0858 | 0.0605 | 1.7944 | 0.0027 |
+| houston | 1.00 | 0.0213 | 0.0017 | 0.0067 | 0.0041 | 0.0348 | 0.1669 | 0.0948 | 0.0745 | 1.5414 | 0.0021 |
+| lagos | 1.00 | 0.0107 | 0.0012 | 0.0085 | 0.0043 | 0.0253 | 0.1278 | 0.0646 | 0.0398 | 1.5624 | 0.0021 |
+| lhasa | 0.00 | 0.0613 | 0.0024 | 0.0044 | 0.0041 | 0.1052 | 0.3507 | 0.2039 | 0.1545 | 1.4014 | 0.0027 |
+| london | 0.00 | 0.0315 | 0.0014 | 0.0026 | 0.0023 | 0.0464 | 0.2312 | 0.0911 | 0.0820 | 1.3299 | 0.0017 |
+| madrid | 1.00 | 0.0257 | 0.0013 | 0.0023 | 0.0027 | 0.0402 | 0.1796 | 0.0829 | 0.0708 | 1.1758 | 0.0018 |
+| manaus | 0.97 | 0.0125 | 0.0020 | 0.0111 | 0.0051 | 0.0260 | 0.1690 | 0.0710 | 0.0443 | 1.8868 | 0.0029 |
+| melbourne | 1.00 | 0.0252 | 0.0011 | 0.0031 | 0.0027 | 0.0305 | 0.1595 | 0.0730 | 0.0665 | 1.3370 | 0.0017 |
+| mexico-city | 0.97 | 0.0332 | 0.0018 | 0.0057 | 0.0042 | 0.0418 | 0.2016 | 0.1224 | 0.1085 | 1.4873 | 0.0024 |
+| nairobi | 1.00 | 0.0249 | 0.0015 | 0.0055 | 0.0046 | 0.0374 | 0.1766 | 0.1020 | 0.1033 | 1.4884 | 0.0023 |
+| phoenix | 0.92 | 0.0251 | 0.0029 | 0.0124 | 0.0068 | 0.0368 | 0.2373 | 0.1054 | 0.0716 | 3.3012 | 0.0043 |
+| riyadh | 0.64 | 0.0262 | 0.0041 | 0.0235 | 0.0093 | 0.0485 | 0.3674 | 0.1345 | 0.0984 | 4.1878 | 0.0059 |
+| sao-paulo | 0.92 | 0.0190 | 0.0015 | 0.0077 | 0.0039 | 0.0352 | 0.1795 | 0.0959 | 0.0742 | 1.6079 | 0.0023 |
+| singapore | 1.00 | 0.0118 | 0.0013 | 0.0110 | 0.0037 | 0.0241 | 0.1180 | 0.0617 | 0.0380 | 1.3062 | 0.0020 |
+| sydney | 1.00 | 0.0224 | 0.0012 | 0.0056 | 0.0036 | 0.0311 | 0.1482 | 0.0915 | 0.0725 | 1.3288 | 0.0020 |
+
+## leave_one_season (4 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0273 | 0.0479 | 0.9979 | 0.915 | 0.1387 |
+| mean_core_cooling_c | 46080 | 0.0023 | 0.0062 | 0.9912 | 0.929 | 0.0109 |
+| skin_excess_degree_hours | 46080 | 0.0109 | 0.0260 | 0.9980 | 0.928 | 0.0529 |
+| peak_core_temperature_c | 46080 | 0.0051 | 0.0098 | 0.9984 | 0.940 | 0.0265 |
+| mean_set_cooling_c | 46080 | 0.0442 | 0.0793 | 0.9987 | 0.910 | 0.2271 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.2283 | 0.4042 | 0.9977 | 0.915 | 1.1525 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.1117 | 0.1963 | 0.9935 | 0.924 | 0.5706 |
+| set_cold_degree_hours | 46080 | 0.0858 | 0.1444 | 0.9994 | 0.918 | 0.4245 |
+| mean_sweat_loss_g | 46080 | 2.3697 | 6.2869 | 0.9983 | 0.935 | 11.4572 |
+| peak_dehydration_percent | 46080 | 0.0035 | 0.0093 | 0.9982 | 0.926 | 0.0162 |
+
+In-domain rows (88.8% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 40896 | 0.0222 | 0.0316 | 0.9990 | 0.932 | 0.1280 |
+| mean_core_cooling_c | 40896 | 0.0016 | 0.0025 | 0.9980 | 0.942 | 0.0095 |
+| skin_excess_degree_hours | 40896 | 0.0084 | 0.0149 | 0.9991 | 0.937 | 0.0478 |
+| peak_core_temperature_c | 40896 | 0.0043 | 0.0065 | 0.9991 | 0.947 | 0.0249 |
+| mean_set_cooling_c | 40896 | 0.0353 | 0.0477 | 0.9995 | 0.923 | 0.2048 |
+| mean_heat_load_reduction_w_m2 | 40896 | 0.1812 | 0.2422 | 0.9992 | 0.931 | 1.0618 |
+| mean_comfort_benefit_degree_hours | 40896 | 0.0915 | 0.1264 | 0.9969 | 0.937 | 0.5223 |
+| set_cold_degree_hours | 40896 | 0.0739 | 0.1025 | 0.9996 | 0.930 | 0.3993 |
+| mean_sweat_loss_g | 40896 | 1.7911 | 2.7508 | 0.9996 | 0.946 | 10.6104 |
+| peak_dehydration_percent | 40896 | 0.0026 | 0.0040 | 0.9996 | 0.939 | 0.0149 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 639 | 0.999 | 0.0013 | 0.0000 |
+| mean_core_cooling_c | 639 | 0.998 | 0.0002 | 0.0007 |
+| skin_excess_degree_hours | 571 | 0.932 | 0.0004 | 0.0000 |
+| peak_core_temperature_c | 639 | 0.992 | 0.0016 | 0.0057 |
+| mean_set_cooling_c | 639 | 0.999 | 0.0018 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 639 | 0.999 | 0.0137 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 639 | 0.997 | 0.0179 | 0.0676 |
+| set_cold_degree_hours | 639 | 0.996 | 0.0044 | 0.0000 |
+| mean_sweat_loss_g | 638 | 0.998 | 0.1154 | 0.0000 |
+| peak_dehydration_percent | 638 | 0.998 | 0.0001 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 512 | 0.0155 | +0.0041 | 0.0836 |
+| mean_core_cooling_c | eligible | 512 | 0.0024 | +0.0005 | 0.0158 |
+| skin_excess_degree_hours | all | 3840 | 0.0035 | -0.0007 | 0.0377 |
+| peak_core_temperature_c | all | 3840 | 0.0061 | -0.0008 | 0.0891 |
+| mean_set_cooling_c | eligible | 512 | 0.0287 | +0.0068 | 0.1237 |
+| mean_heat_load_reduction_w_m2 | eligible | 512 | 0.1694 | -0.0466 | 0.7428 |
+| mean_comfort_benefit_degree_hours | all | 3840 | 0.0367 | +0.0036 | 0.2699 |
+| set_cold_degree_hours | all | 3840 | 0.0294 | +0.0052 | 0.2201 |
+| mean_sweat_loss_g | all | 3840 | 0.7509 | -0.0928 | 9.3717 |
+| peak_dehydration_percent | all | 3840 | 0.0046 | +0.0001 | 0.0690 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0370 | +0.0041 | 0.0768 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0272 | +0.0002 | 0.0587 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0151 | -0.0006 | 0.0325 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0231 | +0.0028 | 0.0491 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0227 | -0.0027 | 0.0472 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0015 | -0.0002 | 0.0032 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0013 | -0.0003 | 0.0027 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0016 | -0.0000 | 0.0035 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0038 | +0.0004 | 0.0087 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0046 | +0.0022 | 0.0094 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0022 | -0.0001 | 0.0043 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0032 | -0.0000 | 0.0064 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0116 | -0.0007 | 0.0272 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0233 | -0.0054 | 0.0494 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0233 | -0.0049 | 0.0494 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0026 | -0.0000 | 0.0054 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0031 | +0.0003 | 0.0069 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0050 | -0.0003 | 0.0108 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0090 | -0.0032 | 0.0209 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0112 | -0.0090 | 0.0248 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0536 | +0.0175 | 0.1176 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0360 | +0.0074 | 0.0765 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0305 | +0.0016 | 0.0641 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0409 | +0.0040 | 0.0842 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0418 | -0.0088 | 0.0877 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.2085 | +0.0128 | 0.4317 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.1865 | -0.0035 | 0.3951 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.1618 | -0.0132 | 0.3441 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.2410 | -0.0290 | 0.4970 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.2527 | -0.1503 | 0.5393 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.1024 | -0.0026 | 0.2107 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0876 | +0.0024 | 0.1873 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0901 | +0.0058 | 0.1979 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.1073 | +0.0093 | 0.2346 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.1216 | -0.0092 | 0.2675 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0855 | +0.0220 | 0.1739 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0801 | +0.0057 | 0.1713 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0683 | +0.0025 | 0.1556 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0618 | +0.0015 | 0.1277 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0640 | -0.0340 | 0.1396 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 3328 | 8.1% | 1.1324 | +0.3488 | 2.3607 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 1.4199 | +0.1390 | 2.9733 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 1.8038 | -0.1652 | 3.9279 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 4.3669 | -1.3972 | 10.2282 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 192 | 0.5% | 5.2590 | -1.9590 | 11.5316 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 3328 | 8.1% | 0.0015 | +0.0001 | 0.0031 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 16064 | 39.3% | 0.0020 | +0.0002 | 0.0043 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 18496 | 45.2% | 0.0026 | +0.0003 | 0.0056 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 2816 | 6.9% | 0.0063 | -0.0011 | 0.0136 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 192 | 0.5% | 0.0082 | -0.0050 | 0.0194 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0306 | +0.0029 | 0.0649 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0220 | -0.0001 | 0.0500 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0205 | +0.0000 | 0.0439 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0192 | +0.0022 | 0.0401 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0015 | -0.0003 | 0.0031 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0013 | -0.0001 | 0.0029 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0020 | -0.0000 | 0.0042 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0028 | -0.0001 | 0.0060 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0027 | -0.0004 | 0.0052 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0059 | -0.0008 | 0.0153 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0123 | -0.0007 | 0.0310 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0180 | -0.0020 | 0.0382 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0025 | +0.0000 | 0.0055 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0037 | +0.0001 | 0.0081 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0055 | -0.0008 | 0.0122 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0059 | +0.0009 | 0.0124 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0461 | +0.0149 | 0.0975 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0331 | +0.0057 | 0.0697 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0351 | +0.0024 | 0.0741 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0386 | +0.0063 | 0.0794 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.2158 | -0.0118 | 0.4511 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.1662 | -0.0050 | 0.3542 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.1875 | -0.0125 | 0.3961 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.2398 | -0.0189 | 0.4917 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0895 | -0.0012 | 0.1896 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0830 | +0.0052 | 0.1785 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.1013 | +0.0044 | 0.2214 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.1053 | -0.0106 | 0.2269 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0763 | +0.0053 | 0.1627 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0713 | +0.0054 | 0.1569 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0761 | +0.0047 | 0.1665 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0782 | +0.0070 | 0.1697 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 1.3460 | +0.3772 | 2.9540 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 1.4176 | +0.0815 | 3.0008 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 2.2757 | -0.3820 | 4.9323 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 3.2400 | -1.0429 | 7.1178 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 4096 | 10.0% | 0.0019 | -0.0000 | 0.0041 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 19520 | 47.7% | 0.0021 | +0.0003 | 0.0044 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 16512 | 40.4% | 0.0032 | +0.0000 | 0.0069 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 768 | 1.9% | 0.0047 | -0.0003 | 0.0099 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0283 | +0.0007 | 0.0609 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0143 | -0.0003 | 0.0306 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0290 | +0.0022 | 0.0620 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0013 | -0.0002 | 0.0028 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0018 | +0.0001 | 0.0038 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0052 | -0.0003 | 0.0115 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0035 | -0.0002 | 0.0068 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0130 | -0.0013 | 0.0297 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0274 | -0.0027 | 0.0574 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0032 | +0.0002 | 0.0072 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0052 | -0.0005 | 0.0113 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0109 | -0.0045 | 0.0251 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0385 | +0.0085 | 0.0814 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0305 | +0.0018 | 0.0642 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0472 | +0.0006 | 0.0965 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.1906 | +0.0014 | 0.4019 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.1625 | -0.0162 | 0.3472 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.2769 | -0.0804 | 0.5962 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0934 | +0.0025 | 0.1982 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0864 | +0.0071 | 0.1898 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.1276 | -0.0150 | 0.2695 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0834 | +0.0087 | 0.1781 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0627 | +0.0010 | 0.1384 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0681 | +0.0013 | 0.1462 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 1.3873 | +0.1505 | 2.9225 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 1.9902 | -0.3146 | 4.3484 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 5.6637 | -1.2052 | 12.7358 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 21696 | 53.0% | 0.0020 | +0.0002 | 0.0042 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 17856 | 43.7% | 0.0029 | +0.0002 | 0.0062 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 1344 | 3.3% | 0.0086 | -0.0010 | 0.0195 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0271 | +0.0002 | 0.0582 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0137 | +0.0008 | 0.0289 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0250 | -0.0031 | 0.0540 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0014 | -0.0002 | 0.0030 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0018 | +0.0001 | 0.0039 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0046 | -0.0009 | 0.0099 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0045 | +0.0001 | 0.0098 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0136 | -0.0023 | 0.0302 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0235 | -0.0006 | 0.0502 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0035 | +0.0002 | 0.0079 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0053 | -0.0006 | 0.0112 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0101 | -0.0044 | 0.0230 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0384 | +0.0074 | 0.0811 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0294 | +0.0023 | 0.0613 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0426 | -0.0011 | 0.0893 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.1905 | -0.0025 | 0.4004 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.1598 | -0.0144 | 0.3412 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.2420 | -0.0687 | 0.5033 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0975 | +0.0033 | 0.2075 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0791 | +0.0077 | 0.1727 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.1153 | -0.0266 | 0.2429 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0869 | +0.0035 | 0.1853 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0524 | +0.0078 | 0.1128 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0682 | +0.0053 | 0.1501 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 1.4433 | +0.1098 | 3.0611 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 2.1097 | -0.4358 | 4.6269 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 4.7273 | -0.2116 | 10.9927 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 24832 | 60.7% | 0.0020 | +0.0002 | 0.0043 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 14720 | 36.0% | 0.0031 | +0.0000 | 0.0065 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1344 | 3.3% | 0.0073 | +0.0007 | 0.0159 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| DJF | 0.82 | 0.0363 | 0.0019 | 0.0054 | 0.0036 | 0.0585 | 0.2623 | 0.1323 | 0.1005 | 1.4479 | 0.0022 |
+| JJA | 0.84 | 0.0256 | 0.0038 | 0.0199 | 0.0077 | 0.0410 | 0.2818 | 0.1174 | 0.0870 | 4.0641 | 0.0064 |
+| MAM | 0.90 | 0.0239 | 0.0018 | 0.0091 | 0.0048 | 0.0420 | 0.1877 | 0.1049 | 0.0809 | 2.1316 | 0.0029 |
+| SON | 0.99 | 0.0232 | 0.0017 | 0.0091 | 0.0043 | 0.0352 | 0.1815 | 0.0921 | 0.0749 | 1.8350 | 0.0024 |
+
+## leave_one_year (3 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0230 | 0.0335 | 0.9990 | 0.932 | 0.1302 |
+| mean_core_cooling_c | 46080 | 0.0019 | 0.0039 | 0.9965 | 0.943 | 0.0108 |
+| skin_excess_degree_hours | 46080 | 0.0084 | 0.0163 | 0.9992 | 0.942 | 0.0462 |
+| peak_core_temperature_c | 46080 | 0.0043 | 0.0070 | 0.9992 | 0.952 | 0.0256 |
+| mean_set_cooling_c | 46080 | 0.0369 | 0.0547 | 0.9994 | 0.921 | 0.2050 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.1936 | 0.2769 | 0.9989 | 0.923 | 1.0837 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.0898 | 0.1282 | 0.9972 | 0.949 | 0.5413 |
+| set_cold_degree_hours | 46080 | 0.0746 | 0.1095 | 0.9997 | 0.949 | 0.4459 |
+| mean_sweat_loss_g | 46080 | 1.9814 | 3.9420 | 0.9993 | 0.939 | 10.8333 |
+| peak_dehydration_percent | 46080 | 0.0028 | 0.0054 | 0.9994 | 0.944 | 0.0155 |
+
+In-domain rows (95.1% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 43840 | 0.0220 | 0.0311 | 0.9991 | 0.936 | 0.1276 |
+| mean_core_cooling_c | 43840 | 0.0017 | 0.0026 | 0.9980 | 0.947 | 0.0103 |
+| skin_excess_degree_hours | 43840 | 0.0076 | 0.0134 | 0.9994 | 0.945 | 0.0442 |
+| peak_core_temperature_c | 43840 | 0.0040 | 0.0059 | 0.9993 | 0.955 | 0.0249 |
+| mean_set_cooling_c | 43840 | 0.0348 | 0.0473 | 0.9995 | 0.926 | 0.2007 |
+| mean_heat_load_reduction_w_m2 | 43840 | 0.1825 | 0.2435 | 0.9992 | 0.927 | 1.0609 |
+| mean_comfort_benefit_degree_hours | 43840 | 0.0860 | 0.1184 | 0.9976 | 0.951 | 0.5307 |
+| set_cold_degree_hours | 43840 | 0.0722 | 0.1014 | 0.9997 | 0.951 | 0.4385 |
+| mean_sweat_loss_g | 43840 | 1.7620 | 2.7160 | 0.9996 | 0.943 | 10.3667 |
+| peak_dehydration_percent | 43840 | 0.0025 | 0.0038 | 0.9997 | 0.949 | 0.0149 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 685 | 0.999 | 0.0012 | 0.0000 |
+| mean_core_cooling_c | 685 | 0.997 | 0.0003 | 0.0010 |
+| skin_excess_degree_hours | 594 | 0.940 | 0.0005 | 0.0000 |
+| peak_core_temperature_c | 685 | 0.994 | 0.0015 | 0.0057 |
+| mean_set_cooling_c | 685 | 1.000 | 0.0020 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 685 | 0.999 | 0.0113 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 685 | 0.998 | 0.0172 | 0.0623 |
+| set_cold_degree_hours | 685 | 0.996 | 0.0041 | 0.0000 |
+| mean_sweat_loss_g | 683 | 0.998 | 0.1110 | 0.0000 |
+| peak_dehydration_percent | 683 | 0.998 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 768 | 0.0132 | +0.0009 | 0.0586 |
+| mean_core_cooling_c | eligible | 768 | 0.0025 | -0.0006 | 0.0178 |
+| skin_excess_degree_hours | all | 3840 | 0.0032 | +0.0005 | 0.0255 |
+| peak_core_temperature_c | all | 3840 | 0.0060 | -0.0007 | 0.0749 |
+| mean_set_cooling_c | eligible | 768 | 0.0286 | +0.0088 | 0.1069 |
+| mean_heat_load_reduction_w_m2 | eligible | 768 | 0.1436 | +0.0443 | 0.8641 |
+| mean_comfort_benefit_degree_hours | all | 3840 | 0.0349 | +0.0024 | 0.2183 |
+| set_cold_degree_hours | all | 3840 | 0.0305 | +0.0034 | 0.2137 |
+| mean_sweat_loss_g | all | 3840 | 0.8299 | +0.0201 | 9.2656 |
+| peak_dehydration_percent | all | 3840 | 0.0042 | +0.0001 | 0.0731 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0348 | -0.0000 | 0.0741 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0268 | +0.0006 | 0.0574 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0149 | -0.0013 | 0.0318 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0193 | +0.0000 | 0.0411 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0208 | +0.0083 | 0.0438 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0016 | -0.0001 | 0.0033 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0012 | -0.0000 | 0.0026 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0017 | -0.0001 | 0.0036 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0037 | -0.0005 | 0.0082 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0045 | +0.0008 | 0.0098 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0020 | -0.0002 | 0.0041 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0030 | +0.0001 | 0.0059 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0106 | +0.0013 | 0.0248 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0181 | +0.0015 | 0.0388 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0221 | -0.0061 | 0.0475 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0021 | +0.0000 | 0.0045 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0030 | -0.0001 | 0.0065 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0047 | -0.0005 | 0.0103 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0071 | -0.0003 | 0.0156 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0089 | -0.0017 | 0.0205 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0537 | +0.0076 | 0.1167 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0341 | +0.0068 | 0.0708 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0298 | +0.0010 | 0.0627 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0360 | +0.0056 | 0.0750 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0446 | +0.0137 | 0.0959 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.2071 | -0.0011 | 0.4360 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.1867 | +0.0202 | 0.3936 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.1623 | +0.0316 | 0.3470 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.2137 | +0.0354 | 0.4462 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.2766 | +0.0746 | 0.5590 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0953 | +0.0116 | 0.1999 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0828 | +0.0031 | 0.1777 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0846 | -0.0040 | 0.1842 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0910 | +0.0137 | 0.1933 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.1027 | +0.0245 | 0.2137 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0927 | +0.0026 | 0.1956 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0802 | +0.0093 | 0.1706 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0635 | +0.0015 | 0.1420 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0538 | -0.0127 | 0.1167 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0586 | -0.0039 | 0.1186 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.9426 | +0.0059 | 1.9444 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 1.3948 | +0.1464 | 2.9723 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 1.7875 | -0.1267 | 3.7982 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 3.9046 | +0.3855 | 8.5018 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 896 | 2.0% | 4.7796 | -0.3907 | 10.0250 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 4992 | 11.4% | 0.0013 | +0.0003 | 0.0027 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 16192 | 36.9% | 0.0020 | -0.0000 | 0.0042 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 18560 | 42.3% | 0.0026 | +0.0005 | 0.0054 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 3200 | 7.3% | 0.0051 | +0.0008 | 0.0111 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 896 | 2.0% | 0.0066 | -0.0012 | 0.0145 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0279 | -0.0011 | 0.0591 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0221 | +0.0000 | 0.0497 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0205 | -0.0002 | 0.0440 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0169 | +0.0023 | 0.0359 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0014 | -0.0001 | 0.0031 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0014 | -0.0001 | 0.0030 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0021 | -0.0001 | 0.0044 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0027 | +0.0004 | 0.0061 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0023 | +0.0002 | 0.0045 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0053 | +0.0005 | 0.0136 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0113 | +0.0007 | 0.0279 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0155 | +0.0013 | 0.0331 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0021 | +0.0001 | 0.0045 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0035 | -0.0001 | 0.0076 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0051 | -0.0006 | 0.0113 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0059 | -0.0008 | 0.0125 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0442 | +0.0035 | 0.0917 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0326 | +0.0040 | 0.0682 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0345 | +0.0057 | 0.0715 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0365 | -0.0015 | 0.0757 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.2161 | +0.0265 | 0.4543 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.1702 | +0.0338 | 0.3659 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.1832 | +0.0160 | 0.3860 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.2353 | -0.0034 | 0.4843 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0847 | +0.0015 | 0.1797 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0798 | +0.0010 | 0.1722 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0929 | +0.0035 | 0.2007 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0939 | +0.0113 | 0.1931 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0802 | -0.0018 | 0.1707 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0697 | +0.0046 | 0.1544 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0730 | +0.0042 | 0.1595 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0647 | -0.0079 | 0.1422 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 1.1539 | +0.0005 | 2.5283 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 1.4160 | -0.0258 | 3.0410 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 2.2390 | +0.0981 | 4.8087 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 3.2584 | -0.2676 | 7.3103 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 5248 | 12.0% | 0.0016 | +0.0004 | 0.0036 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 19840 | 45.3% | 0.0020 | +0.0002 | 0.0043 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 17664 | 40.3% | 0.0031 | +0.0003 | 0.0066 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 1088 | 2.5% | 0.0041 | +0.0006 | 0.0087 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0281 | +0.0006 | 0.0598 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0141 | -0.0011 | 0.0299 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0221 | -0.0006 | 0.0460 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0013 | -0.0001 | 0.0029 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0018 | -0.0001 | 0.0039 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0048 | -0.0007 | 0.0106 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0032 | -0.0001 | 0.0061 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0116 | +0.0014 | 0.0262 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0217 | +0.0006 | 0.0461 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0030 | -0.0002 | 0.0066 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0048 | -0.0004 | 0.0107 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0086 | -0.0007 | 0.0191 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0383 | +0.0068 | 0.0788 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0295 | +0.0007 | 0.0624 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0418 | +0.0101 | 0.0881 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.1924 | +0.0163 | 0.4085 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.1606 | +0.0306 | 0.3416 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.2534 | +0.0666 | 0.5156 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0896 | +0.0044 | 0.1919 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0788 | -0.0014 | 0.1709 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.1053 | +0.0094 | 0.2169 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0858 | +0.0093 | 0.1822 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0563 | -0.0030 | 0.1216 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0570 | -0.0065 | 0.1222 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 1.3147 | +0.1199 | 2.8471 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 1.9412 | -0.1684 | 4.1727 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 4.9352 | +0.4941 | 10.5487 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 23552 | 53.7% | 0.0019 | +0.0000 | 0.0040 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 17984 | 41.0% | 0.0027 | +0.0005 | 0.0058 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 2304 | 5.3% | 0.0065 | +0.0004 | 0.0139 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0269 | +0.0002 | 0.0576 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0136 | -0.0005 | 0.0288 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0219 | -0.0029 | 0.0450 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0014 | -0.0000 | 0.0030 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0019 | -0.0002 | 0.0041 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0049 | -0.0003 | 0.0111 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0039 | +0.0002 | 0.0083 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0124 | +0.0012 | 0.0276 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0218 | +0.0003 | 0.0459 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0032 | -0.0002 | 0.0071 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0049 | -0.0003 | 0.0111 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0091 | -0.0021 | 0.0202 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0380 | +0.0061 | 0.0781 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0292 | +0.0015 | 0.0621 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0375 | +0.0055 | 0.0778 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.1925 | +0.0163 | 0.4095 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.1612 | +0.0373 | 0.3435 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.2205 | +0.0445 | 0.4496 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0917 | +0.0027 | 0.1966 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0746 | +0.0016 | 0.1613 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0995 | +0.0027 | 0.2086 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0870 | +0.0065 | 0.1848 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0486 | -0.0004 | 0.1018 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0544 | -0.0106 | 0.1193 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 1.3554 | +0.1066 | 2.9365 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 2.1375 | -0.1614 | 4.6924 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 4.6599 | +0.3441 | 10.0514 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 26624 | 60.7% | 0.0019 | +0.0001 | 0.0041 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 15488 | 35.3% | 0.0030 | +0.0006 | 0.0063 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 1728 | 3.9% | 0.0066 | -0.0001 | 0.0142 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2019 | 0.95 | 0.0233 | 0.0018 | 0.0081 | 0.0043 | 0.0363 | 0.1949 | 0.0866 | 0.0746 | 1.7459 | 0.0028 |
+| 2021 | 0.96 | 0.0229 | 0.0020 | 0.0080 | 0.0041 | 0.0359 | 0.1990 | 0.0879 | 0.0739 | 2.0480 | 0.0026 |
+| 2023 | 0.95 | 0.0230 | 0.0020 | 0.0090 | 0.0044 | 0.0386 | 0.1869 | 0.0949 | 0.0752 | 2.1502 | 0.0029 |
+
+## Cost
+
+- Surrogate: 29.5 µs per material (all targets)
+- Physics: 0.3187 s per simulation
+- Speed-up: ~10,810x
+- Training time: 3147.4 s; scikit-learn 1.9.1
+
+```
+
+### File: `backend/docs/acceptance/stage-35/validation-report-S35-M13-canyon.md`
+```markdown
+# Surrogate validation report – S35-M13-canyon-hw1
+
+- Model: `aa06f20a-6c98-4640-8d9e-1f2200c9c65b`  Dataset: `36584f6c-c965-40eb-b999-eddd336ee0db`
+- Regressor family: `mlp_ensemble` (3 x MLP [128x64], Gaussian spread + split-conformal calibration)
+- Dataset sampling strategy: `sobol_simplex`
+- Rows: 46080; training cities: beijing, cairo, darwin, delhi, dubai, guangzhou, houston, lagos, lhasa, london, madrid, manaus, melbourne, mexico-city, nairobi, phoenix, riyadh, sao-paulo, singapore, sydney
+- Weather years: 2019, 2021, 2023; temporal validation: leave-one-year evaluated (part of acceptance)
+- Interval: quantiles 0.05–0.95 (nominal coverage 90%)
+- Acceptance basis: `in_domain`; minimum in-domain share 0.5; context radius 14.232 (q = 0.95, 36 features); material simplex radius 1.954 (8 variables)
+- Aggregate rule: T_air >= 30.0 C; GHI >= 300.0 W/m² (mode `all`); factor 1 x MAE threshold
+- Feature set: `regime_informed`; target mode: `anchored_residual`
+- Accepted for: **prediction, ranking, aggregate** (prediction = trusted per-day values; aggregate = trusted Atlas city-year means; ranking = screening and warm start, always followed by physics)
+- Verdict (prediction): **ACCEPTED**
+
+## Acceptance checks
+
+| use | split | target | basis | in-domain share | MAE | limit | coverage | Spearman | top-1 regret | regret limit | passed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| prediction | leave_one_city | mean_skin_cooling_c | in_domain | 0.84 | 0.0245 | 0.05 | 0.879 | — | — | — | yes |
+| ranking | leave_one_city | mean_skin_cooling_c | in_domain | 0.84 | — | — | 0.879 | 0.999 | 0.0009 | 0.05 | yes |
+| aggregate | leave_one_city | mean_skin_cooling_c | in_domain | 0.84 | 0.0143 | 0.05 | 0.879 | — | — | — | yes |
+| prediction | leave_one_city | mean_core_cooling_c | in_domain | 0.84 | 0.0086 | 0.03 | 0.922 | — | — | — | yes |
+| ranking | leave_one_city | mean_core_cooling_c | in_domain | 0.84 | — | — | 0.922 | 0.998 | 0.0011 | 0.03 | yes |
+| aggregate | leave_one_city | mean_core_cooling_c | in_domain | 0.84 | 0.0090 | 0.03 | 0.922 | — | — | — | yes |
+| prediction | leave_one_city | skin_excess_degree_hours | in_domain | 0.84 | 0.0283 | 0.1 | 0.914 | — | — | — | yes |
+| ranking | leave_one_city | skin_excess_degree_hours | in_domain | 0.84 | — | — | 0.914 | 0.999 | 0.0004 | 0.1 | yes |
+| aggregate | leave_one_city | skin_excess_degree_hours | in_domain | 0.84 | 0.0133 | 0.1 | 0.914 | — | — | — | yes |
+| prediction | leave_one_city | peak_core_temperature_c | in_domain | 0.84 | 0.0156 | 0.05 | 0.914 | — | — | — | yes |
+| ranking | leave_one_city | peak_core_temperature_c | in_domain | 0.84 | — | — | 0.914 | 0.997 | 0.0022 | 0.05 | yes |
+| aggregate | leave_one_city | peak_core_temperature_c | in_domain | 0.84 | 0.0224 | 0.05 | 0.914 | — | — | — | yes |
+| prediction | leave_one_city | mean_set_cooling_c | in_domain | 0.84 | 0.0460 | 0.15 | 0.899 | — | — | — | yes |
+| ranking | leave_one_city | mean_set_cooling_c | in_domain | 0.84 | — | — | 0.899 | 1.000 | 0.0011 | 0.15 | yes |
+| aggregate | leave_one_city | mean_set_cooling_c | in_domain | 0.84 | 0.0295 | 0.15 | 0.899 | — | — | — | yes |
+| prediction | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.84 | 0.3408 | 2 | 0.892 | — | — | — | yes |
+| ranking | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.84 | — | — | 0.892 | 0.999 | 0.0349 | 2 | yes |
+| aggregate | leave_one_city | mean_heat_load_reduction_w_m2 | in_domain | 0.84 | 0.2376 | 2 | 0.892 | — | — | — | yes |
+| prediction | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.84 | 0.1410 | 0.15 | 0.890 | — | — | — | yes |
+| ranking | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.84 | — | — | 0.890 | 0.999 | 0.0164 | 0.15 | yes |
+| aggregate | leave_one_city | mean_comfort_benefit_degree_hours | in_domain | 0.84 | 0.0634 | 0.15 | 0.890 | — | — | — | yes |
+| prediction | leave_one_city | set_cold_degree_hours | in_domain | 0.84 | 0.0566 | 0.1 | 0.847 | — | — | — | yes |
+| ranking | leave_one_city | set_cold_degree_hours | in_domain | 0.84 | — | — | 0.847 | 0.931 | 0.0141 | 0.1 | yes |
+| aggregate | leave_one_city | set_cold_degree_hours | in_domain | 0.84 | 0.0296 | 0.1 | 0.847 | — | — | — | yes |
+| prediction | leave_one_city | mean_sweat_loss_g | in_domain | 0.84 | 6.8303 | 10 | 0.920 | — | — | — | yes |
+| ranking | leave_one_city | mean_sweat_loss_g | in_domain | 0.84 | — | — | 0.920 | 0.998 | 0.1814 | 10 | yes |
+| aggregate | leave_one_city | mean_sweat_loss_g | in_domain | 0.84 | 3.1429 | 10 | 0.920 | — | — | — | yes |
+| prediction | leave_one_city | peak_dehydration_percent | in_domain | 0.84 | 0.0096 | 0.05 | 0.921 | — | — | — | yes |
+| ranking | leave_one_city | peak_dehydration_percent | in_domain | 0.84 | — | — | 0.921 | 0.998 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_city | peak_dehydration_percent | in_domain | 0.84 | 0.0135 | 0.05 | 0.921 | — | — | — | yes |
+| prediction | leave_one_season | mean_skin_cooling_c | in_domain | 0.90 | 0.0273 | 0.05 | 0.901 | — | — | — | yes |
+| ranking | leave_one_season | mean_skin_cooling_c | in_domain | 0.90 | — | — | 0.901 | 0.999 | 0.0010 | 0.05 | yes |
+| aggregate | leave_one_season | mean_skin_cooling_c | in_domain | 0.90 | 0.0120 | 0.05 | 0.901 | — | — | — | yes |
+| prediction | leave_one_season | mean_core_cooling_c | in_domain | 0.90 | 0.0087 | 0.03 | 0.918 | — | — | — | yes |
+| ranking | leave_one_season | mean_core_cooling_c | in_domain | 0.90 | — | — | 0.918 | 0.998 | 0.0013 | 0.03 | yes |
+| aggregate | leave_one_season | mean_core_cooling_c | in_domain | 0.90 | 0.0081 | 0.03 | 0.918 | — | — | — | yes |
+| prediction | leave_one_season | skin_excess_degree_hours | in_domain | 0.90 | 0.0282 | 0.1 | 0.937 | — | — | — | yes |
+| ranking | leave_one_season | skin_excess_degree_hours | in_domain | 0.90 | — | — | 0.937 | 0.999 | 0.0003 | 0.1 | yes |
+| aggregate | leave_one_season | skin_excess_degree_hours | in_domain | 0.90 | 0.0113 | 0.1 | 0.937 | — | — | — | yes |
+| prediction | leave_one_season | peak_core_temperature_c | in_domain | 0.90 | 0.0163 | 0.05 | 0.936 | — | — | — | yes |
+| ranking | leave_one_season | peak_core_temperature_c | in_domain | 0.90 | — | — | 0.936 | 0.996 | 0.0021 | 0.05 | yes |
+| aggregate | leave_one_season | peak_core_temperature_c | in_domain | 0.90 | 0.0221 | 0.05 | 0.936 | — | — | — | yes |
+| prediction | leave_one_season | mean_set_cooling_c | in_domain | 0.90 | 0.0513 | 0.15 | 0.929 | — | — | — | yes |
+| ranking | leave_one_season | mean_set_cooling_c | in_domain | 0.90 | — | — | 0.929 | 1.000 | 0.0008 | 0.15 | yes |
+| aggregate | leave_one_season | mean_set_cooling_c | in_domain | 0.90 | 0.0304 | 0.15 | 0.929 | — | — | — | yes |
+| prediction | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.90 | 0.3820 | 2 | 0.923 | — | — | — | yes |
+| ranking | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.90 | — | — | 0.923 | 0.999 | 0.0384 | 2 | yes |
+| aggregate | leave_one_season | mean_heat_load_reduction_w_m2 | in_domain | 0.90 | 0.2230 | 2 | 0.923 | — | — | — | yes |
+| prediction | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.90 | 0.1491 | 0.15 | 0.945 | — | — | — | yes |
+| ranking | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.90 | — | — | 0.945 | 0.999 | 0.0199 | 0.15 | yes |
+| aggregate | leave_one_season | mean_comfort_benefit_degree_hours | in_domain | 0.90 | 0.0565 | 0.15 | 0.945 | — | — | — | yes |
+| prediction | leave_one_season | set_cold_degree_hours | in_domain | 0.90 | 0.0637 | 0.1 | 0.910 | — | — | — | yes |
+| ranking | leave_one_season | set_cold_degree_hours | in_domain | 0.90 | — | — | 0.910 | 0.934 | 0.0111 | 0.1 | yes |
+| aggregate | leave_one_season | set_cold_degree_hours | in_domain | 0.90 | 0.0294 | 0.1 | 0.910 | — | — | — | yes |
+| prediction | leave_one_season | mean_sweat_loss_g | in_domain | 0.90 | 7.1089 | 10 | 0.913 | — | — | — | yes |
+| ranking | leave_one_season | mean_sweat_loss_g | in_domain | 0.90 | — | — | 0.913 | 0.998 | 0.1179 | 10 | yes |
+| aggregate | leave_one_season | mean_sweat_loss_g | in_domain | 0.90 | 2.6821 | 10 | 0.913 | — | — | — | yes |
+| prediction | leave_one_season | peak_dehydration_percent | in_domain | 0.90 | 0.0107 | 0.05 | 0.915 | — | — | — | yes |
+| ranking | leave_one_season | peak_dehydration_percent | in_domain | 0.90 | — | — | 0.915 | 0.998 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_season | peak_dehydration_percent | in_domain | 0.90 | 0.0137 | 0.05 | 0.915 | — | — | — | yes |
+| prediction | leave_one_year | mean_skin_cooling_c | in_domain | 0.93 | 0.0274 | 0.05 | 0.901 | — | — | — | yes |
+| ranking | leave_one_year | mean_skin_cooling_c | in_domain | 0.93 | — | — | 0.901 | 0.999 | 0.0014 | 0.05 | yes |
+| aggregate | leave_one_year | mean_skin_cooling_c | in_domain | 0.93 | 0.0114 | 0.05 | 0.901 | — | — | — | yes |
+| prediction | leave_one_year | mean_core_cooling_c | in_domain | 0.93 | 0.0080 | 0.03 | 0.933 | — | — | — | yes |
+| ranking | leave_one_year | mean_core_cooling_c | in_domain | 0.93 | — | — | 0.933 | 0.997 | 0.0014 | 0.03 | yes |
+| aggregate | leave_one_year | mean_core_cooling_c | in_domain | 0.93 | 0.0070 | 0.03 | 0.933 | — | — | — | yes |
+| prediction | leave_one_year | skin_excess_degree_hours | in_domain | 0.93 | 0.0251 | 0.1 | 0.951 | — | — | — | yes |
+| ranking | leave_one_year | skin_excess_degree_hours | in_domain | 0.93 | — | — | 0.951 | 0.999 | 0.0012 | 0.1 | yes |
+| aggregate | leave_one_year | skin_excess_degree_hours | in_domain | 0.93 | 0.0109 | 0.1 | 0.951 | — | — | — | yes |
+| prediction | leave_one_year | peak_core_temperature_c | in_domain | 0.93 | 0.0146 | 0.05 | 0.954 | — | — | — | yes |
+| ranking | leave_one_year | peak_core_temperature_c | in_domain | 0.93 | — | — | 0.954 | 0.996 | 0.0021 | 0.05 | yes |
+| aggregate | leave_one_year | peak_core_temperature_c | in_domain | 0.93 | 0.0213 | 0.05 | 0.954 | — | — | — | yes |
+| prediction | leave_one_year | mean_set_cooling_c | in_domain | 0.93 | 0.0496 | 0.15 | 0.931 | — | — | — | yes |
+| ranking | leave_one_year | mean_set_cooling_c | in_domain | 0.93 | — | — | 0.931 | 1.000 | 0.0009 | 0.15 | yes |
+| aggregate | leave_one_year | mean_set_cooling_c | in_domain | 0.93 | 0.0270 | 0.15 | 0.931 | — | — | — | yes |
+| prediction | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.93 | 0.3602 | 2 | 0.933 | — | — | — | yes |
+| ranking | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.93 | — | — | 0.933 | 0.999 | 0.0379 | 2 | yes |
+| aggregate | leave_one_year | mean_heat_load_reduction_w_m2 | in_domain | 0.93 | 0.2093 | 2 | 0.933 | — | — | — | yes |
+| prediction | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.93 | 0.1484 | 0.15 | 0.950 | — | — | — | yes |
+| ranking | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.93 | — | — | 0.950 | 0.999 | 0.0153 | 0.15 | yes |
+| aggregate | leave_one_year | mean_comfort_benefit_degree_hours | in_domain | 0.93 | 0.0600 | 0.15 | 0.950 | — | — | — | yes |
+| prediction | leave_one_year | set_cold_degree_hours | in_domain | 0.93 | 0.0697 | 0.1 | 0.888 | — | — | — | yes |
+| ranking | leave_one_year | set_cold_degree_hours | in_domain | 0.93 | — | — | 0.888 | 0.952 | 0.0116 | 0.1 | yes |
+| aggregate | leave_one_year | set_cold_degree_hours | in_domain | 0.93 | 0.0318 | 0.1 | 0.888 | — | — | — | yes |
+| prediction | leave_one_year | mean_sweat_loss_g | in_domain | 0.93 | 6.5334 | 10 | 0.930 | — | — | — | yes |
+| ranking | leave_one_year | mean_sweat_loss_g | in_domain | 0.93 | — | — | 0.930 | 0.998 | 0.1338 | 10 | yes |
+| aggregate | leave_one_year | mean_sweat_loss_g | in_domain | 0.93 | 2.8499 | 10 | 0.930 | — | — | — | yes |
+| prediction | leave_one_year | peak_dehydration_percent | in_domain | 0.93 | 0.0090 | 0.05 | 0.932 | — | — | — | yes |
+| ranking | leave_one_year | peak_dehydration_percent | in_domain | 0.93 | — | — | 0.932 | 0.998 | 0.0002 | 0.05 | yes |
+| aggregate | leave_one_year | peak_dehydration_percent | in_domain | 0.93 | 0.0122 | 0.05 | 0.932 | — | — | — | yes |
+
+## Aggregate interval calibration
+
+| target | basis | split | units | nominal | raw coverage | calibrated coverage | raw width | calibrated width | CQR margin |
+|---|---|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | leave_one_city | 2176 | 0.900 | 0.969 | 0.905 | 0.1057 | 0.0751 | -0.0161 |
+| mean_core_cooling_c | eligible | leave_one_city | 2176 | 0.900 | 0.960 | 0.898 | 0.0581 | 0.0418 | -0.0083 |
+| skin_excess_degree_hours | all | leave_one_city | 3456 | 0.900 | 0.999 | 0.889 | 0.1424 | 0.0699 | -0.0361 |
+| peak_core_temperature_c | all | leave_one_city | 3456 | 0.900 | 0.896 | 0.892 | 0.1079 | 0.1095 | +0.0007 |
+| mean_set_cooling_c | eligible | leave_one_city | 2176 | 0.900 | 0.986 | 0.898 | 0.2545 | 0.1629 | -0.0463 |
+| mean_heat_load_reduction_w_m2 | eligible | leave_one_city | 2176 | 0.900 | 0.987 | 0.888 | 1.8495 | 1.2001 | -0.3204 |
+| mean_comfort_benefit_degree_hours | all | leave_one_city | 3456 | 0.900 | 0.999 | 0.896 | 0.6870 | 0.3332 | -0.1762 |
+| set_cold_degree_hours | all | leave_one_city | 3456 | 0.900 | 0.976 | 0.900 | 0.2084 | 0.1749 | -0.0168 |
+| mean_sweat_loss_g | all | leave_one_city | 3456 | 0.900 | 0.998 | 0.902 | 34.2512 | 15.9120 | -9.1904 |
+| peak_dehydration_percent | all | leave_one_city | 3456 | 0.900 | 0.884 | 0.900 | 0.0581 | 0.0626 | +0.0022 |
+
+## grouped_kfold (5 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0269 | 0.0437 | 0.9989 | 0.906 | 0.1320 |
+| mean_core_cooling_c | 46080 | 0.0077 | 0.0124 | 0.9994 | 0.942 | 0.0447 |
+| skin_excess_degree_hours | 46080 | 0.0240 | 0.0384 | 0.9998 | 0.953 | 0.1530 |
+| peak_core_temperature_c | 46080 | 0.0141 | 0.0231 | 0.9998 | 0.952 | 0.0845 |
+| mean_set_cooling_c | 46080 | 0.0465 | 0.0709 | 0.9996 | 0.934 | 0.2754 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.3262 | 0.4703 | 0.9992 | 0.928 | 1.8729 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.1340 | 0.2005 | 0.9991 | 0.950 | 0.8242 |
+| set_cold_degree_hours | 46080 | 0.0617 | 0.1358 | 0.9998 | 0.915 | 0.2673 |
+| mean_sweat_loss_g | 46080 | 5.9863 | 10.1995 | 0.9997 | 0.932 | 32.1719 |
+| peak_dehydration_percent | 46080 | 0.0085 | 0.0144 | 0.9997 | 0.926 | 0.0445 |
+
+## leave_one_city (20 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0329 | 0.0672 | 0.9973 | 0.866 | 0.1355 |
+| mean_core_cooling_c | 46080 | 0.0090 | 0.0155 | 0.9991 | 0.925 | 0.0458 |
+| skin_excess_degree_hours | 46080 | 0.0293 | 0.0487 | 0.9997 | 0.914 | 0.1449 |
+| peak_core_temperature_c | 46080 | 0.0165 | 0.0276 | 0.9997 | 0.912 | 0.0794 |
+| mean_set_cooling_c | 46080 | 0.0599 | 0.1123 | 0.9991 | 0.881 | 0.2772 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.4019 | 0.6591 | 0.9985 | 0.881 | 1.9038 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.1687 | 0.2818 | 0.9982 | 0.876 | 0.7423 |
+| set_cold_degree_hours | 46080 | 0.0811 | 0.2084 | 0.9996 | 0.840 | 0.2758 |
+| mean_sweat_loss_g | 46080 | 6.8999 | 11.7630 | 0.9996 | 0.922 | 34.3729 |
+| peak_dehydration_percent | 46080 | 0.0098 | 0.0166 | 0.9996 | 0.921 | 0.0490 |
+
+In-domain rows (84.0% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 38720 | 0.0245 | 0.0347 | 0.9990 | 0.879 | 0.1146 |
+| mean_core_cooling_c | 38720 | 0.0086 | 0.0143 | 0.9992 | 0.922 | 0.0442 |
+| skin_excess_degree_hours | 38720 | 0.0283 | 0.0449 | 0.9997 | 0.914 | 0.1418 |
+| peak_core_temperature_c | 38720 | 0.0156 | 0.0249 | 0.9997 | 0.914 | 0.0769 |
+| mean_set_cooling_c | 38720 | 0.0460 | 0.0637 | 0.9997 | 0.899 | 0.2503 |
+| mean_heat_load_reduction_w_m2 | 38720 | 0.3408 | 0.4758 | 0.9992 | 0.892 | 1.7414 |
+| mean_comfort_benefit_degree_hours | 38720 | 0.1410 | 0.2007 | 0.9990 | 0.890 | 0.6858 |
+| set_cold_degree_hours | 38720 | 0.0566 | 0.1194 | 0.9997 | 0.847 | 0.2083 |
+| mean_sweat_loss_g | 38720 | 6.8303 | 11.3910 | 0.9996 | 0.920 | 34.1202 |
+| peak_dehydration_percent | 38720 | 0.0096 | 0.0161 | 0.9996 | 0.921 | 0.0488 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 605 | 0.999 | 0.0009 | 0.0000 |
+| mean_core_cooling_c | 605 | 0.998 | 0.0011 | 0.0045 |
+| skin_excess_degree_hours | 517 | 0.999 | 0.0004 | 0.0000 |
+| peak_core_temperature_c | 605 | 0.997 | 0.0022 | 0.0088 |
+| mean_set_cooling_c | 605 | 1.000 | 0.0011 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 605 | 0.999 | 0.0349 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 605 | 0.999 | 0.0164 | 0.0435 |
+| set_cold_degree_hours | 283 | 0.931 | 0.0141 | 0.0062 |
+| mean_sweat_loss_g | 600 | 0.998 | 0.1814 | 0.0000 |
+| peak_dehydration_percent | 599 | 0.998 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 2176 | 0.0143 | +0.0030 | 0.1326 |
+| mean_core_cooling_c | eligible | 2176 | 0.0090 | +0.0010 | 0.1165 |
+| skin_excess_degree_hours | all | 3456 | 0.0133 | -0.0022 | 0.1227 |
+| peak_core_temperature_c | all | 3456 | 0.0224 | -0.0031 | 0.1734 |
+| mean_set_cooling_c | eligible | 2176 | 0.0295 | +0.0010 | 0.3227 |
+| mean_heat_load_reduction_w_m2 | eligible | 2176 | 0.2376 | +0.0063 | 2.5684 |
+| mean_comfort_benefit_degree_hours | all | 3456 | 0.0634 | +0.0134 | 0.4886 |
+| set_cold_degree_hours | all | 3456 | 0.0296 | -0.0020 | 0.3779 |
+| mean_sweat_loss_g | all | 3456 | 3.1429 | -0.2964 | 20.5805 |
+| peak_dehydration_percent | all | 3456 | 0.0135 | +0.0020 | 0.1734 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.0499 | -0.0139 | 0.1115 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.0369 | -0.0039 | 0.0806 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0224 | +0.0009 | 0.0493 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0191 | +0.0003 | 0.0403 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0222 | +0.0059 | 0.0478 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.0024 | +0.0004 | 0.0048 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.0032 | +0.0001 | 0.0067 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0079 | +0.0010 | 0.0184 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0123 | -0.0012 | 0.0270 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0151 | +0.0029 | 0.0320 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.0059 | +0.0027 | 0.0105 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.0072 | +0.0001 | 0.0115 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0339 | -0.0041 | 0.0797 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0301 | +0.0013 | 0.0658 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0387 | -0.0095 | 0.0809 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.0027 | +0.0011 | 0.0055 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.0054 | +0.0010 | 0.0121 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0161 | +0.0007 | 0.0374 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0196 | -0.0013 | 0.0426 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0254 | -0.0035 | 0.0545 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.0650 | -0.0116 | 0.1405 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.0508 | -0.0018 | 0.1074 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0451 | +0.0012 | 0.0951 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0378 | -0.0016 | 0.0800 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0621 | +0.0025 | 0.1318 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.3178 | -0.0490 | 0.6439 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.3748 | +0.0168 | 0.8082 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.3263 | +0.0007 | 0.7002 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.2972 | +0.0120 | 0.6364 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.4939 | -0.0107 | 1.0917 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.1315 | -0.0176 | 0.2688 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.1414 | +0.0217 | 0.3053 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.1670 | +0.0161 | 0.3712 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0885 | +0.0010 | 0.1848 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.1439 | +0.0235 | 0.2950 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.1296 | -0.0413 | 0.2872 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.1189 | +0.0103 | 0.2572 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0622 | -0.0050 | 0.1808 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0120 | -0.0008 | 0.0240 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0111 | -0.0017 | 0.0219 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 704 | 1.8% | 1.8818 | -1.7371 | 3.7307 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 2.5170 | -0.7240 | 5.7254 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 6.9758 | -0.6249 | 17.1180 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 9.1763 | +0.4051 | 20.5782 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 8.9578 | +0.1861 | 19.1811 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 704 | 1.8% | 0.0025 | -0.0008 | 0.0049 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 6528 | 16.9% | 0.0036 | -0.0004 | 0.0081 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 18880 | 48.8% | 0.0099 | -0.0012 | 0.0244 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 9472 | 24.5% | 0.0131 | +0.0001 | 0.0287 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 3136 | 8.1% | 0.0120 | -0.0005 | 0.0257 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.0364 | -0.0041 | 0.0820 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0255 | -0.0010 | 0.0565 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0218 | -0.0002 | 0.0467 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0233 | +0.0048 | 0.0513 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.0036 | +0.0005 | 0.0076 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0057 | -0.0000 | 0.0129 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0098 | +0.0001 | 0.0226 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0130 | +0.0020 | 0.0295 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.0107 | -0.0013 | 0.0167 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0234 | -0.0025 | 0.0603 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0312 | -0.0020 | 0.0716 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0382 | -0.0038 | 0.0842 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.0059 | +0.0014 | 0.0130 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0115 | +0.0004 | 0.0273 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0172 | -0.0006 | 0.0387 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0231 | -0.0005 | 0.0524 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.0543 | +0.0031 | 0.1160 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0451 | -0.0020 | 0.0953 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0414 | +0.0007 | 0.0869 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0541 | -0.0011 | 0.1161 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.3687 | -0.0172 | 0.7910 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.3362 | -0.0002 | 0.7196 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.3005 | +0.0130 | 0.6459 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.4307 | +0.0019 | 0.9276 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.1502 | +0.0135 | 0.3286 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.1587 | +0.0160 | 0.3447 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.1247 | +0.0110 | 0.2791 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.1504 | +0.0152 | 0.3336 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.1254 | +0.0012 | 0.2856 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0801 | -0.0053 | 0.2112 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0413 | +0.0003 | 0.1199 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0216 | -0.0034 | 0.0337 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 2.7439 | -0.6169 | 6.1925 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 4.9554 | -0.3390 | 11.2776 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 7.7619 | -0.2316 | 18.6946 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 9.5326 | -0.4754 | 21.6748 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 3968 | 10.2% | 0.0039 | -0.0003 | 0.0088 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 10240 | 26.5% | 0.0069 | -0.0002 | 0.0160 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 17408 | 45.0% | 0.0111 | -0.0007 | 0.0262 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 7104 | 18.4% | 0.0133 | -0.0014 | 0.0305 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.0364 | -0.0042 | 0.0796 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0210 | +0.0001 | 0.0472 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0210 | +0.0019 | 0.0451 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.0034 | +0.0002 | 0.0072 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0056 | +0.0010 | 0.0118 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0123 | +0.0003 | 0.0273 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.0077 | +0.0004 | 0.0129 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0343 | -0.0045 | 0.0812 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0345 | -0.0026 | 0.0751 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.0058 | +0.0008 | 0.0133 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0128 | +0.0008 | 0.0272 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0212 | -0.0009 | 0.0464 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.0514 | -0.0016 | 0.1094 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0465 | +0.0036 | 0.0971 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0434 | -0.0012 | 0.0911 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.3721 | +0.0107 | 0.8079 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.3253 | -0.0013 | 0.6874 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.3343 | +0.0042 | 0.7239 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.1475 | +0.0161 | 0.3166 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.2039 | +0.0126 | 0.4279 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.1095 | +0.0126 | 0.2331 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.1223 | +0.0014 | 0.2662 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0915 | -0.0036 | 0.2515 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0121 | -0.0023 | 0.0237 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 2.5763 | -0.5904 | 5.6712 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 4.6784 | -0.5163 | 9.6180 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 9.6599 | -0.1587 | 21.8261 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 8896 | 23.0% | 0.0037 | -0.0003 | 0.0082 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 9344 | 24.1% | 0.0065 | -0.0012 | 0.0136 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 20480 | 52.9% | 0.0136 | -0.0006 | 0.0307 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.0321 | -0.0029 | 0.0721 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0216 | -0.0007 | 0.0488 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0209 | +0.0025 | 0.0447 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.0036 | +0.0005 | 0.0076 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0074 | -0.0003 | 0.0170 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0128 | +0.0008 | 0.0279 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.0118 | +0.0013 | 0.0254 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0380 | -0.0024 | 0.0875 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0345 | -0.0049 | 0.0742 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.0065 | +0.0004 | 0.0147 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0170 | -0.0008 | 0.0411 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0212 | -0.0001 | 0.0457 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.0496 | -0.0000 | 0.1052 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0466 | +0.0026 | 0.0994 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0432 | -0.0017 | 0.0901 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.3580 | +0.0057 | 0.7744 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.3402 | +0.0175 | 0.7200 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.3292 | -0.0037 | 0.7107 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.1619 | +0.0242 | 0.3484 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.1823 | +0.0244 | 0.3908 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.1042 | -0.0001 | 0.2157 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.1291 | -0.0003 | 0.2857 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0469 | -0.0025 | 0.0904 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0118 | -0.0024 | 0.0230 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 2.6843 | -0.4031 | 5.8268 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 6.8407 | +0.0754 | 16.7753 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 9.6855 | -0.5312 | 21.5616 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 11968 | 30.9% | 0.0039 | -0.0002 | 0.0084 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9408 | 24.3% | 0.0094 | -0.0008 | 0.0233 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17344 | 44.8% | 0.0137 | -0.0010 | 0.0304 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| beijing | 0.81 | 0.0585 | 0.0067 | 0.0203 | 0.0143 | 0.0938 | 0.6816 | 0.1904 | 0.1550 | 6.0744 | 0.0085 |
+| cairo | 0.86 | 0.0244 | 0.0067 | 0.0203 | 0.0123 | 0.0389 | 0.3388 | 0.1114 | 0.0479 | 5.5331 | 0.0080 |
+| darwin | 0.97 | 0.0174 | 0.0125 | 0.0286 | 0.0198 | 0.0364 | 0.3173 | 0.0877 | 0.0120 | 8.7916 | 0.0125 |
+| delhi | 0.94 | 0.0178 | 0.0082 | 0.0261 | 0.0148 | 0.0362 | 0.2994 | 0.1121 | 0.0325 | 6.2628 | 0.0087 |
+| dubai | 0.72 | 0.0299 | 0.0159 | 0.0465 | 0.0274 | 0.0688 | 0.5276 | 0.1840 | 0.0584 | 11.2972 | 0.0150 |
+| guangzhou | 1.00 | 0.0199 | 0.0074 | 0.0287 | 0.0128 | 0.0361 | 0.2417 | 0.1217 | 0.0471 | 5.8465 | 0.0079 |
+| houston | 0.94 | 0.0264 | 0.0080 | 0.0238 | 0.0131 | 0.0545 | 0.4051 | 0.1619 | 0.1074 | 5.8498 | 0.0079 |
+| lagos | 1.00 | 0.0240 | 0.0118 | 0.0456 | 0.0232 | 0.0456 | 0.3006 | 0.1395 | 0.0184 | 10.4859 | 0.0152 |
+| lhasa | 0.00 | 0.1346 | 0.0078 | 0.0381 | 0.0176 | 0.2181 | 0.8115 | 0.5190 | 0.4237 | 6.5317 | 0.0104 |
+| london | 0.00 | 0.0410 | 0.0037 | 0.0100 | 0.0063 | 0.0557 | 0.3541 | 0.1326 | 0.0933 | 1.8963 | 0.0031 |
+| madrid | 0.94 | 0.0339 | 0.0075 | 0.0230 | 0.0138 | 0.0461 | 0.3741 | 0.1486 | 0.1000 | 6.0330 | 0.0080 |
+| manaus | 0.97 | 0.0230 | 0.0110 | 0.0314 | 0.0170 | 0.0368 | 0.2549 | 0.0921 | 0.0159 | 9.4971 | 0.0141 |
+| melbourne | 0.97 | 0.0323 | 0.0046 | 0.0143 | 0.0089 | 0.0528 | 0.3619 | 0.1549 | 0.0980 | 3.9444 | 0.0059 |
+| mexico-city | 0.89 | 0.0264 | 0.0072 | 0.0388 | 0.0166 | 0.0592 | 0.4131 | 0.2249 | 0.0631 | 7.4727 | 0.0105 |
+| nairobi | 1.00 | 0.0215 | 0.0054 | 0.0334 | 0.0125 | 0.0428 | 0.2856 | 0.1769 | 0.0786 | 4.7968 | 0.0068 |
+| phoenix | 1.00 | 0.0259 | 0.0099 | 0.0272 | 0.0177 | 0.0595 | 0.4356 | 0.1542 | 0.0560 | 6.9759 | 0.0089 |
+| riyadh | 0.81 | 0.0308 | 0.0174 | 0.0498 | 0.0351 | 0.0902 | 0.6828 | 0.2506 | 0.0514 | 8.9516 | 0.0129 |
+| sao-paulo | 1.00 | 0.0249 | 0.0102 | 0.0332 | 0.0178 | 0.0459 | 0.3175 | 0.1556 | 0.0525 | 8.1792 | 0.0120 |
+| singapore | 0.97 | 0.0158 | 0.0105 | 0.0240 | 0.0176 | 0.0331 | 0.2255 | 0.0666 | 0.0108 | 7.8926 | 0.0116 |
+| sydney | 1.00 | 0.0295 | 0.0071 | 0.0233 | 0.0123 | 0.0475 | 0.4095 | 0.1887 | 0.1009 | 5.6861 | 0.0076 |
+
+## leave_one_season (4 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0334 | 0.0581 | 0.9980 | 0.889 | 0.1512 |
+| mean_core_cooling_c | 46080 | 0.0095 | 0.0167 | 0.9989 | 0.915 | 0.0468 |
+| skin_excess_degree_hours | 46080 | 0.0302 | 0.0512 | 0.9997 | 0.932 | 0.1681 |
+| peak_core_temperature_c | 46080 | 0.0177 | 0.0302 | 0.9996 | 0.932 | 0.0939 |
+| mean_set_cooling_c | 46080 | 0.0626 | 0.1124 | 0.9991 | 0.918 | 0.3280 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.4687 | 0.8967 | 0.9972 | 0.911 | 2.2806 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.1744 | 0.3003 | 0.9979 | 0.934 | 0.9375 |
+| set_cold_degree_hours | 46080 | 0.0860 | 0.2425 | 0.9995 | 0.901 | 0.3289 |
+| mean_sweat_loss_g | 46080 | 7.2084 | 12.4825 | 0.9995 | 0.916 | 35.3619 |
+| peak_dehydration_percent | 46080 | 0.0108 | 0.0186 | 0.9995 | 0.918 | 0.0534 |
+
+In-domain rows (89.6% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 41280 | 0.0273 | 0.0402 | 0.9988 | 0.901 | 0.1357 |
+| mean_core_cooling_c | 41280 | 0.0087 | 0.0144 | 0.9991 | 0.918 | 0.0441 |
+| skin_excess_degree_hours | 41280 | 0.0282 | 0.0447 | 0.9997 | 0.937 | 0.1637 |
+| peak_core_temperature_c | 41280 | 0.0163 | 0.0261 | 0.9997 | 0.936 | 0.0908 |
+| mean_set_cooling_c | 41280 | 0.0513 | 0.0712 | 0.9996 | 0.929 | 0.3032 |
+| mean_heat_load_reduction_w_m2 | 41280 | 0.3820 | 0.5310 | 0.9990 | 0.923 | 2.1272 |
+| mean_comfort_benefit_degree_hours | 41280 | 0.1491 | 0.2127 | 0.9989 | 0.945 | 0.8899 |
+| set_cold_degree_hours | 41280 | 0.0637 | 0.1277 | 0.9997 | 0.910 | 0.2834 |
+| mean_sweat_loss_g | 41280 | 7.1089 | 11.8783 | 0.9995 | 0.913 | 34.6208 |
+| peak_dehydration_percent | 41280 | 0.0107 | 0.0179 | 0.9995 | 0.915 | 0.0520 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 645 | 0.999 | 0.0010 | 0.0000 |
+| mean_core_cooling_c | 645 | 0.998 | 0.0013 | 0.0051 |
+| skin_excess_degree_hours | 544 | 0.999 | 0.0003 | 0.0000 |
+| peak_core_temperature_c | 645 | 0.996 | 0.0021 | 0.0086 |
+| mean_set_cooling_c | 645 | 1.000 | 0.0008 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 645 | 0.999 | 0.0384 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 645 | 0.999 | 0.0199 | 0.0534 |
+| set_cold_degree_hours | 320 | 0.934 | 0.0111 | 0.0007 |
+| mean_sweat_loss_g | 642 | 0.998 | 0.1179 | 0.0000 |
+| peak_dehydration_percent | 641 | 0.998 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 2240 | 0.0120 | -0.0021 | 0.1642 |
+| mean_core_cooling_c | eligible | 2240 | 0.0081 | +0.0008 | 0.1298 |
+| skin_excess_degree_hours | all | 3840 | 0.0113 | +0.0009 | 0.0822 |
+| peak_core_temperature_c | all | 3840 | 0.0221 | -0.0035 | 0.2604 |
+| mean_set_cooling_c | eligible | 2240 | 0.0304 | +0.0063 | 0.2850 |
+| mean_heat_load_reduction_w_m2 | eligible | 2240 | 0.2230 | +0.0261 | 2.7608 |
+| mean_comfort_benefit_degree_hours | all | 3840 | 0.0565 | -0.0050 | 0.3590 |
+| set_cold_degree_hours | all | 3840 | 0.0294 | -0.0061 | 0.3404 |
+| mean_sweat_loss_g | all | 3840 | 2.6821 | +0.3568 | 23.7916 |
+| peak_dehydration_percent | all | 3840 | 0.0137 | +0.0035 | 0.1507 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.0490 | -0.0058 | 0.1071 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.0439 | +0.0018 | 0.0952 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0232 | -0.0013 | 0.0510 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0200 | -0.0028 | 0.0427 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0252 | -0.0039 | 0.0522 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.0032 | +0.0018 | 0.0069 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.0037 | -0.0001 | 0.0080 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0079 | -0.0003 | 0.0182 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0132 | -0.0003 | 0.0293 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0149 | +0.0020 | 0.0312 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.0043 | -0.0006 | 0.0087 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.0098 | +0.0013 | 0.0172 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0335 | +0.0013 | 0.0795 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0323 | +0.0019 | 0.0689 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0365 | -0.0058 | 0.0767 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.0044 | -0.0025 | 0.0098 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.0068 | -0.0004 | 0.0152 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0167 | +0.0005 | 0.0385 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0214 | -0.0033 | 0.0476 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0264 | -0.0029 | 0.0554 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.0662 | +0.0090 | 0.1418 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.0587 | -0.0071 | 0.1284 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0480 | -0.0062 | 0.1032 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0452 | +0.0030 | 0.0977 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0665 | +0.0070 | 0.1418 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.3366 | -0.0579 | 0.6657 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.4427 | -0.1160 | 0.9427 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.3588 | -0.0396 | 0.7710 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.3381 | +0.0203 | 0.7366 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.5045 | +0.0372 | 1.1037 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.1294 | -0.0222 | 0.2677 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.1759 | -0.0093 | 0.3893 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.1680 | -0.0140 | 0.3790 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0930 | +0.0059 | 0.2043 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.1343 | +0.0332 | 0.2849 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.1284 | +0.0348 | 0.2582 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.1449 | -0.0200 | 0.3099 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0618 | -0.0062 | 0.1784 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0093 | +0.0006 | 0.0187 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0093 | +0.0020 | 0.0194 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 704 | 1.7% | 1.6335 | -0.6290 | 3.6215 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 3.2031 | -0.3206 | 7.0208 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 7.1587 | +0.2599 | 17.0853 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 10.0787 | +0.7313 | 22.1916 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 9.4517 | +1.5520 | 21.0966 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 704 | 1.7% | 0.0028 | -0.0014 | 0.0059 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 8384 | 20.3% | 0.0050 | -0.0013 | 0.0110 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 19520 | 47.3% | 0.0107 | +0.0000 | 0.0255 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 9472 | 22.9% | 0.0152 | +0.0006 | 0.0336 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 3200 | 7.8% | 0.0136 | +0.0017 | 0.0287 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.0386 | -0.0019 | 0.0841 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0301 | -0.0003 | 0.0684 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0239 | -0.0017 | 0.0509 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0254 | -0.0014 | 0.0548 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.0037 | +0.0006 | 0.0079 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0061 | -0.0003 | 0.0138 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0097 | -0.0008 | 0.0227 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0131 | +0.0021 | 0.0290 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.0114 | +0.0007 | 0.0206 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0229 | +0.0006 | 0.0605 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0305 | +0.0018 | 0.0701 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0397 | -0.0011 | 0.0900 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.0070 | +0.0001 | 0.0152 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0122 | -0.0008 | 0.0283 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0179 | -0.0016 | 0.0411 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0240 | +0.0003 | 0.0516 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.0574 | -0.0155 | 0.1238 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0517 | -0.0068 | 0.1101 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0463 | -0.0017 | 0.0999 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0597 | +0.0064 | 0.1276 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.3994 | -0.1428 | 0.8805 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.3859 | -0.0893 | 0.8194 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.3456 | -0.0108 | 0.7454 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.4597 | +0.0420 | 0.9964 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.1597 | -0.0124 | 0.3602 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.1636 | -0.0199 | 0.3624 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.1322 | -0.0043 | 0.2999 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.1643 | +0.0204 | 0.3670 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.1241 | -0.0157 | 0.2659 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0878 | -0.0102 | 0.2304 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0491 | -0.0034 | 0.1494 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0305 | -0.0015 | 0.0429 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 3.1753 | -0.5603 | 7.4498 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 5.1228 | -0.0912 | 11.6518 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 7.9755 | +0.6935 | 18.6396 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 10.1292 | +0.5705 | 23.0239 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 4032 | 9.8% | 0.0052 | -0.0009 | 0.0115 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 11264 | 27.3% | 0.0076 | +0.0004 | 0.0174 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 18688 | 45.3% | 0.0118 | +0.0004 | 0.0275 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 7296 | 17.7% | 0.0154 | -0.0013 | 0.0355 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.0427 | +0.0011 | 0.0924 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0217 | -0.0013 | 0.0470 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0223 | -0.0025 | 0.0479 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.0037 | +0.0001 | 0.0082 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0055 | -0.0004 | 0.0121 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0129 | +0.0001 | 0.0288 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.0084 | +0.0012 | 0.0147 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0333 | +0.0013 | 0.0801 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0356 | +0.0005 | 0.0774 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.0068 | -0.0006 | 0.0153 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0134 | -0.0001 | 0.0294 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0226 | -0.0014 | 0.0499 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.0589 | -0.0069 | 0.1281 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0493 | -0.0076 | 0.1050 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0484 | +0.0013 | 0.1046 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.4375 | -0.1242 | 0.9328 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.3479 | -0.0477 | 0.7488 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.3710 | +0.0151 | 0.8049 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.1729 | -0.0114 | 0.3790 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.1995 | -0.0190 | 0.4256 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.1118 | +0.0054 | 0.2475 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.1419 | -0.0162 | 0.3001 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0907 | -0.0093 | 0.2392 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0104 | +0.0006 | 0.0212 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 3.1208 | -0.3046 | 6.9181 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 4.7126 | +0.3530 | 10.0062 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 10.3358 | +0.6511 | 23.2824 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 10432 | 25.3% | 0.0049 | -0.0010 | 0.0108 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 10304 | 25.0% | 0.0070 | +0.0003 | 0.0150 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 20544 | 49.8% | 0.0154 | +0.0004 | 0.0345 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.0372 | +0.0008 | 0.0825 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0240 | -0.0014 | 0.0539 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0212 | -0.0029 | 0.0452 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.0040 | +0.0000 | 0.0086 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0083 | -0.0003 | 0.0190 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0128 | +0.0001 | 0.0282 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.0129 | +0.0022 | 0.0307 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0393 | +0.0000 | 0.0912 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0343 | +0.0002 | 0.0734 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.0079 | -0.0009 | 0.0174 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0189 | +0.0026 | 0.0459 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0217 | -0.0028 | 0.0475 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.0559 | -0.0061 | 0.1210 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0515 | -0.0060 | 0.1090 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0474 | +0.0012 | 0.1025 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.4170 | -0.1080 | 0.8916 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.3747 | -0.0129 | 0.8050 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.3579 | +0.0098 | 0.7764 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.1788 | -0.0091 | 0.3905 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.1871 | -0.0119 | 0.4047 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.1038 | +0.0023 | 0.2242 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.1419 | -0.0169 | 0.3046 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0465 | -0.0035 | 0.0996 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0101 | +0.0012 | 0.0203 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 3.2270 | -0.2059 | 7.0123 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 7.5354 | +0.2546 | 18.1465 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 10.0087 | +0.8181 | 22.1954 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 14080 | 34.1% | 0.0050 | -0.0007 | 0.0109 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9792 | 23.7% | 0.0116 | -0.0014 | 0.0283 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17408 | 42.2% | 0.0147 | +0.0013 | 0.0324 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| DJF | 0.82 | 0.0437 | 0.0058 | 0.0178 | 0.0101 | 0.0715 | 0.5552 | 0.2144 | 0.1597 | 4.2621 | 0.0072 |
+| JJA | 0.84 | 0.0303 | 0.0152 | 0.0473 | 0.0271 | 0.0699 | 0.5313 | 0.1668 | 0.0475 | 10.0920 | 0.0148 |
+| MAM | 0.94 | 0.0340 | 0.0093 | 0.0291 | 0.0178 | 0.0562 | 0.4190 | 0.1771 | 0.0782 | 7.8682 | 0.0122 |
+| SON | 0.98 | 0.0255 | 0.0079 | 0.0268 | 0.0158 | 0.0527 | 0.3692 | 0.1393 | 0.0584 | 6.6112 | 0.0091 |
+
+## leave_one_year (3 folds)
+
+All rows:
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 46080 | 0.0289 | 0.0468 | 0.9987 | 0.899 | 0.1383 |
+| mean_core_cooling_c | 46080 | 0.0084 | 0.0134 | 0.9993 | 0.930 | 0.0452 |
+| skin_excess_degree_hours | 46080 | 0.0260 | 0.0414 | 0.9998 | 0.950 | 0.1579 |
+| peak_core_temperature_c | 46080 | 0.0152 | 0.0246 | 0.9998 | 0.953 | 0.0914 |
+| mean_set_cooling_c | 46080 | 0.0523 | 0.0773 | 0.9996 | 0.928 | 0.3055 |
+| mean_heat_load_reduction_w_m2 | 46080 | 0.3758 | 0.5360 | 0.9990 | 0.932 | 2.1503 |
+| mean_comfort_benefit_degree_hours | 46080 | 0.1529 | 0.2248 | 0.9988 | 0.949 | 0.9393 |
+| set_cold_degree_hours | 46080 | 0.0716 | 0.1477 | 0.9998 | 0.890 | 0.2915 |
+| mean_sweat_loss_g | 46080 | 6.5768 | 11.1299 | 0.9996 | 0.931 | 35.0505 |
+| peak_dehydration_percent | 46080 | 0.0091 | 0.0156 | 0.9996 | 0.933 | 0.0496 |
+
+In-domain rows (93.5% of all):
+
+| target | n | MAE | RMSE | R² | coverage | mean width |
+|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | 43072 | 0.0274 | 0.0407 | 0.9989 | 0.901 | 0.1347 |
+| mean_core_cooling_c | 43072 | 0.0080 | 0.0125 | 0.9993 | 0.933 | 0.0436 |
+| skin_excess_degree_hours | 43072 | 0.0251 | 0.0395 | 0.9998 | 0.951 | 0.1548 |
+| peak_core_temperature_c | 43072 | 0.0146 | 0.0237 | 0.9997 | 0.954 | 0.0890 |
+| mean_set_cooling_c | 43072 | 0.0496 | 0.0685 | 0.9996 | 0.931 | 0.2986 |
+| mean_heat_load_reduction_w_m2 | 43072 | 0.3602 | 0.4978 | 0.9991 | 0.933 | 2.0926 |
+| mean_comfort_benefit_degree_hours | 43072 | 0.1484 | 0.2101 | 0.9989 | 0.950 | 0.9229 |
+| set_cold_degree_hours | 43072 | 0.0697 | 0.1347 | 0.9998 | 0.888 | 0.2882 |
+| mean_sweat_loss_g | 43072 | 6.5334 | 10.9508 | 0.9996 | 0.930 | 34.5716 |
+| peak_dehydration_percent | 43072 | 0.0090 | 0.0153 | 0.9996 | 0.932 | 0.0488 |
+
+Within-day ranking:
+
+| target | days | median Spearman | mean top-1 regret | p90 top-1 regret |
+|---|---|---|---|---|
+| mean_skin_cooling_c | 673 | 0.999 | 0.0014 | 0.0000 |
+| mean_core_cooling_c | 673 | 0.997 | 0.0014 | 0.0060 |
+| skin_excess_degree_hours | 542 | 0.999 | 0.0012 | 0.0000 |
+| peak_core_temperature_c | 673 | 0.996 | 0.0021 | 0.0089 |
+| mean_set_cooling_c | 673 | 1.000 | 0.0009 | 0.0000 |
+| mean_heat_load_reduction_w_m2 | 673 | 0.999 | 0.0379 | 0.0000 |
+| mean_comfort_benefit_degree_hours | 673 | 0.999 | 0.0153 | 0.0236 |
+| set_cold_degree_hours | 353 | 0.952 | 0.0116 | 0.0000 |
+| mean_sweat_loss_g | 656 | 0.998 | 0.1338 | 0.0000 |
+| peak_dehydration_percent | 655 | 0.998 | 0.0002 | 0.0000 |
+
+City x year x material aggregates (out-of-fold):
+
+| target | basis | units | MAE | bias | max abs error |
+|---|---|---|---|---|---|
+| mean_skin_cooling_c | eligible | 2240 | 0.0114 | +0.0009 | 0.0783 |
+| mean_core_cooling_c | eligible | 2240 | 0.0070 | -0.0012 | 0.0607 |
+| skin_excess_degree_hours | all | 3840 | 0.0109 | -0.0003 | 0.0863 |
+| peak_core_temperature_c | all | 3840 | 0.0213 | -0.0042 | 0.3958 |
+| mean_set_cooling_c | eligible | 2240 | 0.0270 | +0.0028 | 0.2205 |
+| mean_heat_load_reduction_w_m2 | eligible | 2240 | 0.2093 | -0.0383 | 1.9914 |
+| mean_comfort_benefit_degree_hours | all | 3840 | 0.0600 | +0.0142 | 0.3458 |
+| set_cold_degree_hours | all | 3840 | 0.0318 | -0.0008 | 0.2928 |
+| mean_sweat_loss_g | all | 3840 | 2.8499 | +0.3162 | 27.7990 |
+| peak_dehydration_percent | all | 3840 | 0.0122 | +0.0028 | 0.1933 |
+
+Error by regime (acceptance-basis rows):
+
+| target | feature | bin | count | share | MAE | bias | p90 abs |
+|---|---|---|---|---|---|---|---|
+| mean_skin_cooling_c | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.0667 | +0.0030 | 0.1488 |
+| mean_skin_cooling_c | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.0408 | +0.0025 | 0.0872 |
+| mean_skin_cooling_c | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0230 | +0.0012 | 0.0500 |
+| mean_skin_cooling_c | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0176 | +0.0006 | 0.0374 |
+| mean_skin_cooling_c | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0204 | +0.0029 | 0.0437 |
+| mean_core_cooling_c | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.0035 | -0.0008 | 0.0072 |
+| mean_core_cooling_c | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.0037 | -0.0004 | 0.0083 |
+| mean_core_cooling_c | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0079 | -0.0002 | 0.0177 |
+| mean_core_cooling_c | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0116 | -0.0017 | 0.0256 |
+| mean_core_cooling_c | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0133 | +0.0004 | 0.0277 |
+| skin_excess_degree_hours | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.0062 | +0.0001 | 0.0115 |
+| skin_excess_degree_hours | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.0095 | -0.0002 | 0.0157 |
+| skin_excess_degree_hours | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0324 | +0.0004 | 0.0772 |
+| skin_excess_degree_hours | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0277 | -0.0009 | 0.0602 |
+| skin_excess_degree_hours | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0295 | -0.0006 | 0.0631 |
+| peak_core_temperature_c | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.0047 | -0.0024 | 0.0094 |
+| peak_core_temperature_c | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.0065 | -0.0009 | 0.0139 |
+| peak_core_temperature_c | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0165 | -0.0009 | 0.0375 |
+| peak_core_temperature_c | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0185 | -0.0015 | 0.0403 |
+| peak_core_temperature_c | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0214 | -0.0019 | 0.0455 |
+| mean_set_cooling_c | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.0836 | +0.0003 | 0.1919 |
+| mean_set_cooling_c | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.0558 | -0.0006 | 0.1190 |
+| mean_set_cooling_c | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0471 | -0.0026 | 0.1001 |
+| mean_set_cooling_c | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0409 | +0.0019 | 0.0871 |
+| mean_set_cooling_c | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0517 | +0.0052 | 0.1100 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.4547 | +0.0344 | 1.0083 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.3913 | +0.0481 | 0.8460 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.3543 | -0.0068 | 0.7561 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.3018 | -0.0405 | 0.6477 |
+| mean_heat_load_reduction_w_m2 | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.4209 | -0.0658 | 0.8988 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.1922 | +0.0001 | 0.4033 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.1588 | +0.0172 | 0.3438 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.1705 | +0.0199 | 0.3828 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0920 | +0.0083 | 0.1959 |
+| mean_comfort_benefit_degree_hours | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.1194 | -0.0014 | 0.2507 |
+| set_cold_degree_hours | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.1532 | -0.0138 | 0.3412 |
+| set_cold_degree_hours | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.1292 | -0.0024 | 0.2834 |
+| set_cold_degree_hours | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0690 | -0.0012 | 0.1890 |
+| set_cold_degree_hours | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0144 | +0.0046 | 0.0288 |
+| set_cold_degree_hours | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0136 | -0.0000 | 0.0289 |
+| mean_sweat_loss_g | air_temperature_mean_c | < 10 | 2048 | 4.8% | 2.0441 | +1.2528 | 4.4920 |
+| mean_sweat_loss_g | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 2.9507 | +0.6731 | 6.6429 |
+| mean_sweat_loss_g | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 7.0618 | +0.2046 | 16.5426 |
+| mean_sweat_loss_g | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 9.1870 | -0.0185 | 20.1800 |
+| mean_sweat_loss_g | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 8.5249 | +0.6194 | 18.3040 |
+| peak_dehydration_percent | air_temperature_mean_c | < 10 | 2048 | 4.8% | 0.0020 | -0.0008 | 0.0037 |
+| peak_dehydration_percent | air_temperature_mean_c | [10, 20) | 8960 | 20.8% | 0.0037 | -0.0004 | 0.0087 |
+| peak_dehydration_percent | air_temperature_mean_c | [20, 30) | 19648 | 45.6% | 0.0099 | -0.0006 | 0.0235 |
+| peak_dehydration_percent | air_temperature_mean_c | [30, 35) | 9344 | 21.7% | 0.0130 | -0.0007 | 0.0289 |
+| peak_dehydration_percent | air_temperature_mean_c | >= 35 | 3072 | 7.1% | 0.0117 | +0.0000 | 0.0252 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.0454 | +0.0055 | 0.0978 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0297 | +0.0019 | 0.0663 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0228 | +0.0003 | 0.0479 |
+| mean_skin_cooling_c | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0221 | +0.0011 | 0.0480 |
+| mean_core_cooling_c | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.0038 | -0.0006 | 0.0081 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0061 | -0.0007 | 0.0129 |
+| mean_core_cooling_c | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0088 | -0.0010 | 0.0204 |
+| mean_core_cooling_c | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0121 | +0.0009 | 0.0271 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.0096 | +0.0012 | 0.0147 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0216 | +0.0007 | 0.0583 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0283 | +0.0003 | 0.0669 |
+| skin_excess_degree_hours | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0342 | -0.0034 | 0.0745 |
+| peak_core_temperature_c | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.0053 | -0.0015 | 0.0110 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0118 | -0.0006 | 0.0268 |
+| peak_core_temperature_c | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0163 | -0.0015 | 0.0365 |
+| peak_core_temperature_c | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0218 | -0.0008 | 0.0475 |
+| mean_set_cooling_c | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.0608 | -0.0019 | 0.1327 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0510 | +0.0002 | 0.1077 |
+| mean_set_cooling_c | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0440 | -0.0020 | 0.0946 |
+| mean_set_cooling_c | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0539 | +0.0031 | 0.1144 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.3918 | +0.0360 | 0.8581 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.3556 | +0.0041 | 0.7635 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.3302 | -0.0077 | 0.7036 |
+| mean_heat_load_reduction_w_m2 | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.4200 | -0.0425 | 0.8954 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.1582 | +0.0098 | 0.3475 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.1696 | +0.0162 | 0.3786 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.1330 | +0.0156 | 0.3064 |
+| mean_comfort_benefit_degree_hours | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.1477 | +0.0118 | 0.3245 |
+| set_cold_degree_hours | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.1249 | +0.0029 | 0.2741 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0925 | -0.0049 | 0.2331 |
+| set_cold_degree_hours | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0550 | -0.0003 | 0.1627 |
+| set_cold_degree_hours | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0309 | +0.0021 | 0.0508 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 2.5410 | +0.7141 | 5.7412 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 5.2345 | +1.1017 | 11.6225 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 7.3857 | +0.0467 | 17.1962 |
+| mean_sweat_loss_g | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 9.3507 | -0.4095 | 20.7960 |
+| peak_dehydration_percent | ghi_mean_w_m2 | < 100 | 5504 | 12.8% | 0.0032 | -0.0008 | 0.0077 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [100, 300) | 11392 | 26.5% | 0.0069 | -0.0001 | 0.0160 |
+| peak_dehydration_percent | ghi_mean_w_m2 | [300, 600) | 18816 | 43.7% | 0.0103 | -0.0008 | 0.0246 |
+| peak_dehydration_percent | ghi_mean_w_m2 | >= 600 | 7360 | 17.1% | 0.0133 | -0.0006 | 0.0295 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.0442 | +0.0018 | 0.0957 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0218 | +0.0029 | 0.0473 |
+| mean_skin_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0200 | +0.0007 | 0.0428 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.0039 | -0.0005 | 0.0085 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0057 | +0.0005 | 0.0120 |
+| mean_core_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0117 | -0.0011 | 0.0261 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.0085 | +0.0008 | 0.0142 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0326 | -0.0006 | 0.0791 |
+| skin_excess_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0315 | -0.0004 | 0.0686 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.0064 | -0.0011 | 0.0137 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0131 | +0.0004 | 0.0285 |
+| peak_core_temperature_c | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0205 | -0.0020 | 0.0438 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.0606 | -0.0008 | 0.1323 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0480 | -0.0046 | 0.1020 |
+| mean_set_cooling_c | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0438 | +0.0017 | 0.0932 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.4094 | +0.0531 | 0.8850 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.3477 | -0.0105 | 0.7414 |
+| mean_heat_load_reduction_w_m2 | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.3363 | -0.0377 | 0.7234 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.1678 | +0.0124 | 0.3658 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.2097 | +0.0296 | 0.4445 |
+| mean_comfort_benefit_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.1049 | +0.0077 | 0.2268 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.1342 | -0.0043 | 0.2927 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0998 | -0.0067 | 0.2570 |
+| set_cold_degree_hours | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0147 | +0.0046 | 0.0297 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 2.8814 | +0.8362 | 6.4374 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 4.5681 | -0.0580 | 9.4182 |
+| mean_sweat_loss_g | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 9.7892 | +0.2260 | 21.6788 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | < 33.7 | 12416 | 28.8% | 0.0035 | -0.0004 | 0.0083 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | [33.7, 35) | 10432 | 24.2% | 0.0065 | -0.0010 | 0.0138 |
+| peak_dehydration_percent | anchor_mean_skin_temperature_c | >= 35 | 20224 | 46.9% | 0.0137 | -0.0004 | 0.0305 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.0387 | +0.0021 | 0.0864 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0224 | +0.0021 | 0.0489 |
+| mean_skin_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0197 | +0.0006 | 0.0420 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.0041 | -0.0000 | 0.0089 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0075 | +0.0004 | 0.0167 |
+| mean_core_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0119 | -0.0016 | 0.0265 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.0120 | +0.0011 | 0.0255 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0367 | -0.0026 | 0.0823 |
+| skin_excess_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0309 | +0.0002 | 0.0675 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.0072 | -0.0011 | 0.0156 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0169 | +0.0010 | 0.0395 |
+| peak_core_temperature_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0203 | -0.0025 | 0.0431 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.0570 | -0.0014 | 0.1223 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0491 | -0.0025 | 0.1043 |
+| mean_set_cooling_c | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0431 | +0.0014 | 0.0919 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.3929 | +0.0399 | 0.8442 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.3629 | -0.0186 | 0.7851 |
+| mean_heat_load_reduction_w_m2 | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.3279 | -0.0390 | 0.7029 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.1774 | +0.0204 | 0.3844 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.1839 | +0.0257 | 0.3988 |
+| mean_comfort_benefit_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.1009 | +0.0021 | 0.2166 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.1387 | -0.0070 | 0.3042 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0533 | +0.0013 | 0.1063 |
+| set_cold_degree_hours | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0146 | +0.0040 | 0.0294 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 2.9511 | +0.6880 | 6.4627 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 6.6511 | -0.6910 | 15.2434 |
+| mean_sweat_loss_g | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 9.8208 | +0.5891 | 21.4788 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | < 0.2 | 16064 | 37.3% | 0.0038 | -0.0005 | 0.0088 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.2, 0.4) | 9856 | 22.9% | 0.0093 | -0.0013 | 0.0218 |
+| peak_dehydration_percent | anchor_state_skin_wettedness_mean | [0.4, 0.6) | 17152 | 39.8% | 0.0138 | -0.0001 | 0.0301 |
+
+| held-out group | in-domain share | mean_skin_cooling_c | mean_core_cooling_c | skin_excess_degree_hours | peak_core_temperature_c | mean_set_cooling_c | mean_heat_load_reduction_w_m2 | mean_comfort_benefit_degree_hours | set_cold_degree_hours | mean_sweat_loss_g | peak_dehydration_percent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2019 | 0.93 | 0.0265 | 0.0085 | 0.0258 | 0.0152 | 0.0505 | 0.3680 | 0.1448 | 0.0696 | 6.3606 | 0.0088 |
+| 2021 | 0.95 | 0.0299 | 0.0079 | 0.0250 | 0.0138 | 0.0523 | 0.3890 | 0.1536 | 0.0723 | 6.5402 | 0.0088 |
+| 2023 | 0.93 | 0.0304 | 0.0089 | 0.0271 | 0.0166 | 0.0542 | 0.3704 | 0.1604 | 0.0728 | 6.8296 | 0.0098 |
+
+## Cost
+
+- Surrogate: 53.6 µs per material (all targets)
+- Physics: 0.2805 s per simulation
+- Speed-up: ~5,229x
+- Training time: 11777.3 s; scikit-learn 1.9.1
+
+```
+
+### File: `backend/docs/acceptance/stage-36/README.md`
+```markdown
+# Stage 36 Empirical Acceptance Report (`ADR 0036`)
+
+- **Generated at:** `2026-12-18T01:49:06.533686+00:00`
+- **Overall Verdict:** **`PASS`**
+- **Physics Engine Version:** `0.11.0` (zero DDL migrations, zero baseline trajectory changes)
+
+## Gate Summary
+
+| Gate | Requirement Scope | Status | Key Empirical Evidence |
+| --- | --- | --- | --- |
+| `FG0` | Hash, Asset & Trajectory Invariance | `PASS` | `18` datasets, `33` models, `20` atlases, `3269` checkpoints — `0` mismatches |
+| `FG1` | Multi-Window Diurnal Global Batches (`G4`) | `PASS` | Group `43a356a1-733c-4d28-bd1e-41b23aa10054` (`08:00, 12:00, 16:00, 20:00`) across 4 climate archetypes; midday skin cooling > `20:00` in all 4 cities |
+| `FG2` | Respiratory Water Loss & 3rd ODE Clothing Mass (`G5`) | `PASS` | Resp loss `32.05 -> 74.78 g`; $C_{\text{cl}}=1800$ damps sun-entry spike by `5.86 °C`, residual `0.00636% < 0.1%` |
+| `FG3` | Erythemal UV Exposure & UPF Diagnostics (`G6`) | `PASS` | Lhasa (`3650 m`) clear-sky 80° UVI `14.819` vs sea-level `11.803` (`1.2555x`); TiO2 metafabric `UPF 50.0 (excellent)` vs mesh `UPF 12.5 (low)` |
+| `FG4` | Weather Short-Gap Fill, Parquet & `600`-Cell Grid (`G7`) | `PASS` | `1–3 h` gap filled + audited, `4 h` rejected; Parquet round-trip matches CSV (`27` rows); `4` catalog partitions (`35040` rows); `5.0°` global land grid `526` cells `<= 600` |
+| `FG5` | OpenAPI Contract Snapshot Parity | `PASS` | `102` paths, `216` schemas match `api-contract.json` bit-for-bit |
+
+## `FG1` — 4-Window Diurnal Skin Cooling Profile (Jul–Aug 2023, °C)
+
+| City | `08:00` | `12:00` | `16:00` | `20:00` | Window Mean | Spread | Best Hour | Mean Noon UV (SED) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | ---: |
+| `guangzhou` | 0.727 | 0.435 | 0.498 | -0.206 | 0.364 | 0.933 | `08:00` | 15.26 |
+| `dubai` | 0.269 | 0.110 | 0.070 | -0.513 | -0.016 | 0.782 | `08:00` | 18.90 |
+| `lhasa` | 1.897 | 1.583 | 1.339 | 0.896 | 1.429 | 1.000 | `08:00` | 16.54 |
+| `singapore` | 0.578 | 0.622 | 0.658 | 0.090 | 0.487 | 0.568 | `16:00` | 12.69 |
+
+```
+
+### File: `backend/docs/acceptance/stage-37/README.md`
+```markdown
+# Stage 37 Acceptance Report (`ADR 0037` — Release `v0.5.0`)
+
+- **Overall Verdict**: **`PASS`**
+- **Platform Release**: `v0.5.0` (`MODEL_VERSION = "0.11.0"`)
+- **Generated (UTC)**: `2026-12-18T03:29:11.113607+00:00` (`25.793s`)
+
+## Gate Summary
+
+| Gate | Verdict | Key Empirical Evidence |
+| :--- | :---: | :--- |
+| `GG0` Physics & Canonical Asset Invariance | `PASS` | `MODEL_VERSION=0.11.0`, Golden Case exit `0`, `11/11` canonical assets SHA-256 verified |
+| `GG1` Consolidated Final Report & Reproducer (`G8`) | `PASS` | `docs/final-report/final-report.md` (`23846 B`), `6` 300-DPI PNG figures, `0` broken local links (`53` checked), `reproduce_all.py --dry-run` exit `0` |
+| `GG2` Optional Shared API Token (`G9`) | `PASS` | Default unset pass-through; enforced `401 API_TOKEN_REQUIRED` (with CORS headers) + `Bearer` / `X-API-Token` / `?access_token=` `200` + `/api/v1/health` & `OPTIONS` exempt |
+| `GG3` Full-Stack Docker Topology (`G9`) | `PASS` | `compose.full.yaml` (`6` services, ports `5433/6380/8001/3001`, all `5` Celery queues) validated via `docker compose config`; dev `compose.yaml` untouched |
+| `GG4` Stale Cancellation Recovery & Audit (`G10`) | `PASS` | `cancelling_batches=0`, `186ec346-...` & `89edda68-...` transitioned to `cancelled` (`deletions_performed=0`), `backlog-inventory.md` clean |
+| `GG5` Release `v0.5.0` OpenAPI Contract Parity | `PASS` | `app.version=0.5.0`, `1` routes, `218` schemas match `api-contract.json` bit-for-bit |
+
+```
+
+### File: `backend/docs/acceptance/stage-37/artifact-audit.md`
+```markdown
+# Stage 37 Read-Only Artifact & Database Integrity Audit
+
+- **Audited at (UTC)**: `2026-12-18T03:29:10.242319+00:00`
+- **Mode**: Strictly read-only (`deletions_performed = 0`)
+- **Stuck `cancelling` global batches**: `0`
+- **Stuck `cancelling` simulation jobs**: `0`
+- **All Stage 31–36 protected canonical assets healthy**: `True`
+- **Missing files on completed records**: `1`
+
+## 1. Protected Canonical Assets (`Stages 31–36`)
+
+| Label | Kind | ID | Status | File Exists | SHA-256 Verified | Size (KB) |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `S31-M9` | `surrogate_model` | `b5b562b2-fc73-4ca9-9deb-083eb3481c03` | `completed` | `True` | `True` | 2854.1 |
+| `S31-A4` | `surrogate_atlas` | `30caae49-e87b-416b-b3fa-22218c1d2fad` | `completed` | `True` | `True` | 77.2 |
+| `S33-M10` | `surrogate_model` | `cd19009a-26d3-46b4-9dae-37c146d72a9d` | `completed` | `True` | `True` | 2855.5 |
+| `S34-A6` | `surrogate_atlas` | `19f7c365-c455-43a2-9ca6-181169ff40d5` | `completed` | `True` | `True` | 46.9 |
+| `S35-D9` | `surrogate_dataset` | `d4ecef21-1e68-4a44-bd48-72153be14612` | `completed` | `True` | `True` | 69522.6 |
+| `S35-M11` | `surrogate_model` | `0ef282e6-9593-435a-973a-b5b5fe541a05` | `completed` | `True` | `True` | 10464.7 |
+| `S35-A7` | `surrogate_atlas` | `8fe0c8da-5bdf-4b46-992c-47561d5fe363` | `completed` | `True` | `True` | 481.2 |
+| `S35-A7b` | `surrogate_atlas` | `ce79ec12-4f45-450c-b81d-b4e15c59c5e0` | `completed` | `True` | `True` | 484.3 |
+| `S35-M12` | `surrogate_model` | `95bd63b2-4c2c-4497-a5f0-ba5f8a8def25` | `completed` | `True` | `True` | 6722.7 |
+| `S35-M13` | `surrogate_model` | `aa06f20a-6c98-4640-8d9e-1f2200c9c65b` | `completed` | `True` | `True` | 10257.4 |
+| `S36-Diurnal-4City-Summer-2023` | `diurnal_batch_group` | `43a356a1-733c-4d28-bd1e-41b23aa10054` | `completed` | `True` | `True` | 0.0 |
+
+## 2. PostgreSQL Table Inventory
+
+| Table | Total Rows | Status Breakdown |
+| --- | ---: | --- |
+| `materials` | 13 | — |
+| `material_versions` | 15 | — |
+| `simulation_jobs` | 70 | `cancelled`: 1, `completed`: 64, `failed`: 5 |
+| `global_batch_jobs` | 61 | `cancelled`: 5, `completed`: 53, `partial_completed`: 3 |
+| `global_city_results` | 602 | `cancelled`: 41, `completed`: 561 |
+| `global_city_checkpoints` | 4346 | — |
+| `optimization_jobs` | 199 | `cancelled`: 7, `completed`: 192 |
+| `robustness_studies` | 7 | `cancelled`: 1, `completed`: 6 |
+| `surrogate_datasets` | 28 | `cancelled`: 10, `completed`: 18 |
+| `surrogate_dataset_chunks` | 7976 | `cancelled`: 2296, `completed`: 5680 |
+| `surrogate_models` | 35 | `completed`: 33, `failed`: 2 |
+| `surrogate_screenings` | 9 | `completed`: 9 |
+| `surrogate_atlases` | 22 | `cancelled`: 1, `completed`: 20, `failed`: 1 |
+
+## 3. On-Disk Storage Directories (`backend/data/`)
+
+| Directory | Exists | File Count | Total (MB) | DB-Referenced | Cache / Export / Standalone |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `data/surrogate` | `True` | 11599 | 697.108 | 11341 | 258 |
+| `data/results` | `True` | 63 | 1.472 | 63 | 0 |
+| `data/cache` | `True` | 3829 | 228.638 | 0 | 3829 |
+| `data/exports/weather-parquet` | `True` | 5 | 0.434 | 0 | 5 |
+| `data/sites` | `True` | 1 | 0.000 | 0 | 1 |
 
 ```
 

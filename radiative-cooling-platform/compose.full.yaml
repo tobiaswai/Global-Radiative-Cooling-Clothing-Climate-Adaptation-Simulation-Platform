@@ -1,0 +1,158 @@
+# Stage 37 (ADR 0037): Self-contained full-stack production deployment.
+# Uses isolated project name, volumes, and host ports (5433/6380/8001/3001)
+# so it never collides with the local development `compose.yaml` (5432/6379).
+name: radiative-cooling-fullstack
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: radiative_cooling
+      POSTGRES_USER: rc_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rc_password}
+    ports:
+      - "${RC_FULL_POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - rc_full_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U rc_user -d radiative_cooling
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "${RC_FULL_REDIS_PORT:-6380}:6379"
+    volumes:
+      - rc_full_redis_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://rc_user:${POSTGRES_PASSWORD:-rc_password}@postgres:5432/radiative_cooling
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEATHER_LOCK_REDIS_URL: redis://redis:6379/2
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3001}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://localhost:3000}
+      API_ACCESS_TOKEN: ${API_ACCESS_TOKEN:-}
+      NUMBA_CACHE_DIR: /tmp/numba_cache
+    ports:
+      - "${RC_FULL_API_PORT:-8001}:8000"
+    volumes:
+      - rc_full_backend_data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://localhost:8000/api/v1/health
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://rc_user:${POSTGRES_PASSWORD:-rc_password}@postgres:5432/radiative_cooling
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEATHER_LOCK_REDIS_URL: redis://redis:6379/2
+      API_ACCESS_TOKEN: ${API_ACCESS_TOKEN:-}
+      NUMBA_CACHE_DIR: /tmp/numba_cache
+    command:
+      - celery
+      - -A
+      - app.worker.celery_app:celery_app
+      - worker
+      - -l
+      - info
+      - -Q
+      - default,global_standard,global_large,optimization,surrogate
+      - --concurrency=${CELERY_CONCURRENCY:-4}
+    volumes:
+      - rc_full_backend_data:/app/data
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://rc_user:${POSTGRES_PASSWORD:-rc_password}@postgres:5432/radiative_cooling
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      WEATHER_LOCK_REDIS_URL: redis://redis:6379/2
+      NUMBA_CACHE_DIR: /tmp/numba_cache
+    command:
+      - celery
+      - -A
+      - app.worker.celery_app:celery_app
+      - beat
+      - -l
+      - info
+      - -s
+      - /tmp/celerybeat-schedule
+    volumes:
+      - rc_full_backend_data:/app/data
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8001}
+        NEXT_PUBLIC_API_ACCESS_TOKEN: ${NEXT_PUBLIC_API_ACCESS_TOKEN:-}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "${RC_FULL_FRONTEND_PORT:-3001}:3000"
+
+volumes:
+  rc_full_postgres_data:
+  rc_full_redis_data:
+  rc_full_backend_data:

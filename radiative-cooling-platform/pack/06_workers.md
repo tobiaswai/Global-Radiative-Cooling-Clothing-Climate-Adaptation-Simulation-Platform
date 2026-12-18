@@ -236,7 +236,12 @@ from app.services.stored_requests import load_stored_request
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.surrogate.jobs import model_is_usable
-from app.services.optimization.warm_start import build_warm_start, compatibility_issues
+from app.services.optimization.warm_start import (
+    build_variant_warm_start,
+    build_warm_start,
+    compatibility_issues,
+    variant_optimization_request,
+)
 from app.services.surrogate.inference import bundle_is_stale
 from app.services.surrogate.registry import SurrogateArtifactError, load_bundle
 from app.services.surrogate.temporal import model_temporal, span_temporal_status, temporal_warning
@@ -441,6 +446,58 @@ def reap_expired_optimization_leases() -> dict:
 
 def _surrogate_initialization(request: OptimizationCreate, evaluator, preparation):
     """(population | None, report). Any problem falls back to Latin hypercube with a warning."""
+    if request.assumption_variants:
+        mapping = dict(request.variant_surrogate_model_ids or {})
+        try:
+            meta_by_variant: dict[str, tuple[str, str, str, list[int], bool]] = {}
+            with SessionLocal() as session:
+                for variant in request.assumption_variants:
+                    mid = mapping.get(variant.key)
+                    model = session.get(SurrogateModel, mid) if mid else None
+                    if model is None or not model.artifact_path or not model_is_usable(model, "ranking"):
+                        raise ValueError(
+                            f"variant '{variant.key}' surrogate model is missing, stale or not accepted for ranking"
+                        )
+                    years, validated = model_temporal(model, "ranking")
+                    meta_by_variant[variant.key] = (
+                        model.id,
+                        model.artifact_path,
+                        model.artifact_sha256,
+                        years,
+                        validated,
+                    )
+            bundles_by_variant: dict[str, tuple[str, dict]] = {}
+            all_issues: list[str] = []
+            year_label = f"{request.year}–{request.year + 1}" if request.cross_year else request.year
+            temporal_notes: list[str] = []
+            for variant in request.assumption_variants:
+                mid, path, sha, years, validated = meta_by_variant[variant.key]
+                bundle = load_bundle(path, sha)
+                spec = SurrogateDatasetCreate.model_validate(bundle["spec"])
+                v_issues = compatibility_issues(
+                    spec, bundle["targets"], variant_optimization_request(request, variant)
+                )
+                if bundle_is_stale(bundle, spec):
+                    v_issues.append("model is stale")
+                all_issues.extend(f"[{variant.key}] {msg}" for msg in v_issues)
+                bundles_by_variant[variant.key] = (mid, bundle)
+                note = temporal_warning(span_temporal_status(request.spanned_years, years, validated), year_label, years)
+                if note:
+                    temporal_notes.append(f"[{variant.key}] {note}")
+            if all_issues:
+                raise ValueError("; ".join(all_issues))
+            warm = build_variant_warm_start(request, evaluator, preparation.samples, bundles_by_variant)
+            warm.report["warnings"].extend(temporal_notes)
+            return warm.population, warm.report
+        except (ValueError, KeyError, SurrogateArtifactError) as error:
+            return None, {
+                "strategy": "latinhypercube",
+                "requested": "surrogate",
+                "model_id": next(iter(mapping.values()), None),
+                "variant_model_ids": mapping,
+                "warnings": [f"surrogate initialization unavailable, fell back to Latin hypercube: {error}"],
+            }
+
     try:
         with SessionLocal() as session:
             model = session.get(SurrogateModel, request.surrogate_model_id)
@@ -1646,6 +1703,7 @@ def run_global_city_analysis_task(self: Task, city_result_id: str) -> dict:
                     "metric_definitions": analysis.get("metric_definitions", {}),
                     "heat_stress": analysis.get("heat_stress"),
                     "two_sided_comfort": analysis.get("two_sided_comfort"),
+                    "uv_exposure": analysis.get("uv_exposure"),
                 },
                 monthly_json=monthly_json,
                 completed_month_count=analysis["completed_month_count"],

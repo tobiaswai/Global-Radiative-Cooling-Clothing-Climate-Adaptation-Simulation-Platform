@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { ApiTokenControl } from "@/components/auth/api-token-dialog";
 import { NAV_GROUPS, resolveActiveNav } from "@/config/navigation";
 
 export function NavBar() {
@@ -174,21 +175,27 @@ export function NavBar() {
               </div>
             );
           })}
+          <div className="ml-1.5 border-l border-slate-800 pl-2.5">
+            <ApiTokenControl />
+          </div>
         </div>
 
         {/* Mobile / tablet menu button */}
-        <button
-          type="button"
-          className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900 lg:hidden"
-          aria-label="Toggle navigation menu"
-          aria-expanded={isMobileMenuOpen}
-          onClick={() => {
-            setIsMobileMenuOpen((current) => !current);
-            setOpenGroupId(null);
-          }}
-        >
-          {isMobileMenuOpen ? "Close" : "Menu"}
-        </button>
+        <div className="flex items-center gap-2 lg:hidden">
+          <ApiTokenControl />
+          <button
+            type="button"
+            className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900"
+            aria-label="Toggle navigation menu"
+            aria-expanded={isMobileMenuOpen}
+            onClick={() => {
+              setIsMobileMenuOpen((current) => !current);
+              setOpenGroupId(null);
+            }}
+          >
+            {isMobileMenuOpen ? "Close" : "Menu"}
+          </button>
+        </div>
       </nav>
 
       {/* Mobile / tablet grouped drawer */}

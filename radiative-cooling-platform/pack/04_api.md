@@ -52,7 +52,8 @@ from app.schemas.atlas import (
 from app.schemas.surrogate import SurrogateDatasetCreate
 from app.services.surrogate.atlas import (
     atlas_query_csv, atlas_query_json, atlas_to_detail, atlas_to_response, compare_with_batch,
-    cooling_threshold_of, load_atlas_context, query_atlas, resolve_atlas_material, verification_batch_request,
+    cooling_threshold_of, heat_load_threshold_of, load_atlas_context, query_atlas,
+    resolve_atlas_material, verification_batch_request,
 )
 from app.services.surrogate.grid import resolve_grid_cities
 from app.services.surrogate.jobs import model_accepted_uses, model_is_stale, model_is_usable, model_target_mode
@@ -270,6 +271,7 @@ def compare_verification(atlas_id: str, batch_id: str, session: Session = Depend
     return compare_with_batch(
         result.materials[0], batch.city_results, atlas_id=atlas.id, batch_id=batch.id, batch_status=batch.status,
         minimum_share=request.minimum_in_domain_share, cooling_threshold=cooling_threshold_of(bundle),
+        heat_load_threshold=heat_load_threshold_of(bundle),
     )
 ```
 
@@ -574,12 +576,24 @@ from app.schemas.global_batch_series import (
     GlobalBatchSeriesDetail,
     GlobalBatchSeriesListResponse,
 )
+from app.schemas.global_batch_diurnal import (
+    GlobalBatchDiurnalCreate,
+    GlobalBatchDiurnalDetail,
+    GlobalBatchDiurnalListResponse,
+)
 from app.services.global_batch_series import (
     build_series_detail,
     build_series_geojson,
     export_series_csv,
     export_series_json,
     summarize_series_item,
+)
+from app.services.global_batch_diurnal import (
+    build_diurnal_detail,
+    build_diurnal_geojson,
+    export_diurnal_csv,
+    export_diurnal_json,
+    summarize_diurnal_item,
 )
 from app.services.annual_sampling import (
     estimate_sample_count,
@@ -837,6 +851,17 @@ def _load_series_batches(session: Session, series_id: str) -> list[GlobalBatchJo
     )
 
 
+def _load_diurnal_batches(session: Session, diurnal_group_id: str) -> list[GlobalBatchJob]:
+    return list(
+        session.scalars(
+            select(GlobalBatchJob)
+            .options(selectinload(GlobalBatchJob.city_results))
+            .where(GlobalBatchJob.request_json["diurnal_group_id"].astext == diurnal_group_id)
+            .order_by(GlobalBatchJob.created_at.asc())
+        ).all()
+    )
+
+
 @router.post(
     "",
     response_model=GlobalBatchResponse,
@@ -970,6 +995,134 @@ def export_global_batch_series(
         content = export_series_csv(detail)
         media_type = "text/csv"
         filename = f"global-series-{series_id}.csv"
+    return Response(
+        content=content.encode("utf-8-sig"),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/diurnal",
+    response_model=GlobalBatchDiurnalDetail,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_global_batch_diurnal(
+    diurnal_request: GlobalBatchDiurnalCreate,
+    session: Session = Depends(get_db),
+) -> GlobalBatchDiurnalDetail:
+    cities = []
+    for city_id in diurnal_request.base.city_ids:
+        try:
+            cities.append(get_city(city_id))
+        except ValueError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(error),
+            ) from error
+
+    resolved_base = resolve_request_materials(session, diurnal_request.base)
+    diurnal_group_id = str(uuid4())
+    created_batches: list[GlobalBatchJob] = []
+
+    for hour in diurnal_request.start_hours:
+        child_req = resolved_base.model_copy(
+            update={
+                "local_start_hour": hour,
+                "diurnal_group_id": diurnal_group_id,
+                "name": f"{diurnal_request.name} [{hour:02d}:00]"[:200],
+            }
+        )
+        batch = _create_and_submit_batch(
+            session,
+            child_req,
+            cities=cities,
+            already_resolved=True,
+        )
+        created_batches.append(batch)
+
+    reloaded = _load_diurnal_batches(session, diurnal_group_id) or created_batches
+    return build_diurnal_detail(diurnal_group_id, reloaded, diurnal_name=diurnal_request.name)
+
+
+@router.get(
+    "/diurnal",
+    response_model=GlobalBatchDiurnalListResponse,
+)
+def list_global_batch_diurnal(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_db),
+) -> GlobalBatchDiurnalListResponse:
+    rows = session.scalars(
+        select(GlobalBatchJob)
+        .where(GlobalBatchJob.request_json["diurnal_group_id"].astext.is_not(None))
+        .order_by(GlobalBatchJob.created_at.desc())
+    ).all()
+    grouped: dict[str, list[GlobalBatchJob]] = {}
+    for row in rows:
+        gid = str((row.request_json or {}).get("diurnal_group_id") or "")
+        if gid:
+            grouped.setdefault(gid, []).append(row)
+
+    items = [summarize_diurnal_item(gid, grp) for gid, grp in grouped.items()]
+    items.sort(key=lambda item: item.created_at, reverse=True)
+    return GlobalBatchDiurnalListResponse(items=items[offset : offset + limit], total=len(items))
+
+
+@router.get(
+    "/diurnal/{diurnal_group_id}",
+    response_model=GlobalBatchDiurnalDetail,
+)
+def get_global_batch_diurnal(
+    diurnal_group_id: str,
+    session: Session = Depends(get_db),
+) -> GlobalBatchDiurnalDetail:
+    batches = _load_diurnal_batches(session, diurnal_group_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch diurnal profile group not found",
+        )
+    return build_diurnal_detail(diurnal_group_id, batches)
+
+
+@router.get("/diurnal/{diurnal_group_id}/geojson")
+def get_global_batch_diurnal_geojson(
+    diurnal_group_id: str,
+    session: Session = Depends(get_db),
+) -> dict:
+    batches = _load_diurnal_batches(session, diurnal_group_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch diurnal profile group not found",
+        )
+    detail = build_diurnal_detail(diurnal_group_id, batches)
+    return build_diurnal_geojson(detail)
+
+
+@router.get("/diurnal/{diurnal_group_id}/export")
+def export_global_batch_diurnal(
+    diurnal_group_id: str,
+    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    session: Session = Depends(get_db),
+) -> Response:
+    batches = _load_diurnal_batches(session, diurnal_group_id)
+    if not batches:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Global batch diurnal profile group not found",
+        )
+    detail = build_diurnal_detail(diurnal_group_id, batches)
+    if format == "json":
+        content = export_diurnal_json(detail)
+        media_type = "application/json"
+        filename = f"global-diurnal-{diurnal_group_id}.json"
+    else:
+        content = export_diurnal_csv(detail)
+        media_type = "text/csv"
+        filename = f"global-diurnal-{diurnal_group_id}.csv"
     return Response(
         content=content.encode("utf-8-sig"),
         media_type=media_type,
@@ -2351,21 +2504,39 @@ def get_activity_presets() -> dict[str, ActivityPreset]:
 
 ### File: `backend/app/api/ops.py`
 ```python
-"""Operational health (Stage 8). Read-only; safe to poll every few seconds."""
+"""Operational health and non-destructive stale cancellation recovery (Stages 8 & 37)."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import get_settings
 from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.global_batch import GlobalBatchJob, GlobalCityResult
-from app.schemas.ops import LeaseSummary, OpsStatusResponse, WorkerStatus
+from app.models.simulation_job import SimulationJob
+from app.schemas.ops import (
+    LeaseSummary,
+    OpsStatusResponse,
+    StaleCancellationRecoveryItem,
+    StaleCancellationRecoveryResponse,
+    WorkerStatus,
+)
+from app.services.global_batch_service import refresh_batch_status
+from app.services.job_state import (
+    BatchStatus,
+    CityStatus,
+    JobStatus,
+    assert_batch_transition,
+    assert_city_transition,
+    assert_job_transition,
+    derive_batch_status,
+)
 from app.services.leases import db_now
 from app.worker.celery_app import celery_app
 
@@ -2375,6 +2546,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/ops", tags=["ops"])
 
 INSPECT_TIMEOUT_SECONDS = 1.0
+
+
+def _ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def inspect_workers(timeout: float = INSPECT_TIMEOUT_SECONDS) -> tuple[bool, list[WorkerStatus]]:
@@ -2440,8 +2617,196 @@ def summarize_leases(session: Session) -> LeaseSummary:
     )
 
 
+def recover_stale_cancellations(
+    session: Session,
+    *,
+    older_than_minutes: int = 30,
+    dry_run: bool = False,
+) -> StaleCancellationRecoveryResponse:
+    """Transition orphaned ``cancelling`` batches and jobs to terminal ``cancelled`` / ``partial_completed``.
+
+    Strictly non-destructive: zero database rows or checkpoint payloads are deleted,
+    and any batch/job holding an unexpired worker lease is skipped safely.
+    """
+    now = _ensure_utc(db_now(session))
+    cutoff = now - timedelta(minutes=older_than_minutes)
+
+    recovered_batch_ids: list[str] = []
+    recovered_job_ids: list[str] = []
+    skipped_live_lease_batch_ids: list[str] = []
+    skipped_live_lease_job_ids: list[str] = []
+    items: list[StaleCancellationRecoveryItem] = []
+    total_city_transitions = 0
+
+    cancelling_batches = session.scalars(
+        select(GlobalBatchJob)
+        .where(GlobalBatchJob.status == BatchStatus.CANCELLING.value)
+        .order_by(GlobalBatchJob.created_at.asc())
+    ).all()
+
+    for batch in cancelling_batches:
+        ref_raw = batch.cancel_requested_at or batch.updated_at or batch.created_at
+        ref_ts = _ensure_utc(ref_raw) if ref_raw is not None else cutoff
+        if ref_ts > cutoff:
+            continue
+
+        cities = session.scalars(
+            select(GlobalCityResult)
+            .where(GlobalCityResult.batch_id == batch.id)
+            .order_by(GlobalCityResult.city_id.asc())
+        ).all()
+
+        batch_has_live_lease = (
+            batch.lease_owner is not None
+            and batch.lease_expires_at is not None
+            and _ensure_utc(batch.lease_expires_at) > now
+        )
+        city_has_live_lease = any(
+            c.lease_owner is not None
+            and c.lease_expires_at is not None
+            and _ensure_utc(c.lease_expires_at) > now
+            for c in cities
+        )
+        if batch_has_live_lease or city_has_live_lease:
+            skipped_live_lease_batch_ids.append(batch.id)
+            continue
+
+        pending_cities = [
+            c
+            for c in cities
+            if c.status in (CityStatus.QUEUED.value, CityStatus.RUNNING.value)
+        ]
+        for city in pending_cities:
+            assert_city_transition(city.status, CityStatus.CANCELLED.value)
+
+        completed_count = sum(1 for c in cities if c.status == CityStatus.COMPLETED.value)
+        failed_count = sum(1 for c in cities if c.status == CityStatus.FAILED.value)
+        cancelled_count = (
+            sum(1 for c in cities if c.status == CityStatus.CANCELLED.value)
+            + len(pending_cities)
+        )
+        effective_total = max(batch.total_city_count, len(cities))
+        derived = derive_batch_status(
+            {
+                "completed": completed_count,
+                "failed": failed_count,
+                "cancelled": cancelled_count,
+            },
+            effective_total,
+            cancel_requested=True,
+        )
+        if derived is None:
+            derived = (
+                BatchStatus.PARTIAL_COMPLETED
+                if completed_count > 0
+                else BatchStatus.CANCELLED
+            )
+        assert_batch_transition(batch.status, derived.value)
+
+        age_minutes = round(max(0.0, (now - ref_ts).total_seconds() / 60.0), 2)
+        previous_status = batch.status
+
+        if not dry_run:
+            for city in pending_cities:
+                city.status = CityStatus.CANCELLED.value
+                city.stage = CityStatus.CANCELLED.value
+                city.lease_owner = None
+                city.lease_expires_at = None
+                city.completed_at = city.completed_at or now
+                city.updated_at = now
+
+            batch.cancel_requested_at = batch.cancel_requested_at or ref_ts
+            batch.lease_owner = None
+            batch.lease_expires_at = None
+            session.flush()
+            refresh_batch_status(session, batch.id)
+
+            refreshed = session.get(GlobalBatchJob, batch.id)
+            if refreshed is not None and refreshed.status == BatchStatus.CANCELLING.value:
+                assert_batch_transition(refreshed.status, derived.value)
+                refreshed.status = derived.value
+                refreshed.stage = derived.value
+                refreshed.progress = 100
+                refreshed.completed_at = refreshed.completed_at or now
+                refreshed.updated_at = now
+                session.commit()
+
+        recovered_batch_ids.append(batch.id)
+        total_city_transitions += len(pending_cities)
+        items.append(
+            StaleCancellationRecoveryItem(
+                kind="global_batch",
+                id=batch.id,
+                previous_status=previous_status,
+                target_status=derived.value,
+                age_minutes=age_minutes,
+                transitioned_city_count=len(pending_cities),
+            )
+        )
+
+    cancelling_jobs = session.scalars(
+        select(SimulationJob)
+        .where(SimulationJob.status == JobStatus.CANCELLING.value)
+        .order_by(SimulationJob.created_at.asc())
+    ).all()
+
+    for job in cancelling_jobs:
+        ref_raw = job.updated_at or job.created_at
+        ref_ts = _ensure_utc(ref_raw) if ref_raw is not None else cutoff
+        if ref_ts > cutoff:
+            continue
+
+        job_has_live_lease = (
+            job.lease_owner is not None
+            and job.lease_expires_at is not None
+            and _ensure_utc(job.lease_expires_at) > now
+        )
+        if job_has_live_lease:
+            skipped_live_lease_job_ids.append(job.id)
+            continue
+
+        assert_job_transition(job.status, JobStatus.CANCELLED.value)
+        age_minutes = round(max(0.0, (now - ref_ts).total_seconds() / 60.0), 2)
+        previous_status = job.status
+
+        if not dry_run:
+            job.status = JobStatus.CANCELLED.value
+            job.stage = JobStatus.CANCELLED.value
+            job.progress = 100
+            job.lease_owner = None
+            job.lease_expires_at = None
+            job.completed_at = job.completed_at or now
+            job.updated_at = now
+            session.commit()
+
+        recovered_job_ids.append(job.id)
+        items.append(
+            StaleCancellationRecoveryItem(
+                kind="simulation_job",
+                id=job.id,
+                previous_status=previous_status,
+                target_status=JobStatus.CANCELLED.value,
+                age_minutes=age_minutes,
+                transitioned_city_count=0,
+            )
+        )
+
+    return StaleCancellationRecoveryResponse(
+        checked_at=utc_now(),
+        older_than_minutes=older_than_minutes,
+        dry_run=dry_run,
+        recovered_batch_ids=recovered_batch_ids,
+        recovered_job_ids=recovered_job_ids,
+        transitioned_city_count=total_city_transitions,
+        skipped_live_lease_batch_ids=skipped_live_lease_batch_ids,
+        skipped_live_lease_job_ids=skipped_live_lease_job_ids,
+        items=items,
+    )
+
+
 @router.get("/status", response_model=OpsStatusResponse)
 def ops_status(session: Session = Depends(get_db)) -> OpsStatusResponse:
+    current_settings = get_settings()
     broker_reachable, workers = inspect_workers()
 
     return OpsStatusResponse(
@@ -2450,13 +2815,32 @@ def ops_status(session: Session = Depends(get_db)) -> OpsStatusResponse:
         worker_count=len(workers),
         workers=workers,
         leases=summarize_leases(session),
-        lease_ttl_seconds=settings.CITY_LEASE_TTL_SECONDS,
-        heartbeat_interval_seconds=settings.CITY_HEARTBEAT_SECONDS,
-        reaper_interval_seconds=settings.LEASE_REAPER_INTERVAL_SECONDS,
+        lease_ttl_seconds=current_settings.CITY_LEASE_TTL_SECONDS,
+        heartbeat_interval_seconds=current_settings.CITY_HEARTBEAT_SECONDS,
+        reaper_interval_seconds=current_settings.LEASE_REAPER_INTERVAL_SECONDS,
         worst_case_recovery_seconds=(
-            settings.CITY_LEASE_TTL_SECONDS + settings.LEASE_REAPER_INTERVAL_SECONDS
+            current_settings.CITY_LEASE_TTL_SECONDS
+            + current_settings.LEASE_REAPER_INTERVAL_SECONDS
         ),
+        auth_enabled=current_settings.auth_enabled,
     )
+
+
+@router.post(
+    "/recover-stale-cancellations",
+    response_model=StaleCancellationRecoveryResponse,
+)
+def recover_stale_cancellations_endpoint(
+    older_than_minutes: int = Query(default=30, ge=1, le=43200),
+    dry_run: bool = Query(default=False),
+    session: Session = Depends(get_db),
+) -> StaleCancellationRecoveryResponse:
+    return recover_stale_cancellations(
+        session,
+        older_than_minutes=older_than_minutes,
+        dry_run=dry_run,
+    )
+
 ```
 
 ### File: `backend/app/api/optimizations.py`
@@ -2488,7 +2872,7 @@ from app.worker.optimization_tasks import run_optimization_task
 from app.services.optimization.jobs import request_optimization_cancel
 from app.models.surrogate import SurrogateModel
 from app.schemas.surrogate import SurrogateDatasetCreate
-from app.services.optimization.warm_start import compatibility_issues
+from app.services.optimization.warm_start import compatibility_issues, variant_optimization_request
 from app.services.surrogate.jobs import model_is_usable
 
 
@@ -2598,6 +2982,37 @@ def _validate_initialization(session: Session, request: OptimizationCreate) -> N
         return
     use = ("surrogate-assisted search" if request.search_mode == "surrogate_assisted"
            else "surrogate warm start")
+    if request.assumption_variants and request.initialization == "surrogate":
+        all_issues: list[str] = []
+        mapping = request.variant_surrogate_model_ids or {}
+        for variant in request.assumption_variants:
+            mid = mapping.get(variant.key)
+            model = session.get(SurrogateModel, mid) if mid else None
+            if model is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Surrogate model '{mid}' for variant '{variant.key}' not found",
+                )
+            if not model_is_usable(model, "ranking"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{use} requires a current model accepted for ranking (variant '{variant.key}')",
+                )
+            v_req = variant_optimization_request(request, variant)
+            v_issues = compatibility_issues(
+                SurrogateDatasetCreate.model_validate(model.spec_json),
+                list(model.targets_json),
+                v_req,
+            )
+            all_issues.extend(f"[{variant.key}] {msg}" for msg in v_issues)
+        if all_issues:
+            raise HTTPException(status_code=422, detail={
+                "code": "SURROGATE_CONTEXT_MISMATCH",
+                "message": "The surrogate model(s) do not cover all assumption variants: " + "; ".join(all_issues),
+                "issues": all_issues,
+            })
+        return
+
     model = session.get(SurrogateModel, request.surrogate_model_id)
     if model is None:
         raise HTTPException(status_code=404, detail="Surrogate model not found")
@@ -3415,7 +3830,9 @@ from app.core.cities import get_city
 from app.core.time import utc_now
 from app.db.session import get_db
 from app.models.surrogate import SurrogateDataset, SurrogateDatasetChunk, SurrogateModel, SurrogateScreening
+from app.schemas.optimization import OptimizationCreate
 from app.schemas.surrogate import (
+    ModelCompatibility,
     ScreeningCreate, ScreeningDetail, ScreeningEstimate, ScreeningListResponse, ScreeningResponse,
     SurrogateDatasetCreate, SurrogateDatasetDetail, SurrogateDatasetEstimate,
     SurrogateDatasetListResponse, SurrogateDatasetResponse, SurrogateModelDetail,
@@ -3423,14 +3840,16 @@ from app.schemas.surrogate import (
     SurrogatePredictResponse, SurrogateTrainingCreate, ValidationReport,
 )
 from app.services.material_resolution import resolve_request_materials
+from app.services.optimization.warm_start import compatibility_issues, variant_optimization_request
 from app.services.surrogate.context import context_sha256, current_fingerprint
 from app.services.surrogate.generation import estimate_dataset_cost
 from app.services.surrogate.inference import SurrogateModelNotFoundError, run_prediction
 from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
 from app.services.surrogate.jobs import (
-    dataset_to_detail, dataset_to_response, model_is_usable, model_target_mode, model_to_detail,
-    model_to_response, screening_to_detail, screening_to_response,
+    dataset_to_detail, dataset_to_response, model_accepted_uses, model_is_usable,
+    model_target_mode, model_to_detail, model_to_response, screening_to_detail, screening_to_response,
 )
+from app.services.surrogate.model_context import context_label, is_canonical_context
 from app.services.surrogate.model_export import (
     export_model_validation_csv,
     export_model_validation_json,
@@ -3648,6 +4067,74 @@ def list_models(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=
                             .offset(offset).limit(limit)).all()
     return SurrogateModelListResponse(items=[model_to_response(m) for m in items],
                                       total=total, limit=limit, offset=offset)
+
+
+@router.post("/models/compatible", response_model=list[ModelCompatibility])
+def list_compatible_models(
+    request: OptimizationCreate,
+    session: Session = Depends(get_db),
+) -> list[ModelCompatibility]:
+    """Evaluate every current ranking-capable surrogate model against an optimization specification."""
+    resolved_req = resolve_request_materials(session, request, fields=MATERIAL_FIELDS)
+    rows = session.scalars(
+        select(SurrogateModel)
+        .where(SurrogateModel.status == "completed")
+        .order_by(SurrogateModel.completed_at.desc(), SurrogateModel.created_at.desc())
+    ).all()
+    out: list[ModelCompatibility] = []
+    for m in rows:
+        if not model_is_usable(m, "ranking"):
+            continue
+        spec = SurrogateDatasetCreate.model_validate(m.spec_json)
+        targets = list(m.targets_json)
+        c_label = context_label(spec)
+        is_canon = is_canonical_context(spec)
+        uses = model_accepted_uses(m)
+        if resolved_req.assumption_variants:
+            v_issues = {
+                v.key: compatibility_issues(
+                    spec,
+                    targets,
+                    variant_optimization_request(resolved_req, v),
+                )
+                for v in resolved_req.assumption_variants
+            }
+            flat_issues = [f"[{k}] {msg}" for k, msgs in v_issues.items() for msg in msgs]
+            compat = all(len(msgs) == 0 for msgs in v_issues.values())
+            out.append(
+                ModelCompatibility(
+                    model_id=m.id,
+                    name=m.name,
+                    accepted_uses=uses,
+                    context_label=c_label,
+                    canonical_context=is_canon,
+                    compatible=compat,
+                    issues=flat_issues,
+                    variant_issues=v_issues,
+                )
+            )
+        else:
+            single_req = resolved_req.model_copy(
+                update={
+                    "initialization": "latinhypercube",
+                    "search_mode": "physics",
+                    "surrogate_model_id": None,
+                }
+            )
+            issues = compatibility_issues(spec, targets, single_req)
+            out.append(
+                ModelCompatibility(
+                    model_id=m.id,
+                    name=m.name,
+                    accepted_uses=uses,
+                    context_label=c_label,
+                    canonical_context=is_canon,
+                    compatible=len(issues) == 0,
+                    issues=issues,
+                    variant_issues=None,
+                )
+            )
+    return out
 
 
 def _model_or_404(session: Session, model_id: str) -> SurrogateModel:
@@ -3881,6 +4368,7 @@ from app.services.weather_comparison import compare_weather_sources
 from app.services.weather_prefetch import (
     build_refresh_config,
     export_weather_history_csv,
+    export_weather_history_parquet,
     prefetch_plan,
     run_on_demand_refresh,
     save_refresh_schedule_override,
@@ -3973,9 +4461,9 @@ async def export_weather_history(
     start_time_local: datetime = Query(...),
     duration_minutes: int = Query(default=1440, ge=1, le=MAX_WEATHER_HISTORY_MINUTES),
     source: WeatherSourceId = Query(default=DEFAULT_WEATHER_SOURCE),
-    format: str = Query(default="csv", pattern="^(csv|json)$"),
+    format: str = Query(default="csv", pattern="^(csv|json|parquet)$"),
 ) -> Response:
-    """Export cleaned hourly meteorological time series (up to 1 full year) as UTF-8 BOM CSV or JSON (Stage 26 & 27)."""
+    """Export cleaned hourly meteorological time series (up to 1 full year) as CSV, JSON, or Parquet (Stage 26, 27 & 36)."""
     try:
         city = get_city(city_id)
         kwargs: dict = {
@@ -4016,6 +4504,10 @@ async def export_weather_history(
         media_type = "application/json"
         filename = f"weather-{city.id}-{source}-{stamp}.json"
         encoded = content.encode("utf-8")
+    elif format == "parquet":
+        encoded = export_weather_history_parquet(series)
+        media_type = "application/vnd.apache.parquet"
+        filename = f"weather-{city.id}-{source}-{stamp}.parquet"
     else:
         content = export_weather_history_csv(series)
         media_type = "text/csv"

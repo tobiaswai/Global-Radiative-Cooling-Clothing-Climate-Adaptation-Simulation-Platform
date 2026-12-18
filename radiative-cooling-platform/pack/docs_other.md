@@ -38,6 +38,9 @@ backend/docs/decisions/0031-live-simplex-surrogate-atlas-warm-start-and-ui-polis
 backend/docs/decisions/0032-two-sided-comfort-activity-schedules-and-heat-load-metrics.md
 backend/docs/decisions/0033-multiyear-climatology-series-minmax-robust-optimization-and-calibrated-aggregate-intervals.md
 backend/docs/decisions/0034-gridded-global-surrogate-atlas-force-restore-ground-and-urban-canyon-geometry.md
+backend/docs/decisions/0035-global-koppen-surrogate-stage32-atlas-layers-and-context-models.md
+backend/docs/decisions/0036-diurnal-batches-clothing-thermal-mass-uv-and-parquet-pipeline.md
+backend/docs/decisions/0037-final-report-fullstack-docker-optional-auth-and-ops-hygiene.md
 backend/docs/environment-assumptions.md
 backend/docs/model-parameters.md
 ```
@@ -1579,6 +1582,148 @@ Following Stage 32 (`ADR 0032`, P1 closure) and Stage 33 (`ADR 0033`, P2-a closu
 
 - `AtlasGridSpec` caps resolved land cells at `MAX_GRID_POINTS = 400` (`10°` global land grid = `127` cells; `5°` and `2.5°` grids target continental/regional bounding boxes) to bound Open-Meteo archive request volume within public-API rate limits.
 - The 2-D street-canyon parameterization averages across all street azimuths (`Masson 2000`) and treats wall temperature via a diagnostic floor–air blend rather than solving separate multi-layer building wall conduction equations.
+
+```
+
+### File: `backend/docs/decisions/0035-global-koppen-surrogate-stage32-atlas-layers-and-context-models.md`
+```markdown
+# ADR 0035: Climate-Stratified Global Surrogate Training, Stage-32 Atlas Comfort/Heat-Load Layers, Context-Aware Model Registry, Physics Scenario Override, and Multi-Variant Warm-Start
+
+* **Status**: Accepted
+* **Date**: 2026-12-17
+* **Stage**: 35
+
+## Context
+
+An end-to-end audit of the Stage 34 platform (`ADR 0034`) against `sysetm_requirement.md` (§2, §4.2–§4.5) identified three primary (P1) coverage and generalizability gaps in the machine-learning surrogate and inverse-design acceleration pipeline:
+
+1. **Global Climate Domain Coverage (`G1`, `sysetm_requirement.md` §2, §4.5)**:
+   - The persisted Stage 31/33 production model (`S33-M10`) was trained on 16 predominantly tropical, arid, and subtropical-highland cities. Temperate built-in cities added in Stage 32 (`beijing`, `london`, `melbourne`, `madrid`) and cool-temperate / continental / high-elevation cells on the global `10.0°` land grid (`127` cells) frequently fell outside the context domain (`physics_required`).
+   - Expanding to `44` sites (`20` built-in cities + `24` climate-stratified global land-grid medoids) × `3` years × `10` targets increases cross-validation workload roughly `7×`, requiring deterministic multi-core training parallelism and optional grouped city hold-out folds (`city_holdout_folds`).
+2. **Stage-32 Metrics in Surrogate Models & Climate Atlases (`G2`, `sysetm_requirement.md` §4.2, §4.5)**:
+   - Stage 32 (`ADR 0032`) introduced environmental heat-load reduction (`mean_heat_load_reduction_w_m2`), two-sided ASHRAE `SET*` net comfort benefit (`mean_comfort_benefit_degree_hours`), cool-season overcooling (`set_cold_degree_hours` / `overcooling_degree_hours`), sweat loss (`mean_sweat_loss_g`), and dehydration (`peak_dehydration_percent`). None of these targets were trained in a persisted surrogate model or exposed on `SurrogateAtlas` queries, map layers, CSV exports, or physics verification comparisons.
+3. **Single-Context Surrogate Binding (`G3`, `sysetm_requirement.md` §4.3–§4.5)**:
+   - Every surrogate model is bound to a single fixed `(person, local_start_hour, duration_minutes, environment_assumptions)` context (`context_sha256`). Previously:
+     - Default model auto-selection (`resolve_model(..., model_id=None)`) simply chose the most recently completed model without distinguishing general-purpose canonical models (`12:00`, `120 min`, open site, constant activity) from specialized context models (e.g., morning `commute_120` schedule or `urban_canyon_aspect_ratio = 1.0`).
+     - Interactive 1D/2D sweeps (`/surrogate/sweep`) could not override activity schedules, exposure hours, or microclimate assumptions on the fly via physics mode.
+     - Assumption-robust inverse design (`OptimizationCreate.assumption_variants`, `ADR 0033`) locked `initialization = "latinhypercube"` because a single `surrogate_model_id` could not match multiple variant contexts simultaneously.
+
+## Decisions
+
+1. **Deterministic Parallel Cross-Validation & Grouped City Hold-Out Folds (`training.py`)**:
+   - Extracted top-level `_fit_predict_fold` and parallelized `(fold, target)` cross-validation fits plus final multi-target fits via `joblib.Parallel` (`backend="loky"`, `inner_max_num_threads=1`) controlled by `SURROGATE_TRAINING_N_JOBS` (default `1`), preserving bit-identical out-of-fold predictions relative to serial execution.
+   - Added optional `city_holdout_folds: int | None = Field(default=None, ge=3, le=50)` on `SurrogateTrainingCreate` (omitted when `None`). When set, `leave_one_city` partitions distinct cities via `GroupKFold(n_splits=min(K, distinct))` while continuing to report per-city out-of-fold MAE and in-domain shares across every held-out city (`## leave_one_city (K grouped city folds)`).
+2. **Climate-Stratified `44`-Site Dataset (`S35-D9`), `10`-Target Model (`S35-M11`), & Global `10°` Land Atlas (`S35-A7`)**:
+   - Prefetched 2023 ERA5 meteorology across all `127` global `10.0°` land cells (`[-55°, 65°] × [-180°, 180°]`) and clustered 6 standardized climate descriptors (annual mean $T_a$, monthly $T_a$ seasonality std, annual mean RH, annual mean GHI, elevation, normalized $|{\text{lat}}|$) via `KMeans(k=24, random_state=35)` to select `24` representative medoid grid cells alongside `20` stratified hold-out verification cells.
+   - Built `S35-D9-44site-3yr-global` (`20` built-in cities + `24` global grid medoids, `2019/2021/2023`, `64` `sobol_simplex` 8-D garments/day = `101,376` rows) and trained calibrated `10`-target `S35-M11-44site-global-10target` (`['prediction', 'ranking', 'aggregate']` accepted across all `10` targets on 11-fold grouped LOCO, LOSO, and LOYO) using full-data Deep Ensembles (`n_rows >= 20,000`, `batch_size = 512`, `tol = 1e-6`, `alpha = l2_regularization`) and a localized Gaussian Shepard/Coons `AnchorBoundaryProjector` ($\sigma = 0.52$) enforcing exact zero residual at the physics anchor garment ($r(x_{\text{ctx}}, m_{\text{anchor}}) \equiv 0$) while preserving 100% backward compatibility with pre-Stage-35 pickled bundles and small datasets.
+   - Extended `EnvironmentInput` physical validation bounds to subarctic/polar reanalysis extremes (`air_temperature_c >= -90 °C`, `mean_radiant_temperature_c >= -100 °C`, `sky_temperature_c >= -140 °C`, `wind_speed_m_s <= 60 m/s`) and shortened atomic temporary filenames in `dataset_io.py` / `registry.py` for Windows `MAX_PATH` safety on long `grid_*` site IDs.
+3. **Stage-32 Metrics in Climate Atlases (`atlas.py`)**:
+   - `build_atlas_context` records `control_set_discomfort_degree_hours`, `control_set_cold_degree_hours`, and `control_sweat_loss_g` per sample day (gracefully returning `None` for `overcooling_degree_hours` on pre-Stage-35 context Parquets).
+   - `summarize_cities` and `AtlasCityPrediction` expose `annual_mean_heat_load_reduction_w_m2` (eligible in-domain days when available, else all in-domain days), `net_comfort_benefit_degree_hours`, `overcooling_degree_hours` ($\text{scale}\cdot\sum w_s \max(0, \widehat{\text{CDH}}_{\text{rc},s} - \text{CDH}_{\text{ctrl},s})$), `rc_mean_sweat_loss_g`, and `peak_dehydration_percent` with split-conformal aggregate margin clamping, appended CSV export columns, MapLibre layers, and `compare_with_batch` heat-load verification gating (`1.5 × 2.0 = 3.0 W/m²`).
+4. **Context-Aware Model Registry, Physics Scenario Override, & Multi-Variant Surrogate Warm-Start**:
+   - Added `app/services/surrogate/model_context.py` (`is_canonical_context`, `context_label`) exposed dynamically on `SurrogateModelResponse` (zero DDL). `resolve_model(..., model_id=None)` and frontend default selectors prefer canonical-context models so specialized context models (`S35-M12` morning commute `08:00`, `S35-M13` urban street canyon $H/W=1.0$) never hijack general-purpose defaults.
+   - Added `SurrogateScenarioOverride` (`person`, `local_start_hour`, `duration_minutes`, `environment_assumptions`) on `SurrogatePredictRequest` (omitted when `None`), enforcing `mode == "physics"` (`HTTP 422` otherwise) and keying `_context_cache` by `context_sha256(spec)`.
+   - Added `POST /api/v1/surrogate/models/compatible` and `OptimizationCreate.variant_surrogate_model_ids` (`build_variant_warm_start`), enabling surrogate-proposed initial populations for multi-variant min-max / mean robust optimizations while keeping Differential Evolution evaluations strictly in physics mode.
+
+## Limitations
+
+- Because `sobol_simplex` samples `infrared_transmittance` first over `[0, 0.85]` before scaling active band emissivities into `[l_eps, 1 - tau_ir]`, only `~0.4%` of 8-D Sobol draws fall in the IR-opaque, high-window / low-out-of-window selective-emitter corner (`selective_mir_emitter`, where 20-cell hold-out skin MAE is `0.0780 °C` vs `0.0003–0.0358 °C` across broadband metafabric, IR-transparent NanoPE, and white cotton, and `0.0367 °C` pooled across the 4-archetype panel).
+- Physics-only `scenario_override` on `/surrogate/sweep` is bounded by `PHYSICS_LIMIT_PER_REQUEST = 64` (`41`-point 1D curves or `7 × 7 = 49`-point 2D grids); millisecond `21 × 21` surrogate sweeps still require training or selecting a context-matching surrogate model.
+- Polar latitudes beyond `[-55°, 65°]` and small oceanic islands not resolved at `10.0°` land-mask centers remain handled via custom sites or finer regional `2.5°` / `5.0°` Atlases.
+
+```
+
+### File: `backend/docs/decisions/0036-diurnal-batches-clothing-thermal-mass-uv-and-parquet-pipeline.md`
+```markdown
+# ADR 0036: Multi-Window Diurnal Global Batches, Transient Clothing Thermal Mass & Respiratory Water Balance, Erythemal UV Diagnostics, and Parquet Weather Pipeline
+
+* **Status:** Accepted
+* **Date:** 2026-12-18
+* **Stage:** 36 (`G4`, `G5`, `G6`, `G7`)
+
+## Context
+
+Following Stage 35's closure of global 44-site 10-target surrogate modelling, Stage-32 gridded atlas layers, and specialized activity/canyon models (`G1`–`G3`), four domain-depth and data-pipeline gaps remained against `sysetm_requirement.md`:
+
+1. **`G4` — Multi-window diurnal global climate adaptation (`§4.4`, `§6.3`)**: Single global batches evaluate one fixed `local_start_hour` per run. Comparing morning (`08:00`), midday (`12:00`), late-afternoon (`16:00`), and evening (`20:00`) exposure regimes across cities required manual submission and lacked unified diurnal aggregation, best/worst hour detection, spread quantification, and diurnal profile export.
+2. **`G5` — Respiratory water loss & transient clothing thermal inertia (`§4.2.1`)**: While `calculate_fluxes` computed respiratory latent heat loss $E_{\text{res,lat}}$ in the core energy balance, `WaterBalanceSummary` reported only regulatory sweat mass loss. In addition, the clothing surface node solved an instantaneous algebraic flux equilibrium ($C_{\text{cl}} = 0$), omitting transient garment thermal capacitance during rapid sun/shade/indoor transitions.
+3. **`G6` — Ultraviolet (UV) exposure & UPF protection diagnostics (`§4.1.2`, `§4.2.2`)**: High-reflectance or IR-transparent textiles (such as porous NanoPE or thin white fabrics) differ markedly in ultraviolet (290–400 nm) transmittance, particularly at high-altitude sites such as Lhasa (3650 m), yet simulations and global city summaries reported no erythemal UV Index (UVI), Standard Erythema Dose (SED), or Ultraviolet Protection Factor (UPF) diagnostics.
+4. **`G7` — Weather short-gap linear interpolation, Apache Parquet weather export, and 600-cell regional grid capacity (`§4.1.1`, `§4.4`, `§5.1`)**: `normalize_timeline` strictly rejected any 1–3 h missing interior step without an opt-in audited gap-fill policy; `/api/v1/weather/history/export` and the weather cache catalog lacked columnar Apache Parquet export; and `MAX_GRID_POINTS = 400` constrained `5.0°` continental/hemispheric land grids between 401 and 600 cells.
+
+## Decisions
+
+### 1. Zero-DDL Multi-Window Diurnal Global Batches (`G4`)
+* Added optional `diurnal_group_id: str | None = None` on `GlobalBatchCreate` (omitted from serialized JSON when `None`) and `GlobalBatchResponse`, excluding `"diurnal_group_id"` from `REQUEST_HASH_EXCLUDED_FIELDS` (`checkpoints.py`) and `REQUEST_DIFF_EXCLUDED` (`batch_comparison.py`) without altering PostgreSQL tables.
+* Added `POST /api/v1/global-batches/diurnal`, `GET /api/v1/global-batches/diurnal`, `GET /api/v1/global-batches/diurnal/{diurnal_group_id}`, `/geojson`, and `/export?format=csv|json`, aggregating `2..6` distinct local start hours (`0..23`) across 7 metrics (`DIURNAL_METRIC_KEYS`) with `window_mean`, `minimum`, `maximum`, `spread`, direction-aware `best_hour` / `worst_hour` (minimizing `overcooling_degree_hours`, maximizing cooling/comfort metrics), and Plotly diurnal curves in `/global-analysis/diurnal/[groupId]`.
+
+### 2. Respiratory Water Loss & Opt-In 3rd ODE Clothing Heat-Capacity Node (`G5`)
+* Preserved `MODEL_VERSION = "0.11.0"` and `model_parameters.py` untouched.
+* Extended `WaterBalanceSummary` with optional `respiratory_water_loss_g`, `total_water_loss_g`, and `total_dehydration_percent_body_mass` by trapezoidally integrating `respiration_latent` [$\text{W}/\text{m}^2$] over the audit time grid and converting via the latent heat of vaporization (`LATENT_HEAT_PER_GRAM_HOUR * 3600` $\text{J}/\text{g}$), leaving `total_sweat_loss_g` and `dehydration_percent_body_mass` bit-identical.
+* Added optional `MaterialInput.clothing_heat_capacity_j_m2k: float | None = None` ($C_{\text{cl}} \in [0, 20000]\ \text{J}/(\text{m}^2\cdot\text{K})$ per unit DuBois body area, omitted when `None`, plus helper `clothing_heat_capacity_from_fabric(gsm, c_p, area_factor)`).
+* When $C_{\text{cl}} > 0$ on a clothed garment, `_integrate` (both constant and piecewise `activity_schedule` paths) initializes $T_{\text{cl}}(0)$ from the $t = 0$ steady clothing surface balance and integrates the 3-state ODE $[T_{\text{cr}}, T_{\text{sk}}, T_{\text{cl}}]$:
+  $$C_{\text{cl}} \frac{dT_{\text{cl}}}{dt} = Q_{\text{store,cl}} = \frac{T_{\text{sk}} - T_{\text{cl}}}{R_{\text{cl,eff}}} + S_{\text{abs,textile}} - \left(C_{\text{conv}}(T_{\text{cl}}) + R_{\text{lw,surface}}(T_{\text{cl}})\right)$$
+  with $Q_{\text{store,sk}}$ reduced by $Q_{\text{store,cl}}$ and `_energy_diagnostics` accounting for $C_{\text{cl}}(T_{\text{cl}}(T) - T_{\text{cl}}(0))$, preserving exact whole-system energy conservation ($Q_{\text{store,cr}} + Q_{\text{store,sk}} + Q_{\text{store,cl}} \equiv Q_{\text{net,body}}$, normalized residual $< 0.1\%$). `GaggeBenchmarkRequest` rejects `clothing_heat_capacity_j_m2k > 0` with HTTP 422 because Gagge (1986) assumes massless quasi-steady clothing. When `clothing_heat_capacity_j_m2k` is `None` or `0`, the 2-state solver executes untouched with bit-identical trajectories.
+
+### 3. Erythemal UV Index, SED, and Garment UPF Diagnostics (`G6`)
+* Added optional `MaterialInput.ultraviolet_transmittance: float | None = None` (omitted when `None`, excluded from `MATERIAL_PHYSICAL_FIELD_ORDER` so existing material library versions and surrogate dataset hashes remain invariant; falls back to `solar_transmittance` when `None`).
+* Implemented `app/services/uv_exposure.py` evaluating solar altitude $\beta(t)$ on a 300 s grid over the exposure window:
+  $$\text{UVI}_{\text{clear}}(t) = 12.5\,(\sin\beta)^{2.42}\left(1 + 0.07\max(0, z_{\text{km}})\right), \quad \text{CMF}(t) = \operatorname{clip}\!\left(\frac{\text{GHI}(t)}{1098\mu_0 e^{-0.057/\mu_0}}, 0, 1.2\right)$$
+  converting $\text{UVI}(t) = \text{UVI}_{\text{clear}}(t)\cdot\text{CMF}(t)$ to CIE erythemal irradiance $E_{\text{ery}} = \text{UVI}/40\ \text{W}/\text{m}^2$, ambient Standard Erythema Dose ($\text{1 SED} = 100\ \text{J}/\text{m}^2$), beneath-garment skin SED, and AS/NZS 4399 / EN 13758-1 rated UPF ($\min(50, 1/\max(\tau_{\text{UV}}, 10^{-6}))$: `excellent` $\ge 40$, `very_good` $\ge 25$, `good` $\ge 15$, `low` $< 15$).
+* Surfaced `uv_exposure` on `WeatherSimulationResponse`, per-sample and city-level UV rollups in `climate_adaptation.py` and `GlobalCityResult.analytics_json["uv_exposure"]`, `mean_uv_dose_sed` as the 8th metric layer on `GlobalAdaptationMap`, and UV + respiratory water cards on `/simulations/[jobId]`.
+
+### 4. Audited Short-Gap Weather Interpolation, Parquet Export, & 600-Point Grid Limit (`G7`)
+* Added `EnvironmentAssumptions.weather_gap_fill_hours: int = 0` (`0..3`, omitted when `0`). When `> 0`, `fill_short_gaps` linearly interpolates interior missing steps with $1 \le \text{missing\_steps} \le \text{weather\_gap\_fill\_hours}$ prior to `ensure_window_covered`, recording an explicit audit note in `WeatherQualityReport.notes` while continuing to reject wider gaps (`>= 4` missing hours) with `WeatherGapInWindowError`.
+* Extended `GET /api/v1/weather/history/export?format=csv|json|parquet` (`application/vnd.apache.parquet`, Zstandard compression) and added `scripts/export_weather_catalog_parquet.py` to export indexed weather cache files into partitioned `data/exports/weather-parquet/source=<src>/city_id=<cid>/year=<YYYY>/part.parquet` with `manifest.json` using short atomic temp filenames safe under Windows `MAX_PATH`.
+* Raised `MAX_GRID_POINTS` from `400` to `600` in `app/schemas/atlas.py` and `frontend/src/types/atlas.ts`.
+
+## Verification Gates (`FG0`–`FG5`)
+* **`FG0`**: Zero SHA-256 or trajectory mismatches across all persisted PostgreSQL surrogate datasets, models (including Stage 35 `M11`/`M12`/`M13`), atlases (`A4`–`A7b`), checkpoints, and Stage 32 baseline trajectories.
+* **`FG1`**: Live 4-window diurnal analysis (`08:00`, `12:00`, `16:00`, `20:00` local time) across `guangzhou`, `dubai`, `lhasa`, and `singapore` (Jul–Aug 2023), verifying diurnal profiles, GeoJSON, and CSV/JSON exports.
+* **`FG2`**: Respiratory water loss positivity and monotonicity in metabolic rate and ambient dryness; 3rd ODE clothing thermal mass attenuating step-solar clothing surface temperature spikes with energy residual `< 0.1%` and exact bit-identity when `clothing_heat_capacity_j_m2k` is `None`.
+* **`FG3`**: UV exposure diagnostics across `lhasa` (`3650 m`), `dubai`, and `london` verifying altitude UVI enhancement, UPF category scaling, and non-negative SED doses.
+* **`FG4`**: Short-gap interpolation (`1–3 h` filled with audit note; `4 h` rejected with HTTP 422 / `WeatherGapInWindowError`), `/weather/history/export?format=parquet` round-trip parity, partitioned catalog Parquet export, and `MAX_GRID_POINTS == 600` accepting `401..600`-cell `5.0°` grids.
+* **`FG5`**: Live FastAPI OpenAPI schema bit-identical to `api-contract.json`.
+
+```
+
+### File: `backend/docs/decisions/0037-final-report-fullstack-docker-optional-auth-and-ops-hygiene.md`
+```markdown
+# ADR 0037: Consolidated Final Technical Report, Full-Stack Dockerization, Optional Shared API Token, and Non-Destructive Operations Hygiene (`v0.5.0`)
+
+- **Status:** Accepted
+- **Date:** 2026-12-18
+- **Release:** `v0.5.0` (`MODEL_VERSION = "0.11.0"`)
+
+## Context
+
+Following Stages 35 (`ADR 0035`, closing global 44-site 10-target calibrated surrogate `S35-M11`, global `10.0°` land-grid Climate Atlas `S35-A7`, and specialized models `S35-M12`/`S35-M13`) and 36 (`ADR 0036`, closing synchronized multi-window diurnal global batches, 3rd ODE transient clothing heat-capacity node $C_{\text{cl}}$ + trapezoidal respiratory water balance, UV/UPF `SED` diagnostics, controlled short-gap weather interpolation, Parquet catalog exports, and `600`-cell land grids), three final delivery and operational gaps (`G8`, `G9`, `G10`) remained against `sysetm_requirement.md`:
+
+1. **`G8` (Consolidated Final Report & Top-Level Reproducibility):** Empirical findings and acceptance proofs were distributed across per-stage `docs/acceptance/stage-*/` folders without a single consolidated Master's-level English technical report, publication-grade figure suite, or single-command repository-root reproducibility runner.
+2. **`G9` (Full-Stack Containerization & Optional Access Protection):** Local development used `compose.yaml` only for PostgreSQL (`5432`) and Redis (`6379`), lacking production `Dockerfile` images for FastAPI/Celery and Next.js, a self-contained full-stack Compose file covering all 5 Celery queues, and an optional lightweight shared access token for shared lab servers.
+3. **`G10` (Stale Cancellation Hygiene & Read-Only Artifact Audit):** Two historical `2026-10-02` global batches (`186ec346-b806-4521-8cc0-2e9fa680be08` and `89edda68-4c7e-45fd-881f-291829cb54e4`) sat indefinitely in `cancelling` with no active worker lease, and there was no automated read-only cross-audit verifying all canonical PostgreSQL records against on-disk SHA-256 artifacts.
+
+## Decision
+
+### 1. Dynamic Consolidated Final Technical Report & Reproducibility Runner (`G8`)
+- Added `backend/scripts/build_final_report.py` using headless `matplotlib` (`Agg` backend, imported solely in offline scripts) to generate `docs/final-report/final-report.md` and 6 300-DPI PNG figures in `docs/final-report/figures/`. Every evaluation metric is loaded dynamically from Stage 35–37 JSON bundles, PostgreSQL canonical assets, Parquet metadata, and live deterministic `two_node.py` ODE runs, with a complete `§1`–`§6` traceability matrix against `sysetm_requirement.md`.
+- Added `scripts/reproduce_all.py` supporting `--dry-run`, `--skip-tests`, and `--only <step>` across the 10-step verification and report pipeline.
+
+### 2. Isolated Full-Stack Docker Topology & Optional `API_ACCESS_TOKEN` (`G9`)
+- Added `backend/Dockerfile` (`python:3.12-slim`, non-root `rcapp`), `frontend/Dockerfile` (`node:22-alpine` multi-stage standalone Next.js 16 runner with `output: "standalone"` in `next.config.ts`), and `radiative-cooling-platform/compose.full.yaml` (`name: radiative-cooling-fullstack`) binding host ports `5433`, `6380`, `8001`, and `3001` with `worker` subscribed to `-Q default,global_standard,global_large,optimization,surrogate` and `compose.yaml` (`5432`/`6379`) preserved untouched.
+- Added pure-ASGI `ApiTokenMiddleware` (`app/core/auth.py`, registered inside `CORSMiddleware`) reading `settings.api_access_token` (`API_ACCESS_TOKEN`):
+  - **Unset/empty (default):** Strict pass-through with zero runtime overhead and 100% compatibility with existing developer workflows and test suites.
+  - **Configured:** Exempts `OPTIONS` and `/api/v1/health`; validates `Authorization: Bearer <token>`, `X-API-Token: <token>`, or `?access_token=<token>` via `secrets.compare_digest`, returning `401` `API_TOKEN_REQUIRED` otherwise.
+- Added centralized `frontend/src/lib/api-fetch.ts` (`apiFetch` + `withAccessToken`) wired across all 36 `fetch` calls and all 14 SSE/export URL builders in `api-client.ts`, plus `<ApiTokenControl />` in `NavBar.tsx`.
+
+### 3. Non-Destructive Stale Cancellation Recovery, Read-Only Audit & `v0.5.0` Contract (`G10`)
+- Added `POST /api/v1/ops/recover-stale-cancellations` (`older_than_minutes=30`, `dry_run=false`) and `/ops` UI controls, safely transitioning orphaned `cancelling` batches/jobs without live worker leases through legal `job_state.py` state transitions (`cancelling` -> `cancelled` / `partial_completed`) with **zero row deletions**. Executed recovery on PostgreSQL, transitioning `186ec346-...` and `89edda68-...` to `cancelled` (`cancelling_batches = 0`).
+- Added strictly read-only `backend/scripts/audit_artifacts.py` generating `docs/acceptance/stage-37/artifact-audit.md` and `artifact-audit.json`, verifying 100% SHA-256 integrity across all protected Stage 31–36 canonical assets.
+- Bumped FastAPI application version from `0.4.0` to `0.5.0` and synchronized `api-contract.json`.
+
+## Consequences
+
+- `MODEL_VERSION` remains `"0.11.0"` with zero changes to physical constants, baseline simulation hashes, or PostgreSQL DDL schemas.
+- All 10 gaps (`G1`–`G10`) identified against `sysetm_requirement.md` are 100% closed and empirically verified through Gates `GG0`–`GG5`.
 
 ```
 

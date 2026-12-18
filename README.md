@@ -2,7 +2,7 @@
 
 An interactive virtual testing and inverse-design platform for evaluating how radiative-cooling clothing performs across global climates without requiring proprietary human or laboratory experiment data. It unifies multi-source meteorological data pipelines, a transient two-node human-clothing-environment heat-transfer solver, constrained Differential Evolution inverse optimization, environmental robustness analysis, and physics-labeled machine-learning surrogate models.
 
-The backend API is currently versioned as `0.4.0` (delivered through **Stage 34 / ADR 0034**).
+The backend API is currently versioned as `0.5.0` (delivered through **Stage 37 / ADR 0037**).
 
 ## 1. Research Purpose
 
@@ -22,20 +22,20 @@ The platform operates on five core principles:
 
 - **Three public weather sources:** Open-Meteo ERA5 historical archive (`open_meteo_era5`), Open-Meteo NWP forecast/recent analysis (`open_meteo_forecast`, zero-day latency for near-real-time days and forecasts), and NASA POWER (`nasa_power`, MERRA-2 meteorology + CERES shortwave and all-sky downwelling longwave).
 - **Built-in and custom sites:** 20 preconfigured typical climate cities spanning hot-humid, hot-arid, plateau, and temperate/continental/Mediterranean regimes (Guangzhou, Singapore, Dubai, Lhasa, Phoenix, Riyadh, Beijing, London, Melbourne, Madrid, etc.) plus user-defined latitude/longitude/elevation sites (`data/sites/custom_sites.json`).
-- **Disk caching, superset slicing, hourly explorer, and scheduled/on-demand refresh:** standardized hourly ingestion (`T_air`, `RH`, `GHI`, `DNI`, `DHI`, wind speed, cloud cover, soil temperature, downwelling longwave), quality checks, atomic local JSON payload caching (`backend/data/cache/weather/`) with `.meta.json` sidecar catalog, zero-network-call superset window slicing, and SHA-256 provenance, interactive hourly time-series explorer with up-to-1-year (`8,760`-hour) CSV/JSON export (`/weather`), runtime-enforced Celery Beat refresh cadence (`weather_refresh_schedule.json` + `weather_refresh_state.json`), immediate `force_refresh` live cache overwrite (with overlapping sub-window eviction), and up-to-366-day full-annual cross-source comparison (`/weather/compare`).
+- **Disk caching, superset slicing, short-gap interpolation, Parquet export, and scheduled/on-demand refresh:** standardized hourly ingestion (`T_air`, `RH`, `GHI`, `DNI`, `DHI`, wind speed, cloud cover, soil temperature, downwelling longwave), quality checks with optional controlled short-gap linear interpolation (`weather_gap_fill_hours = 0..3`, strictly rejecting gaps `>= 4 h`), atomic local JSON payload caching (`backend/data/cache/weather/`) with `.meta.json` sidecar catalog, zero-network-call superset window slicing, SHA-256 provenance, interactive hourly time-series explorer with up-to-1-year (`8,760`-hour) CSV/JSON/Apache Parquet export (`/weather`, `format=parquet`, plus offline catalog partition exporter `backend/scripts/export_weather_catalog_parquet.py`), runtime-enforced Celery Beat refresh cadence (`weather_refresh_schedule.json` + `weather_refresh_state.json`), immediate `force_refresh` live cache overwrite (with overlapping sub-window eviction), and up-to-366-day full-annual cross-source comparison (`/weather/compare`).
 - **Literature material presets and versioning:** 8 curated peer-reviewed textile presets (conventional cotton baselines, athletic polyester, IR-transparent nanoporous `PE`, porous `P(VdF-HFP)`, hierarchical `TiO2`-`PLA`/`PTFE` metafabric, selective `8-13 um` emitter, and asymmetric two-zone garment) with one-click seeding into the versioned Material Library (`/materials`).
 - **1-step dual-band spectral derivation & plateau UV weighting:** upload `0.28-2.50 um` solar reflectance/transmittance and `2.5-25 um` MIR emissivity/transmittance curves directly during `Version 1` creation (`/materials/new`, `POST /api/v1/materials/derive-spectra`) or on existing versions to automatically derive optical parameters via ASTM G173-03 AM1.5G (with optional high-altitude Rayleigh UV enhancement, e.g., Lhasa `3650 m`) and 305 K Planck blackbody integration while enforcing optical conservation ($\rho + \tau \le 1$, $\varepsilon + \tau \le 1$).
 
 ### Physical simulation engine
 
-- **Transient Gagge two-node ODE solver:** adaptive SciPy integration of core and skin compartments with explicit Newton clothing surface energy balance, dry/evaporative clothing resistance ($I_{\text{cl}}$, $R_{\text{e,cl}}$), posture-dependent effective radiation area, walking relative air speed, shivering, vasomotor blood flow, and regulatory sweating.
-- **Dynamic thermal comfort, heat-load, & sweat/dehydration metrics:** time-series and exposure-window summaries of $T_{\text{sk}}(t)$, $T_{\text{cr}}(t)$, `SET*`, `TSENS`, `DISC`, cumulative skin/core excess degree-hours, two-sided ASHRAE `SET*` discomfort & cool-side deficit degree-hours (`[22.2, 25.6] °C`), environmental heat-load reduction (`W/m²`), and cumulative regulatory sweat loss (`g`) & body-mass dehydration (`%`), plus optional **piecewise activity & micro-environment schedules** (`sun` / `shade` / `indoor` phases such as `commute_120` and `outdoor_work_120`).
+- **Transient Gagge two-node + optional 3rd ODE clothing thermal-capacitance solver:** adaptive SciPy integration of core and skin compartments (`[T_cr, T_sk]`)—or coupled 3-state `[T_cr, T_sk, T_cl]` integration when `clothing_heat_capacity_j_m2k > 0` (derivable from fabric areal mass `gsm` and specific heat $c_p$) to capture solar-step damping and shade-entry thermal lag—with explicit clothing surface energy balance, dry/evaporative clothing resistance ($I_{\text{cl}}$, $R_{\text{e,cl}}$), posture-dependent effective radiation area, walking relative air speed, shivering, vasomotor blood flow, and regulatory sweating.
+- **Dynamic thermal comfort, heat-load, respiratory water balance, & UV/UPF diagnostics:** time-series and exposure-window summaries of $T_{\text{sk}}(t)$, $T_{\text{cr}}(t)$, $T_{\text{cl}}(t)$, `SET*`, `TSENS`, `DISC`, cumulative skin/core excess degree-hours, two-sided ASHRAE `SET*` discomfort & cool-side deficit degree-hours (`[22.2, 25.6] °C`), environmental heat-load reduction (`W/m²`), cumulative regulatory sweat loss + trapezoidal **respiratory water loss (`g`)** & body-mass dehydration (`%`), **altitude-aware solar-elevation UV exposure (`UVI`, Standard Erythemal Dose `SED`) & AS/NZS 4399 UPF protection ratings** (`ultraviolet_transmittance`), plus optional **piecewise activity & micro-environment schedules** (`sun` / `shade` / `indoor` phases such as `commute_120` and `outdoor_work_120`).
 - **Configurable environmental & dynamic clothing physics:** selectable sky longwave models (constant/humidity offsets, Swinbank clear sky, Brutsaert + cloud cover, and direct reanalysis downwelling longwave `reanalysis_longwave` via CERES $L_{\downarrow} = \sigma T_{\text{sky}}^4$), steady algebraic or **Deardorff (1978) diurnal force-restore ground thermal inertia (`ground_model = "force_restore"`)**, optional **Oke (1987) / Masson (2000) 2-D urban street-canyon geometry (`urban_canyon_aspect_ratio` $H/W$)** coupling sky-view obstruction, direct-beam wall shading, and floor/wall longwave surroundings, optional ISA high-altitude barometric pressure correction (`account_for_elevation_pressure` scaling convective transfer by $(P/P_0)^{0.55}$ and evaporative Lewis ratio by $P_0/P$ for plateau cities such as Lhasa at `3650 m`, with interactive UI assist for sites `>= 1000 m`), optional ASHRAE 55 Table C-1 solar-altitude projected area $f_p(\beta)$ (`account_for_solar_altitude`), and optional ISO 9920 dynamic walking/wind clothing pumping (`account_for_clothing_pumping`).
 - **Batch Matrix & 16-run comparison:** run single scenarios (`/simulations/new`), historical/forecast weather exposures and `Multi-City` / `Multi-Season` / `Multi-Material` Batch Matrices (`/simulations/weather`), export trajectory and ambient weather CSV/JSON data (`/simulations/[jobId]`), and overlay 2-16 completed trajectories side-by-side including `SET*`, `TSENS`, `DISC`, and control core temperature (`/simulations/compare`).
 
 ### Global and comparative climate analysis
 
-- **Resumable multi-city, cross-year seasonal, & multi-year climatology global batches:** representative-day or daily-stride annual, multi-month, cross-year Southern Hemisphere (`start_month > end_month`, e.g., `Dec-Feb`), or **multi-year climatology series (`2-10` calendar years, `/global-analysis/series`)** reporting multi-year mean, Bessel sample standard deviation (`ddof = 1`), min-max range, and ordinary least-squares (OLS) annual trend slope per city; backed by durable per-city monthly checkpoints, worker leases, SSE live progress, annual/monthly/percentile `SET*` comfort & two-sided overcooling rollups (`annual_average_set_improvement_c`, `net_comfort_benefit_degree_hours`, `overcooling_degree_hours`), heatwave event detection, high-altitude ISA barometric pressure assist (`>= 1000 m`), 7-metric interactive MapLibre GL GeoJSON mapping, multi-batch Spearman rank comparisons (`/global-analysis`, `/global-analysis/compare`), and one-click closed-loop candidate handoffs from `/`, `/optimizations/[id]`, `/surrogate/sweep`, `/surrogate/screenings/[id]`, and `/robustness/[id]`.
+- **Resumable multi-city, cross-year seasonal, multi-year climatology, & synchronized multi-window diurnal global batches:** representative-day or daily-stride annual, multi-month, cross-year Southern Hemisphere (`start_month > end_month`, e.g., `Dec-Feb`), **multi-year climatology series (`2-10` calendar years, `/global-analysis/series`)** reporting multi-year mean, Bessel sample standard deviation (`ddof = 1`), min-max range, and ordinary least-squares (OLS) annual trend slope per city, or **synchronized multi-window diurnal profile groups (`2-8` local start hours such as `[08:00, 12:00, 16:00, 20:00]`, `/global-analysis/diurnal`)** quantifying daytime solar cooling peaks vs post-sunset nocturnal overcooling envelopes; backed by durable per-city monthly checkpoints, worker leases, SSE live progress, annual/monthly/percentile `SET*` comfort, two-sided overcooling & ambient UV `SED` rollups (`annual_average_set_improvement_c`, `net_comfort_benefit_degree_hours`, `overcooling_degree_hours`, `mean_uv_dose_sed`), heatwave event detection, high-altitude ISA barometric pressure assist (`>= 1000 m`), 8-metric interactive MapLibre GL GeoJSON mapping, multi-batch Spearman rank comparisons (`/global-analysis`, `/global-analysis/compare`), and one-click closed-loop candidate handoffs.
 
 ### Constrained inverse optimization and robustness
 
@@ -46,15 +46,15 @@ The platform operates on five core principles:
 ### Surrogate modeling, screening, and fast closed-loop workbench
 
 - **End-to-end Web dataset builder (`/surrogate/datasets/new`):** standard hypercube or **optical-simplex reparameterized Sobol (`sobol_simplex`, 0% rejection with opaque + IR-transparent NanoPE boundary coverage)** quasi-Monte Carlo sampling over up to 8 configurable material decision variables, cities, dynamic multi-year windows (`2016..previousCompleteYear` + custom years), high-altitude ISA pressure assist, and anchored residual contexts with live simulation-budget estimation.
-- **Dual tabular model families (`/surrogate`):** train either **Quantile Gradient Boosted Trees (`gradient_boosting`)** (supporting L2 `squared_error` or L1 `absolute_error` point loss) or a **Bootstrap Neural Network Ensemble (`mlp_ensemble`)** with `StandardScaler` + split-conformal uncertainty intervals, configurable target metric subsets (including `SET*` cooling/comfort targets), estimator hyperparameter controls, and persisted 16-city (incl. Lhasa `3650 m`) × 3-year × 8-variable `accepted = True` (`['prediction', 'ranking', 'aggregate']`) models meeting the strict `0.05 °C` skin-cooling MAE threshold across `leave_one_city`, `leave_one_season`, and `leave_one_year`.
+- **Dual tabular model families & global 44-site 10-target calibrated ensemble (`/surrogate`):** train either **Quantile Gradient Boosted Trees (`gradient_boosting`)** or a **Bootstrap Neural Network Ensemble (`mlp_ensemble`)** with `StandardScaler` + split-conformal uncertainty intervals across all **10 physiological, comfort, heat-load, and hydration targets**; includes persisted **44-site Köppen-diverse global model `S35-M11`** (`101,376` rows, 90/90 LOCO/LOSO/LOYO acceptance checks passed for `['prediction', 'ranking', 'aggregate']`) plus context-specialized models **`S35-M12`** (morning commute `08:00`) and **`S35-M13`** (urban street canyon `H/W = 1.0`) supporting multi-variant optimization warm-start.
 - **Rigorous scientific validation & enforced physics fallback:** grouped K-fold, `leave_one_city`, `leave_one_season`, and `leave_one_year` temporal splits; conditional hypobaric (`atmospheric_pressure_mean_pa`) and solar-altitude (`solar_altitude_mean_deg`) surrogate features; robust context-distance domain gating; use-specific acceptance gates (`prediction`, `ranking`, `aggregate`); structured CSV/JSON validation exports; and automatic physics fallback whenever validation thresholds are not met, queries lie outside the training domain, or weather windows trigger `unvalidated_extrapolation`.
-- **Interactive 1D/2D sweep, large-grid screening, and city or gridded land-cell climate atlas with calibrated aggregate intervals:** 1D curve (`41 pts`) and **2D contour/heatmap (`21×21` surrogate / `7×7` physics fallback)** parameter sweeps with direct literature-preset quick-load (`/surrogate/sweep`), 1024-candidate multi-city (`mean` / `worst_case`) & cross-year coarse screenings with pessimistic lower-bound ranking and top-K physics confirmation (`/surrogate/screenings`), precomputed single- or cross-year **city or regular global/regional land-grid (`2.5°` / `5.0°` / `10.0°` with `global-land-mask` ocean filtering & Open-Meteo DEM elevations)** Climate Atlases with **split-conformal calibrated city-year aggregate uncertainty intervals (`AggregateIntervalCalibration`)**, MapLibre polygon/circle `SET*` & skin cooling maps, CSV/JSON query export, and `SET*`-inclusive physics batch verification (`/surrogate/atlases`), and the **Home `/` Fast Material-to-Climate Closed-Loop Workbench & Canonical Case Studies Gallery**.
+- **Interactive 1D/2D sweep, large-grid screening, and global `10.0°` / `5.0°` land-cell climate atlas (`<= 600` land cells):** 1D curve (`41 pts`) and **2D contour/heatmap (`21×21` surrogate / `7×7` physics fallback)** parameter sweeps (`/surrogate/sweep`), 1024-candidate multi-city (`mean` / `worst_case`) & cross-year coarse screenings (`/surrogate/screenings`), precomputed single- or cross-year **city or regular global/regional land-grid (`2.5°` / `5.0°` / `10.0°` up to `600` land cells)** Climate Atlases (`S35-A7` achieving **`94.49%` (`120/127`)** trusted global `10.0°` land-grid coverage and `0.0367 °C` 20-cell 4-archetype hold-out ODE MAE), and the **Home `/` Fast Material-to-Climate Closed-Loop Workbench & Canonical Case Studies Gallery**.
 - **Optional experimental / thermal-manikin CSV calibration overlay:** upload or paste external chamber, thermal-manikin, or paired outdoor garment CSV time series (absolute `T_sk, T_cr, SET*` or paired cooling difference `ΔT = Control − RC`) on `/simulations/[jobId]`, `/simulations/new`, `/simulations/compare`, and `/benchmarks/gagge` to compute `MAE`, `RMSE`, `Mean Bias`, `Bias-Calibrated RMSE`, `Pearson r`, and constant-offset calibration curves.
 
 ### Operations and benchmarks
 
 - **Gagge reference benchmark (`/benchmarks/gagge`):** transient cross-verification against `pythermalcomfort` reference outputs with downloadable CSV/JSON comparison curves.
-- **Operations dashboard (`/ops`):** inspect Celery workers, task queues, Redis/PostgreSQL health, weather cache statistics, active leases, and stuck-job recovery actions.
+- **Operations dashboard, optional API token security, & full-stack Dockerization (`/ops`):** inspect Celery workers, task queues, Redis/PostgreSQL health, active leases, API token enforcement status, and non-destructive stale-cancellation recovery (`POST /api/v1/ops/recover-stale-cancellations`); deploy either locally (`compose.yaml` + host servers) or as a self-contained 6-container production stack (`compose.full.yaml` with optional `API_ACCESS_TOKEN`).
 
 ## 3. System Architecture
 
@@ -62,10 +62,10 @@ The platform operates on five core principles:
 Browser
   |
   v
-Next.js 16 Frontend (30 routes, Plotly, MapLibre GL, 5-menu categorized NavBar)
+Next.js 16 Frontend (31+ routes, Plotly, MapLibre GL, 5-menu categorized NavBar + API Token control)
   |
   v
-FastAPI REST API (v0.4.0)
+FastAPI REST API (v0.5.0, optional API_ACCESS_TOKEN ASGI middleware)
   |--> PostgreSQL 17 (materials, simulations, batches, checkpoints, optimizations, surrogates)
   |--> Local Data Store (data/cache/weather/*.json + .meta.json sidecars, Parquet datasets/atlases, custom sites)
   |--> Redis 7 (Celery broker, result backend, progress events)
@@ -97,24 +97,31 @@ Docker Compose runs PostgreSQL 17 and Redis 7. FastAPI, Celery workers, Celery B
 ├── api-contract.json
 ├── docs/
 │   ├── english-terminology.md
-│   └── metrics.md
+│   ├── metrics.md
+│   └── final-report/
+│       ├── final-report.md   (Master's-level English consolidated technical report & traceability matrix)
+│       └── figures/          (6 dynamically generated 300-DPI validation & climate figures)
 ├── scripts/
 │   ├── dump_api_contract.py
+│   ├── reproduce_all.py      (1-command end-to-end verification & report orchestrator)
 │   └── run_golden_case.py
 └── radiative-cooling-platform/
-    ├── compose.yaml
+    ├── compose.yaml          (local dev PostgreSQL :5432 + Redis :6379)
+    ├── compose.full.yaml     (isolated 6-service full-stack deployment :5433/:6380/:8001/:3001)
     ├── start-all.ps1 / stop-all.ps1
     ├── start-all.sh / stop-all.sh
     ├── backend/
+    │   ├── Dockerfile
     │   ├── alembic/
     │   ├── app/
     │   ├── docs/
-    │   │   ├── acceptance/   (reproducible stage-2 .. stage-34 reports & metrics.json)
-    │   │   └── decisions/    (ADR 0001 .. ADR 0034)
-    │   ├── scripts/          (stage acceptance & experiment runners)
+    │   │   ├── acceptance/   (reproducible stage-2 .. stage-37 reports & metrics.json)
+    │   │   └── decisions/    (ADR 0001 .. ADR 0037)
+    │   ├── scripts/          (stage acceptance, artifact audit & final report builders)
     │   ├── tests/
     │   └── requirements.txt
     └── frontend/
+        ├── Dockerfile
         └── src/
 ```
 
@@ -212,6 +219,20 @@ Service URLs:
 - Swagger UI: http://127.0.0.1:8000/docs
 - ReDoc: http://127.0.0.1:8000/redoc
 
+### Option C: Self-Contained Full-Stack Docker Deployment (`compose.full.yaml`)
+
+Run all 6 services (`postgres`, `redis`, `api`, `worker` on all 5 queues, `beat`, and standalone `frontend`) on isolated ports (`5433`, `6380`, `8001`, `3001`) without touching the local development `compose.yaml` (`5432`, `6379`):
+
+```bash
+cd radiative-cooling-platform
+# Optional: enforce a shared access token across REST, SSE, and file exports:
+# export API_ACCESS_TOKEN="replace-with-strong-secret"
+docker compose -f compose.full.yaml up --build -d
+```
+
+- Full-Stack Web UI: http://localhost:3001 (use the top-right **API Token** button if `API_ACCESS_TOKEN` is set)
+- Full-Stack API Health: http://localhost:8001/api/v1/health
+
 ## 9. Main Web Pages
 
 The top navigation bar groups all 28 application routes into five workflow menus (**Workbench**, **Materials & Weather**, **Simulations**, **Design & ML**, and **Validation & Ops**):
@@ -222,7 +243,7 @@ The top navigation bar groups all 28 application routes into five workflow menus
 - `/simulations/new` — Steady-state or custom transient thermal simulation with raw CSV/JSON export
 - `/simulations/weather` — Historical/forecast weather simulation, high-altitude ISA pressure assist, and `Multi-City` / `Multi-Season` / `Multi-Material` Batch Matrix launcher
 - `/simulations` & `/simulations/compare` — Asynchronous job list, trajectory & ambient weather CSV/JSON exports, and 2-16 run overlay comparator
-- `/global-analysis`, `/global-analysis/batches`, & `/global-analysis/compare` — Multi-city & cross-year seasonal climate-adaptation batch runner, MapLibre GeoJSON view, and multi-batch comparison
+- `/global-analysis`, `/global-analysis/batches`, `/global-analysis/series`, `/global-analysis/diurnal`, & `/global-analysis/compare` — Multi-city, cross-year seasonal, multi-year climatology series, and synchronized multi-window diurnal (`[08:00, 12:00, 16:00, 20:00]`) climate-adaptation runners, 8-metric MapLibre GeoJSON view, and multi-batch comparison
 - `/optimizations` & `/optimizations/new` — Single- & multi-city (`mean` / `worst_case`) Differential Evolution & Trust-Region Surrogate-Assisted inverse design with `SET*` comfort objectives, 2-D requirement maps, and sensitivity analysis
 - `/robustness` & `/robustness/new` — Multi-assumption environmental and weather-source robustness studies
 - `/surrogate` & `/surrogate/datasets/new` — Surrogate dataset builder, GBDT & MLP ensemble model training, and validation reports
@@ -253,17 +274,20 @@ npm run lint
 npm run build
 ```
 
-Repository checks (run from repository root):
+Repository checks & full end-to-end reproducibility pipeline (run from repository root):
 
 ```bash
 python scripts/run_golden_case.py
-python scripts/dump_api_contract.py
+python scripts/dump_api_contract.py api-contract.json
+python scripts/reproduce_all.py --dry-run
+python scripts/reproduce_all.py
 ```
 
-Reproducible architecture decision records and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
+Reproducible architecture decision records, consolidated technical report, and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
 
-- **ADRs (`0001`–`0034`):** `radiative-cooling-platform/backend/docs/decisions/`
-- **Stage Acceptance Reports (`stage-2`–`stage-34`):** `radiative-cooling-platform/backend/docs/acceptance/`
+- **Consolidated Final Technical Report & Figures:** [`docs/final-report/final-report.md`](docs/final-report/final-report.md)
+- **ADRs (`0001`–`0037`):** `radiative-cooling-platform/backend/docs/decisions/`
+- **Stage Acceptance Reports (`stage-2`–`stage-37`):** `radiative-cooling-platform/backend/docs/acceptance/`
 
 ## 11. API Contract and Metrics Reference
 

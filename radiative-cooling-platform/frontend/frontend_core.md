@@ -41,6 +41,7 @@ frontend/src/config/navigation.ts
 frontend/src/lib/activity-presets.ts
 frontend/src/lib/activity-schedule.ts
 frontend/src/lib/api-client.ts
+frontend/src/lib/api-fetch.ts
 frontend/src/lib/atlas.ts
 frontend/src/lib/canonical-cases.ts
 frontend/src/lib/checkpoint-cells.ts
@@ -50,6 +51,7 @@ frontend/src/lib/date-defaults.ts
 frontend/src/lib/environment-assumptions.ts
 frontend/src/lib/experimental-overlay.ts
 frontend/src/lib/format.ts
+frontend/src/lib/global-batch-diurnal.ts
 frontend/src/lib/global-batch-progress.ts
 frontend/src/lib/global-batch-series.ts
 frontend/src/lib/optimization-assist.ts
@@ -60,6 +62,7 @@ frontend/src/lib/robustness.ts
 frontend/src/lib/screening.ts
 frontend/src/lib/simulation-comparison.ts
 frontend/src/lib/surrogate-assist.ts
+frontend/src/lib/surrogate-context.ts
 frontend/src/lib/surrogate-training.ts
 frontend/src/lib/sweep-2d.ts
 frontend/src/lib/temporal.ts
@@ -182,10 +185,12 @@ frontend/public/window.svg
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
   outputFileTracingRoot: process.cwd(),
 }
 
 export default nextConfig
+
 ```
 
 ### File: `frontend/eslint.config.mjs`
@@ -1529,6 +1534,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { ApiTokenControl } from "@/components/auth/api-token-dialog";
 import { NAV_GROUPS, resolveActiveNav } from "@/config/navigation";
 
 export function NavBar() {
@@ -1699,21 +1705,27 @@ export function NavBar() {
               </div>
             );
           })}
+          <div className="ml-1.5 border-l border-slate-800 pl-2.5">
+            <ApiTokenControl />
+          </div>
         </div>
 
         {/* Mobile / tablet menu button */}
-        <button
-          type="button"
-          className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900 lg:hidden"
-          aria-label="Toggle navigation menu"
-          aria-expanded={isMobileMenuOpen}
-          onClick={() => {
-            setIsMobileMenuOpen((current) => !current);
-            setOpenGroupId(null);
-          }}
-        >
-          {isMobileMenuOpen ? "Close" : "Menu"}
-        </button>
+        <div className="flex items-center gap-2 lg:hidden">
+          <ApiTokenControl />
+          <button
+            type="button"
+            className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-900"
+            aria-label="Toggle navigation menu"
+            aria-expanded={isMobileMenuOpen}
+            onClick={() => {
+              setIsMobileMenuOpen((current) => !current);
+              setOpenGroupId(null);
+            }}
+          >
+            {isMobileMenuOpen ? "Close" : "Menu"}
+          </button>
+        </div>
       </nav>
 
       {/* Mobile / tablet grouped drawer */}
@@ -3167,6 +3179,7 @@ import {
   withGroundModel,
   withSolarAltitude,
   withUrbanCanyonAspectRatio,
+  withWeatherGapFillHours,
 } from "@/lib/environment-assumptions";
 import {
   WEATHER_SOURCE_IDS,
@@ -3386,6 +3399,17 @@ export function EnvironmentAssumptionsFields({ value, disabled = false, onChange
           disabled={disabled}
           hint="Oke (1987) street canyon (0.2–3.0): scales sky view by √(1+(H/W)²)-(H/W) and shades direct beam."
           onChange={(r) => onChange(withUrbanCanyonAspectRatio(value, r))}
+        />
+        <NumberField
+          label="Short-gap weather fill (Stage 36)"
+          suffix="hours"
+          value={value.weather_gap_fill_hours ?? 0}
+          min={0}
+          max={3}
+          step={1}
+          disabled={disabled}
+          hint="0 = strict gap rejection (default). 1–3 linearly interpolates short missing hourly steps with audit note."
+          onChange={(hrs) => onChange(withWeatherGapFillHours(value, hrs))}
         />
       </div>
 
@@ -4044,6 +4068,8 @@ type PhysicalKey = Exclude<
   | "source_type"
   | "source_reference"
   | "absorbed_solar_to_body_fraction"
+  | "clothing_heat_capacity_j_m2k"
+  | "ultraviolet_transmittance"
 >;
 
 type MaterialInputFieldsProps = {
@@ -4063,6 +4089,8 @@ export function MaterialInputFields({
 }: MaterialInputFieldsProps) {
   const linked = Boolean(material.material_version_id);
   const [presets, setPresets] = useState<MaterialPresetItem[]>([]);
+  const [fabricGsm, setFabricGsm] = useState<number>(180);
+  const [fabricCp, setFabricCp] = useState<number>(1300);
 
   useEffect(() => {
     if (!enableLibrary) return;
@@ -4088,6 +4116,27 @@ export function MaterialInputFields({
       next.source_reference = null;
     }
     onChange(next);
+  }
+
+  function updateOptionalExtension(
+    key: "clothing_heat_capacity_j_m2k" | "ultraviolet_transmittance",
+    value: number | null,
+  ) {
+    const next: MaterialInput = { ...material };
+    if (value === null || value === undefined) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+    onChange(next);
+  }
+
+  function deriveClothingHeatCapacity() {
+    const fCl =
+      material.clothing_area_factor ??
+      1 + 0.15 * material.clothing_insulation_clo;
+    const cCl = Number(((fabricGsm / 1000) * fabricCp * fCl).toFixed(2));
+    updateOptionalExtension("clothing_heat_capacity_j_m2k", cCl);
   }
 
   function applyPreset(slug: string) {
@@ -4263,6 +4312,74 @@ export function MaterialInputFields({
           disabled={disabled}
           onChange={(value) => updatePhysical("projected_solar_area_factor", value)}
         />
+        <OptionalNumberField
+          label="Clothing Heat Capacity (C_cl)"
+          suffix="J/(m²·K)"
+          value={material.clothing_heat_capacity_j_m2k ?? null}
+          placeholder="Quasi-steady (0 / empty)"
+          min={0}
+          max={20000}
+          step={10}
+          disabled={disabled}
+          hint="Optional 3rd ODE state for transient garment thermal inertia (Stage 36)."
+          onChange={(value) => updateOptionalExtension("clothing_heat_capacity_j_m2k", value)}
+        />
+        <OptionalNumberField
+          label="UV Transmittance (290–400 nm, τ_UV)"
+          value={material.ultraviolet_transmittance ?? null}
+          placeholder="Fallback to solar τ"
+          min={0}
+          max={1}
+          step={0.005}
+          disabled={disabled}
+          hint="Used for UPF and skin SED UV exposure diagnostics (Stage 36)."
+          onChange={(value) => updateOptionalExtension("ultraviolet_transmittance", value)}
+        />
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Derive <span className="font-mono text-slate-300">C_cl = (gsm / 1000) · c_p · f_cl</span>{" "}
+            from fabric areal density and specific heat:
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1">
+              <span>gsm</span>
+              <input
+                type="number"
+                min={20}
+                max={1000}
+                step={10}
+                value={fabricGsm}
+                disabled={disabled}
+                onChange={(e) => setFabricGsm(Math.max(0, Number(e.target.value) || 0))}
+                className="w-16 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-200"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <span>c_p [J/(kg·K)]</span>
+              <input
+                type="number"
+                min={500}
+                max={3000}
+                step={50}
+                value={fabricCp}
+                disabled={disabled}
+                onChange={(e) => setFabricCp(Math.max(0, Number(e.target.value) || 0))}
+                className="w-20 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-200"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={deriveClothingHeatCapacity}
+              className="rounded border border-cyan-800 px-2.5 py-1 font-medium text-cyan-300 hover:bg-cyan-950 disabled:opacity-50"
+            >
+              Apply C_cl
+            </button>
+          </div>
+        </div>
       </div>
 
       {spectral && (
@@ -5513,6 +5630,9 @@ import type {
   GlobalBatchSeriesCreate,
   GlobalBatchSeriesDetail,
   GlobalBatchSeriesListResponse,
+  GlobalBatchDiurnalCreate,
+  GlobalBatchDiurnalDetail,
+  GlobalBatchDiurnalListResponse,
 } from "@/types/global-batch";
 import type {
   Material,
@@ -5536,7 +5656,11 @@ import type {
   OptimizationJobDetail,
   OptimizationJobList,
 } from "@/types/optimization";
-import type { OpsStatus } from "@/types/ops";
+import { apiFetch, withAccessToken } from "@/lib/api-fetch";
+import type {
+  OpsStatus,
+  StaleCancellationRecoveryResponse,
+} from "@/types/ops";
 import type {
   City,
   MaterialInput,
@@ -5553,6 +5677,7 @@ import type {
   ModelParameterManifest,
 } from "@/types/simulation";
 import type {
+  ModelCompatibility,
   Paged,
   Screening,
   ScreeningCreate,
@@ -5641,7 +5766,7 @@ async function postJson<T>(
   body: unknown,
   fallback: string,
 ): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -5655,7 +5780,7 @@ async function putJson<T>(
   body: unknown,
   fallback: string,
 ): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -5665,7 +5790,7 @@ async function putJson<T>(
 }
 
 async function getJson<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await apiFetch(`${API_BASE_URL}${path}`, {
     cache: "no-store",
   });
   if (!response.ok) throw new Error(await getErrorMessage(response, fallback));
@@ -5675,7 +5800,7 @@ async function getJson<T>(path: string, fallback: string): Promise<T> {
 export async function runSimulation(
   request: SimulationRequest,
 ): Promise<SimulationResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/run`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/simulations/run`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -5693,7 +5818,7 @@ export async function runSimulation(
 }
 
 export async function getCities(): Promise<City[]> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/weather/cities`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/weather/cities`, {
     cache: "no-store",
   });
 
@@ -5727,7 +5852,7 @@ export async function getWeatherHistory(
     parameters.set("include_physical_extras", "true");
   }
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/weather/history?${parameters.toString()}`,
     {
       cache: "no-store",
@@ -5748,7 +5873,7 @@ export function getWeatherHistoryExportUrl(
   startTimeLocal: string,
   durationMinutes: number,
   source: WeatherSourceId = "open_meteo_era5",
-  format: "csv" | "json" = "csv",
+  format: "csv" | "json" | "parquet" = "csv",
 ): string {
   const parameters = new URLSearchParams({
     city_id: cityId,
@@ -5757,13 +5882,15 @@ export function getWeatherHistoryExportUrl(
     source,
     format,
   });
-  return `${API_BASE_URL}/api/v1/weather/history/export?${parameters.toString()}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/weather/history/export?${parameters.toString()}`,
+  );
 }
 
 export async function runWeatherSimulation(
   request: WeatherSimulationRequest,
 ): Promise<WeatherSimulationResponse> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/run-weather`,
     {
       method: "POST",
@@ -5786,7 +5913,7 @@ export async function runWeatherSimulation(
 export async function createSimulationJob(
   request: WeatherSimulationRequest,
 ): Promise<SimulationJob> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/simulations/jobs`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/simulations/jobs`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -5806,7 +5933,7 @@ export async function createSimulationJob(
 export async function getSimulationJob(
   jobId: string,
 ): Promise<SimulationJobDetail> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs/${encodeURIComponent(jobId)}`,
     {
       cache: "no-store",
@@ -5836,7 +5963,7 @@ export async function getSimulationJobs(
     parameters.set("material_version_id", materialVersionId);
   }
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs?${parameters.toString()}`,
     {
       cache: "no-store",
@@ -5855,7 +5982,7 @@ export async function getSimulationJobs(
 export async function getSimulationResult(
   jobId: string,
 ): Promise<WeatherSimulationResponse> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs/${encodeURIComponent(jobId)}/result`,
     {
       cache: "no-store",
@@ -5874,7 +6001,7 @@ export async function getSimulationResult(
 export async function cancelSimulationJob(
   jobId: string,
 ): Promise<SimulationJob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/simulations/jobs/${encodeURIComponent(jobId)}/cancel`,
     {
       method: "POST",
@@ -5891,9 +6018,9 @@ export async function cancelSimulationJob(
 }
 
 export function getSimulationEventsUrl(jobId: string): string {
-  return (
+  return withAccessToken(
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
-    `${encodeURIComponent(jobId)}/events`
+      `${encodeURIComponent(jobId)}/events`,
   );
 }
 
@@ -5905,7 +6032,7 @@ export async function getMaterials(
   if (search) parameters.set("search", search);
   if (includeArchived) parameters.set("include_archived", "true");
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials?${parameters}`,
     {
       cache: "no-store",
@@ -5925,7 +6052,7 @@ export async function updateMaterial(
   materialId: string,
   update: MaterialUpdate,
 ): Promise<Material> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
     {
       method: "PATCH",
@@ -5944,7 +6071,7 @@ export async function updateMaterial(
 }
 
 export async function deleteMaterial(materialId: string): Promise<void> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
     { method: "DELETE" },
   );
@@ -5960,7 +6087,7 @@ export async function createMaterialVersion(
   materialId: string,
   version: MaterialVersionInput,
 ): Promise<MaterialVersion> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}/versions`,
     {
       method: "POST",
@@ -5979,7 +6106,7 @@ export async function createMaterialVersion(
 }
 
 export async function getMaterial(materialId: string): Promise<Material> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/${encodeURIComponent(materialId)}`,
     { cache: "no-store" },
   );
@@ -5990,7 +6117,7 @@ export async function getMaterial(materialId: string): Promise<Material> {
 export async function createMaterial(
   request: MaterialCreate,
 ): Promise<Material> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/materials`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/materials`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -6007,7 +6134,7 @@ export async function uploadMaterialSpectrum(
   const formData = new FormData();
   formData.append("spectrum_type", spectrumType);
   formData.append("file", file);
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}/spectra`,
     { method: "POST", body: formData },
   );
@@ -6018,7 +6145,7 @@ export async function uploadMaterialSpectrum(
 export async function getMaterialSimulationInput(
   versionId: string,
 ): Promise<MaterialInput> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}/simulation-input`,
     { cache: "no-store" },
   );
@@ -6036,7 +6163,7 @@ export async function getMaterialSimulationInput(
 }
 
 export async function getMaterialFieldManifest(): Promise<MaterialFieldManifest> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/model/material-fields`,
   );
 
@@ -6050,7 +6177,7 @@ export async function getMaterialFieldManifest(): Promise<MaterialFieldManifest>
 }
 
 export async function getModelMetadata(): Promise<ModelMetadata> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/model/metadata`);
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/model/metadata`);
 
   if (!response.ok) {
     throw new Error(
@@ -6062,7 +6189,7 @@ export async function getModelMetadata(): Promise<ModelMetadata> {
 }
 
 export async function getModelParameters(): Promise<ModelParameterManifest> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/model/parameters`);
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/model/parameters`);
 
   if (!response.ok) {
     throw new Error(
@@ -6077,14 +6204,14 @@ export function getSimulationExportUrl(
   jobId: string,
   format: "csv" | "weather_csv" | "json",
 ): string {
-  return (
+  return withAccessToken(
     `${API_BASE_URL}/api/v1/simulations/jobs/` +
-    `${jobId}/export?format=${format}`
+      `${jobId}/export?format=${format}`,
   );
 }
 
 export async function getGlobalCities(): Promise<GlobalCity[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/global-batches/cities`,
     { cache: "no-store" },
   );
@@ -6151,7 +6278,9 @@ export async function retryFailedGlobalBatchCities(
 }
 
 export function getGlobalBatchExportUrl(batchId: string): string {
-  return `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/${batchId}/export`,
+  );
 }
 
 export async function createGlobalBatchSeries(
@@ -6200,13 +6329,66 @@ export function getGlobalBatchSeriesExportUrl(
   seriesId: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/series/${encodeURIComponent(seriesId)}/export?format=${format}`,
+  );
+}
+
+export async function createGlobalBatchDiurnal(
+  request: GlobalBatchDiurnalCreate,
+): Promise<GlobalBatchDiurnalDetail> {
+  return postJson<GlobalBatchDiurnalDetail>(
+    "/api/v1/global-batches/diurnal",
+    request,
+    "Unable to create multi-window diurnal profile group",
+  );
+}
+
+export async function listGlobalBatchDiurnal(
+  limit = 20,
+  offset = 0,
+): Promise<GlobalBatchDiurnalListResponse> {
+  const parameters = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  return getJson<GlobalBatchDiurnalListResponse>(
+    `/api/v1/global-batches/diurnal?${parameters.toString()}`,
+    "Unable to load multi-window diurnal profile groups",
+  );
+}
+
+export async function getGlobalBatchDiurnal(
+  groupId: string,
+): Promise<GlobalBatchDiurnalDetail> {
+  return getJson<GlobalBatchDiurnalDetail>(
+    `/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}`,
+    "Unable to load multi-window diurnal profile detail",
+  );
+}
+
+export async function getGlobalBatchDiurnalGeoJson(
+  groupId: string,
+): Promise<GeoJsonFeatureCollection> {
+  return getJson<GeoJsonFeatureCollection>(
+    `/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}/geojson`,
+    "Unable to load diurnal profile map data",
+  );
+}
+
+export function getGlobalBatchDiurnalExportUrl(
+  groupId: string,
+  format: "csv" | "json" = "csv",
+): string {
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/diurnal/${encodeURIComponent(groupId)}/export?format=${format}`,
+  );
 }
 
 export async function compareWithGagge(
   request: GaggeBenchmarkRequest,
 ): Promise<GaggeBenchmarkResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/benchmarks/gagge`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/benchmarks/gagge`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(request),
@@ -6230,7 +6412,7 @@ export async function getMaterialVersions(
     limit: String(limit),
   });
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions?${parameters}`,
     { cache: "no-store" },
   );
@@ -6245,7 +6427,9 @@ export async function getMaterialVersions(
 }
 
 export function getGlobalBatchEventsUrl(batchId: string): string {
-  return `${API_BASE_URL}/api/v1/global-batches/${encodeURIComponent(batchId)}/events`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/global-batches/${encodeURIComponent(batchId)}/events`,
+  );
 }
 
 export async function listGlobalBatches(
@@ -6256,7 +6440,7 @@ export async function listGlobalBatches(
     limit: String(limit),
     offset: String(offset),
   });
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/global-batches?${parameters}`,
     {
       cache: "no-store",
@@ -6276,7 +6460,7 @@ export async function getGlobalBatchCityCheckpoints(
   batchId: string,
   cityResultId: string,
 ): Promise<CityCheckpointList> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/global-batches/${encodeURIComponent(batchId)}` +
       `/cities/${encodeURIComponent(cityResultId)}/checkpoints`,
     { cache: "no-store" },
@@ -6292,7 +6476,7 @@ export async function getGlobalBatchCityCheckpoints(
 }
 
 export async function getOpsStatus(): Promise<OpsStatus> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/ops/status`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/ops/status`, {
     cache: "no-store",
   });
 
@@ -6303,6 +6487,21 @@ export async function getOpsStatus(): Promise<OpsStatus> {
   }
 
   return response.json() as Promise<OpsStatus>;
+}
+
+export function recoverStaleCancellations(
+  olderThanMinutes = 30,
+  dryRun = false,
+): Promise<StaleCancellationRecoveryResponse> {
+  const parameters = new URLSearchParams({
+    older_than_minutes: String(olderThanMinutes),
+    dry_run: dryRun ? "true" : "false",
+  });
+  return postJson<StaleCancellationRecoveryResponse>(
+    `/api/v1/ops/recover-stale-cancellations?${parameters.toString()}`,
+    {},
+    "Unable to recover stale cancelling jobs",
+  );
 }
 
 export function estimateOptimization(request: OptimizationCreate) {
@@ -6324,7 +6523,7 @@ export function createOptimization(request: OptimizationCreate) {
 export async function cancelOptimization(
   id: string,
 ): Promise<OptimizationJob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/cancel`,
     { method: "POST" },
   );
@@ -6344,7 +6543,7 @@ export async function listOptimizations(
     limit: String(limit),
     offset: String(offset),
   });
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/optimizations?${parameters}`,
     { cache: "no-store" },
   );
@@ -6359,7 +6558,7 @@ export async function listOptimizations(
 export async function getOptimization(
   id: string,
 ): Promise<OptimizationJobDetail> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}`,
     { cache: "no-store" },
   );
@@ -6375,7 +6574,7 @@ export async function getSpectrumBandSummary(
   versionId: string,
   spectrumType: "mir_emissivity" | "mir_transmittance",
 ): Promise<SpectrumBandSummary> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}/api/v1/materials/versions/${encodeURIComponent(versionId)}` +
       `/spectra/${spectrumType}/band-summary`,
     { cache: "no-store" },
@@ -6442,7 +6641,7 @@ export async function deriveStandaloneSpectra(options: {
   if (options.existingInfraredTransmittance != null) {
     formData.append("existing_infrared_transmittance", String(options.existingInfraredTransmittance));
   }
-  const response = await fetch(`${API_BASE_URL}/api/v1/materials/derive-spectra`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/v1/materials/derive-spectra`, {
     method: "POST",
     body: formData,
   });
@@ -6488,6 +6687,13 @@ export const getSurrogateModelContext = (id: string) =>
     "Unable to load model context",
   );
 
+export const listCompatibleSurrogateModels = (body: OptimizationCreate) =>
+  postJson<ModelCompatibility[]>(
+    "/api/v1/surrogate/models/compatible",
+    body,
+    "Unable to check surrogate compatibility",
+  );
+
 export const trainSurrogateModel = (body: SurrogateTrainingCreate) =>
   postJson<SurrogateModel>(
     "/api/v1/surrogate/models",
@@ -6524,14 +6730,18 @@ export const predictSurrogate = (body: SurrogatePredictRequest) =>
   );
 
 export function getSurrogateReportUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/report.md`,
+  );
 }
 
 export function getSurrogateModelExportUrl(
   id: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/surrogate/models/${encodeURIComponent(id)}/export?format=${format}`,
+  );
 }
 
 export const estimateScreening = (body: ScreeningCreate) =>
@@ -6586,7 +6796,9 @@ export function getComparisonExportUrl(
   ids: string[],
   baseline?: string | null,
 ): string {
-  return `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/comparisons/global-batches/export?${comparisonQuery(ids, baseline)}`,
+  );
 }
 
 function simulationComparisonQuery(
@@ -6632,14 +6844,18 @@ export function getSimulationComparisonExportUrl(
     coreThresholdC?: number;
   },
 ): string {
-  return `${API_BASE_URL}/api/v1/comparisons/simulations/export?${simulationComparisonQuery(ids, {
-    ...options,
-    kind,
-  })}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/comparisons/simulations/export?${simulationComparisonQuery(ids, {
+      ...options,
+      kind,
+    })}`,
+  );
 }
 
 export function getOptimizationExportUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/optimizations/${encodeURIComponent(id)}/export`,
+  );
 }
 
 import type {
@@ -6666,7 +6882,9 @@ export const cancelRobustnessStudy = (id: string) =>
   postJson<RobustnessStudy>(`/api/v1/robustness-studies/${encodeURIComponent(id)}/cancel`, {}, "Unable to cancel study");
 
 export function getRobustnessExportUrl(id: string): string {
-  return `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/robustness-studies/${encodeURIComponent(id)}/export`,
+  );
 }
 
 import type {
@@ -6707,7 +6925,7 @@ export async function exportAtlasQuery(
   materials: AtlasMaterial[],
   format: "csv" | "json" = "csv",
 ): Promise<Blob> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}${atlasPath(id, `/query/export?format=${encodeURIComponent(format)}`)}`,
     {
       method: "POST",
@@ -6763,7 +6981,7 @@ export const createCustomSite = (body: CustomSiteCreate) =>
   postJson<CustomSiteCreated>(`${WEATHER}/sites`, body, "Unable to register site");
 
 export async function archiveCustomSite(siteId: string): Promise<CustomSite> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${API_BASE_URL}${WEATHER}/sites/${encodeURIComponent(siteId)}`,
     { method: "DELETE" },
   );
@@ -6833,7 +7051,9 @@ export function getScreeningExportUrl(
   screeningId: string,
   format: "csv" | "json" = "csv",
 ): string {
-  return `${API_BASE_URL}/api/v1/surrogate/screenings/${encodeURIComponent(screeningId)}/export?format=${format}`;
+  return withAccessToken(
+    `${API_BASE_URL}/api/v1/surrogate/screenings/${encodeURIComponent(screeningId)}/export?format=${format}`,
+  );
 }
 
 export const getWeatherRefreshConfig = () =>
@@ -6855,6 +7075,141 @@ export const triggerWeatherRefresh = (body: WeatherRefreshCreate) =>
     body,
     "On-demand weather refresh failed",
   );
+```
+
+### File: `frontend/src/lib/api-fetch.ts`
+```typescript
+/**
+ * Centralized optional API access token storage and transport helpers (Stage 37 / ADR 0037).
+ *
+ * When no token is configured in localStorage or NEXT_PUBLIC_API_ACCESS_TOKEN,
+ * `apiFetch` and `withAccessToken` behave as strict pass-throughs with zero
+ * header or query-string mutation.
+ */
+
+export const API_TOKEN_STORAGE_KEY = "rc_api_access_token";
+export const API_TOKEN_CHANGED_EVENT = "rc:api-token-changed";
+
+const listeners = new Set<() => void>();
+
+function readLocalStorageToken(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+  try {
+    return (window.localStorage?.getItem(API_TOKEN_STORAGE_KEY) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+export function getStoredApiToken(): string {
+  const stored = readLocalStorageToken();
+  if (stored) {
+    return stored;
+  }
+  return (process.env.NEXT_PUBLIC_API_ACCESS_TOKEN ?? "").trim();
+}
+
+export function hasCustomStoredApiToken(): boolean {
+  return readLocalStorageToken().length > 0;
+}
+
+export function setStoredApiToken(token: string | null | undefined): void {
+  const trimmed = (token ?? "").trim();
+  if (typeof window !== "undefined") {
+    try {
+      if (trimmed) {
+        window.localStorage?.setItem(API_TOKEN_STORAGE_KEY, trimmed);
+      } else {
+        window.localStorage?.removeItem(API_TOKEN_STORAGE_KEY);
+      }
+      window.dispatchEvent(new CustomEvent(API_TOKEN_CHANGED_EVENT));
+    } catch {
+      // Ignore storage write failures in restricted environments.
+    }
+  }
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+export function subscribeApiToken(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === API_TOKEN_STORAGE_KEY) {
+      listener();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
+  };
+}
+
+export function withAccessToken(
+  url: string,
+  explicitToken?: string | null,
+): string {
+  const token =
+    explicitToken !== undefined
+      ? (explicitToken ?? "").trim()
+      : getStoredApiToken();
+  if (!token) {
+    return url;
+  }
+
+  const hashIndex = url.indexOf("#");
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : "";
+  const separator = base.includes("?") ? "&" : "?";
+  return `${base}${separator}access_token=${encodeURIComponent(token)}${hash}`;
+}
+
+export function mergeAuthHeaders(
+  headers?: HeadersInit,
+  explicitToken?: string | null,
+): Record<string, string> | HeadersInit | undefined {
+  const token =
+    explicitToken !== undefined
+      ? (explicitToken ?? "").trim()
+      : getStoredApiToken();
+  if (!token) {
+    return headers;
+  }
+
+  const merged = new Headers(headers ?? undefined);
+  if (!merged.has("Authorization")) {
+    merged.set("Authorization", `Bearer ${token}`);
+  }
+  const plain: Record<string, string> = {};
+  merged.forEach((value, key) => {
+    plain[key] = value;
+  });
+  return plain;
+}
+
+export function apiFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
+  const token = getStoredApiToken();
+  if (!token) {
+    return init === undefined ? fetch(input) : fetch(input, init);
+  }
+
+  const headers = mergeAuthHeaders(init?.headers, token);
+  return fetch(input, {
+    ...init,
+    headers,
+  });
+}
+
 ```
 
 ### File: `frontend/src/lib/atlas.ts`
@@ -6879,14 +7234,49 @@ export const MAX_ATLAS_MATERIALS = 8;
 export const ATLAS_REQUIRED_TARGET: MetricName = "mean_skin_cooling_c";
 export const TERMINAL_ATLAS = new Set<string>(["completed", "failed", "cancelled"]);
 
-export type AtlasMapMetric = "annual_mean_skin_cooling_c" | "annual_mean_set_cooling_c";
+export type AtlasMapMetric =
+  | "annual_mean_skin_cooling_c"
+  | "annual_mean_set_cooling_c"
+  | "annual_mean_heat_load_reduction_w_m2"
+  | "net_comfort_benefit_degree_hours"
+  | "overcooling_degree_hours";
 
 export const ATLAS_METRIC_LABELS: Record<string, string> = {
   annual_mean_skin_cooling_c: "Annual mean skin cooling (°C)",
   annual_mean_set_cooling_c: "Annual mean SET* cooling (°C)",
   adaptation_rate_percent: "Adaptation rate (%)",
   skin_excess_degree_hours_avoided: "Skin °C·h avoided",
+  annual_mean_heat_load_reduction_w_m2: "Annual mean heat-load reduction (W/m²)",
+  net_comfort_benefit_degree_hours: "All-season net SET* comfort benefit (°C·h)",
+  overcooling_degree_hours: "Cool-season overcooling penalty (°C·h)",
 };
+
+export const ATLAS_METRIC_UNITS: Record<AtlasMapMetric, string> = {
+  annual_mean_skin_cooling_c: "°C",
+  annual_mean_set_cooling_c: "°C",
+  annual_mean_heat_load_reduction_w_m2: "W/m²",
+  net_comfort_benefit_degree_hours: "°C·h",
+  overcooling_degree_hours: "°C·h",
+};
+
+export function atlasCityMetricPrediction(
+  city: AtlasCityPrediction,
+  metric: AtlasMapMetric,
+): TargetPrediction | null {
+  switch (metric) {
+    case "annual_mean_set_cooling_c":
+      return city.annual_mean_set_cooling_c ?? null;
+    case "annual_mean_heat_load_reduction_w_m2":
+      return city.annual_mean_heat_load_reduction_w_m2 ?? null;
+    case "net_comfort_benefit_degree_hours":
+      return city.net_comfort_benefit_degree_hours ?? null;
+    case "overcooling_degree_hours":
+      return city.overcooling_degree_hours ?? null;
+    case "annual_mean_skin_cooling_c":
+    default:
+      return city.annual_mean_skin_cooling_c ?? null;
+  }
+}
 
 type ModelLike = Pick<
   SurrogateModel,
@@ -6978,11 +7368,7 @@ export function coolingDomainFor(
   return coolingDomain(
     cities
       .filter((c) => c.source === "surrogate")
-      .map((c) =>
-        metric === "annual_mean_set_cooling_c"
-          ? c.annual_mean_set_cooling_c?.value
-          : c.annual_mean_skin_cooling_c?.value,
-      ),
+      .map((c) => atlasCityMetricPrediction(c, metric)?.value),
   );
 }
 
@@ -7035,7 +7421,10 @@ export function toFeatureCollection(
       const trusted = city.source === "surrogate";
       const skin = city.annual_mean_skin_cooling_c;
       const setCool = city.annual_mean_set_cooling_c ?? null;
-      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
+      const heatLoad = city.annual_mean_heat_load_reduction_w_m2 ?? null;
+      const netComfort = city.net_comfort_benefit_degree_hours ?? null;
+      const overcool = city.overcooling_degree_hours ?? null;
+      const active = atlasCityMetricPrediction(city, metric);
       return {
         type: "Feature",
         geometry: { type: "Point", coordinates: [city.longitude, city.latitude] },
@@ -7053,6 +7442,9 @@ export function toFeatureCollection(
           set_value: setCool?.value ?? null,
           set_lower: setCool?.lower ?? null,
           set_upper: setCool?.upper ?? null,
+          heat_load_value: heatLoad?.value ?? null,
+          net_comfort_value: netComfort?.value ?? null,
+          overcooling_value: overcool?.value ?? null,
           adaptation_rate_percent: city.adaptation_rate_percent,
           in_domain_share: city.in_domain_share,
           rank: city.rank,
@@ -7084,7 +7476,10 @@ export function toGridCellFeatureCollection(
       const trusted = city.source === "surrogate";
       const skin = city.annual_mean_skin_cooling_c;
       const setCool = city.annual_mean_set_cooling_c ?? null;
-      const active = metric === "annual_mean_set_cooling_c" ? setCool : skin;
+      const heatLoad = city.annual_mean_heat_load_reduction_w_m2 ?? null;
+      const netComfort = city.net_comfort_benefit_degree_hours ?? null;
+      const overcool = city.overcooling_degree_hours ?? null;
+      const active = atlasCityMetricPrediction(city, metric);
       const west = Math.max(-180, city.longitude - half);
       const east = Math.min(180, city.longitude + half);
       const south = Math.max(-85, city.latitude - half);
@@ -7119,6 +7514,9 @@ export function toGridCellFeatureCollection(
           set_value: setCool?.value ?? null,
           set_lower: setCool?.lower ?? null,
           set_upper: setCool?.upper ?? null,
+          heat_load_value: heatLoad?.value ?? null,
+          net_comfort_value: netComfort?.value ?? null,
+          overcooling_value: overcool?.value ?? null,
           adaptation_rate_percent: city.adaptation_rate_percent,
           in_domain_share: city.in_domain_share,
           rank: city.rank,
@@ -8459,6 +8857,22 @@ export function withUrbanCanyonAspectRatio(
 }
 
 /**
+ * Set optional Stage 36 short-gap linear interpolation limit (0..3 hours), omitting key when 0.
+ */
+export function withWeatherGapFillHours(
+  current: EnvironmentAssumptions,
+  hours: number | null | undefined,
+): EnvironmentAssumptions {
+  const n = typeof hours === "number" && Number.isFinite(hours) ? Math.trunc(hours) : 0;
+  if (n > 0) {
+    return { ...current, weather_gap_fill_hours: Math.min(3, n) };
+  }
+  const rest = { ...current };
+  delete rest.weather_gap_fill_hours;
+  return rest;
+}
+
+/**
  * Preset values that keep the caller's weather source (Stage 22): a preset describes how
  * weather becomes boundary conditions, not where the weather comes from.
  */
@@ -8477,7 +8891,8 @@ export function matchPreset(value: EnvironmentAssumptions): EnvironmentPresetNam
     value.account_for_solar_altitude ||
     value.account_for_clothing_pumping ||
     (value.ground_model && value.ground_model !== "steady") ||
-    value.urban_canyon_aspect_ratio != null
+    value.urban_canyon_aspect_ratio != null ||
+    (value.weather_gap_fill_hours != null && value.weather_gap_fill_hours > 0)
   ) {
     return "custom";
   }
@@ -9069,6 +9484,72 @@ export function formatSignedNumber(
 
   return `${sign}${value.toFixed(digits)}${unit}`;
 }
+```
+
+### File: `frontend/src/lib/global-batch-diurnal.ts`
+```typescript
+import {
+  MAX_DIURNAL_WINDOWS,
+  MIN_DIURNAL_WINDOWS,
+  type DiurnalMetricKey,
+} from "@/types/global-batch";
+
+export const CANDIDATE_DIURNAL_HOURS = [
+  0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22,
+] as const;
+
+export const DIURNAL_METRIC_LABELS: Record<DiurnalMetricKey, string> = {
+  annual_average_skin_improvement_c: "Mean Skin Cooling",
+  annual_average_set_improvement_c: "Mean SET* Cooling",
+  climate_adaptation_rate_percent: "Climate Adaptation Rate",
+  skin_excess_degree_hours_avoided: "Skin Excess Degree-Hours Avoided",
+  net_comfort_benefit_degree_hours: "Net SET* Comfort Benefit",
+  overcooling_degree_hours: "Cold Overcooling Penalty",
+  annual_mean_heat_load_reduction_w_m2: "Mean Heat-Load Reduction",
+};
+
+export const DIURNAL_METRIC_UNITS: Record<DiurnalMetricKey, string> = {
+  annual_average_skin_improvement_c: "°C",
+  annual_average_set_improvement_c: "°C",
+  climate_adaptation_rate_percent: "%",
+  skin_excess_degree_hours_avoided: "°C·h",
+  net_comfort_benefit_degree_hours: "°C·h",
+  overcooling_degree_hours: "°C·h",
+  annual_mean_heat_load_reduction_w_m2: "W/m²",
+};
+
+export function formatLocalHour(hour: number | null | undefined): string {
+  if (hour == null || !Number.isFinite(hour)) return "—";
+  return `${String(Math.trunc(hour)).padStart(2, "0")}:00`;
+}
+
+export function toggleDiurnalHour(hours: number[], hour: number): number[] {
+  const exists = hours.includes(hour);
+  if (exists) {
+    return hours.filter((h) => h !== hour);
+  }
+  return [...hours, hour].sort((a, b) => a - b);
+}
+
+export function validateDiurnalHours(hours: number[]): string | null {
+  const unique = Array.from(new Set(hours)).sort((a, b) => a - b);
+  if (unique.length !== hours.length) {
+    return "Diurnal start hours cannot contain duplicate hours.";
+  }
+  if (
+    unique.length < MIN_DIURNAL_WINDOWS ||
+    unique.length > MAX_DIURNAL_WINDOWS
+  ) {
+    return `Select between ${MIN_DIURNAL_WINDOWS} and ${MAX_DIURNAL_WINDOWS} distinct local start hours.`;
+  }
+  for (const h of unique) {
+    if (!Number.isInteger(h) || h < 0 || h > 23) {
+      return `Local start hour ${h} must be between 0 and 23.`;
+    }
+  }
+  return null;
+}
+
 ```
 
 ### File: `frontend/src/lib/global-batch-progress.ts`
@@ -10512,6 +10993,113 @@ export function splitHistory(
 
 ```
 
+### File: `frontend/src/lib/surrogate-context.ts`
+```typescript
+/**
+ * Stage 35 (ADR 0035): Helpers for surrogate context labels, canonical-context
+ * default model selection, optimization compatibility probing, and physics-only
+ * scenario overrides on interactive parameter sweeps.
+ */
+import type { OptimizationCreate } from "@/types/optimization";
+import type { EnvironmentAssumptions, PersonInput } from "@/types/simulation";
+import type {
+  ModelCompatibility,
+  SurrogateModel,
+  SurrogateScenarioOverride,
+} from "@/types/surrogate";
+
+export type SelectableModel = Pick<
+  SurrogateModel,
+  "id" | "accepted" | "canonical_context"
+>;
+
+/**
+ * Prefer the newest model trained on the canonical open-site midday 120-min context
+ * so specialized models (e.g., morning commute or street-canyon H/W=1) are not
+ * accidentally picked as defaults unless no canonical model is available.
+ */
+export function pickPreferredSurrogateModel<T extends SelectableModel>(
+  models: readonly T[],
+  options?: { preferAccepted?: boolean },
+): string | null {
+  if (models.length === 0) return null;
+  const preferAccepted = options?.preferAccepted ?? false;
+  if (preferAccepted) {
+    const canonicalAccepted = models.find(
+      (m) => m.accepted && m.canonical_context !== false,
+    );
+    if (canonicalAccepted) return canonicalAccepted.id;
+    const anyAccepted = models.find((m) => m.accepted);
+    if (anyAccepted) return anyAccepted.id;
+  }
+  const canonical = models.find((m) => m.canonical_context !== false);
+  return (canonical ?? models[0])?.id ?? null;
+}
+
+export function formatSurrogateModelOptionLabel(
+  model: Pick<
+    SurrogateModel,
+    "name" | "target_mode" | "context_label" | "canonical_context" | "stale"
+  >,
+  usesLabel?: string,
+): string {
+  const parts: string[] = [model.name, model.target_mode];
+  if (usesLabel) parts.push(usesLabel);
+  if (model.context_label) {
+    parts.push(`[${model.context_label}]`);
+  } else if (model.canonical_context === false) {
+    parts.push("[specialized context]");
+  }
+  return `${parts.join(" · ")}${model.stale ? " (stale)" : ""}`;
+}
+
+/**
+ * Normalize an in-progress OptimizationCreate before calling POST /surrogate/models/compatible
+ * so unfinished surrogate initialization selections never trip request-level model ID checks.
+ */
+export function buildCompatibilityProbeRequest(
+  request: OptimizationCreate,
+): OptimizationCreate {
+  const probe: OptimizationCreate = {
+    ...request,
+    initialization: "latinhypercube",
+    search_mode: "physics",
+    surrogate_model_id: null,
+  };
+  delete probe.variant_surrogate_model_ids;
+  return probe;
+}
+
+export function findCompatibleModelForVariant(
+  compatList: readonly ModelCompatibility[],
+  variantKey: string,
+): ModelCompatibility | null {
+  return (
+    compatList.find((item) => {
+      const issues = item.variant_issues?.[variantKey];
+      return Array.isArray(issues) && issues.length === 0;
+    }) ?? null
+  );
+}
+
+export function buildScenarioOverridePayload(options: {
+  enabled: boolean;
+  person: PersonInput;
+  localStartHour: number;
+  durationMinutes: number;
+  environmentAssumptions: EnvironmentAssumptions;
+}): SurrogateScenarioOverride | null {
+  if (!options.enabled) return null;
+  return {
+    person: options.person,
+    local_start_hour: options.localStartHour,
+    duration_minutes: options.durationMinutes,
+    environment_assumptions: options.environmentAssumptions,
+  };
+}
+
+```
+
 ### File: `frontend/src/lib/surrogate-training.ts`
 ```typescript
 import type { MetricName } from "@/types/optimization";
@@ -10607,6 +11195,7 @@ export type TrainingHyperparameters = {
   mlp_ensemble_size?: number;
   lower_quantile?: number;
   upper_quantile?: number;
+  city_holdout_folds?: number | null;
 };
 
 export const DEFAULT_TRAINING_HYPERPARAMETERS: Required<TrainingHyperparameters> = {
@@ -10621,6 +11210,7 @@ export const DEFAULT_TRAINING_HYPERPARAMETERS: Required<TrainingHyperparameters>
   mlp_ensemble_size: 5,
   lower_quantile: 0.1,
   upper_quantile: 0.9,
+  city_holdout_folds: null,
 };
 
 export const REGRESSOR_LABELS: Record<RegressorType, string> = {
@@ -10736,6 +11326,9 @@ export function trainingRequest(
     }
     if (hyperparams.upper_quantile !== undefined && Math.abs(hyperparams.upper_quantile - 0.9) > 1e-9) {
       extra.upper_quantile = hyperparams.upper_quantile;
+    }
+    if (hyperparams.city_holdout_folds !== undefined && hyperparams.city_holdout_folds !== null) {
+      extra.city_holdout_folds = Math.trunc(hyperparams.city_holdout_folds);
     }
   }
 
@@ -10879,6 +11472,11 @@ const LOWER_IS_BETTER_TARGETS = new Set<MetricName>([
   "core_excess_degree_hours",
   "mean_set_temperature_c",
   "peak_set_temperature_c",
+  "set_discomfort_degree_hours",
+  "set_cold_degree_hours",
+  "mean_environmental_heat_load_w_m2",
+  "mean_sweat_loss_g",
+  "peak_dehydration_percent",
 ]);
 
 export function extractPredictionMetric(
@@ -11715,7 +12313,7 @@ export type AtlasStatus = "queued" | "running" | "completed" | "failed" | "cance
 export type AtlasCitySource = "surrogate" | "physics_required";
 
 export const ALLOWED_GRID_RESOLUTIONS = [2.5, 5.0, 10.0] as const;
-export const MAX_GRID_POINTS = 400;
+export const MAX_GRID_POINTS = 600;
 
 export type AtlasGridSpec = {
   min_latitude: number;
@@ -11832,6 +12430,11 @@ export type AtlasCityPrediction = {
   skin_excess_degree_hours_avoided: TargetPrediction | null;
   degree_hours_extrapolated: boolean;
   rank: number | null;
+  annual_mean_heat_load_reduction_w_m2?: TargetPrediction | null;
+  net_comfort_benefit_degree_hours?: TargetPrediction | null;
+  overcooling_degree_hours?: TargetPrediction | null;
+  rc_mean_sweat_loss_g?: TargetPrediction | null;
+  peak_dehydration_percent?: TargetPrediction | null;
 };
 
 export type AtlasMaterialSummary = {
@@ -11839,6 +12442,7 @@ export type AtlasMaterialSummary = {
   physics_required_city_count: number;
   mean_annual_skin_cooling_c: number | null;
   mean_annual_set_cooling_c?: number | null;
+  mean_annual_heat_load_reduction_w_m2?: number | null;
   best_city_id: string | null;
   worst_city_id: string | null;
 };
@@ -12219,6 +12823,7 @@ export type GlobalBatchCreate = {
   comfort_band_lower_set_c?: number;
   comfort_band_upper_set_c?: number;
   series_id?: string | null;
+  diurnal_group_id?: string | null;
 
   person: PersonInput;
   control_material: MaterialInput;
@@ -12265,6 +12870,10 @@ export type DailyAdaptationResult = {
   average_heat_load_reduction_w_m2?: number | null;
   control_sweat_loss_g?: number | null;
   rc_sweat_loss_g?: number | null;
+  // Stage 36 (ADR 0036)
+  ambient_uv_dose_sed?: number | null;
+  rc_skin_uv_dose_sed?: number | null;
+  peak_uv_index?: number | null;
 };
 
 
@@ -12374,6 +12983,18 @@ export type MetricDefinition = {
   interpretation?: string | null;
   inputs?: Record<string, unknown>;
   statistics_window?: string | null;
+};
+
+export type CityUvExposureSummary = {
+  total_weighted_days: number;
+  mean_uv_dose_sed: number;
+  mean_rc_skin_uv_dose_sed: number;
+  annual_ambient_uv_dose_sed: number;
+  annual_rc_skin_uv_dose_sed: number;
+  max_peak_uv_index: number;
+  control_effective_upf: number;
+  rc_effective_upf: number;
+  rc_protection_category: "excellent" | "very_good" | "good" | "low";
 };
 
 export type GlobalCityResult = {
@@ -12526,6 +13147,8 @@ export type GlobalCityResult = {
   overcooling_degree_hours?: number | null;
   overcooling_weighted_days?: number | null;
   annual_mean_heat_load_reduction_w_m2?: number | null;
+  uv_exposure?: CityUvExposureSummary | null;
+  mean_uv_dose_sed?: number | null;
 };
 
 
@@ -12559,6 +13182,7 @@ export type GlobalBatch = {
   last_heartbeat_at?: string | null;
   cancel_requested_at?: string | null;
   series_id?: string | null;
+  diurnal_group_id?: string | null;
 };
 
 export type GlobalCityProgress = {
@@ -12764,6 +13388,10 @@ export type GeoJsonFeatureProperties = {
   annual_mean_heat_load_reduction_w_m2?:
     | number
     | null;
+
+  mean_uv_dose_sed?:
+    | number
+    | null;
 };
 
 
@@ -12883,6 +13511,91 @@ export type GlobalBatchSeriesDetail = {
   missing_years: number[];
   batches: GlobalBatchSeriesMember[];
   cities: SeriesCityClimatology[];
+  warnings: string[];
+};
+
+// Stage 36 (ADR 0036): Multi-window diurnal global climate adaptation profile.
+export const MIN_DIURNAL_WINDOWS = 2;
+export const MAX_DIURNAL_WINDOWS = 6;
+
+export const DIURNAL_METRIC_KEYS = [
+  ...SERIES_METRIC_KEYS,
+  "annual_mean_heat_load_reduction_w_m2",
+] as const;
+
+export type DiurnalMetricKey = (typeof DIURNAL_METRIC_KEYS)[number];
+
+export type GlobalBatchDiurnalCreate = {
+  name: string;
+  base: GlobalBatchCreate;
+  start_hours: number[];
+};
+
+export type DiurnalMetricProfile = {
+  metric: string;
+  n_windows: number;
+  window_mean: number | null;
+  minimum: number | null;
+  maximum: number | null;
+  spread: number | null;
+  best_hour: number | null;
+  worst_hour: number | null;
+  values_by_hour: Record<string, number | null>;
+};
+
+export type DiurnalCityProfile = {
+  city_id: string;
+  city_name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  completed_hours: number[];
+  missing_hours: number[];
+  metrics: Record<string, DiurnalMetricProfile>;
+};
+
+export type GlobalBatchDiurnalMember = {
+  batch_id: string;
+  local_start_hour: number;
+  duration_minutes: number;
+  name: string;
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_city_count: number;
+  total_city_count: number;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type GlobalBatchDiurnalSummaryItem = {
+  diurnal_group_id: string;
+  name: string;
+  year: number;
+  duration_minutes: number;
+  start_hours: number[];
+  batch_count: number;
+  completed_batch_count: number;
+  status: GlobalBatchStatus;
+  created_at: string;
+};
+
+export type GlobalBatchDiurnalListResponse = {
+  items: GlobalBatchDiurnalSummaryItem[];
+  total: number;
+};
+
+export type GlobalBatchDiurnalDetail = {
+  diurnal_group_id: string;
+  name: string;
+  year: number;
+  duration_minutes: number;
+  start_hours: number[];
+  status: GlobalBatchStatus;
+  progress: number;
+  completed_hours: number[];
+  missing_hours: number[];
+  batches: GlobalBatchDiurnalMember[];
+  cities: DiurnalCityProfile[];
   warnings: string[];
 };
 ```
@@ -13143,7 +13856,30 @@ export type OpsStatus = {
   heartbeat_interval_seconds: number;
   reaper_interval_seconds: number;
   worst_case_recovery_seconds: number;
+  auth_enabled?: boolean;
 };
+
+export type StaleCancellationRecoveryItem = {
+  kind: "global_batch" | "simulation_job";
+  id: string;
+  previous_status: string;
+  target_status: string;
+  age_minutes: number;
+  transitioned_city_count: number;
+};
+
+export type StaleCancellationRecoveryResponse = {
+  checked_at: string;
+  older_than_minutes: number;
+  dry_run: boolean;
+  recovered_batch_ids: string[];
+  recovered_job_ids: string[];
+  transitioned_city_count: number;
+  skipped_live_lease_batch_ids: string[];
+  skipped_live_lease_job_ids: string[];
+  items: StaleCancellationRecoveryItem[];
+};
+
 ```
 
 ### File: `frontend/src/types/optimization.ts`
@@ -13280,6 +14016,7 @@ export type OptimizationCreate = {
   surrogate_assist?: SurrogateAssistSpec;
   assumption_variants?: AssumptionVariant[] | null;
   assumption_aggregation?: CityAggregationMode;
+  variant_surrogate_model_ids?: Record<string, string> | null;
 };
 
 export type OptimizationEstimate = {
@@ -13373,6 +14110,16 @@ export type InitializationReport = {
   lhs_members?: number;
   predicted_best?: { parameters: Record<string, number>; predicted: Record<string, number> } | null;
   predicted_best_physics?: Record<string, number | null> | null;
+  variant_model_ids?: Record<string, string>;
+  per_variant?: Record<
+    string,
+    {
+      model_id: string;
+      in_domain_samples: number;
+      out_of_domain_samples: number;
+      anchor_simulations: number;
+    }
+  >;
 };
 
 export type SurrogateRoundRecord = {
@@ -13646,6 +14393,11 @@ export type EnvironmentAssumptions = {
    */
   ground_model?: GroundModel;
   urban_canyon_aspect_ratio?: number | null;
+  /**
+   * Stage 36 (ADR 0036). Optional linear gap-fill threshold (0..3 missing hourly steps).
+   * Omitted when 0.
+   */
+  weather_gap_fill_hours?: number;
 };
 
 export type WeatherGap = { start: string; end: string; missing_steps: number };
@@ -13690,6 +14442,9 @@ export type ActivityPhaseSummary = {
 export type WaterBalanceSummary = {
   total_sweat_loss_g: number;
   dehydration_percent_body_mass: number;
+  respiratory_water_loss_g?: number | null;
+  total_water_loss_g?: number | null;
+  total_dehydration_percent_body_mass?: number | null;
 };
 
 export type EnvironmentInput = {
@@ -13748,6 +14503,9 @@ export type MaterialInput = {
   infrared_emissivity_window?: number | null;
   /** Stage 12 (ADR 0010): gray emissivity of the ground-facing zone. null = uniform. */
   infrared_emissivity_ground_facing?: number | null;
+  /** Stage 36 (ADR 0036): optional lumped clothing heat capacity [J/(m^2 K)] and UV transmittance. */
+  clothing_heat_capacity_j_m2k?: number | null;
+  ultraviolet_transmittance?: number | null;
 };
 
 export type SimulationRequest = {
@@ -13819,6 +14577,7 @@ export type ClothingSummary = {
   infrared_emissivity_window?: number | null;
   infrared_emissivity_outside_window?: number | null;
   infrared_emissivity_ground_facing?: number | null;
+  clothing_heat_capacity_j_m2k?: number | null;
 };
 
 /** Stage 3 (ADR 0001): heat capacities derived from PersonInput. */
@@ -13871,6 +14630,27 @@ export type SimulationSummary = {
   net_comfort_benefit_degree_hours?: number | null;
 };
 
+export type UvProtectionCategory = "excellent" | "very_good" | "good" | "low";
+
+export type GarmentUvSummary = {
+  ultraviolet_transmittance: number;
+  transmittance_source: "material_input" | "solar_transmittance_fallback";
+  skin_uv_dose_sed: number;
+  effective_upf: number;
+  protection_category: UvProtectionCategory;
+};
+
+export type UvExposureSummary = {
+  peak_uv_index: number;
+  mean_uv_index: number;
+  ambient_erythemal_dose_j_m2: number;
+  ambient_uv_dose_sed: number;
+  elevation_m: number;
+  control: GarmentUvSummary;
+  radiative_cooling: GarmentUvSummary;
+  skin_uv_dose_reduction_sed: number;
+};
+
 export type SimulationResponse = {
   model_name: string;
   model_version: string;
@@ -13881,6 +14661,7 @@ export type SimulationResponse = {
   radiative_cooling: ScenarioResult;
   summary: SimulationSummary;
   warning: string;
+  uv_exposure?: UvExposureSummary | null;
 };
 
 export type City = {
@@ -14185,6 +14966,8 @@ export type SurrogateModel = {
   training_years: number[];
   temporal_validated_uses: ModelUse[];
   temporal_mae: Partial<Record<MetricName, number>>;
+  context_label?: string;
+  canonical_context?: boolean;
 };
 
 export type TargetMetrics = {
@@ -14322,6 +15105,7 @@ export type SurrogateTrainingCreate = {
   minimum_in_domain_share?: number;
   domain_quantile?: number;
   calibrate_aggregate_intervals?: boolean;
+  city_holdout_folds?: number | null;
 } & AggregateRuleFields;
 
 export type SurrogateModelDetail = SurrogateModel & {
@@ -14336,6 +15120,7 @@ export type SurrogateModelDetail = SurrogateModel & {
     mlp_hidden_layers?: number[];
     mlp_ensemble_size?: number;
     calibrate_aggregate_intervals?: boolean;
+    city_holdout_folds?: number | null;
   } & AggregateRuleFields;
   report: ValidationReport | null;
   variables: DecisionVariable[];
@@ -14373,6 +15158,24 @@ export type SurrogateModelContext = {
   sampling_strategy?: SamplingStrategy;
 };
 
+export type SurrogateScenarioOverride = {
+  person?: PersonInput | null;
+  local_start_hour?: number | null;
+  duration_minutes?: number | null;
+  environment_assumptions?: EnvironmentAssumptions | null;
+};
+
+export type ModelCompatibility = {
+  model_id: string;
+  name: string;
+  accepted_uses: ModelUse[];
+  context_label: string;
+  canonical_context: boolean;
+  compatible: boolean;
+  issues: string[];
+  variant_issues?: Record<string, string[]> | null;
+};
+
 export type SurrogatePredictRequest = {
   model_id?: string | null;
   city_id: string;
@@ -14380,6 +15183,7 @@ export type SurrogatePredictRequest = {
   materials: Record<string, number>[];
   mode?: "surrogate" | "physics" | "both";
   physics_fallback?: boolean;
+  scenario_override?: SurrogateScenarioOverride | null;
 };
 
 export type TargetPrediction = { value: number; lower: number; upper: number };
@@ -14419,6 +15223,7 @@ export type SurrogatePredictResponse = {
   context_distance_threshold: number | null;
   material_distance_threshold?: number | null;
   temporal_status: TemporalStatus | null;
+  scenario_overridden?: boolean;
 };
 
 // --- Stage 15 screening (ADR 0015) -----------------------------------------

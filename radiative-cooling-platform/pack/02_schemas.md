@@ -8,6 +8,7 @@ backend/app/schemas/assumption_variant.py
 backend/app/schemas/atlas.py
 backend/app/schemas/environment.py
 backend/app/schemas/global_batch.py
+backend/app/schemas/global_batch_diurnal.py
 backend/app/schemas/global_batch_series.py
 backend/app/schemas/job.py
 backend/app/schemas/material.py
@@ -330,7 +331,7 @@ CitySource = Literal["surrogate", "physics_required"]
 REQUIRED_TARGET = "mean_skin_cooling_c"
 MAX_ATLAS_MATERIALS = 8
 MAX_ATLAS_CITIES = 100
-MAX_GRID_POINTS = 400
+MAX_GRID_POINTS = 600
 ALLOWED_GRID_RESOLUTIONS: tuple[float, ...] = (2.5, 5.0, 10.0)
 
 
@@ -530,6 +531,12 @@ class AtlasCityPrediction(BaseModel):
     skin_excess_degree_hours_avoided: TargetPrediction | None = None
     degree_hours_extrapolated: bool = False
     rank: int | None = None  # rank of this material among the queried ones in this city (1 = coolest)
+    # Stage 35 (ADR 0035): Stage-32 heat-load, two-sided comfort/overcooling, and sweat/dehydration layers.
+    annual_mean_heat_load_reduction_w_m2: TargetPrediction | None = None
+    net_comfort_benefit_degree_hours: TargetPrediction | None = None
+    overcooling_degree_hours: TargetPrediction | None = None
+    rc_mean_sweat_loss_g: TargetPrediction | None = None
+    peak_dehydration_percent: TargetPrediction | None = None
 
 
 class AtlasMaterialSummary(BaseModel):
@@ -537,6 +544,7 @@ class AtlasMaterialSummary(BaseModel):
     physics_required_city_count: int
     mean_annual_skin_cooling_c: float | None
     mean_annual_set_cooling_c: float | None = None
+    mean_annual_heat_load_reduction_w_m2: float | None = None
     best_city_id: str | None
     worst_city_id: str | None
 
@@ -849,6 +857,18 @@ class EnvironmentAssumptions(BaseModel):
         ),
         json_schema_extra={"source_type": "literature", "reference": "Oke 1987; Masson 2000; ADR 0034"},
     )
+    # Stage 36 (ADR 0036): optional short-gap linear interpolation threshold (0..3 missing hourly steps).
+    # Omitted when 0 so default schema dumps, parameter fingerprints, and stored context hashes stay byte-identical.
+    weather_gap_fill_hours: int = Field(
+        default=0,
+        ge=0,
+        le=3,
+        description=(
+            "Maximum interior missing hourly steps (0-3) linearly interpolated before exposure-window validation; "
+            "0 preserves strict no-interpolation gap rejection"
+        ),
+        json_schema_extra={"source_type": "assumed", "reference": "ADR 0036"},
+    )
 
     @model_serializer(mode="wrap")
     def _omit_default_optional_assumptions(self, handler):
@@ -866,6 +886,8 @@ class EnvironmentAssumptions(BaseModel):
                 data.pop("ground_model", None)
             if data.get("urban_canyon_aspect_ratio") is None:
                 data.pop("urban_canyon_aspect_ratio", None)
+            if data.get("weather_gap_fill_hours") == 0:
+                data.pop("weather_gap_fill_hours", None)
         return data
 
     def describe(self) -> list[str]:
@@ -976,6 +998,11 @@ class EnvironmentAssumptions(BaseModel):
                 f"Urban street-canyon geometry enabled (H/W = {self.urban_canyon_aspect_ratio:g}): "
                 "sky view factor scales by sqrt(1 + (H/W)^2) - H/W, direct solar beam is shaded by canyon walls, "
                 "and non-sky longwave surroundings mix street floor and canyon wall temperatures (Oke 1987, ADR 0034)."
+            )
+        if self.weather_gap_fill_hours > 0:
+            notes.append(
+                f"Short-gap weather interpolation enabled: interior missing gaps up to {self.weather_gap_fill_hours} "
+                "hourly step(s) are linearly interpolated and audited in quality notes (ADR 0036)."
             )
         return notes
 
@@ -1195,6 +1222,12 @@ class GlobalBatchCreate(BaseModel):
         min_length=1,
         max_length=64,
     )
+    # Stage 36 (ADR 0036): optional multi-window diurnal grouping identifier; omitted when None.
+    diurnal_group_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+    )
     
     person: PersonInput
     control_material: MaterialInput
@@ -1213,6 +1246,8 @@ class GlobalBatchCreate(BaseModel):
                 data.pop("comfort_band_upper_set_c", None)
             if data.get("series_id") is None:
                 data.pop("series_id", None)
+            if data.get("diurnal_group_id") is None:
+                data.pop("diurnal_group_id", None)
         return data
 
     @model_validator(mode="after")
@@ -1302,6 +1337,10 @@ class DailyAdaptationResult(BaseModel):
     average_heat_load_reduction_w_m2: float | None = None
     control_sweat_loss_g: float | None = None
     rc_sweat_loss_g: float | None = None
+    # Stage 36 (ADR 0036): per-sample erythemal UV exposure diagnostics.
+    ambient_uv_dose_sed: float | None = None
+    rc_skin_uv_dose_sed: float | None = None
+    peak_uv_index: float | None = None
 
 class SkippedSample(BaseModel):
     """A planned sample day that could not be simulated for data reasons."""
@@ -1489,6 +1528,9 @@ class GlobalCityResultResponse(BaseModel):
     overcooling_degree_hours: float | None = None
     overcooling_weighted_days: int | None = None
     annual_mean_heat_load_reduction_w_m2: float | None = None
+    # Stage 36 (ADR 0036): city-level UV exposure rollup (None on pre-Stage-36 rows).
+    uv_exposure: dict | None = None
+    mean_uv_dose_sed: float | None = None
 
 class GlobalBatchResponse(BaseModel):
     id: str
@@ -1522,6 +1564,8 @@ class GlobalBatchResponse(BaseModel):
     cancel_requested_at: datetime | None = None
     # Stage 33 (ADR 0033): populated when batch belongs to a multi-year climatology series.
     series_id: str | None = None
+    # Stage 36 (ADR 0036): populated when batch belongs to a multi-window diurnal profile group.
+    diurnal_group_id: str | None = None
 class GlobalBatchDetail(GlobalBatchResponse):
     request: GlobalBatchCreate
     city_results: list[GlobalCityResultResponse]
@@ -1651,6 +1695,128 @@ class BatchComparisonResponse(BaseModel):
     rank_agreement: list[RankAgreement]
     request_differences: list[RequestDifference]
     warnings: list[str]
+```
+
+### File: `backend/app/schemas/global_batch_diurnal.py`
+```python
+"""Multi-window diurnal global climate adaptation schemas (Stage 36, ADR 0036)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.schemas.global_batch import GlobalBatchCreate, GlobalBatchStatus
+from app.schemas.global_batch_series import SERIES_METRIC_KEYS
+
+MIN_DIURNAL_WINDOWS = 2
+MAX_DIURNAL_WINDOWS = 6
+
+DIURNAL_METRIC_KEYS: tuple[str, ...] = (
+    *SERIES_METRIC_KEYS,
+    "annual_mean_heat_load_reduction_w_m2",
+)
+
+LOWER_IS_BETTER_DIURNAL_METRICS: frozenset[str] = frozenset(
+    {
+        "overcooling_degree_hours",
+    }
+)
+
+
+class GlobalBatchDiurnalCreate(BaseModel):
+    name: str = Field(
+        default="Multi-window diurnal climate adaptation profile",
+        min_length=1,
+        max_length=200,
+    )
+    base: GlobalBatchCreate
+    start_hours: list[int] = Field(
+        min_length=MIN_DIURNAL_WINDOWS,
+        max_length=MAX_DIURNAL_WINDOWS,
+    )
+
+    @model_validator(mode="after")
+    def validate_diurnal(self) -> "GlobalBatchDiurnalCreate":
+        cleaned = [int(h) for h in self.start_hours]
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("start_hours cannot contain duplicate local start hours")
+        for h in cleaned:
+            if h < 0 or h > 23:
+                raise ValueError(f"local start hour {h} must be between 0 and 23")
+        cleaned.sort()
+        self.start_hours = cleaned
+        return self
+
+
+class DiurnalMetricProfile(BaseModel):
+    metric: str
+    n_windows: int
+    window_mean: float | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    spread: float | None = None
+    best_hour: int | None = None
+    worst_hour: int | None = None
+    values_by_hour: dict[str, float | None] = Field(default_factory=dict)
+
+
+class DiurnalCityProfile(BaseModel):
+    city_id: str
+    city_name: str
+    country: str
+    latitude: float
+    longitude: float
+    completed_hours: list[int]
+    missing_hours: list[int]
+    metrics: dict[str, DiurnalMetricProfile]
+
+
+class GlobalBatchDiurnalMember(BaseModel):
+    batch_id: str
+    local_start_hour: int
+    duration_minutes: int
+    name: str
+    status: GlobalBatchStatus
+    progress: int
+    completed_city_count: int
+    total_city_count: int
+    created_at: datetime
+    completed_at: datetime | None = None
+
+
+class GlobalBatchDiurnalSummaryItem(BaseModel):
+    diurnal_group_id: str
+    name: str
+    year: int
+    duration_minutes: int
+    start_hours: list[int]
+    batch_count: int
+    completed_batch_count: int
+    status: GlobalBatchStatus
+    created_at: datetime
+
+
+class GlobalBatchDiurnalListResponse(BaseModel):
+    items: list[GlobalBatchDiurnalSummaryItem]
+    total: int
+
+
+class GlobalBatchDiurnalDetail(BaseModel):
+    diurnal_group_id: str
+    name: str
+    year: int
+    duration_minutes: int
+    start_hours: list[int]
+    status: GlobalBatchStatus
+    progress: int
+    completed_hours: list[int]
+    missing_hours: list[int]
+    batches: list[GlobalBatchDiurnalMember]
+    cities: list[DiurnalCityProfile]
+    warnings: list[str] = Field(default_factory=list)
+
 ```
 
 ### File: `backend/app/schemas/global_batch_series.py`
@@ -2293,9 +2459,10 @@ class MaterialPresetSeedResponse(BaseModel):
 
 ### File: `backend/app/schemas/ops.py`
 ```python
-"""Operational health of the asynchronous pipeline (Stage 8)."""
+"""Operational health and maintenance schemas (Stages 8 & 37)."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -2326,6 +2493,30 @@ class OpsStatusResponse(BaseModel):
     reaper_interval_seconds: int
     # Upper bound on time-to-recovery after a hard worker kill.
     worst_case_recovery_seconds: int
+    # Stage 37 (ADR 0037): Whether optional API_ACCESS_TOKEN enforcement is active.
+    auth_enabled: bool = False
+
+
+class StaleCancellationRecoveryItem(BaseModel):
+    kind: Literal["global_batch", "simulation_job"]
+    id: str
+    previous_status: str
+    target_status: str
+    age_minutes: float
+    transitioned_city_count: int = 0
+
+
+class StaleCancellationRecoveryResponse(BaseModel):
+    checked_at: datetime
+    older_than_minutes: int
+    dry_run: bool
+    recovered_batch_ids: list[str] = Field(default_factory=list)
+    recovered_job_ids: list[str] = Field(default_factory=list)
+    transitioned_city_count: int = 0
+    skipped_live_lease_batch_ids: list[str] = Field(default_factory=list)
+    skipped_live_lease_job_ids: list[str] = Field(default_factory=list)
+    items: list[StaleCancellationRecoveryItem] = Field(default_factory=list)
+
 ```
 
 ### File: `backend/app/schemas/optimization.py`
@@ -2652,6 +2843,8 @@ class OptimizationCreate(BaseModel):
         max_length=6,
     )
     assumption_aggregation: CityAggregation = "worst_case"
+    # Stage 35 (ADR 0035): optional per-variant surrogate model IDs for assumption_variants warm-start.
+    variant_surrogate_model_ids: dict[str, str] | None = None
     
     @model_validator(mode="after")
     def validate_request(self) -> "OptimizationCreate":
@@ -2745,6 +2938,8 @@ class OptimizationCreate(BaseModel):
             if not data.get("assumption_variants"):
                 data.pop("assumption_variants", None)
                 data.pop("assumption_aggregation", None)
+            if not data.get("variant_surrogate_model_ids"):
+                data.pop("variant_surrogate_model_ids", None)
         return data
 
     def samples_per_month(self, month: int, year: int | None = None) -> int:
@@ -2753,22 +2948,41 @@ class OptimizationCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_initialization(self):
-        if self.initialization == "surrogate" or self.search_mode == "surrogate_assisted":
+        if not self.assumption_variants and self.variant_surrogate_model_ids is not None:
+            raise ValueError("variant_surrogate_model_ids requires assumption_variants")
+        if self.search_mode == "surrogate_assisted":
+            if self.assumption_variants:
+                raise ValueError(
+                    "assumption_variants robust optimization requires search_mode='physics'"
+                )
             if not self.surrogate_model_id:
                 raise ValueError("surrogate_model_id is required when the surrogate is used")
+            if self.initialization != "latinhypercube":
+                raise ValueError(
+                    "search_mode 'surrogate_assisted' already uses the surrogate; "
+                    "keep initialization 'latinhypercube'"
+                )
         if self.initialization == "surrogate":
             n = self.surrogate_candidate_count
             if n < 64 or n > 8192 or n & (n - 1):
                 raise ValueError("surrogate_candidate_count must be a power of two between 64 and 8192")
-        if self.search_mode == "surrogate_assisted" and self.initialization != "latinhypercube":
-            raise ValueError("search_mode 'surrogate_assisted' already uses the surrogate; "
-                             "keep initialization 'latinhypercube'")
-        if self.assumption_variants:
-            if self.search_mode != "physics" or self.initialization != "latinhypercube":
-                raise ValueError(
-                    "assumption_variants robust optimization requires search_mode='physics' and "
-                    "initialization='latinhypercube' (surrogate models are bound to a single fixed context)"
-                )
+            if self.assumption_variants:
+                expected_keys = {v.key for v in self.assumption_variants}
+                if not self.variant_surrogate_model_ids:
+                    raise ValueError(
+                        "variant_surrogate_model_ids is required when initialization='surrogate' is combined with assumption_variants"
+                    )
+                provided = {
+                    k: str(mid).strip()
+                    for k, mid in self.variant_surrogate_model_ids.items()
+                }
+                if set(provided.keys()) != expected_keys or any(not mid for mid in provided.values()):
+                    raise ValueError(
+                        "variant_surrogate_model_ids keys must match assumption_variants keys with non-empty model IDs"
+                    )
+                self.variant_surrogate_model_ids = provided
+            elif not self.surrogate_model_id:
+                raise ValueError("surrogate_model_id is required when the surrogate is used")
         return self
 
 
@@ -3041,6 +3255,11 @@ MATERIAL_PHYSICAL_FIELDS = frozenset(MATERIAL_PHYSICAL_FIELD_ORDER)
 # stored versions keep loading; never verified against a library version and
 # never listed in the field manifest.
 MATERIAL_DEPRECATED_FIELDS = frozenset({"absorbed_solar_to_body_fraction"})
+# Stage 36 (ADR 0036): optional simulation/diagnostic extensions excluded from
+# MATERIAL_PHYSICAL_FIELD_ORDER so existing library versions and surrogate hashes stay invariant.
+MATERIAL_OPTIONAL_EXTENSION_FIELDS = frozenset(
+    {"clothing_heat_capacity_j_m2k", "ultraviolet_transmittance"}
+)
 
 
 def validate_parameter_source_keys(
@@ -3049,7 +3268,12 @@ def validate_parameter_source_keys(
     if not sources:
         return
 
-    unknown = set(sources) - MATERIAL_PHYSICAL_FIELDS - MATERIAL_DEPRECATED_FIELDS
+    unknown = (
+        set(sources)
+        - MATERIAL_PHYSICAL_FIELDS
+        - MATERIAL_DEPRECATED_FIELDS
+        - MATERIAL_OPTIONAL_EXTENSION_FIELDS
+    )
 
     if unknown:
         raise ValueError(
@@ -3456,11 +3680,11 @@ __all__ = [
 from typing import Literal
 
 class EnvironmentInput(BaseModel):
-    air_temperature_c: float = Field(default=38.0, ge=-50, le=70)
-    mean_radiant_temperature_c: float = Field(default=45.0, ge=-50, le=150)
-    sky_temperature_c: float | None = Field(default=None, ge=-100, le=70)
+    air_temperature_c: float = Field(default=38.0, ge=-90, le=70)
+    mean_radiant_temperature_c: float = Field(default=45.0, ge=-100, le=150)
+    sky_temperature_c: float | None = Field(default=None, ge=-140, le=70)
     relative_humidity_percent: float = Field(default=40.0, ge=0, le=100)
-    wind_speed_m_s: float = Field(default=1.5, ge=0, le=30)
+    wind_speed_m_s: float = Field(default=1.5, ge=0, le=60)
     solar_radiation_w_m2: float = Field(
         default=800.0, ge=0, le=1500,
         description="Global horizontal irradiance (GHI)",
@@ -3684,6 +3908,38 @@ class MaterialInput(BaseModel):
     source_reference: str | None = None
     # Stage 2. Per-parameter provenance keyed by field name.
     parameter_sources: dict[str, ParameterSource] | None = None
+    # Stage 36 (ADR 0036). Optional lumped clothing heat capacity C_cl [J/(m^2 K) of DuBois area]
+    # and UV-band transmittance tau_uv. Omitted when None so stored request/context hashes stay byte-identical.
+    clothing_heat_capacity_j_m2k: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=20000.0,
+        description=(
+            "Optional lumped clothing heat capacity C_cl per unit DuBois body area [J/(m^2 K)]. "
+            "When > 0 on clothed scenarios, integrates transient clothing surface temperature as a 3rd ODE state."
+        ),
+        json_schema_extra={"unit": "J/(m^2 K)"},
+    )
+    ultraviolet_transmittance: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Optional ultraviolet (290-400 nm) transmittance tau_uv for erythemally weighted UV/UPF diagnostics. "
+            "Defaults to solar_transmittance when None."
+        ),
+        json_schema_extra={"unit": "-"},
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_material_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict):
+            if data.get("clothing_heat_capacity_j_m2k") is None:
+                data.pop("clothing_heat_capacity_j_m2k", None)
+            if data.get("ultraviolet_transmittance") is None:
+                data.pop("ultraviolet_transmittance", None)
+        return data
 
     @model_validator(mode="after")
     def validate_optical_properties(self):
@@ -3805,6 +4061,8 @@ class ClothingSummary(BaseModel):
     infrared_emissivity_outside_window: float | None = None
     # Stage 12
     infrared_emissivity_ground_facing: float | None = None
+    # Stage 36 (ADR 0036)
+    clothing_heat_capacity_j_m2k: float | None = None
 
 class BodyThermalSummary(BaseModel):
     """Heat capacities derived from PersonInput (Stage 3, ADR 0001)."""
@@ -3820,10 +4078,13 @@ class BodyThermalSummary(BaseModel):
     walking_speed_m_s: float | None = None
 
 class WaterBalanceSummary(BaseModel):
-    """Cumulative regulatory sweat secretion and body-mass dehydration (Stage 32, ADR 0032)."""
+    """Cumulative regulatory sweat secretion, respiratory water loss, and body-mass dehydration (ADR 0032 / ADR 0036)."""
 
     total_sweat_loss_g: float
     dehydration_percent_body_mass: float
+    respiratory_water_loss_g: float | None = None
+    total_water_loss_g: float | None = None
+    total_dehydration_percent_body_mass: float | None = None
 
 
 class ActivityPhaseSummary(BaseModel):
@@ -3884,6 +4145,32 @@ class SimulationSummary(BaseModel):
 
 
 
+UvProtectionCategory = Literal["excellent", "very_good", "good", "low"]
+
+
+class GarmentUvSummary(BaseModel):
+    """Per-garment ultraviolet attenuation and UPF protection summary (Stage 36, ADR 0036)."""
+
+    ultraviolet_transmittance: float
+    transmittance_source: Literal["material_input", "solar_transmittance_fallback"]
+    skin_uv_dose_sed: float
+    effective_upf: float
+    protection_category: UvProtectionCategory
+
+
+class UvExposureSummary(BaseModel):
+    """Ambient and beneath-garment erythemal UV exposure diagnostics over an exposure window (Stage 36, ADR 0036)."""
+
+    peak_uv_index: float
+    mean_uv_index: float
+    ambient_erythemal_dose_j_m2: float
+    ambient_uv_dose_sed: float
+    elevation_m: float
+    control: GarmentUvSummary
+    radiative_cooling: GarmentUvSummary
+    skin_uv_dose_reduction_sed: float
+
+
 class SimulationResponse(BaseModel):
     model_name: str
     model_version: str
@@ -3895,6 +4182,8 @@ class SimulationResponse(BaseModel):
     warning: str
     # Stage 2. Optional so previously stored results still load.
     model_metadata: ModelMetadata | None = None
+    # Stage 36 (ADR 0036). Populated on weather-driven simulations with solar geometry.
+    uv_exposure: UvExposureSummary | None = None
 
 class BenchmarkTolerances(BaseModel):
     """Acceptance thresholds on the maximum absolute trajectory difference."""
@@ -3914,6 +4203,13 @@ class GaggeBenchmarkRequest(BaseModel):
         if self.person.activity_schedule is not None:
             raise ValueError(
                 "Gagge reference benchmark requires constant conditions and does not support activity_schedule"
+            )
+        if (
+            self.material.clothing_heat_capacity_j_m2k is not None
+            and self.material.clothing_heat_capacity_j_m2k > 0.0
+        ):
+            raise ValueError(
+                "Gagge reference benchmark assumes massless quasi-steady clothing and does not support clothing_heat_capacity_j_m2k > 0"
             )
         return self
 
@@ -4489,12 +4785,17 @@ class SurrogateTrainingCreate(BaseModel):
     aggregate_exposure_match_mode: Literal["all", "any"] = "all"
     # Stage 33 (ADR 0033): aggregate-level split-conformal interval calibration; omitted when True.
     calibrate_aggregate_intervals: bool = True
+    # Stage 35 (ADR 0035): optional K-fold city grouping for leave_one_city; omitted when None.
+    city_holdout_folds: int | None = Field(default=None, ge=3, le=50)
 
     @model_serializer(mode="wrap")
     def _omit_default_optional_training_fields(self, handler):
         data = handler(self)
-        if isinstance(data, dict) and data.get("calibrate_aggregate_intervals") is True:
-            data.pop("calibrate_aggregate_intervals", None)
+        if isinstance(data, dict):
+            if data.get("calibrate_aggregate_intervals") is True:
+                data.pop("calibrate_aggregate_intervals", None)
+            if data.get("city_holdout_folds") is None:
+                data.pop("city_holdout_folds", None)
         return data
 
     @model_validator(mode="after")
@@ -4657,6 +4958,9 @@ class SurrogateModelResponse(BaseModel):
     training_years: list[int] = Field(default_factory=list)
     temporal_validated_uses: list[str] = Field(default_factory=list)
     temporal_mae: dict[str, float] = Field(default_factory=dict)
+    # Stage 35 (ADR 0035): computed dynamically from spec_json (zero DDL).
+    context_label: str = ""
+    canonical_context: bool = True
 
 class SurrogateModelDetail(SurrogateModelResponse):
     training: SurrogateTrainingCreate
@@ -4679,6 +4983,39 @@ class SurrogateModelListResponse(BaseModel):
     offset: int
 
 
+class SurrogateScenarioOverride(BaseModel):
+    """Optional physics-only scenario override for interactive sweeps (Stage 35, ADR 0035)."""
+
+    person: PersonInput | None = None
+    local_start_hour: int | None = Field(default=None, ge=0, le=23)
+    duration_minutes: int | None = Field(default=None, ge=30, le=480)
+    environment_assumptions: EnvironmentAssumptions | None = None
+
+    @property
+    def has_overrides(self) -> bool:
+        return (
+            self.person is not None
+            or self.local_start_hour is not None
+            or self.duration_minutes is not None
+            or self.environment_assumptions is not None
+        )
+
+
+class ModelCompatibility(BaseModel):
+    """Compatibility verdict of one ranking-capable surrogate model against an optimization spec (Stage 35)."""
+
+    model_config = ConfigDict(protected_namespaces=())
+
+    model_id: str
+    name: str
+    accepted_uses: list[str] = Field(default_factory=list)
+    context_label: str = ""
+    canonical_context: bool = True
+    compatible: bool
+    issues: list[str] = Field(default_factory=list)
+    variant_issues: dict[str, list[str]] | None = None
+
+
 class SurrogatePredictRequest(BaseModel):
     model_config = ConfigDict(protected_namespaces=())
 
@@ -4688,6 +5025,22 @@ class SurrogatePredictRequest(BaseModel):
     materials: list[dict[str, float]] = Field(min_length=1, max_length=MAX_PREDICTION_MATERIALS)
     mode: PredictionMode = "surrogate"
     physics_fallback: bool = True
+    scenario_override: SurrogateScenarioOverride | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_default_optional_predict_fields(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("scenario_override") is None:
+            data.pop("scenario_override", None)
+        return data
+
+    @model_validator(mode="after")
+    def validate_predict_request(self) -> "SurrogatePredictRequest":
+        if self.scenario_override is not None and self.mode != "physics":
+            raise ValueError(
+                "scenario_override requires mode='physics' because surrogate models are bound to a fixed training context"
+            )
+        return self
 
 
 class TargetPrediction(BaseModel):
@@ -4734,6 +5087,7 @@ class SurrogatePredictResponse(BaseModel):
     context_distance_threshold: float | None = None
     material_distance_threshold: float | None = None
     temporal_status: TemporalStatus | None = None
+    scenario_overridden: bool = False
 
 # --------------------------------------------------------------------------
 # Stage 15: screening (ADR 0015)
