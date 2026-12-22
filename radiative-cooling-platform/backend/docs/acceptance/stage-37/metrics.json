@@ -3,8 +3,8 @@
   "adr": "0037-final-report-fullstack-docker-optional-auth-and-ops-hygiene",
   "release_version": "0.5.0",
   "model_version": "0.11.0",
-  "generated_at": "2026-12-22T03:17:55.101401+00:00",
-  "elapsed_seconds": 28.055,
+  "generated_at": "2026-12-22T06:32:27.829893+00:00",
+  "elapsed_seconds": 25.813,
   "overall_verdict": "PASS",
   "gates": {
     "GG0_physics_and_asset_invariance": {
@@ -18,7 +18,7 @@
     },
     "GG1_final_report_and_reproducer": {
       "passed": true,
-      "report_bytes": 28101,
+      "report_bytes": 28160,
       "figure_count": 7,
       "figures": [
         {
@@ -54,7 +54,7 @@
         {
           "name": "fig7_surrogate_end_to_end_speedup_benchmarks.png",
           "path": "C:\\Users\\lenovo\\Global-Radiative-Cooling-Clothing-Climate-Adaptation-Simulation-Platform\\docs\\final-report\\figures\\fig7_surrogate_end_to_end_speedup_benchmarks.png",
-          "bytes": 446590
+          "bytes": 459329
         }
       ],
       "checked_local_links": 59,

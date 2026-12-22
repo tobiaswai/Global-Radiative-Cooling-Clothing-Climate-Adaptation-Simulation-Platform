@@ -1,6 +1,6 @@
 # Stage 37 Read-Only Artifact & Database Integrity Audit
 
-- **Audited at (UTC)**: `2026-12-22T03:17:53.951639+00:00`
+- **Audited at (UTC)**: `2026-12-22T06:32:26.744174+00:00`
 - **Mode**: Strictly read-only (`deletions_performed = 0`)
 - **Stuck `cancelling` global batches**: `0`
 - **Stuck `cancelling` simulation jobs**: `0`
