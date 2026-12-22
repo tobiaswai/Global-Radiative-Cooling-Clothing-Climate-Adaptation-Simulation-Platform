@@ -137,6 +137,10 @@ from app.services.surrogate.inference import (  # noqa: E402
 from app.services.surrogate.registry import load_bundle, save_bundle  # noqa: E402
 from app.services.surrogate.report import render_validation_report  # noqa: E402
 from app.services.surrogate.sampling import sample_materials  # noqa: E402
+from app.services.surrogate.benchmark import (  # noqa: E402
+    calibrate_single_core_physics_seconds,
+    valid_chunk_physics_rate,
+)
 from app.services.surrogate.training import build_bundle, train_and_validate  # noqa: E402
 from app.services.two_node import (  # noqa: E402
     MODEL_VERSION,
@@ -458,7 +462,8 @@ def _worker_generate_chunk(
                     "anchor_file_sha256": file_sha256(apath),
                     "weather_payload_sha256": None,
                     "skipped": [],
-                    "elapsed_seconds": round(perf_counter() - t0, 3),
+                    "elapsed_seconds": None,
+                    "from_disk_cache": True,
                 }
         except Exception:  # noqa: BLE001
             pass
@@ -613,7 +618,10 @@ def _build_or_load_dataset(
             ch.weather_payload_sha256 = info["weather_payload_sha256"]
             ch.skipped_json = info["skipped"]
             ch.anchor_format = ANCHOR_FORMAT_STATE
-            ch.elapsed_seconds = info["elapsed_seconds"]
+            if info["elapsed_seconds"] is not None:
+                ch.elapsed_seconds = info["elapsed_seconds"]
+            elif ch.elapsed_seconds is not None and ch.elapsed_seconds < 0.25:
+                ch.elapsed_seconds = None
             ch.started_at = now
             ch.completed_at = now
             manifest_chunks.append(
@@ -710,8 +718,7 @@ def _train_or_load_model(
         )
         files = [c.file_path for c in chunks if c.file_path]
         anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
-        simulations = sum(c.simulation_count for c in chunks)
-        seconds = sum(c.elapsed_seconds or 0.0 for c in chunks)
+        phys_rate = valid_chunk_physics_rate(chunks)
 
         model_row = SurrogateModel(
             name=training.name,
@@ -737,12 +744,14 @@ def _train_or_load_model(
     t0 = perf_counter()
     frame = load_frame(files)
     anchors = load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS)
+    if phys_rate is None:
+        phys_rate = calibrate_single_core_physics_seconds(spec)
     outcome = train_and_validate(
         frame,
         spec,
         training,
         anchors=anchors,
-        physics_seconds_per_simulation=round(seconds / simulations, 6) if simulations else None,
+        physics_seconds_per_simulation=phys_rate,
     )
     bundle = build_bundle(
         outcome,

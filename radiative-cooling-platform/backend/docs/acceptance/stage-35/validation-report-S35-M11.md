@@ -852,7 +852,7 @@ Error by regime (acceptance-basis rows):
 
 ## Cost
 
-- Surrogate: 114.5 µs per material (all targets)
-- Physics: 0.0005 s per simulation
-- Speed-up: ~4x
+- Surrogate: 66.5 µs per material (all targets)
+- Physics: 0.0880 s per simulation
+- Speed-up: ~1,323x
 - Training time: 18152.9 s; scikit-learn 1.9.1

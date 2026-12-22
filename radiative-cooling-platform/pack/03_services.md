@@ -62,6 +62,7 @@ backend/app/services/surrogate/__init__.py
 backend/app/services/surrogate/aggregate.py
 backend/app/services/surrogate/anchors.py
 backend/app/services/surrogate/atlas.py
+backend/app/services/surrogate/benchmark.py
 backend/app/services/surrogate/context.py
 backend/app/services/surrogate/dataset_io.py
 backend/app/services/surrogate/domain.py
@@ -10731,34 +10732,34 @@ class SurrogateMetricModel:
         size = len(points)
         valid = np.zeros(size, dtype=bool)
         rows: list[dict] = []
-        quantities: list[dict] = []
         for i, x in enumerate(points):
             material = self.evaluator.material_for(self.evaluator.parameters(x))
             if material is None:
                 continue
             valid[i] = True
             k = len(rows)
-            rows.append({"material_index": k,
-                         **{n: variable_value(material, n) for n in self.spec.variable_names}})
-            quantities.append({"material_index": k, **material_quantities(material)})
+            rows.append({
+                "material_index": k,
+                **{n: variable_value(material, n) for n in self.spec.variable_names},
+                **material_quantities(material),
+            })
 
         out = {t: (np.full(size, np.nan), np.full(size, np.nan), np.full(size, np.nan))
                for t in self.targets}
         if not rows:
             return valid, out
         table = pd.DataFrame(rows)
-        quantity_table = pd.DataFrame(quantities)
         city_order = list(dict.fromkeys(day.city_id for day in self.days if day.city_id))
         if len(city_order) <= 1:
             accumulator = Accumulator(self.targets, len(rows))
             for day in self.days:
-                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values))
                 accumulator.add(day.weight, predict_table(self.bundle, frame))
             combined = accumulator.result()
         else:
             by_city = {cid: Accumulator(self.targets, len(rows)) for cid in city_order}
             for day in self.days:
-                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values))
                 by_city[day.city_id].add(day.weight, predict_table(self.bundle, frame))
             combined = aggregate_city_triples(
                 [by_city[cid].result() for cid in city_order],
@@ -14624,6 +14625,116 @@ def _triple(
     return TargetPrediction(value=round(point, 6), lower=round(lower, 6), upper=round(upper, 6))
 
 
+@dataclass(frozen=True)
+class _PreindexedCitySlice:
+    city: Any
+    total: float
+    covered: float
+    share: float
+    scale: float
+    ins_idx: np.ndarray
+    row_weights: np.ndarray
+    elig_idx: np.ndarray
+    eligible_weights: np.ndarray
+    elig_sum: float
+    ctrl_dose: np.ndarray | None
+    ctrl_cdh: np.ndarray | None
+
+
+@dataclass(frozen=True)
+class _PreindexedAtlasContext:
+    inside: pd.DataFrame
+    inside_len: int
+    city_slices: tuple[_PreindexedCitySlice, ...]
+
+
+def _preindex_atlas_context(context: pd.DataFrame) -> _PreindexedAtlasContext:
+    in_domain_mask = context["in_domain"].to_numpy(dtype=bool)
+    inside = context.loc[in_domain_mask].reset_index(drop=True)
+    ctx_city_col = context["city_id"].astype(str)
+    ins_city_col = inside["city_id"].astype(str)
+    city_order = list(dict.fromkeys(ctx_city_col))
+    ctx_groups = context.groupby(ctx_city_col, sort=False).indices
+    ins_groups = inside.groupby(ins_city_col, sort=False).indices
+
+    ctx_weights = context["weight_days"].to_numpy(dtype=float)
+    ins_weights = inside["weight_days"].to_numpy(dtype=float)
+    ins_eligible = inside["exposure_eligible"].to_numpy(dtype=bool)
+    has_ctrl_dose = "control_skin_excess_degree_hours" in inside.columns
+    ins_ctrl_dose = (
+        inside["control_skin_excess_degree_hours"].to_numpy(dtype=float)
+        if has_ctrl_dose
+        else None
+    )
+    has_ctrl_cdh = "control_set_cold_degree_hours" in inside.columns
+    ins_ctrl_cdh_series = inside["control_set_cold_degree_hours"] if has_ctrl_cdh else None
+
+    empty_idx = np.empty(0, dtype=int)
+    slices: list[_PreindexedCitySlice] = []
+    for city_id in city_order:
+        city = get_city(city_id)
+        c_idx = np.asarray(ctx_groups.get(city_id, empty_idx), dtype=int)
+        i_idx = np.asarray(ins_groups.get(city_id, empty_idx), dtype=int)
+        total = float(ctx_weights[c_idx].sum()) if len(c_idx) else 0.0
+        row_w = ins_weights[i_idx]
+        covered = float(row_w.sum()) if len(i_idx) else 0.0
+        share = covered / total if total > 0 else 0.0
+        scale = (total / covered) if covered > 0 else 1.0
+        elig_local = ins_eligible[i_idx]
+        e_idx = i_idx[elig_local]
+        elig_w = row_w[elig_local]
+        elig_sum = float(elig_w.sum()) if len(e_idx) else 0.0
+        c_dose = ins_ctrl_dose[i_idx] if (ins_ctrl_dose is not None and len(i_idx)) else None
+        c_cdh: np.ndarray | None = None
+        if (
+            ins_ctrl_cdh_series is not None
+            and len(i_idx)
+            and bool(ins_ctrl_cdh_series.iloc[i_idx].notna().all())
+        ):
+            c_cdh = ins_ctrl_cdh_series.iloc[i_idx].to_numpy(dtype=float)
+        slices.append(
+            _PreindexedCitySlice(
+                city=city,
+                total=total,
+                covered=covered,
+                share=share,
+                scale=scale,
+                ins_idx=i_idx,
+                row_weights=row_w,
+                elig_idx=e_idx,
+                eligible_weights=elig_w,
+                elig_sum=elig_sum,
+                ctrl_dose=c_dose,
+                ctrl_cdh=c_cdh,
+            )
+        )
+    return _PreindexedAtlasContext(
+        inside=inside,
+        inside_len=len(inside),
+        city_slices=tuple(slices),
+    )
+
+
+def _triple_indexed(
+    weights: np.ndarray,
+    weight_sum: float,
+    idx: np.ndarray,
+    pred_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
+    target: str,
+    margin: float | None = None,
+) -> TargetPrediction | None:
+    if target not in pred_arrays or weight_sum <= 0:
+        return None
+    p_arr, lo_arr, hi_arr = pred_arrays[target]
+    point = float(np.dot(weights, p_arr[idx]) / weight_sum)
+    lower = float(np.dot(weights, lo_arr[idx]) / weight_sum)
+    upper = float(np.dot(weights, hi_arr[idx]) / weight_sum)
+    if margin is not None:
+        lower = min(lower - margin, point)
+        upper = max(upper + margin, point)
+    return TargetPrediction(value=round(point, 6), lower=round(lower, 6), upper=round(upper, 6))
+
+
 def summarize_cities(
     context: pd.DataFrame,
     predictions: dict[str, Triple],
@@ -14631,70 +14742,61 @@ def summarize_cities(
     request: AtlasCreate,
     values_trusted: bool,
     aggregate_margins: dict[str, float] | None = None,
+    _preindexed: _PreindexedAtlasContext | None = None,
 ) -> list[AtlasCityPrediction]:
     """Global-batch aggregation per city. ``predictions`` are aligned with the in-domain rows of ``context``."""
     margins = aggregate_margins or {}
-    inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
+    pre = _preindex_atlas_context(context) if _preindexed is None else _preindexed
+    pred_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
     for target, (point, lower, upper) in predictions.items():
-        if len(point) != len(inside):
+        if len(point) != pre.inside_len:
             raise ValueError("predictions are not aligned with the in-domain rows of the atlas")
-        inside[f"p:{target}"] = np.asarray(point, dtype=float)
-        inside[f"lo:{target}"] = np.asarray(lower, dtype=float)
-        inside[f"hi:{target}"] = np.asarray(upper, dtype=float)
+        pred_arrays[target] = (
+            np.asarray(point, dtype=float),
+            np.asarray(lower, dtype=float),
+            np.asarray(upper, dtype=float),
+        )
 
     threshold = request.minimum_skin_improvement_c
-    out: list[AtlasCityPrediction] = []
-    for city_id in dict.fromkeys(context["city_id"].astype(str)):
-        city = get_city(city_id)
-        everything = context[context["city_id"] == city_id]
-        rows = inside[inside["city_id"] == city_id]
-        total = float(everything["weight_days"].sum())
-        covered = float(rows["weight_days"].sum())
-        share = covered / total if total > 0 else 0.0
-        eligible = rows[rows["exposure_eligible"].to_numpy(dtype=bool)]
-        eligible_weights = eligible["weight_days"].to_numpy(dtype=float)
+    m_cooling = float(margins[COOLING]) if COOLING in margins else None
+    m_core = float(margins[CORE]) if CORE in margins else None
+    m_set = float(margins[SET_COOLING]) if SET_COOLING in margins else None
+    m_heat = float(margins[HEAT_LOAD_REDUCTION]) if HEAT_LOAD_REDUCTION in margins else None
+    m_sweat = float(margins[SWEAT_LOSS]) if SWEAT_LOSS in margins else None
 
-        cooling = _triple(
-            eligible_weights,
-            eligible,
-            COOLING,
-            float(margins[COOLING]) if COOLING in margins else None,
-        )
-        core = _triple(
-            eligible_weights,
-            eligible,
-            CORE,
-            float(margins[CORE]) if CORE in margins else None,
-        )
-        set_cooling = _triple(
-            eligible_weights,
-            eligible,
-            SET_COOLING,
-            float(margins[SET_COOLING]) if SET_COOLING in margins else None,
-        )
+    out: list[AtlasCityPrediction] = []
+    for cs in pre.city_slices:
+        city = cs.city
+        total = cs.total
+        covered = cs.covered
+        share = cs.share
+        scale = cs.scale
+        ins_idx = cs.ins_idx
+        row_weights = cs.row_weights
+        elig_idx = cs.elig_idx
+        eligible_weights = cs.eligible_weights
+        elig_sum = cs.elig_sum
+
+        cooling = _triple_indexed(eligible_weights, elig_sum, elig_idx, pred_arrays, COOLING, m_cooling)
+        core = _triple_indexed(eligible_weights, elig_sum, elig_idx, pred_arrays, CORE, m_core)
+        set_cooling = _triple_indexed(eligible_weights, elig_sum, elig_idx, pred_arrays, SET_COOLING, m_set)
+
         rates: list[float | None] = [None, None, None]
         if cooling is not None:
-            denominator = float(eligible_weights.sum())
+            c_triples = pred_arrays[COOLING]
             rates = [
-                round(100.0 * float(eligible_weights[eligible[f"{p}:{COOLING}"].to_numpy(dtype=float)
-                                                      >= threshold].sum()) / denominator, 4)
-                for p in ("p", "lo", "hi")
+                round(100.0 * float(eligible_weights[arr[elig_idx] >= threshold].sum()) / elig_sum, 4)
+                for arr in c_triples
             ]
 
-        row_weights = rows["weight_days"].to_numpy(dtype=float)
-        scale = (total / covered) if covered > 0 else 1.0
-
         dose, extrapolated = None, False
-        if f"p:{DOSE}" in rows.columns and covered > 0:
-            control = rows["control_skin_excess_degree_hours"].to_numpy(dtype=float)
+        if DOSE in pred_arrays and covered > 0 and cs.ctrl_dose is not None:
+            control = cs.ctrl_dose
             extrapolated = share < 1.0 - SHARE_TOLERANCE
-
-            def avoided_raw(column: str) -> float:
-                return float(np.dot(row_weights, control - rows[column].to_numpy(dtype=float))) * scale
-
-            val_dose = avoided_raw(f"p:{DOSE}")
-            lo_dose = avoided_raw(f"hi:{DOSE}")
-            hi_dose = avoided_raw(f"lo:{DOSE}")
+            p_d, lo_d, hi_d = pred_arrays[DOSE]
+            val_dose = float(np.dot(row_weights, control - p_d[ins_idx])) * scale
+            lo_dose = float(np.dot(row_weights, control - hi_d[ins_idx])) * scale
+            hi_dose = float(np.dot(row_weights, control - lo_d[ins_idx])) * scale
             if DOSE in margins:
                 scaled_m = total * float(margins[DOSE])
                 lo_dose = min(lo_dose - scaled_m, val_dose)
@@ -14705,21 +14807,22 @@ def summarize_cities(
                 upper=round(hi_dose, 4),
             )
 
-        heat_frame = eligible if float(eligible_weights.sum()) > 0 else rows
-        heat_weights = eligible_weights if float(eligible_weights.sum()) > 0 else row_weights
-        heat_load = _triple(
-            heat_weights,
-            heat_frame,
-            HEAT_LOAD_REDUCTION,
-            float(margins[HEAT_LOAD_REDUCTION]) if HEAT_LOAD_REDUCTION in margins else None,
-        )
+        if elig_sum > 0:
+            heat_load = _triple_indexed(
+                eligible_weights, elig_sum, elig_idx, pred_arrays, HEAT_LOAD_REDUCTION, m_heat
+            )
+        else:
+            heat_load = _triple_indexed(
+                row_weights, covered, ins_idx, pred_arrays, HEAT_LOAD_REDUCTION, m_heat
+            )
 
         net_comfort = None
-        if f"p:{COMFORT_BENEFIT}" in rows.columns and covered > 0:
+        if COMFORT_BENEFIT in pred_arrays and covered > 0:
             extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
-            val_cb = float(np.dot(row_weights, rows[f"p:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale
-            lo_cb = min(float(np.dot(row_weights, rows[f"lo:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
-            hi_cb = max(float(np.dot(row_weights, rows[f"hi:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
+            p_cb, lo_cb, hi_cb = pred_arrays[COMFORT_BENEFIT]
+            val_cb = float(np.dot(row_weights, p_cb[ins_idx])) * scale
+            lo_cb = min(float(np.dot(row_weights, lo_cb[ins_idx])) * scale, val_cb)
+            hi_cb = max(float(np.dot(row_weights, hi_cb[ins_idx])) * scale, val_cb)
             if COMFORT_BENEFIT in margins:
                 scaled_m = total * float(margins[COMFORT_BENEFIT])
                 lo_cb = min(lo_cb - scaled_m, val_cb)
@@ -14731,21 +14834,17 @@ def summarize_cities(
             )
 
         overcooling = None
-        if (
-            f"p:{COLD_DOSE}" in rows.columns
-            and covered > 0
-            and "control_set_cold_degree_hours" in rows.columns
-            and bool(rows["control_set_cold_degree_hours"].notna().all())
-        ):
+        if COLD_DOSE in pred_arrays and covered > 0 and cs.ctrl_cdh is not None:
             extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
-            ctrl_cdh = rows["control_set_cold_degree_hours"].to_numpy(dtype=float)
-            val_oc = float(np.dot(row_weights, np.maximum(0.0, rows[f"p:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale
+            ctrl_cdh = cs.ctrl_cdh
+            p_cd, lo_cd, hi_cd = pred_arrays[COLD_DOSE]
+            val_oc = float(np.dot(row_weights, np.maximum(0.0, p_cd[ins_idx] - ctrl_cdh))) * scale
             lo_oc = min(
-                float(np.dot(row_weights, np.maximum(0.0, rows[f"lo:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                float(np.dot(row_weights, np.maximum(0.0, lo_cd[ins_idx] - ctrl_cdh))) * scale,
                 val_oc,
             )
             hi_oc = max(
-                float(np.dot(row_weights, np.maximum(0.0, rows[f"hi:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                float(np.dot(row_weights, np.maximum(0.0, hi_cd[ins_idx] - ctrl_cdh))) * scale,
                 val_oc,
             )
             if COLD_DOSE in margins:
@@ -14758,18 +14857,14 @@ def summarize_cities(
                 upper=round(hi_oc, 4),
             )
 
-        rc_sweat = _triple(
-            row_weights,
-            rows,
-            SWEAT_LOSS,
-            float(margins[SWEAT_LOSS]) if SWEAT_LOSS in margins else None,
-        )
+        rc_sweat = _triple_indexed(row_weights, covered, ins_idx, pred_arrays, SWEAT_LOSS, m_sweat)
 
         peak_dehydration = None
-        if f"p:{PEAK_DEHYDRATION}" in rows.columns and len(rows) > 0:
-            val_dh = float(np.max(rows[f"p:{PEAK_DEHYDRATION}"].to_numpy(dtype=float)))
-            lo_dh = min(float(np.max(rows[f"lo:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
-            hi_dh = max(float(np.max(rows[f"hi:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
+        if PEAK_DEHYDRATION in pred_arrays and len(ins_idx) > 0:
+            p_dh, lo_dh, hi_dh = pred_arrays[PEAK_DEHYDRATION]
+            val_dh = float(np.max(p_dh[ins_idx]))
+            lo_dh = min(float(np.max(lo_dh[ins_idx])), val_dh)
+            hi_dh = max(float(np.max(hi_dh[ins_idx])), val_dh)
             if PEAK_DEHYDRATION in margins:
                 m_dh = float(margins[PEAK_DEHYDRATION])
                 lo_dh = min(lo_dh - m_dh, val_dh)
@@ -14785,7 +14880,7 @@ def summarize_cities(
             city_id=city.id, city_name=city.name, country=city.country, latitude=city.latitude,
             longitude=city.longitude, source="surrogate" if trusted else "physics_required",
             in_domain_share=round(share, 4), weighted_days=int(total),
-            eligible_weighted_days=int(eligible_weights.sum()),
+            eligible_weighted_days=int(elig_sum),
             annual_mean_skin_cooling_c=cooling, annual_mean_core_cooling_c=core,
             annual_mean_set_cooling_c=set_cooling,
             adaptation_rate_percent=rates[0], adaptation_rate_lower_percent=rates[1],
@@ -14853,33 +14948,71 @@ def query_atlas(
     mat_domain = bundle_material_domain(bundle)
     aggregate_margins = {k: float(v) for k, v in (bundle.get("aggregate_margins") or {}).items()}
     interval_calibrated = bool(aggregate_margins)
-    inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
-    results: list[AtlasMaterialResult] = []
-    rows = 0
-    for item in items:
+    pre = _preindex_atlas_context(context)
+    inside = pre.inside
+    inside_len = pre.inside_len
+    resolved_entries: list[tuple[AtlasMaterial, ResolvedMaterial, dict[str, float], bool]] = []
+    valid_batch_indices: list[int] = []
+    for pos, item in enumerate(items):
         resolved = resolve_atlas_material(spec, item)
         rounded = {k: round(v, 6) for k, v in resolved.parameters.items()}
+        is_valid = resolved.material is not None and not resolved.out_of_range
+        mat_sparse = (
+            is_valid
+            and mat_domain is not None
+            and mat_domain.distance_of(resolved.parameters) > mat_domain.threshold
+        )
+        resolved_entries.append((item, resolved, rounded, mat_sparse))
+        if is_valid:
+            valid_batch_indices.append(pos)
+
+    batched_predictions: dict[int, dict[str, Triple]] = {}
+    rows = 0
+    if inside_len > 0 and valid_batch_indices:
+        if len(valid_batch_indices) == 1:
+            only_pos = valid_batch_indices[0]
+            _, only_res, _, _ = resolved_entries[only_pos]
+            q_vals = material_quantities(only_res.material)
+            table = inside.assign(**only_res.parameters, **q_vals, material_index=0)
+            batched_predictions[only_pos] = predict_table(
+                bundle,
+                with_features(bundle, spec, table),
+            )
+            rows = inside_len
+        else:
+            tables = []
+            for batch_k, entry_pos in enumerate(valid_batch_indices):
+                _, res, _, _ = resolved_entries[entry_pos]
+                q_vals = material_quantities(res.material)
+                tables.append(inside.assign(**res.parameters, **q_vals, material_index=batch_k))
+            combined_table = pd.concat(tables, ignore_index=True)
+            combined_preds = predict_table(
+                bundle,
+                with_features(bundle, spec, combined_table),
+            )
+            rows = len(combined_table)
+            for batch_k, entry_pos in enumerate(valid_batch_indices):
+                sl = slice(batch_k * inside_len, (batch_k + 1) * inside_len)
+                batched_predictions[entry_pos] = {
+                    t: (p[sl], lo[sl], hi[sl])
+                    for t, (p, lo, hi) in combined_preds.items()
+                }
+
+    results: list[AtlasMaterialResult] = []
+    for pos, (item, resolved, rounded, mat_sparse) in enumerate(resolved_entries):
         if resolved.material is None or resolved.out_of_range:
             results.append(AtlasMaterialResult(
                 label=item.label, parameters=rounded, valid=resolved.material is not None,
                 message=resolved.message, out_of_range_variables=resolved.out_of_range))
             continue
-        mat_sparse = (
-            mat_domain is not None
-            and mat_domain.distance_of(resolved.parameters) > mat_domain.threshold
-        )
-        predictions: dict[str, Triple] = {}
-        if len(inside):
-            table = inside.assign(**resolved.parameters, material_index=0)
-            quantities = pd.DataFrame([{"material_index": 0, **material_quantities(resolved.material)}])
-            predictions = predict_table(bundle, with_features(bundle, spec, table, quantities))
-            rows += len(table)
+        predictions = batched_predictions.get(pos, {})
         cities = summarize_cities(
             context,
             predictions,
             request=request,
             values_trusted=values_trusted and not mat_sparse,
             aggregate_margins=aggregate_margins,
+            _preindexed=pre,
         )
         mat_message = (
             "material lies in a sparse region of the training material simplex "
@@ -15201,6 +15334,158 @@ def atlas_to_detail(atlas) -> AtlasDetail:
         summary=None if atlas.summary_json is None else AtlasContextSummary.model_validate(atlas.summary_json),
         verifications=[AtlasVerificationRecord.model_validate(v) for v in (atlas.verifications_json or [])],
     )
+```
+
+### File: `backend/app/services/surrogate/benchmark.py`
+```python
+"""Apples-to-apples timing helpers and chunk-timing guards for surrogate models (Stage 38, ADR 0038).
+
+Ensures surrogate inference latency (us/row) and numerical physics latency (s/sim)
+can be measured under identical single-core, in-memory, warmed-up conditions, and
+prevents disk-cached Parquet chunk resumes from polluting ODE timing estimates.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Mapping, Sequence
+import statistics
+from time import perf_counter
+from typing import Any
+
+import numpy as np
+
+from app.schemas.surrogate import SurrogateDatasetCreate
+from app.services.optimization.evaluator import PreparedSample, prepare_samples
+from app.services.surrogate.generation import evaluate_material, window_spec
+from app.services.surrogate.sampling import sample_materials
+
+MIN_VALID_CHUNK_SECONDS = 0.25
+
+
+def valid_chunk_physics_rate(
+    chunks: Sequence[Any],
+    *,
+    min_chunk_seconds: float = MIN_VALID_CHUNK_SECONDS,
+) -> float | None:
+    """Compute seconds/simulation strictly across chunks that executed live ODE runs.
+
+    Chunks resumed from pre-existing on-disk Parquet files have ``elapsed_seconds=None``
+    or sub-100 ms disk-read timings and must be excluded so they do not corrupt the
+    denominator with non-ODE I/O times.
+    """
+    total_seconds = 0.0
+    total_simulations = 0
+    for chunk in chunks:
+        elapsed = getattr(chunk, "elapsed_seconds", None)
+        sims = int(getattr(chunk, "simulation_count", 0) or 0)
+        if elapsed is None or float(elapsed) < min_chunk_seconds or sims <= 0:
+            continue
+        total_seconds += float(elapsed)
+        total_simulations += sims
+    if total_simulations <= 0:
+        return None
+    return round(total_seconds / total_simulations, 6)
+
+
+def _predict_all_estimators(est_list: Sequence[Any], timing: np.ndarray) -> None:
+    from app.services.surrogate.training import preproject_anchor_features
+
+    cached_proj = None
+    cached_preprojected = None
+    for estimator in est_list:
+        proj = getattr(estimator, "anchor_projector", None)
+        if proj is not None:
+            if cached_proj != proj:
+                cached_proj = proj
+                cached_preprojected = preproject_anchor_features(proj, timing)
+            estimator.predict(timing, _preprojected=cached_preprojected)
+        else:
+            estimator.predict(timing)
+
+
+def measure_surrogate_microseconds_per_row(
+    estimators: Mapping[str, Any],
+    features: np.ndarray,
+    *,
+    max_rows: int = 10_000,
+    warmup: int = 1,
+    repeats: int = 3,
+) -> float:
+    """Measure warmed-up single-thread per-row latency (us) across all target estimators."""
+    timing = np.ascontiguousarray(features[:max_rows], dtype=float)
+    n_rows = max(1, len(timing))
+    est_list = list(estimators.values())
+    if not est_list:
+        return 0.0
+    for _ in range(max(0, warmup)):
+        _predict_all_estimators(est_list, timing)
+    samples_us: list[float] = []
+    for _ in range(max(1, repeats)):
+        t0 = perf_counter()
+        _predict_all_estimators(est_list, timing)
+        samples_us.append((perf_counter() - t0) / n_rows * 1e6)
+    return round(float(statistics.median(samples_us)), 3)
+
+
+def measure_single_core_physics_seconds(
+    spec: SurrogateDatasetCreate,
+    samples: Sequence[PreparedSample],
+    *,
+    n_materials: int = 24,
+    warmup: int = 2,
+) -> float:
+    """Measure warmed-up single-core in-memory 2-node ODE evaluation time (s/sim)."""
+    if not samples:
+        raise ValueError("measure_single_core_physics_seconds requires at least one PreparedSample")
+    pool_count = max(8, n_materials + warmup)
+    sampled, _ = sample_materials(spec.model_copy(update={"material_count": pool_count}))
+    if not sampled:
+        raise ValueError("no valid materials sampled for physics timing calibration")
+
+    for idx in range(max(0, warmup)):
+        mat = sampled[idx % len(sampled)].material
+        sample = samples[idx % len(samples)]
+        evaluate_material(sample, mat, spec)
+
+    runs = max(1, n_materials)
+    t0 = perf_counter()
+    for idx in range(runs):
+        mat = sampled[(idx + warmup) % len(sampled)].material
+        sample = samples[idx % len(samples)]
+        evaluate_material(sample, mat, spec)
+    elapsed = perf_counter() - t0
+    return round(elapsed / runs, 6)
+
+
+def calibrate_single_core_physics_seconds(
+    spec: SurrogateDatasetCreate,
+    *,
+    sample_city_id: str | None = None,
+    n_materials: int = 16,
+    warmup: int = 2,
+) -> float | None:
+    """Prepare one cached sample window from ``spec`` and measure single-core ODE s/sim."""
+    city_ids = [sample_city_id] if sample_city_id else list(spec.city_ids)
+    years = list(spec.effective_years)
+    months = list(spec.months)
+    if not city_ids or not years or not months:
+        return None
+    for cid in city_ids[:4]:
+        try:
+            wspec = window_spec(spec, cid, months[0], year=years[-1])
+            prep = asyncio.run(prepare_samples(wspec, require_samples=False))
+            if prep.samples:
+                return measure_single_core_physics_seconds(
+                    spec,
+                    prep.samples[: min(3, len(prep.samples))],
+                    n_materials=n_materials,
+                    warmup=warmup,
+                )
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
 ```
 
 ### File: `backend/app/services/surrogate/context.py`
@@ -16438,11 +16723,11 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
 
     run_surrogate_table = wants_surrogate and (trusted_model or request.mode == "both")
     if run_surrogate_table and valid:
-        table = pd.DataFrame([{**e.features, "material_index": i} for i, e in enumerate(valid)])
-        quantities = pd.DataFrame(
-            [{"material_index": i, **material_quantities(e.material)} for i, e in enumerate(valid)]
-        )
-        outputs = predict_table(bundle, with_features(bundle, spec, table, quantities))
+        table = pd.DataFrame([
+            {**e.features, **material_quantities(e.material), "material_index": i}
+            for i, e in enumerate(valid)
+        ])
+        outputs = predict_table(bundle, with_features(bundle, spec, table))
         for i, entry in enumerate(valid):
             entry.surrogate = {
                 t: TargetPrediction(value=round(float(p[i]), 6), lower=round(float(lo[i]), 6),
@@ -17017,7 +17302,12 @@ import pandas as pd
 
 from app.schemas.surrogate import SurrogateDatasetCreate, TargetMetrics
 from app.services.surrogate.anchors import anchor_column
-from app.services.surrogate.training import ANCHORED, add_feature_set, target_metrics
+from app.services.surrogate.training import (
+    ANCHORED,
+    add_feature_set,
+    preproject_anchor_features,
+    target_metrics,
+)
 
 Prediction = tuple[np.ndarray, np.ndarray, np.ndarray]
 
@@ -17042,11 +17332,21 @@ def with_features(bundle: dict, spec: SurrogateDatasetCreate, table: pd.DataFram
 
 def predict_table(bundle: dict, table: pd.DataFrame) -> dict[str, Prediction]:
     """(point, lower, upper) per target in native units; anchors are added back."""
-    features = table[bundle["feature_columns"]].to_numpy(dtype=float)
+    features = np.ascontiguousarray(table[bundle["feature_columns"]].to_numpy(dtype=float))
     anchored = is_anchored(bundle)
+    cached_proj = None
+    cached_preprojected = None
     out: dict[str, Prediction] = {}
     for target in bundle["targets"]:
-        point, lower, upper = bundle["estimators"][target].predict(features)
+        est = bundle["estimators"][target]
+        proj = getattr(est, "anchor_projector", None)
+        if proj is not None:
+            if cached_proj != proj:
+                cached_proj = proj
+                cached_preprojected = preproject_anchor_features(proj, features)
+            point, lower, upper = est.predict(features, _preprojected=cached_preprojected)
+        else:
+            point, lower, upper = est.predict(features)
         if anchored:
             offset = table[anchor_column(target)].to_numpy(dtype=float)
             point, lower, upper = point + offset, lower + offset, upper + offset
@@ -17815,8 +18115,10 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     entries = [(m.index, m.parameters, m.material) for m in materials] + [(-1, base_parameters(spec), anchor)]
     n = len(materials)
     base_position = n
-    material_table = pd.DataFrame([{"material_index": i, **p} for i, p, _ in entries])
-    quantities = pd.DataFrame([{"material_index": i, **material_quantities(mat)} for i, _, mat in entries])
+    material_table = pd.DataFrame([
+        {"material_index": i, **p, **material_quantities(mat)}
+        for i, p, mat in entries
+    ])
 
     active_cities = list(dict.fromkeys(cid for cid, _, _ in contexts))
     multi_city = len(active_cities) > 1
@@ -17828,14 +18130,14 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         accumulator = Accumulator(targets, len(entries))
         for k, (_, sample, values) in enumerate(contexts):
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
-            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            table = with_features(bundle, spec, material_table.assign(**values))
             accumulator.add(sample.weight_days, predict_table(bundle, table))
         predicted = apply_aggregate_margins(accumulator.result(), aggregate_margins)
     else:
         by_city = {cid: Accumulator(targets, len(entries)) for cid in active_cities}
         for k, (cid, sample, values) in enumerate(contexts):
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
-            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            table = with_features(bundle, spec, material_table.assign(**values))
             by_city[cid].add(sample.weight_days, predict_table(bundle, table))
         city_surrogate_results = {
             cid: apply_aggregate_margins(by_city[cid].result(), aggregate_margins)
@@ -18261,6 +18563,7 @@ from app.services.surrogate.features import (
     weather_feature_names,
 )
 from app.services.surrogate.sampling import sample_materials
+from app.services.surrogate.benchmark import measure_surrogate_microseconds_per_row
 from app.services.two_node import MODEL_VERSION
 
 ANCHORED = "anchored_residual"
@@ -18352,7 +18655,28 @@ def add_feature_set(
 ) -> pd.DataFrame:
     if feature_set not in DERIVED_FEATURE_SETS:
         return frame
+    if all(col in frame.columns for col in MATERIAL_QUANTITIES):
+        derived = derived_features(
+            frame,
+            person=spec.person,
+            assumptions=spec.environment_assumptions,
+        )
+        return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
     quantities = material_quantity_frame(spec) if quantities is None else quantities
+    if (
+        len(quantities) == 1
+        and "material_index" in frame.columns
+        and len(frame) > 0
+        and bool((frame["material_index"].to_numpy() == quantities["material_index"].iloc[0]).all())
+    ):
+        q_row = quantities.iloc[0]
+        combined = frame.assign(**{name: float(q_row[name]) for name in MATERIAL_QUANTITIES})
+        derived = derived_features(
+            combined,
+            person=spec.person,
+            assumptions=spec.environment_assumptions,
+        )
+        return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
     merged = frame[["material_index"]].merge(quantities, on="material_index", how="left", validate="many_to_one")
     if merged[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
         raise ValueError("dataset rows reference materials that the dataset spec does not produce")
@@ -18532,6 +18856,74 @@ def build_anchor_projector(
     )
 
 
+def _mlp_member_predict_unscaled(
+    member: MLPRegressor,
+    scaled_x: np.ndarray,
+    target_scaler: StandardScaler,
+) -> np.ndarray:
+    """Direct NumPy BLAS forward pass matching sklearn MLPRegressor + StandardScaler."""
+    scale = (
+        float(target_scaler.scale_[0])
+        if getattr(target_scaler, "scale_", None) is not None
+        else 1.0
+    )
+    mean = (
+        float(target_scaler.mean_[0])
+        if getattr(target_scaler, "mean_", None) is not None
+        else 0.0
+    )
+    act = getattr(member, "activation", None)
+    out_act = getattr(member, "out_activation_", "identity")
+    if (
+        hasattr(member, "coefs_")
+        and hasattr(member, "intercepts_")
+        and out_act == "identity"
+        and act in {"relu", "tanh", "logistic", "identity"}
+    ):
+        h = np.asarray(scaled_x, dtype=float)
+        for w, b in zip(member.coefs_[:-1], member.intercepts_[:-1]):
+            h = h @ w + b
+            if act == "relu":
+                np.maximum(h, 0.0, out=h)
+            elif act == "tanh":
+                np.tanh(h, out=h)
+            elif act == "logistic":
+                h = 1.0 / (1.0 + np.exp(-h))
+        raw = (h @ member.coefs_[-1] + member.intercepts_[-1]).ravel()
+        return raw * scale + mean
+    return target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+
+
+def _deduplicate_anchor_rows(
+    anchor_x: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray | None, bool]:
+    """Deduplicate identical day-context anchor rows before scaling and MLP evaluation."""
+    n = len(anchor_x)
+    if n <= 1 or not bool(np.isfinite(anchor_x).all()):
+        return anchor_x, None, False
+    if np.array_equal(anchor_x[0], anchor_x[-1]) and bool((anchor_x == anchor_x[0]).all()):
+        return anchor_x[:1], None, True
+    if n >= 16:
+        unique_ax, inverse_idx = np.unique(
+            np.ascontiguousarray(anchor_x),
+            axis=0,
+            return_inverse=True,
+        )
+        if len(unique_ax) < n:
+            return unique_ax, inverse_idx, False
+    return anchor_x, None, False
+
+
+def preproject_anchor_features(
+    proj: AnchorBoundaryProjector,
+    features: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, bool]:
+    """Project and deduplicate anchor features once across targets sharing ``proj``."""
+    anchor_x, weights = proj.project(features)
+    unique_ax, inv_idx, single_row = _deduplicate_anchor_rows(anchor_x)
+    return unique_ax, weights, inv_idx, single_row
+
+
 @dataclass
 class MlpEnsembleEstimator:
     """Small neural network bootstrap ensemble with Gaussian spread + conformal margin (ADR 0025)."""
@@ -18544,20 +18936,34 @@ class MlpEnsembleEstimator:
     margin: float = 0.0
     anchor_projector: AnchorBoundaryProjector | None = None
 
-    def raw_bounds(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def raw_bounds(
+        self,
+        features: np.ndarray,
+        *,
+        _preprojected: tuple[np.ndarray, np.ndarray, np.ndarray | None, bool] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         scaled_x = self.feature_scaler.transform(features)
         proj = getattr(self, "anchor_projector", None)
         if proj is not None:
-            anchor_x, weights = proj.project(features)
-            scaled_ax = self.feature_scaler.transform(anchor_x)
-            member_predictions = np.vstack([
-                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
-                - weights * self.target_scaler.inverse_transform(member.predict(scaled_ax).reshape(-1, 1)).ravel()
-                for member in self.members
-            ])
+            if _preprojected is not None:
+                unique_ax, weights, inv_idx, single_row = _preprojected
+            else:
+                unique_ax, weights, inv_idx, single_row = preproject_anchor_features(proj, features)
+            scaled_ax = self.feature_scaler.transform(unique_ax)
+            preds_list: list[np.ndarray] = []
+            for member in self.members:
+                px = _mlp_member_predict_unscaled(member, scaled_x, self.target_scaler)
+                pa_u = _mlp_member_predict_unscaled(member, scaled_ax, self.target_scaler)
+                if single_row:
+                    preds_list.append(px - weights * float(pa_u[0]))
+                elif inv_idx is not None:
+                    preds_list.append(px - weights * pa_u[inv_idx])
+                else:
+                    preds_list.append(px - weights * pa_u)
+            member_predictions = np.vstack(preds_list)
         else:
             member_predictions = np.vstack([
-                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+                _mlp_member_predict_unscaled(member, scaled_x, self.target_scaler)
                 for member in self.members
             ])
         point = np.mean(member_predictions, axis=0)
@@ -18569,8 +18975,13 @@ class MlpEnsembleEstimator:
         raw_upper = point + self.upper_z * spread
         return point, raw_lower, raw_upper
 
-    def predict(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        point, raw_lower, raw_upper = self.raw_bounds(features)
+    def predict(
+        self,
+        features: np.ndarray,
+        *,
+        _preprojected: tuple[np.ndarray, np.ndarray, np.ndarray | None, bool] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        point, raw_lower, raw_upper = self.raw_bounds(features, _preprojected=_preprojected)
         lower = np.minimum(raw_lower - self.margin, point)
         upper = np.maximum(raw_upper + self.margin, point)
         return point, lower, upper
@@ -19216,11 +19627,11 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
             for t in targets
         }
 
-    timing = features[:TIMING_ROWS]
-    timer = perf_counter()
-    for estimator in estimators.values():
-        estimator.predict(timing)
-    per_row = (perf_counter() - timer) / max(1, len(timing)) * 1e6
+    per_row = measure_surrogate_microseconds_per_row(
+        estimators,
+        features,
+        max_rows=TIMING_ROWS,
+    )
 
     context_domain = fit_context_domain(day_table(frame, domain_columns), domain_columns,
                                         quantile=training.domain_quantile)

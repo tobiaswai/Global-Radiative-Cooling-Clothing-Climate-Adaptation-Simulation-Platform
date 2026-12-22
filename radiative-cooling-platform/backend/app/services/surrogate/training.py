@@ -80,6 +80,7 @@ from app.services.surrogate.features import (
     weather_feature_names,
 )
 from app.services.surrogate.sampling import sample_materials
+from app.services.surrogate.benchmark import measure_surrogate_microseconds_per_row
 from app.services.two_node import MODEL_VERSION
 
 ANCHORED = "anchored_residual"
@@ -171,7 +172,28 @@ def add_feature_set(
 ) -> pd.DataFrame:
     if feature_set not in DERIVED_FEATURE_SETS:
         return frame
+    if all(col in frame.columns for col in MATERIAL_QUANTITIES):
+        derived = derived_features(
+            frame,
+            person=spec.person,
+            assumptions=spec.environment_assumptions,
+        )
+        return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
     quantities = material_quantity_frame(spec) if quantities is None else quantities
+    if (
+        len(quantities) == 1
+        and "material_index" in frame.columns
+        and len(frame) > 0
+        and bool((frame["material_index"].to_numpy() == quantities["material_index"].iloc[0]).all())
+    ):
+        q_row = quantities.iloc[0]
+        combined = frame.assign(**{name: float(q_row[name]) for name in MATERIAL_QUANTITIES})
+        derived = derived_features(
+            combined,
+            person=spec.person,
+            assumptions=spec.environment_assumptions,
+        )
+        return frame.assign(**{name: derived[name] for name in DERIVED_FEATURES})
     merged = frame[["material_index"]].merge(quantities, on="material_index", how="left", validate="many_to_one")
     if merged[list(MATERIAL_QUANTITIES)].isna().to_numpy().any():
         raise ValueError("dataset rows reference materials that the dataset spec does not produce")
@@ -351,6 +373,74 @@ def build_anchor_projector(
     )
 
 
+def _mlp_member_predict_unscaled(
+    member: MLPRegressor,
+    scaled_x: np.ndarray,
+    target_scaler: StandardScaler,
+) -> np.ndarray:
+    """Direct NumPy BLAS forward pass matching sklearn MLPRegressor + StandardScaler."""
+    scale = (
+        float(target_scaler.scale_[0])
+        if getattr(target_scaler, "scale_", None) is not None
+        else 1.0
+    )
+    mean = (
+        float(target_scaler.mean_[0])
+        if getattr(target_scaler, "mean_", None) is not None
+        else 0.0
+    )
+    act = getattr(member, "activation", None)
+    out_act = getattr(member, "out_activation_", "identity")
+    if (
+        hasattr(member, "coefs_")
+        and hasattr(member, "intercepts_")
+        and out_act == "identity"
+        and act in {"relu", "tanh", "logistic", "identity"}
+    ):
+        h = np.asarray(scaled_x, dtype=float)
+        for w, b in zip(member.coefs_[:-1], member.intercepts_[:-1]):
+            h = h @ w + b
+            if act == "relu":
+                np.maximum(h, 0.0, out=h)
+            elif act == "tanh":
+                np.tanh(h, out=h)
+            elif act == "logistic":
+                h = 1.0 / (1.0 + np.exp(-h))
+        raw = (h @ member.coefs_[-1] + member.intercepts_[-1]).ravel()
+        return raw * scale + mean
+    return target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+
+
+def _deduplicate_anchor_rows(
+    anchor_x: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray | None, bool]:
+    """Deduplicate identical day-context anchor rows before scaling and MLP evaluation."""
+    n = len(anchor_x)
+    if n <= 1 or not bool(np.isfinite(anchor_x).all()):
+        return anchor_x, None, False
+    if np.array_equal(anchor_x[0], anchor_x[-1]) and bool((anchor_x == anchor_x[0]).all()):
+        return anchor_x[:1], None, True
+    if n >= 16:
+        unique_ax, inverse_idx = np.unique(
+            np.ascontiguousarray(anchor_x),
+            axis=0,
+            return_inverse=True,
+        )
+        if len(unique_ax) < n:
+            return unique_ax, inverse_idx, False
+    return anchor_x, None, False
+
+
+def preproject_anchor_features(
+    proj: AnchorBoundaryProjector,
+    features: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray | None, bool]:
+    """Project and deduplicate anchor features once across targets sharing ``proj``."""
+    anchor_x, weights = proj.project(features)
+    unique_ax, inv_idx, single_row = _deduplicate_anchor_rows(anchor_x)
+    return unique_ax, weights, inv_idx, single_row
+
+
 @dataclass
 class MlpEnsembleEstimator:
     """Small neural network bootstrap ensemble with Gaussian spread + conformal margin (ADR 0025)."""
@@ -363,20 +453,34 @@ class MlpEnsembleEstimator:
     margin: float = 0.0
     anchor_projector: AnchorBoundaryProjector | None = None
 
-    def raw_bounds(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def raw_bounds(
+        self,
+        features: np.ndarray,
+        *,
+        _preprojected: tuple[np.ndarray, np.ndarray, np.ndarray | None, bool] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         scaled_x = self.feature_scaler.transform(features)
         proj = getattr(self, "anchor_projector", None)
         if proj is not None:
-            anchor_x, weights = proj.project(features)
-            scaled_ax = self.feature_scaler.transform(anchor_x)
-            member_predictions = np.vstack([
-                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
-                - weights * self.target_scaler.inverse_transform(member.predict(scaled_ax).reshape(-1, 1)).ravel()
-                for member in self.members
-            ])
+            if _preprojected is not None:
+                unique_ax, weights, inv_idx, single_row = _preprojected
+            else:
+                unique_ax, weights, inv_idx, single_row = preproject_anchor_features(proj, features)
+            scaled_ax = self.feature_scaler.transform(unique_ax)
+            preds_list: list[np.ndarray] = []
+            for member in self.members:
+                px = _mlp_member_predict_unscaled(member, scaled_x, self.target_scaler)
+                pa_u = _mlp_member_predict_unscaled(member, scaled_ax, self.target_scaler)
+                if single_row:
+                    preds_list.append(px - weights * float(pa_u[0]))
+                elif inv_idx is not None:
+                    preds_list.append(px - weights * pa_u[inv_idx])
+                else:
+                    preds_list.append(px - weights * pa_u)
+            member_predictions = np.vstack(preds_list)
         else:
             member_predictions = np.vstack([
-                self.target_scaler.inverse_transform(member.predict(scaled_x).reshape(-1, 1)).ravel()
+                _mlp_member_predict_unscaled(member, scaled_x, self.target_scaler)
                 for member in self.members
             ])
         point = np.mean(member_predictions, axis=0)
@@ -388,8 +492,13 @@ class MlpEnsembleEstimator:
         raw_upper = point + self.upper_z * spread
         return point, raw_lower, raw_upper
 
-    def predict(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        point, raw_lower, raw_upper = self.raw_bounds(features)
+    def predict(
+        self,
+        features: np.ndarray,
+        *,
+        _preprojected: tuple[np.ndarray, np.ndarray, np.ndarray | None, bool] | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        point, raw_lower, raw_upper = self.raw_bounds(features, _preprojected=_preprojected)
         lower = np.minimum(raw_lower - self.margin, point)
         upper = np.maximum(raw_upper + self.margin, point)
         return point, lower, upper
@@ -1035,11 +1144,11 @@ def train_and_validate(frame: pd.DataFrame, spec: SurrogateDatasetCreate,
             for t in targets
         }
 
-    timing = features[:TIMING_ROWS]
-    timer = perf_counter()
-    for estimator in estimators.values():
-        estimator.predict(timing)
-    per_row = (perf_counter() - timer) / max(1, len(timing)) * 1e6
+    per_row = measure_surrogate_microseconds_per_row(
+        estimators,
+        features,
+        max_rows=TIMING_ROWS,
+    )
 
     context_domain = fit_context_domain(day_table(frame, domain_columns), domain_columns,
                                         quantile=training.domain_quantile)

@@ -303,6 +303,116 @@ def _triple(
     return TargetPrediction(value=round(point, 6), lower=round(lower, 6), upper=round(upper, 6))
 
 
+@dataclass(frozen=True)
+class _PreindexedCitySlice:
+    city: Any
+    total: float
+    covered: float
+    share: float
+    scale: float
+    ins_idx: np.ndarray
+    row_weights: np.ndarray
+    elig_idx: np.ndarray
+    eligible_weights: np.ndarray
+    elig_sum: float
+    ctrl_dose: np.ndarray | None
+    ctrl_cdh: np.ndarray | None
+
+
+@dataclass(frozen=True)
+class _PreindexedAtlasContext:
+    inside: pd.DataFrame
+    inside_len: int
+    city_slices: tuple[_PreindexedCitySlice, ...]
+
+
+def _preindex_atlas_context(context: pd.DataFrame) -> _PreindexedAtlasContext:
+    in_domain_mask = context["in_domain"].to_numpy(dtype=bool)
+    inside = context.loc[in_domain_mask].reset_index(drop=True)
+    ctx_city_col = context["city_id"].astype(str)
+    ins_city_col = inside["city_id"].astype(str)
+    city_order = list(dict.fromkeys(ctx_city_col))
+    ctx_groups = context.groupby(ctx_city_col, sort=False).indices
+    ins_groups = inside.groupby(ins_city_col, sort=False).indices
+
+    ctx_weights = context["weight_days"].to_numpy(dtype=float)
+    ins_weights = inside["weight_days"].to_numpy(dtype=float)
+    ins_eligible = inside["exposure_eligible"].to_numpy(dtype=bool)
+    has_ctrl_dose = "control_skin_excess_degree_hours" in inside.columns
+    ins_ctrl_dose = (
+        inside["control_skin_excess_degree_hours"].to_numpy(dtype=float)
+        if has_ctrl_dose
+        else None
+    )
+    has_ctrl_cdh = "control_set_cold_degree_hours" in inside.columns
+    ins_ctrl_cdh_series = inside["control_set_cold_degree_hours"] if has_ctrl_cdh else None
+
+    empty_idx = np.empty(0, dtype=int)
+    slices: list[_PreindexedCitySlice] = []
+    for city_id in city_order:
+        city = get_city(city_id)
+        c_idx = np.asarray(ctx_groups.get(city_id, empty_idx), dtype=int)
+        i_idx = np.asarray(ins_groups.get(city_id, empty_idx), dtype=int)
+        total = float(ctx_weights[c_idx].sum()) if len(c_idx) else 0.0
+        row_w = ins_weights[i_idx]
+        covered = float(row_w.sum()) if len(i_idx) else 0.0
+        share = covered / total if total > 0 else 0.0
+        scale = (total / covered) if covered > 0 else 1.0
+        elig_local = ins_eligible[i_idx]
+        e_idx = i_idx[elig_local]
+        elig_w = row_w[elig_local]
+        elig_sum = float(elig_w.sum()) if len(e_idx) else 0.0
+        c_dose = ins_ctrl_dose[i_idx] if (ins_ctrl_dose is not None and len(i_idx)) else None
+        c_cdh: np.ndarray | None = None
+        if (
+            ins_ctrl_cdh_series is not None
+            and len(i_idx)
+            and bool(ins_ctrl_cdh_series.iloc[i_idx].notna().all())
+        ):
+            c_cdh = ins_ctrl_cdh_series.iloc[i_idx].to_numpy(dtype=float)
+        slices.append(
+            _PreindexedCitySlice(
+                city=city,
+                total=total,
+                covered=covered,
+                share=share,
+                scale=scale,
+                ins_idx=i_idx,
+                row_weights=row_w,
+                elig_idx=e_idx,
+                eligible_weights=elig_w,
+                elig_sum=elig_sum,
+                ctrl_dose=c_dose,
+                ctrl_cdh=c_cdh,
+            )
+        )
+    return _PreindexedAtlasContext(
+        inside=inside,
+        inside_len=len(inside),
+        city_slices=tuple(slices),
+    )
+
+
+def _triple_indexed(
+    weights: np.ndarray,
+    weight_sum: float,
+    idx: np.ndarray,
+    pred_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
+    target: str,
+    margin: float | None = None,
+) -> TargetPrediction | None:
+    if target not in pred_arrays or weight_sum <= 0:
+        return None
+    p_arr, lo_arr, hi_arr = pred_arrays[target]
+    point = float(np.dot(weights, p_arr[idx]) / weight_sum)
+    lower = float(np.dot(weights, lo_arr[idx]) / weight_sum)
+    upper = float(np.dot(weights, hi_arr[idx]) / weight_sum)
+    if margin is not None:
+        lower = min(lower - margin, point)
+        upper = max(upper + margin, point)
+    return TargetPrediction(value=round(point, 6), lower=round(lower, 6), upper=round(upper, 6))
+
+
 def summarize_cities(
     context: pd.DataFrame,
     predictions: dict[str, Triple],
@@ -310,70 +420,61 @@ def summarize_cities(
     request: AtlasCreate,
     values_trusted: bool,
     aggregate_margins: dict[str, float] | None = None,
+    _preindexed: _PreindexedAtlasContext | None = None,
 ) -> list[AtlasCityPrediction]:
     """Global-batch aggregation per city. ``predictions`` are aligned with the in-domain rows of ``context``."""
     margins = aggregate_margins or {}
-    inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
+    pre = _preindex_atlas_context(context) if _preindexed is None else _preindexed
+    pred_arrays: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
     for target, (point, lower, upper) in predictions.items():
-        if len(point) != len(inside):
+        if len(point) != pre.inside_len:
             raise ValueError("predictions are not aligned with the in-domain rows of the atlas")
-        inside[f"p:{target}"] = np.asarray(point, dtype=float)
-        inside[f"lo:{target}"] = np.asarray(lower, dtype=float)
-        inside[f"hi:{target}"] = np.asarray(upper, dtype=float)
+        pred_arrays[target] = (
+            np.asarray(point, dtype=float),
+            np.asarray(lower, dtype=float),
+            np.asarray(upper, dtype=float),
+        )
 
     threshold = request.minimum_skin_improvement_c
-    out: list[AtlasCityPrediction] = []
-    for city_id in dict.fromkeys(context["city_id"].astype(str)):
-        city = get_city(city_id)
-        everything = context[context["city_id"] == city_id]
-        rows = inside[inside["city_id"] == city_id]
-        total = float(everything["weight_days"].sum())
-        covered = float(rows["weight_days"].sum())
-        share = covered / total if total > 0 else 0.0
-        eligible = rows[rows["exposure_eligible"].to_numpy(dtype=bool)]
-        eligible_weights = eligible["weight_days"].to_numpy(dtype=float)
+    m_cooling = float(margins[COOLING]) if COOLING in margins else None
+    m_core = float(margins[CORE]) if CORE in margins else None
+    m_set = float(margins[SET_COOLING]) if SET_COOLING in margins else None
+    m_heat = float(margins[HEAT_LOAD_REDUCTION]) if HEAT_LOAD_REDUCTION in margins else None
+    m_sweat = float(margins[SWEAT_LOSS]) if SWEAT_LOSS in margins else None
 
-        cooling = _triple(
-            eligible_weights,
-            eligible,
-            COOLING,
-            float(margins[COOLING]) if COOLING in margins else None,
-        )
-        core = _triple(
-            eligible_weights,
-            eligible,
-            CORE,
-            float(margins[CORE]) if CORE in margins else None,
-        )
-        set_cooling = _triple(
-            eligible_weights,
-            eligible,
-            SET_COOLING,
-            float(margins[SET_COOLING]) if SET_COOLING in margins else None,
-        )
+    out: list[AtlasCityPrediction] = []
+    for cs in pre.city_slices:
+        city = cs.city
+        total = cs.total
+        covered = cs.covered
+        share = cs.share
+        scale = cs.scale
+        ins_idx = cs.ins_idx
+        row_weights = cs.row_weights
+        elig_idx = cs.elig_idx
+        eligible_weights = cs.eligible_weights
+        elig_sum = cs.elig_sum
+
+        cooling = _triple_indexed(eligible_weights, elig_sum, elig_idx, pred_arrays, COOLING, m_cooling)
+        core = _triple_indexed(eligible_weights, elig_sum, elig_idx, pred_arrays, CORE, m_core)
+        set_cooling = _triple_indexed(eligible_weights, elig_sum, elig_idx, pred_arrays, SET_COOLING, m_set)
+
         rates: list[float | None] = [None, None, None]
         if cooling is not None:
-            denominator = float(eligible_weights.sum())
+            c_triples = pred_arrays[COOLING]
             rates = [
-                round(100.0 * float(eligible_weights[eligible[f"{p}:{COOLING}"].to_numpy(dtype=float)
-                                                      >= threshold].sum()) / denominator, 4)
-                for p in ("p", "lo", "hi")
+                round(100.0 * float(eligible_weights[arr[elig_idx] >= threshold].sum()) / elig_sum, 4)
+                for arr in c_triples
             ]
 
-        row_weights = rows["weight_days"].to_numpy(dtype=float)
-        scale = (total / covered) if covered > 0 else 1.0
-
         dose, extrapolated = None, False
-        if f"p:{DOSE}" in rows.columns and covered > 0:
-            control = rows["control_skin_excess_degree_hours"].to_numpy(dtype=float)
+        if DOSE in pred_arrays and covered > 0 and cs.ctrl_dose is not None:
+            control = cs.ctrl_dose
             extrapolated = share < 1.0 - SHARE_TOLERANCE
-
-            def avoided_raw(column: str) -> float:
-                return float(np.dot(row_weights, control - rows[column].to_numpy(dtype=float))) * scale
-
-            val_dose = avoided_raw(f"p:{DOSE}")
-            lo_dose = avoided_raw(f"hi:{DOSE}")
-            hi_dose = avoided_raw(f"lo:{DOSE}")
+            p_d, lo_d, hi_d = pred_arrays[DOSE]
+            val_dose = float(np.dot(row_weights, control - p_d[ins_idx])) * scale
+            lo_dose = float(np.dot(row_weights, control - hi_d[ins_idx])) * scale
+            hi_dose = float(np.dot(row_weights, control - lo_d[ins_idx])) * scale
             if DOSE in margins:
                 scaled_m = total * float(margins[DOSE])
                 lo_dose = min(lo_dose - scaled_m, val_dose)
@@ -384,21 +485,22 @@ def summarize_cities(
                 upper=round(hi_dose, 4),
             )
 
-        heat_frame = eligible if float(eligible_weights.sum()) > 0 else rows
-        heat_weights = eligible_weights if float(eligible_weights.sum()) > 0 else row_weights
-        heat_load = _triple(
-            heat_weights,
-            heat_frame,
-            HEAT_LOAD_REDUCTION,
-            float(margins[HEAT_LOAD_REDUCTION]) if HEAT_LOAD_REDUCTION in margins else None,
-        )
+        if elig_sum > 0:
+            heat_load = _triple_indexed(
+                eligible_weights, elig_sum, elig_idx, pred_arrays, HEAT_LOAD_REDUCTION, m_heat
+            )
+        else:
+            heat_load = _triple_indexed(
+                row_weights, covered, ins_idx, pred_arrays, HEAT_LOAD_REDUCTION, m_heat
+            )
 
         net_comfort = None
-        if f"p:{COMFORT_BENEFIT}" in rows.columns and covered > 0:
+        if COMFORT_BENEFIT in pred_arrays and covered > 0:
             extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
-            val_cb = float(np.dot(row_weights, rows[f"p:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale
-            lo_cb = min(float(np.dot(row_weights, rows[f"lo:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
-            hi_cb = max(float(np.dot(row_weights, rows[f"hi:{COMFORT_BENEFIT}"].to_numpy(dtype=float))) * scale, val_cb)
+            p_cb, lo_cb, hi_cb = pred_arrays[COMFORT_BENEFIT]
+            val_cb = float(np.dot(row_weights, p_cb[ins_idx])) * scale
+            lo_cb = min(float(np.dot(row_weights, lo_cb[ins_idx])) * scale, val_cb)
+            hi_cb = max(float(np.dot(row_weights, hi_cb[ins_idx])) * scale, val_cb)
             if COMFORT_BENEFIT in margins:
                 scaled_m = total * float(margins[COMFORT_BENEFIT])
                 lo_cb = min(lo_cb - scaled_m, val_cb)
@@ -410,21 +512,17 @@ def summarize_cities(
             )
 
         overcooling = None
-        if (
-            f"p:{COLD_DOSE}" in rows.columns
-            and covered > 0
-            and "control_set_cold_degree_hours" in rows.columns
-            and bool(rows["control_set_cold_degree_hours"].notna().all())
-        ):
+        if COLD_DOSE in pred_arrays and covered > 0 and cs.ctrl_cdh is not None:
             extrapolated = extrapolated or (share < 1.0 - SHARE_TOLERANCE)
-            ctrl_cdh = rows["control_set_cold_degree_hours"].to_numpy(dtype=float)
-            val_oc = float(np.dot(row_weights, np.maximum(0.0, rows[f"p:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale
+            ctrl_cdh = cs.ctrl_cdh
+            p_cd, lo_cd, hi_cd = pred_arrays[COLD_DOSE]
+            val_oc = float(np.dot(row_weights, np.maximum(0.0, p_cd[ins_idx] - ctrl_cdh))) * scale
             lo_oc = min(
-                float(np.dot(row_weights, np.maximum(0.0, rows[f"lo:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                float(np.dot(row_weights, np.maximum(0.0, lo_cd[ins_idx] - ctrl_cdh))) * scale,
                 val_oc,
             )
             hi_oc = max(
-                float(np.dot(row_weights, np.maximum(0.0, rows[f"hi:{COLD_DOSE}"].to_numpy(dtype=float) - ctrl_cdh))) * scale,
+                float(np.dot(row_weights, np.maximum(0.0, hi_cd[ins_idx] - ctrl_cdh))) * scale,
                 val_oc,
             )
             if COLD_DOSE in margins:
@@ -437,18 +535,14 @@ def summarize_cities(
                 upper=round(hi_oc, 4),
             )
 
-        rc_sweat = _triple(
-            row_weights,
-            rows,
-            SWEAT_LOSS,
-            float(margins[SWEAT_LOSS]) if SWEAT_LOSS in margins else None,
-        )
+        rc_sweat = _triple_indexed(row_weights, covered, ins_idx, pred_arrays, SWEAT_LOSS, m_sweat)
 
         peak_dehydration = None
-        if f"p:{PEAK_DEHYDRATION}" in rows.columns and len(rows) > 0:
-            val_dh = float(np.max(rows[f"p:{PEAK_DEHYDRATION}"].to_numpy(dtype=float)))
-            lo_dh = min(float(np.max(rows[f"lo:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
-            hi_dh = max(float(np.max(rows[f"hi:{PEAK_DEHYDRATION}"].to_numpy(dtype=float))), val_dh)
+        if PEAK_DEHYDRATION in pred_arrays and len(ins_idx) > 0:
+            p_dh, lo_dh, hi_dh = pred_arrays[PEAK_DEHYDRATION]
+            val_dh = float(np.max(p_dh[ins_idx]))
+            lo_dh = min(float(np.max(lo_dh[ins_idx])), val_dh)
+            hi_dh = max(float(np.max(hi_dh[ins_idx])), val_dh)
             if PEAK_DEHYDRATION in margins:
                 m_dh = float(margins[PEAK_DEHYDRATION])
                 lo_dh = min(lo_dh - m_dh, val_dh)
@@ -464,7 +558,7 @@ def summarize_cities(
             city_id=city.id, city_name=city.name, country=city.country, latitude=city.latitude,
             longitude=city.longitude, source="surrogate" if trusted else "physics_required",
             in_domain_share=round(share, 4), weighted_days=int(total),
-            eligible_weighted_days=int(eligible_weights.sum()),
+            eligible_weighted_days=int(elig_sum),
             annual_mean_skin_cooling_c=cooling, annual_mean_core_cooling_c=core,
             annual_mean_set_cooling_c=set_cooling,
             adaptation_rate_percent=rates[0], adaptation_rate_lower_percent=rates[1],
@@ -532,33 +626,71 @@ def query_atlas(
     mat_domain = bundle_material_domain(bundle)
     aggregate_margins = {k: float(v) for k, v in (bundle.get("aggregate_margins") or {}).items()}
     interval_calibrated = bool(aggregate_margins)
-    inside = context.loc[context["in_domain"].to_numpy(dtype=bool)].reset_index(drop=True)
-    results: list[AtlasMaterialResult] = []
-    rows = 0
-    for item in items:
+    pre = _preindex_atlas_context(context)
+    inside = pre.inside
+    inside_len = pre.inside_len
+    resolved_entries: list[tuple[AtlasMaterial, ResolvedMaterial, dict[str, float], bool]] = []
+    valid_batch_indices: list[int] = []
+    for pos, item in enumerate(items):
         resolved = resolve_atlas_material(spec, item)
         rounded = {k: round(v, 6) for k, v in resolved.parameters.items()}
+        is_valid = resolved.material is not None and not resolved.out_of_range
+        mat_sparse = (
+            is_valid
+            and mat_domain is not None
+            and mat_domain.distance_of(resolved.parameters) > mat_domain.threshold
+        )
+        resolved_entries.append((item, resolved, rounded, mat_sparse))
+        if is_valid:
+            valid_batch_indices.append(pos)
+
+    batched_predictions: dict[int, dict[str, Triple]] = {}
+    rows = 0
+    if inside_len > 0 and valid_batch_indices:
+        if len(valid_batch_indices) == 1:
+            only_pos = valid_batch_indices[0]
+            _, only_res, _, _ = resolved_entries[only_pos]
+            q_vals = material_quantities(only_res.material)
+            table = inside.assign(**only_res.parameters, **q_vals, material_index=0)
+            batched_predictions[only_pos] = predict_table(
+                bundle,
+                with_features(bundle, spec, table),
+            )
+            rows = inside_len
+        else:
+            tables = []
+            for batch_k, entry_pos in enumerate(valid_batch_indices):
+                _, res, _, _ = resolved_entries[entry_pos]
+                q_vals = material_quantities(res.material)
+                tables.append(inside.assign(**res.parameters, **q_vals, material_index=batch_k))
+            combined_table = pd.concat(tables, ignore_index=True)
+            combined_preds = predict_table(
+                bundle,
+                with_features(bundle, spec, combined_table),
+            )
+            rows = len(combined_table)
+            for batch_k, entry_pos in enumerate(valid_batch_indices):
+                sl = slice(batch_k * inside_len, (batch_k + 1) * inside_len)
+                batched_predictions[entry_pos] = {
+                    t: (p[sl], lo[sl], hi[sl])
+                    for t, (p, lo, hi) in combined_preds.items()
+                }
+
+    results: list[AtlasMaterialResult] = []
+    for pos, (item, resolved, rounded, mat_sparse) in enumerate(resolved_entries):
         if resolved.material is None or resolved.out_of_range:
             results.append(AtlasMaterialResult(
                 label=item.label, parameters=rounded, valid=resolved.material is not None,
                 message=resolved.message, out_of_range_variables=resolved.out_of_range))
             continue
-        mat_sparse = (
-            mat_domain is not None
-            and mat_domain.distance_of(resolved.parameters) > mat_domain.threshold
-        )
-        predictions: dict[str, Triple] = {}
-        if len(inside):
-            table = inside.assign(**resolved.parameters, material_index=0)
-            quantities = pd.DataFrame([{"material_index": 0, **material_quantities(resolved.material)}])
-            predictions = predict_table(bundle, with_features(bundle, spec, table, quantities))
-            rows += len(table)
+        predictions = batched_predictions.get(pos, {})
         cities = summarize_cities(
             context,
             predictions,
             request=request,
             values_trusted=values_trusted and not mat_sparse,
             aggregate_margins=aggregate_margins,
+            _preindexed=pre,
         )
         mat_message = (
             "material lies in a sparse region of the training material simplex "

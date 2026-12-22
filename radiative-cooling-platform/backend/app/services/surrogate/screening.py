@@ -360,8 +360,10 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
     entries = [(m.index, m.parameters, m.material) for m in materials] + [(-1, base_parameters(spec), anchor)]
     n = len(materials)
     base_position = n
-    material_table = pd.DataFrame([{"material_index": i, **p} for i, p, _ in entries])
-    quantities = pd.DataFrame([{"material_index": i, **material_quantities(mat)} for i, _, mat in entries])
+    material_table = pd.DataFrame([
+        {"material_index": i, **p, **material_quantities(mat)}
+        for i, p, mat in entries
+    ])
 
     active_cities = list(dict.fromkeys(cid for cid, _, _ in contexts))
     multi_city = len(active_cities) > 1
@@ -373,14 +375,14 @@ async def run_screening(inputs: ScreeningInputs, *, progress: Progress = lambda 
         accumulator = Accumulator(targets, len(entries))
         for k, (_, sample, values) in enumerate(contexts):
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
-            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            table = with_features(bundle, spec, material_table.assign(**values))
             accumulator.add(sample.weight_days, predict_table(bundle, table))
         predicted = apply_aggregate_margins(accumulator.result(), aggregate_margins)
     else:
         by_city = {cid: Accumulator(targets, len(entries)) for cid in active_cities}
         for k, (cid, sample, values) in enumerate(contexts):
             progress(20 + round(30 * k / len(contexts)), "surrogate_prediction")
-            table = with_features(bundle, spec, material_table.assign(**values), quantities)
+            table = with_features(bundle, spec, material_table.assign(**values))
             by_city[cid].add(sample.weight_days, predict_table(bundle, table))
         city_surrogate_results = {
             cid: apply_aggregate_margins(by_city[cid].result(), aggregate_margins)

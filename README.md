@@ -2,7 +2,7 @@
 
 An interactive virtual testing and inverse-design platform for evaluating how radiative-cooling clothing performs across global climates without requiring proprietary human or laboratory experiment data. It unifies multi-source meteorological data pipelines, a transient two-node human-clothing-environment heat-transfer solver, constrained Differential Evolution inverse optimization, environmental robustness analysis, and physics-labeled machine-learning surrogate models.
 
-The backend API is currently versioned as `0.5.0` (delivered through **Stage 37 / ADR 0037**).
+The backend API is currently versioned as `0.5.0` (delivered through **Stage 38 / ADR 0038**).
 
 ## 1. Research Purpose
 
@@ -99,7 +99,7 @@ Docker Compose runs PostgreSQL 17 and Redis 7. FastAPI, Celery workers, Celery B
 │   ├── metrics.md
 │   └── final-report/
 │       ├── final-report.md   (Master's-level English consolidated technical report & traceability matrix)
-│       └── figures/          (6 dynamically generated 300-DPI validation & climate figures)
+│       └── figures/          (7 dynamically generated 300-DPI validation, climate & acceleration figures)
 ├── scripts/
 │   ├── dump_api_contract.py
 │   ├── reproduce_all.py      (1-command end-to-end verification & report orchestrator)
@@ -114,8 +114,8 @@ Docker Compose runs PostgreSQL 17 and Redis 7. FastAPI, Celery workers, Celery B
     │   ├── alembic/
     │   ├── app/
     │   ├── docs/
-    │   │   ├── acceptance/   (reproducible stage-2 .. stage-37 reports & metrics.json)
-    │   │   └── decisions/    (ADR 0001 .. ADR 0037)
+    │   │   ├── acceptance/   (reproducible stage-2 .. stage-38 reports & metrics.json)
+    │   │   └── decisions/    (ADR 0001 .. ADR 0038)
     │   ├── scripts/          (stage acceptance, artifact audit & final report builders)
     │   ├── tests/
     │   └── requirements.txt
@@ -285,8 +285,8 @@ python scripts/reproduce_all.py
 Reproducible architecture decision records, consolidated technical report, and empirical stage acceptance reports (including machine-readable `metrics.json` artifacts) are archived under:
 
 - **Consolidated Final Technical Report & Figures:** [`docs/final-report/final-report.md`](docs/final-report/final-report.md)
-- **ADRs (`0001`–`0037`):** `radiative-cooling-platform/backend/docs/decisions/`
-- **Stage Acceptance Reports (`stage-2`–`stage-37`):** `radiative-cooling-platform/backend/docs/acceptance/`
+- **ADRs (`0001`–`0038`):** `radiative-cooling-platform/backend/docs/decisions/`
+- **Stage Acceptance Reports (`stage-2`–`stage-38`):** `radiative-cooling-platform/backend/docs/acceptance/`
 
 ## 11. API Contract and Metrics Reference
 

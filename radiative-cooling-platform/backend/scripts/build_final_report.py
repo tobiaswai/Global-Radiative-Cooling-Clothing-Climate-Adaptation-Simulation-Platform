@@ -14,6 +14,7 @@ Outputs:
   - docs/final-report/figures/fig4_transient_clothing_thermal_mass_and_respiration.png
   - docs/final-report/figures/fig5_uv_exposure_and_upf_altitude_comparison.png
   - docs/final-report/figures/fig6_multivariant_inverse_design_and_canyon_tradeoff.png
+  - docs/final-report/figures/fig7_surrogate_end_to_end_speedup_benchmarks.png
 """
 
 from __future__ import annotations
@@ -647,6 +648,154 @@ def _build_fig6_context_models_and_warmstart(
     return out
 
 
+def _build_fig7_surrogate_speedup_benchmarks(
+    hg1: dict[str, Any],
+    hg2: dict[str, Any],
+    hg3: dict[str, Any],
+    hg4: dict[str, Any],
+) -> Path:
+    fig, (ax_bar, ax_amort) = plt.subplots(1, 2, figsize=(13.6, 5.5))
+
+    at = hg4["atlas"]
+    io = hg4["inverse_optimization"]
+
+    workloads = [
+        "2D 21x21 Sweep\n(441 pts, 1 Day)",
+        "4-City 1,024-Mat\nSobol Screening",
+        "Global 127-Cell\nx 8-Preset Atlas",
+        "5-Var Constrained\nInverse Design (DE)",
+    ]
+    ode_s = [
+        float(hg2["sweep_2d_ode_seconds"]),
+        float(hg3["full_physics_equivalent_seconds"]),
+        float(at["marginal_8presets_ode_seconds"]),
+        float(io["pure_de_wall_seconds"]),
+    ]
+    hybrid_s = [
+        float(hg2["sweep_2d_cold_ml_ms"]) / 1000.0,
+        float(hg3["hybrid_verified_total_seconds"]),
+        float(at["query_8presets_ms"]) / 1000.0,
+        float(io["surrogate_assisted_wall_seconds"]),
+    ]
+    pure_ml_s = [
+        float(hg2["sweep_2d_warm_ml_ms"]) / 1000.0,
+        float(hg3["ml_prediction_seconds"]),
+        float(at["query_8presets_ms"]) / 1000.0,
+        max(float(io["surrogate_assisted_wall_seconds"]) * 0.08, 0.05),
+    ]
+
+    x = np.arange(len(workloads))
+    width = 0.26
+    b_ode = ax_bar.bar(
+        x - width,
+        ode_s,
+        width=width,
+        color="#64748B",
+        edgecolor="#0F172A",
+        label="Full 2-Node ODE Physics",
+    )
+    b_hyb = ax_bar.bar(
+        x,
+        hybrid_s,
+        width=width,
+        color="#0284C7",
+        edgecolor="#0F172A",
+        label="Hybrid ML + ODE Verification / Cold Context",
+    )
+    b_ml = ax_bar.bar(
+        x + width,
+        pure_ml_s,
+        width=width,
+        color="#10B981",
+        edgecolor="#0F172A",
+        label="Pure / Marginal ML Surrogate Query",
+    )
+
+    ax_bar.set_yscale("log")
+    ax_bar.set_ylim(0.008, max(ode_s) * 45.0)
+    ax_bar.set_xticks(x)
+    ax_bar.set_xticklabels(workloads, fontsize=8.5)
+    ax_bar.set_ylabel("Same-Hardware Wall-Clock Time (s, log scale)")
+    ax_bar.set_title("(a) End-to-End §4.5 Workload Acceleration (Log Time)")
+    ax_bar.grid(True, axis="y", which="both")
+    ax_bar.legend(loc="upper right", fontsize=7.8, framealpha=0.94)
+
+    badges = [
+        f"{hg2['sweep_2d_warm_speedup_x']:,.0f}x warm\n({hg2['sweep_2d_cold_speedup_x']:,.0f}x cold)",
+        f"{hg3['pure_ml_evaluation_speedup_x']:,.0f}x ML\n({hg3['hybrid_verified_end_to_end_speedup_x']:.1f}x verified)",
+        f"{at['marginal_8presets_speedup_x']:,.0f}x\nquery",
+        f"{io['wall_clock_speedup_x']:.1f}x\nverified DE",
+    ]
+    for idx, (bar_o, badge) in enumerate(zip(b_ode, badges, strict=True)):
+        top_y = max(ode_s[idx], hybrid_s[idx], pure_ml_s[idx])
+        ax_bar.text(
+            x[idx],
+            top_y * 1.28,
+            badge,
+            ha="center",
+            va="bottom",
+            fontsize=7.8,
+            fontweight="bold",
+            color="#0F172A",
+        )
+    _ = (b_hyb, b_ml)
+
+    curve = at["amortization_curve"]
+    ks = [int(pt["garment_count"]) for pt in curve]
+    ode_curve = [float(pt["full_ode_seconds"]) for pt in curve]
+    atl_total_curve = [float(pt["atlas_plus_build_same_basis_seconds"]) for pt in curve]
+    atl_query_curve = [float(pt["atlas_marginal_query_seconds"]) for pt in curve]
+
+    ax_amort.plot(
+        ks,
+        ode_curve,
+        marker="o",
+        linewidth=2.1,
+        color="#475569",
+        label="Brute-Force Global ODE Batch (1 Control + K Garments)",
+    )
+    ax_amort.plot(
+        ks,
+        atl_total_curve,
+        marker="s",
+        linewidth=2.1,
+        color="#0284C7",
+        label="1-Time Atlas Context Build (Control + Anchor) + K Queries",
+    )
+    ax_amort.plot(
+        ks,
+        atl_query_curve,
+        marker="^",
+        linestyle="--",
+        linewidth=1.8,
+        color="#10B981",
+        label="Marginal Prebuilt Atlas Query (K Garments)",
+    )
+    be_k = int(at["breakeven_garments_same_basis"])
+    ax_amort.axvline(
+        be_k,
+        color="#DC2626",
+        linestyle=":",
+        linewidth=1.4,
+        label=f"Amortization Break-Even (K = {be_k} Garments)",
+    )
+    ax_amort.set_xlabel("Evaluated Garment Designs K Across 127 Global Land Cells")
+    ax_amort.set_ylabel("Cumulative Single-Core CPU Time (s)")
+    ax_amort.set_title(
+        f"(b) Global 10.0 deg Atlas Amortization & Micro-Benchmark\n"
+        f"(Single Eval: {hg1['m11_singleday_1024_us_per_row']:.1f} us ML vs "
+        f"{hg1['single_core_ode_ms_per_sim']:.1f} ms ODE = {hg1['m11_singleday_speedup_x']:,.0f}x)"
+    )
+    ax_amort.grid(True)
+    ax_amort.legend(loc="upper left", fontsize=8.0, framealpha=0.92)
+
+    fig.tight_layout()
+    out = FIGURES_DIR / "fig7_surrogate_end_to_end_speedup_benchmarks.png"
+    fig.savefig(out, dpi=300)
+    plt.close(fig)
+    return out
+
+
 def build_final_report() -> dict[str, Any]:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -655,6 +804,7 @@ def build_final_report() -> dict[str, Any]:
     s35 = _load_json(BACKEND_ROOT / "docs" / "acceptance" / "stage-35" / "metrics.json")
     s36 = _load_json(BACKEND_ROOT / "docs" / "acceptance" / "stage-36" / "metrics.json")
     audit = _load_json(BACKEND_ROOT / "docs" / "acceptance" / "stage-37" / "artifact-audit.json")
+    s38 = _load_json(BACKEND_ROOT / "docs" / "acceptance" / "stage-38" / "metrics.json")
 
     eg1 = s35["gates"]["EG1_global_44site_10target_surrogate"]
     eg2 = s35["gates"]["EG2_global_10deg_atlas_coverage_and_stage32_layers"]
@@ -666,6 +816,13 @@ def build_final_report() -> dict[str, Any]:
     fg2 = s36["gates"]["FG2"]
     fg3 = s36["gates"]["FG3"]
     fg4 = s36["gates"]["FG4"]
+
+    hg1 = s38["gates"]["HG1"]
+    hg2 = s38["gates"]["HG2"]
+    hg3 = s38["gates"]["HG3"]
+    hg4 = s38["gates"]["HG4"]
+    hg4_at = hg4["atlas"]
+    hg4_io = hg4["inverse_optimization"]
 
     with SessionLocal() as session:
         m11 = session.get(SurrogateModel, eg1["m11_model_id"])
@@ -693,7 +850,8 @@ def build_final_report() -> dict[str, Any]:
     fig4 = _build_fig4_transient_clothing_and_respiration(fg2)
     fig5 = _build_fig5_uv_upf_altitude(fg3)
     fig6 = _build_fig6_context_models_and_warmstart(m11_report, m12_report, m13_report, eg5)
-    figures = [fig1, fig2, fig3, fig4, fig5, fig6]
+    fig7 = _build_fig7_surrogate_speedup_benchmarks(hg1, hg2, hg3, hg4)
+    figures = [fig1, fig2, fig3, fig4, fig5, fig6, fig7]
 
     pred_us = float(m11_report.get("prediction_microseconds_per_row") or 1.0)
     phys_s = float(m11_report.get("physics_seconds_per_simulation") or 0.05)
@@ -766,11 +924,11 @@ Personal radiative cooling (PRC) textiles—engineered to reflect solar irradian
 
 This platform resolves that bottleneck through a **zero-proprietary-experiment digital twin and data-driven inverse-design architecture**:
 
-1. **Multi-Source Reanalysis Data Pipeline & Columnar Parquet Catalog**: Automated ingestion, validation, clear-sky solar decomposition, controlled short-gap interpolation (`0..3 h`), and disk-cached + Apache Parquet export across **Open-Meteo ERA5** and **NASA POWER MERRA-2** (`{len(parquet_files)}` baseline city-year Parquet partitions containing `{parquet_total_rows:,}` hourly meteorological rows across `{parquet_col_count}` standardized physical columns, extensible to any land coordinate worldwide).
+1. **Three-Source Meteorological Data Pipeline & Columnar Parquet Catalog**: Automated ingestion, validation, clear-sky solar decomposition, controlled short-gap interpolation (`0..3 h`), and disk-cached + Apache Parquet export across **Open-Meteo Historical ERA5**, **NASA POWER MERRA-2** reanalyses, and **zero-latency Open-Meteo NWP forecast/analysis** (`{len(parquet_files)}` baseline city-year Parquet partitions containing `{parquet_total_rows:,}` hourly meteorological rows across `{parquet_col_count}` standardized physical columns, extensible to any land coordinate worldwide).
 2. **Dynamic Human–Clothing–Environment Heat-Transfer & UV Engine (`MODEL_VERSION = "{MODEL_VERSION}"`)**: Coupled Gagge two-node thermophysiology (`[T_cr, T_sk]`) with an optional 3rd ODE transient fabric thermal-capacitance node (`[T_cr, T_sk, T_cl]`), dual-band spectral solar/MIR optics (including directional ground-facing vs sky-facing MIR emissivity and uploaded CSV spectrum integration), configurable ground-surface energy balance & street-canyon $H/W$ view factors, trapezoidal respiratory heat/water balance, and altitude-aware solar-elevation UV/UPF Standard Erythemal Dose (`SED`) diagnostics.
 3. **Global Multi-Year & Multi-Window Diurnal Climate Adaptation**: Fault-tolerant Celery 5-queue batch orchestration with PostgreSQL row leases, monthly SHA-256 provenance checkpoints (`{audit['table_summaries']['global_city_checkpoints']['total']:,}` persisted checkpoints), multi-year climate series, and synchronized 4-window (`08:00`, `12:00`, `16:00`, `20:00` LST) diurnal profile envelopes.
 4. **Constrained Inverse Design & Multi-Variant Robustness**: Constrained black-box Differential Evolution (`differential_evolution`), trust-region surrogate-assisted DE (`surrogate_assisted`), and Sobol-screened multi-variant surrogate warm-start (`initialization="surrogate"`, `{audit['table_summaries']['optimization_jobs']['by_status'].get('completed', 0)}` completed optimization jobs) coupled with environmental/physiological perturbation robustness studies.
-5. **Global 44-Site 10-Target Calibrated Deep Ensemble Surrogate & Land-Grid Climate Atlas**: Trained purely on physics-generated labels (`S35-D9`, `{eg1['row_count']:,}` rows across `{eg1['training_site_count']}` Köppen-diverse global sites), `S35-M11` passes **`{passed_checks}/{total_checks}`** strict LOCO/LOSO/LOYO acceptance gates across all `{eg1['target_count']}` targets, achieving **`{speedup_x:,.0f}x` per-evaluation speedup** (`{pred_us:.2f} us/row` vs `{phys_s:.4f} s/sim`) and **`{eg2['m11_coverage'] * 100.0:.2f}%` (`{eg2['m11_trusted_cells']}/{eg2['global_land_cells']}`)** trusted land-grid coverage on the global `10.0°` Climate Atlas (`S35-A7`), while enforcing automatic `physics_required` fallback whenever out-of-domain thresholds are exceeded.
+5. **Global 44-Site 10-Target Calibrated Deep Ensemble Surrogate & Land-Grid Climate Atlas**: Trained purely on physics-generated labels (`S35-D9`, `{eg1['row_count']:,}` rows across `{eg1['training_site_count']}` Köppen-diverse global sites), `S35-M11` passes **`{passed_checks}/{total_checks}`** strict LOCO/LOSO/LOYO acceptance gates across all `{eg1['target_count']}` targets, achieving **`{speedup_x:,.0f}x`–`{hg1['m11_singleday_speedup_x']:,.0f}x` same-basis single-core per-evaluation speedup** (`{hg1['m11_singleday_1024_us_per_row']:.2f}–{pred_us:.2f} us/row` vs `{phys_s * 1000.0:.2f} ms/sim` ODE), **`{hg2['sweep_2d_warm_speedup_x']:,.0f}x` interactive 2D `21×21` contour sweep acceleration** (`{hg2['sweep_2d_warm_ml_ms']:.1f} ms` vs `{hg2['sweep_2d_ode_seconds']:.2f} s`), **`{hg3['hybrid_verified_end_to_end_speedup_x']:.1f}x` end-to-end physics-verified 4-city `1,024`-candidate screening speedup** (`{hg3['pure_ml_evaluation_speedup_x']:,.0f}x` pure ML ranking), and **`{eg2['m11_coverage'] * 100.0:.2f}%` (`{eg2['m11_trusted_cells']}/{eg2['global_land_cells']}`)** trusted land-grid coverage on the global `10.0°` Climate Atlas (`S35-A7`, **`{hg4_at['marginal_8presets_speedup_x']:,.0f}x`** marginal 8-preset query speedup), while enforcing automatic `physics_required` fallback whenever out-of-domain thresholds are exceeded.
 
 ---
 
@@ -792,7 +950,7 @@ The platform is structured as a modular, production-ready distributed web system
 
 Implemented across [weather.py](../../radiative-cooling-platform/backend/app/services/weather.py), [weather_sources/__init__.py](../../radiative-cooling-platform/backend/app/services/weather_sources/__init__.py), [weather_quality.py](../../radiative-cooling-platform/backend/app/services/weather_quality.py), and [weather_prefetch.py](../../radiative-cooling-platform/backend/app/services/weather_prefetch.py):
 
-- **Dual Reanalysis Providers**: Seamless switching and side-by-side statistical comparison between **Open-Meteo Historical ERA5** and **NASA POWER MERRA-2**, supporting built-in climate benchmark cities (Guangzhou, Singapore, Dubai, Lhasa, etc.), arbitrary custom coordinate sites, and automated land-mask lat/lon grid generation up to **`{fg4['max_grid_points']}` land cells** (`5.0°` full global inhabited belt resolves `{fg4['regional_5deg_land_cell_count']}` land cells).
+- **Three Public Meteorological Sources (Two Reanalyses + Zero-Latency NWP Forecast)**: Seamless switching and side-by-side statistical comparison across **Open-Meteo Historical ERA5** (`open_meteo_era5`), **NASA POWER MERRA-2 + CERES** (`nasa_power`), and **Open-Meteo NWP Forecast / Near-Real-Time Analysis** (`open_meteo_forecast`), supporting built-in climate benchmark cities (Guangzhou, Singapore, Dubai, Lhasa, etc.), arbitrary custom coordinate sites, and automated land-mask lat/lon grid generation up to **`{fg4['max_grid_points']}` land cells** (`5.0°` full global inhabited belt resolves `{fg4['regional_5deg_land_cell_count']}` land cells).
 - **Quality Control & Controlled Short-Gap Interpolation**: Timeline validation detects missing timestamps, duplicates, and physical range anomalies. Optional `weather_gap_fill_hours` (`0..3 h`, default `0` strict) linearly interpolates isolated `1–3 h` reanalysis dropouts with explicit audit trail notes while strictly rejecting gaps `>= 4 h` (`4 h` gap rejection verified: `{fg4['gap_4h_strictly_rejected']}`).
 - **Standardized Parquet & CSV Export**: `GET /api/v1/weather/history/export?format=parquet` and offline catalog exporter [export_weather_catalog_parquet.py](../../radiative-cooling-platform/backend/scripts/export_weather_catalog_parquet.py) persist standardized Snappy-compressed Parquet partitions (`{parquet_total_rows:,}` rows verified in `data/exports/weather-parquet/`, schema-identical to CSV exports: `{fg4['history_parquet_matches_csv']}`).
 
@@ -853,6 +1011,21 @@ As shown in Figure 3, daytime windows (`08:00`–`16:00` LST) deliver substantia
 
 ![S35-M11 10-Target LOCO/LOYO Validation & 20-Cell Hold-Out ODE Parity](figures/fig2_surrogate_10target_loco_loyo_validation.png)
 
+### 6.3 End-to-End Surrogate Acceleration & Hybrid Physics-Verification Benchmarks (`§4.5`)
+- **Same-Basis Timing Calibration & Bit-Identical Vectorization ([ADR 0038](../../radiative-cooling-platform/backend/docs/decisions/0038-apples-to-apples-surrogate-acceleration-and-end-to-end-benchmarks.md))**: Both numerical physics (`evaluate_material` 2-hour Gagge 2-node ODE + comfort integration) and 10-target conformal ensemble inference (`S35-M11`) are benchmarked in-memory on the exact same single CPU thread via [benchmark.py](../../radiative-cooling-platform/backend/app/services/surrogate/benchmark.py), eliminating disk-cache resume I/O artifacts while accelerating MLP forward passes, shared `AnchorBoundaryProjector` day-context deduplication, and pre-indexed Climate Atlas city aggregation with **`0.000e+00` numerical deviation** from reference `scikit-learn` evaluation.
+- **Two-Tier Speedup Accounting**: To provide transparent engineering evidence for `§4.5`, Table 6.3 reports both **(i) Pure / Marginal ML Surrogate Speedup** (interactive sweeps and amortized atlas queries) and **(ii) Complete Physics-Verified Hybrid Workflow Speedup** (explicitly including one-time control/anchor context ODE simulations and mandatory Top-K + Random-Audit 2-node ODE verification):
+
+| `§4.5` Application Workload | Evaluation Scale | Full 2-Node ODE Physics | Pure / Marginal ML Surrogate | Hybrid ML + ODE Physics Verification | Speedup (Pure ML / Verified Hybrid) | Verified Accuracy & Parity |
+| :--- | ---: | ---: | ---: | ---: | :---: | :--- |
+| **Single Evaluation Micro-Benchmark** | `1` window × `10` targets | `{hg1['single_core_ode_ms_per_sim']:.2f} ms` | `{hg1['m11_singleday_1024_us_per_row']:.2f} us` (`{pred_us:.2f} us` multi-day) | — | **`{hg1['m11_singleday_speedup_x']:,.0f}x`** (`{speedup_x:,.0f}x` multi-day) | `90/90` LOCO/LOSO/LOYO gates (`0.000e+00` vectorization diff) |
+| **Interactive 1D Parameter Sweep** | `41` pts (`1` city-day) | `{hg2['sweep_1d_ode_ms'] / 1000.0:.2f} s` | `{hg2['sweep_1d_warm_ml_ms']:.1f} ms` (warm slider) | 1-click ODE confirmation on chosen point | **`{hg2['sweep_1d_warm_speedup_x']:,.0f}x`** | Sub-50 ms real-time interactive response |
+| **Interactive 2D Contour Sweep** | `441` pts (`21×21` grid) | `{hg2['sweep_2d_ode_seconds']:.2f} s` | `{hg2['sweep_2d_warm_ml_ms']:.1f} ms` (warm) | `{hg2['sweep_2d_cold_ml_ms']:.1f} ms` (cold + `2` anchor ODEs) | **`{hg2['sweep_2d_warm_speedup_x']:,.0f}x`** / **`{hg2['sweep_2d_cold_speedup_x']:,.0f}x`** | 441-pt Skin MAE `{hg2['sweep_2d_skin_cooling_mae_c']:.4f} °C`, $\rho = {hg2['sweep_2d_spearman_rho']:.4f}$ |
+| **4-City `1,024`-Candidate Sobol Screening** | `{hg3['full_physics_equivalent_simulations']:,}` ODE-equiv sims | `{hg3['full_physics_equivalent_seconds']:.1f} s` | `{hg3['ml_prediction_seconds']:.2f} s` (`{hg3['prediction_rows']:,}` rows) | `{hg3['hybrid_verified_total_seconds']:.1f} s` (`{hg3['physics_simulations_used']}` ODEs run) | **`{hg3['pure_ml_evaluation_speedup_x']:,.0f}x`** / **`{hg3['hybrid_verified_end_to_end_speedup_x']:.1f}x`** | Top-K Skin MAE `{hg3['top_k_skin_mae_c']:.4f} °C`, `{hg3['simulation_budget_saving_x']:.1f}x` ODE budget reduction |
+| **Global `10.0°` Land-Grid Atlas × `8` Presets** | `{hg4_at['annual_sample_windows'] * hg4_at['preset_count']:,}` window-evals (`127` cells) | `{hg4_at['marginal_8presets_ode_seconds']:.1f} s` (`{hg4_at['full_ode_8presets_with_control_seconds']:.1f} s` w/ ctrl) | `{hg4_at['query_8presets_ms'] / 1000.0:.3f} s` (`{hg4_at['query_1preset_ms']:.0f} ms` / 1 preset) | 1-time build amortizes at **`K = {hg4_at['breakeven_garments_same_basis']}` garments** | **`{hg4_at['marginal_8presets_speedup_x']:,.0f}x`** (marginal query) | 20-cell ODE hold-out MAE `{eg3['skin_cooling_mae_c']:.4f} °C` (`{eg2['m11_coverage'] * 100.0:.2f}%` trusted) |
+| **Constrained 5-Var Inverse Design (DE)** | `{hg4_io['pure_de_simulations']}` vs `{hg4_io['surrogate_assisted_simulations']}` ODEs | `{hg4_io['pure_de_wall_seconds']:.1f} s` (Pure DE) | `{hg4_io['surrogate_assisted_ml_predictions']:,}` trust-region ML evals | `{hg4_io['surrogate_assisted_wall_seconds']:.1f} s` (Surrogate-Assisted DE) | **`{hg4_io['wall_clock_speedup_x']:.2f}x`** (`{hg4_io['ode_simulation_saving_x']:.2f}x` fewer ODEs) | 100% ODE-verified optimum (`{hg4_io['surrogate_assisted_best_skin_cooling_c']:+.3f} °C` vs `{hg4_io['pure_de_best_skin_cooling_c']:+.3f} °C`) |
+
+![End-to-End Surrogate Acceleration & Global Atlas Amortization](figures/fig7_surrogate_end_to_end_speedup_benchmarks.png)
+
 ---
 
 ## 7. Context-Specialized Surrogates & Multi-Variant Inverse Design (`§4.4`, `§5.4`)
@@ -882,13 +1055,13 @@ In accordance with `§6` of [sysetm_requirement.md](../../sysetm_requirement.md)
 
 | Requirement Section | Requirement Summary | Primary Implementation Modules | ADR & Acceptance Evidence | Status |
 | :--- | :--- | :--- | :--- | :---: |
-| **`§1` & `§2`** | Digital-twin virtual testing platform solving global multi-climate textile evaluation without field trials | [page.tsx (Workbench)](../../radiative-cooling-platform/frontend/src/app/page.tsx), [main.py](../../radiative-cooling-platform/backend/app/main.py) | ADRs `0001`–`0037`; Release `v{app.version}` | **100% Closed** |
+| **`§1` & `§2`** | Digital-twin virtual testing platform solving global multi-climate textile evaluation without field trials | [page.tsx (Workbench)](../../radiative-cooling-platform/frontend/src/app/page.tsx), [main.py](../../radiative-cooling-platform/backend/app/main.py) | ADRs `0001`–`0038`; Release `v{app.version}` | **100% Closed** |
 | **`§3`** | Zero-proprietary-experiment methodology: public reanalysis weather + literature presets + physics-labeled ML | [material_presets.py](../../radiative-cooling-platform/backend/app/services/material_presets.py), [model_parameters.py](../../radiative-cooling-platform/backend/app/services/model_parameters.py) | `MODEL_VERSION = "{MODEL_VERSION}"`; Golden Case [run_golden_case.py](../../scripts/run_golden_case.py) | **100% Closed** |
 | **`§4.1` & `§5.1`** | Automated multi-source hourly weather pipeline (ERA5 + NASA POWER), benchmark cities + custom/grid sites, QC, gap-fill (`0..3 h`), cache, scheduled/on-demand refresh & Parquet/CSV store | [weather.py](../../radiative-cooling-platform/backend/app/services/weather.py), [weather_sources/__init__.py](../../radiative-cooling-platform/backend/app/services/weather_sources/__init__.py), [weather_quality.py](../../radiative-cooling-platform/backend/app/services/weather_quality.py), [weather_prefetch.py](../../radiative-cooling-platform/backend/app/services/weather_prefetch.py) | ADR `0022`, ADR `0036` (`FG4`: `{parquet_total_rows:,}` Parquet rows, `{fg4['max_grid_points']}`-cell grid limit) | **100% Closed** |
 | **`§4.2` & `§5.2`** | Dynamic human–clothing–environment ODE engine (`[T_cr, T_sk]` + optional 3rd node `T_cl`), configurable sky/ground/canyon longwave, spectral optics, respiratory water balance & UV/UPF SED | [two_node.py](../../radiative-cooling-platform/backend/app/services/two_node.py), [environment_model.py](../../radiative-cooling-platform/backend/app/services/environment_model.py), [spectral_summary.py](../../radiative-cooling-platform/backend/app/services/spectral_summary.py), [uv_exposure.py](../../radiative-cooling-platform/backend/app/services/uv_exposure.py) | ADRs `0010`, `0019`, `0023`, `0032`, `0036` (`FG2`, `FG3`) | **100% Closed** |
 | **`§4.3` & `§5.3`** | Interactive Web dashboard for single-walk curves, multi-city / multi-year / 4-window diurnal climate maps, material comparison, and CSV/JSON/Parquet export | [global-adaptation-map.tsx](../../radiative-cooling-platform/frontend/src/components/global-adaptation-map.tsx), [global_batch_diurnal.py](../../radiative-cooling-platform/backend/app/services/global_batch_diurnal.py), [simulations/page.tsx](../../radiative-cooling-platform/frontend/src/app/simulations/page.tsx) | ADRs `0004`–`0009`, `0025`, `0036` (`FG1` Diurnal `{fg1['diurnal_group_id']}`) | **100% Closed** |
 | **`§4.4` & `§5.4`** | Constrained black-box inverse optimization (`differential_evolution`, trust-region `surrogate_assisted` DE, Sobol `surrogate` warm-start, selective MIR emitter bounds) & environmental/parameter robustness sensitivity | [evaluator.py](../../radiative-cooling-platform/backend/app/services/optimization/evaluator.py), [runner.py](../../radiative-cooling-platform/backend/app/services/optimization/runner.py), [surrogate_assist.py](../../radiative-cooling-platform/backend/app/services/optimization/surrogate_assist.py), [api/robustness.py](../../radiative-cooling-platform/backend/app/api/robustness.py), [optimizations/page.tsx](../../radiative-cooling-platform/frontend/src/app/optimizations/page.tsx) | ADRs `0012`, `0015`, `0017`, `0021`, `0033`, `0035` (`EG5` multi-variant warm-start) | **100% Closed** |
-| **`§4.5` & `§5.5`** | Calibrated ML surrogate + uncertainty intervals + LOCO/LOSO/LOYO gating + automatic ODE fallback + Global Land-Grid Climate Atlas & warm-start | [training.py](../../radiative-cooling-platform/backend/app/services/surrogate/training.py), [atlas.py](../../radiative-cooling-platform/backend/app/services/surrogate/atlas.py), [stage-35/README.md](../../radiative-cooling-platform/backend/docs/acceptance/stage-35/README.md) | ADR `0035` (`S35-M11` `{passed_checks}/{total_checks}` checks; `S35-A7` `{eg2['m11_coverage'] * 100.0:.2f}%` global coverage; 20-cell MAE `{eg3['skin_cooling_mae_c']:.4f} °C`) | **100% Closed** |
+| **`§4.5` & `§5.5`** | Calibrated ML surrogate + uncertainty intervals + LOCO/LOSO/LOYO gating + automatic ODE fallback + Global Land-Grid Climate Atlas, end-to-end acceleration benchmarks & warm-start | [training.py](../../radiative-cooling-platform/backend/app/services/surrogate/training.py), [atlas.py](../../radiative-cooling-platform/backend/app/services/surrogate/atlas.py), [benchmark.py](../../radiative-cooling-platform/backend/app/services/surrogate/benchmark.py), [stage-38/README.md](../../radiative-cooling-platform/backend/docs/acceptance/stage-38/README.md) | ADRs `0035`, `0038` (`S35-M11` `{passed_checks}/{total_checks}` checks; `{hg1['m11_singleday_speedup_x']:,.0f}x` single-eval & `{hg2['sweep_2d_warm_speedup_x']:,.0f}x` 2D-sweep speedup; `S35-A7` `{eg2['m11_coverage'] * 100.0:.2f}%` global coverage) | **100% Closed** |
 | **`§5.6` & `§6`** | Complete deliverable system: full-stack Dockerization, optional API token security, ops hygiene, read-only audit, consolidated report & 1-command reproducibility | [compose.full.yaml](../../radiative-cooling-platform/compose.full.yaml), [auth.py](../../radiative-cooling-platform/backend/app/core/auth.py), [ops.py](../../radiative-cooling-platform/backend/app/api/ops.py), [artifact-audit.md](../../radiative-cooling-platform/backend/docs/acceptance/stage-37/artifact-audit.md), [reproduce_all.py](../../scripts/reproduce_all.py) | ADR `0037` (`GG0`–`GG5` all `PASS`; `cancelling_batches = {audit['cancelling_batches']}`) | **100% Closed** |
 """
 

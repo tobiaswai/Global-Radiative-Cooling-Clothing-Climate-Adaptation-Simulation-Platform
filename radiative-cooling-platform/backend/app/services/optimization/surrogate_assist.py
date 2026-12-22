@@ -185,34 +185,34 @@ class SurrogateMetricModel:
         size = len(points)
         valid = np.zeros(size, dtype=bool)
         rows: list[dict] = []
-        quantities: list[dict] = []
         for i, x in enumerate(points):
             material = self.evaluator.material_for(self.evaluator.parameters(x))
             if material is None:
                 continue
             valid[i] = True
             k = len(rows)
-            rows.append({"material_index": k,
-                         **{n: variable_value(material, n) for n in self.spec.variable_names}})
-            quantities.append({"material_index": k, **material_quantities(material)})
+            rows.append({
+                "material_index": k,
+                **{n: variable_value(material, n) for n in self.spec.variable_names},
+                **material_quantities(material),
+            })
 
         out = {t: (np.full(size, np.nan), np.full(size, np.nan), np.full(size, np.nan))
                for t in self.targets}
         if not rows:
             return valid, out
         table = pd.DataFrame(rows)
-        quantity_table = pd.DataFrame(quantities)
         city_order = list(dict.fromkeys(day.city_id for day in self.days if day.city_id))
         if len(city_order) <= 1:
             accumulator = Accumulator(self.targets, len(rows))
             for day in self.days:
-                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values))
                 accumulator.add(day.weight, predict_table(self.bundle, frame))
             combined = accumulator.result()
         else:
             by_city = {cid: Accumulator(self.targets, len(rows)) for cid in city_order}
             for day in self.days:
-                frame = with_features(self.bundle, self.spec, table.assign(**day.values), quantity_table)
+                frame = with_features(self.bundle, self.spec, table.assign(**day.values))
                 by_city[day.city_id].add(day.weight, predict_table(self.bundle, frame))
             combined = aggregate_city_triples(
                 [by_city[cid].result() for cid in city_order],

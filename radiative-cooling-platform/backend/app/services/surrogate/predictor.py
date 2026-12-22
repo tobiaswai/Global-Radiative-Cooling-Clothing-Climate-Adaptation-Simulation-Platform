@@ -7,7 +7,12 @@ import pandas as pd
 
 from app.schemas.surrogate import SurrogateDatasetCreate, TargetMetrics
 from app.services.surrogate.anchors import anchor_column
-from app.services.surrogate.training import ANCHORED, add_feature_set, target_metrics
+from app.services.surrogate.training import (
+    ANCHORED,
+    add_feature_set,
+    preproject_anchor_features,
+    target_metrics,
+)
 
 Prediction = tuple[np.ndarray, np.ndarray, np.ndarray]
 
@@ -32,11 +37,21 @@ def with_features(bundle: dict, spec: SurrogateDatasetCreate, table: pd.DataFram
 
 def predict_table(bundle: dict, table: pd.DataFrame) -> dict[str, Prediction]:
     """(point, lower, upper) per target in native units; anchors are added back."""
-    features = table[bundle["feature_columns"]].to_numpy(dtype=float)
+    features = np.ascontiguousarray(table[bundle["feature_columns"]].to_numpy(dtype=float))
     anchored = is_anchored(bundle)
+    cached_proj = None
+    cached_preprojected = None
     out: dict[str, Prediction] = {}
     for target in bundle["targets"]:
-        point, lower, upper = bundle["estimators"][target].predict(features)
+        est = bundle["estimators"][target]
+        proj = getattr(est, "anchor_projector", None)
+        if proj is not None:
+            if cached_proj != proj:
+                cached_proj = proj
+                cached_preprojected = preproject_anchor_features(proj, features)
+            point, lower, upper = est.predict(features, _preprojected=cached_preprojected)
+        else:
+            point, lower, upper = est.predict(features)
         if anchored:
             offset = table[anchor_column(target)].to_numpy(dtype=float)
             point, lower, upper = point + offset, lower + offset, upper + offset

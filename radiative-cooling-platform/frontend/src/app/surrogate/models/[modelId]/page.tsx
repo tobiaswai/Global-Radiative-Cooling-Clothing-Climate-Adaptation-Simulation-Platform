@@ -157,6 +157,28 @@ export default function SurrogateModelPage() {
               }
             />
             <Item label="Aggregate rule" value={rule ?? "not recorded (trained before Stage 20)"} />
+            <Item
+              label="Inference latency"
+              value={
+                report
+                  ? `${formatNumber(report.prediction_microseconds_per_row, 1)} µs / row`
+                  : "—"
+              }
+            />
+            <Item
+              label="Single-core ODE speedup"
+              value={
+                report?.physics_seconds_per_simulation &&
+                report.prediction_microseconds_per_row > 0
+                  ? `~${Math.round(
+                      (report.physics_seconds_per_simulation * 1_000_000) /
+                        report.prediction_microseconds_per_row,
+                    ).toLocaleString()}× (vs ${(
+                      report.physics_seconds_per_simulation * 1000
+                    ).toFixed(1)} ms ODE)`
+                  : "—"
+              }
+            />
           </dl>
         </section>
 

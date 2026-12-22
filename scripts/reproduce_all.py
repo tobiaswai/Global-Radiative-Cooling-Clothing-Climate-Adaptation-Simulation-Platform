@@ -115,8 +115,17 @@ def build_pipeline(py_bin: str, npm_bin: str) -> list[ReproStep]:
             ],
         ),
         ReproStep(
+            name="stage38_verify",
+            description="Verify Stage 38 (ADR 0038) §4.5 surrogate acceleration benchmarks HG0-HG5",
+            cwd=BACKEND_ROOT,
+            command=[
+                py_bin,
+                str(BACKEND_ROOT / "scripts" / "run_stage38_experiments.py"),
+            ],
+        ),
+        ReproStep(
             name="final_report",
-            description="Generate English consolidated final technical report and 6 300-DPI figures",
+            description="Generate English consolidated final technical report and 7 300-DPI figures",
             cwd=BACKEND_ROOT,
             command=[py_bin, str(BACKEND_ROOT / "scripts" / "build_final_report.py")],
         ),

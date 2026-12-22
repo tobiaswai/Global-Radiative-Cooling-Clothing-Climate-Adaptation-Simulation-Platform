@@ -336,11 +336,11 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
 
     run_surrogate_table = wants_surrogate and (trusted_model or request.mode == "both")
     if run_surrogate_table and valid:
-        table = pd.DataFrame([{**e.features, "material_index": i} for i, e in enumerate(valid)])
-        quantities = pd.DataFrame(
-            [{"material_index": i, **material_quantities(e.material)} for i, e in enumerate(valid)]
-        )
-        outputs = predict_table(bundle, with_features(bundle, spec, table, quantities))
+        table = pd.DataFrame([
+            {**e.features, **material_quantities(e.material), "material_index": i}
+            for i, e in enumerate(valid)
+        ])
+        outputs = predict_table(bundle, with_features(bundle, spec, table))
         for i, entry in enumerate(valid):
             entry.surrogate = {
                 t: TargetPrediction(value=round(float(p[i]), 6), lower=round(float(lo[i]), 6),

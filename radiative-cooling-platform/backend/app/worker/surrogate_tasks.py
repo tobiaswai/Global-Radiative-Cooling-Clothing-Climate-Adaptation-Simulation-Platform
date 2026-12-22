@@ -38,6 +38,10 @@ from app.services.surrogate.screening import ScreeningInputs, run_screening
 from app.services.surrogate.training import ANCHORED, build_bundle, train_and_validate
 from app.services.surrogate.temporal import model_temporal, span_temporal_status, temporal_warning
 from app.services.surrogate.anchors import ANCHOR_FORMAT_STATE, REGIME_FEATURE_SET
+from app.services.surrogate.benchmark import (
+    calibrate_single_core_physics_seconds,
+    valid_chunk_physics_rate,
+)
 from app.services.two_node import MODEL_VERSION
 from app.worker.celery_app import celery_app
 
@@ -281,8 +285,7 @@ def train_surrogate_task(self, model_id: str) -> dict:
         files = [c.file_path for c in chunks]
         anchor_files = [c.anchor_file_path for c in chunks if c.anchor_file_path]
         state_missing = sum(1 for c in chunks if (c.anchor_format or 0) < ANCHOR_FORMAT_STATE)
-        simulations = sum(c.simulation_count for c in chunks)
-        seconds = sum(c.elapsed_seconds or 0.0 for c in chunks)
+        phys_rate = valid_chunk_physics_rate(chunks)
         dataset_id, fingerprint = model.dataset_id, model.parameter_fingerprint
         dataset_version = session.scalar(
             select(SurrogateDataset.model_version).where(SurrogateDataset.id == model.dataset_id)
@@ -306,9 +309,11 @@ def train_surrogate_task(self, model_id: str) -> dict:
     try:
         frame = load_frame(files)
         anchors = load_optional_frame(anchor_files, ANCHOR_FRAME_COLUMNS) if training.target_mode == ANCHORED else None
+        if phys_rate is None:
+            phys_rate = calibrate_single_core_physics_seconds(spec)
         outcome = train_and_validate(
             frame, spec, training, anchors=anchors,
-            physics_seconds_per_simulation=(round(seconds / simulations, 6) if simulations else None),
+            physics_seconds_per_simulation=phys_rate,
         )
         bundle = build_bundle(outcome, spec=spec, training=training, model_id=model_id, dataset_id=dataset_id)
         path = model_artifact_path(model_id)
