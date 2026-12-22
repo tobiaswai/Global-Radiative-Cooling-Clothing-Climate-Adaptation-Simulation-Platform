@@ -37,28 +37,48 @@ def main() -> int:
     os.chdir(BACKEND_ROOT)
     sys.path.insert(0, str(BACKEND_ROOT))
 
+    from fastapi import routing as fastapi_routing
     from fastapi.routing import APIRoute
     from app.main import app
 
     ordered_routes: list[dict[str, object]] = []
 
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    if hasattr(fastapi_routing, "iter_route_contexts"):
+        for ctx in fastapi_routing.iter_route_contexts(app.routes):
+            if not isinstance(ctx.original_route, APIRoute):
+                continue
 
-        methods = sorted(
-            method
-            for method in (route.methods or set())
-            if method not in {"HEAD", "OPTIONS"}
-        )
+            methods = sorted(
+                method
+                for method in (ctx.methods or set())
+                if method not in {"HEAD", "OPTIONS"}
+            )
 
-        ordered_routes.append(
-            {
-                "methods": methods,
-                "name": route.name,
-                "path": route.path,
-            }
-        )
+            ordered_routes.append(
+                {
+                    "methods": methods,
+                    "name": ctx.name,
+                    "path": ctx.path,
+                }
+            )
+    else:
+        for route in app.routes:
+            if not isinstance(route, APIRoute):
+                continue
+
+            methods = sorted(
+                method
+                for method in (route.methods or set())
+                if method not in {"HEAD", "OPTIONS"}
+            )
+
+            ordered_routes.append(
+                {
+                    "methods": methods,
+                    "name": route.name,
+                    "path": route.path,
+                }
+            )
 
     contract = {
         "ordered_routes": ordered_routes,

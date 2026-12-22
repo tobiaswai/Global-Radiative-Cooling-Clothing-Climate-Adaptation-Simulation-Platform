@@ -23,6 +23,7 @@ import {
   SWEEP_2D_FAST_RESOLUTION,
   build2DSweepGrid,
   clampToVariableBounds,
+  extractPredictionMetric,
   reshape2DSweepMatrix,
   sweep2DToCsv,
 } from "@/lib/sweep-2d";
@@ -172,6 +173,25 @@ describe("Stage 29 (ADR 0029) closure helpers", () => {
       predictions: mockPreds,
     });
     expect(csvText.split("\n")).toHaveLength(10);
+
+    // Untrusted point with source="none" must never fall back to raw surrogate values
+    expect(
+      extractPredictionMetric(
+        {
+          parameters: { solar_reflectance: 0.9, solar_transmittance: 0.0 },
+          valid: true,
+          within_domain: false,
+          out_of_domain_features: ["material_distance"],
+          source: "none",
+          surrogate: {
+            mean_skin_cooling_c: { value: 1.23, lower: 1.0, upper: 1.5 },
+          },
+          physics: null,
+          message: "surrogate not trusted for this point and no physics evaluation was run",
+        },
+        "mean_skin_cooling_c",
+      ),
+    ).toBeNull();
   });
 
   it("parses experimental CSV logs, interpolates trajectories, and computes MAE/RMSE/Bias", () => {

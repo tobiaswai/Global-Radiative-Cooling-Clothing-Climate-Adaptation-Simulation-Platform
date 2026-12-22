@@ -309,14 +309,25 @@ def run_gg5_contract_and_version_parity() -> dict[str, Any]:
     contract_path = REPO_ROOT / "api-contract.json"
     saved = json.loads(contract_path.read_text(encoding="utf-8"))
 
+    from fastapi import routing as fastapi_routing
+
     live_routes = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute):
-            continue
-        methods = sorted(
-            m for m in (route.methods or set()) if m not in {"HEAD", "OPTIONS"}
-        )
-        live_routes.append({"methods": methods, "name": route.name, "path": route.path})
+    if hasattr(fastapi_routing, "iter_route_contexts"):
+        for ctx in fastapi_routing.iter_route_contexts(app.routes):
+            if not isinstance(ctx.original_route, APIRoute):
+                continue
+            methods = sorted(
+                m for m in (ctx.methods or set()) if m not in {"HEAD", "OPTIONS"}
+            )
+            live_routes.append({"methods": methods, "name": ctx.name, "path": ctx.path})
+    else:
+        for route in app.routes:
+            if not isinstance(route, APIRoute):
+                continue
+            methods = sorted(
+                m for m in (route.methods or set()) if m not in {"HEAD", "OPTIONS"}
+            )
+            live_routes.append({"methods": methods, "name": route.name, "path": route.path})
 
     live_openapi = json.loads(json.dumps(app.openapi()))
     routes_match = saved.get("ordered_routes") == live_routes

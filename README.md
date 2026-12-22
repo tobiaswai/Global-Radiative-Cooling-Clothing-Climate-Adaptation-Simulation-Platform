@@ -62,7 +62,7 @@ The platform operates on five core principles:
 Browser
   |
   v
-Next.js 16 Frontend (31+ routes, Plotly, MapLibre GL, 5-menu categorized NavBar + API Token control)
+Next.js 16 Frontend (38 App Router pages, Plotly, MapLibre GL, 5-menu categorized NavBar + API Token control)
   |
   v
 FastAPI REST API (v0.5.0, optional API_ACCESS_TOKEN ASGI middleware)
@@ -96,7 +96,6 @@ Docker Compose runs PostgreSQL 17 and Redis 7. FastAPI, Celery workers, Celery B
 ├── sysetm_requirement.md
 ├── api-contract.json
 ├── docs/
-│   ├── english-terminology.md
 │   ├── metrics.md
 │   └── final-report/
 │       ├── final-report.md   (Master's-level English consolidated technical report & traceability matrix)
@@ -235,7 +234,7 @@ docker compose -f compose.full.yaml up --build -d
 
 ## 9. Main Web Pages
 
-The top navigation bar groups all 28 application routes into five workflow menus (**Workbench**, **Materials & Weather**, **Simulations**, **Design & ML**, and **Validation & Ops**):
+The top navigation bar links directly to the Home `/` **Workbench** and organizes all 38 Next.js App Router pages (`27` static workflow routes and `11` dynamic detail/version routes) across five categorized workflow menus (**Data & Materials**, **Simulation & Analysis**, **Design & Robustness**, **ML Surrogate**, and **Validation & Ops**):
 
 - `/` — Fast Material-to-Climate Closed-Loop Workbench (with advanced optical controls, 4-climate 2h Plotly trajectories, full 8-preset Atlas coverage & CSV/JSON export) & Canonical Case Studies Gallery
 - `/materials` & `/materials/new` — Versioned Material Library, 8 literature presets, and 1-step AM1.5G (sea-level / plateau UV) & Planck spectral derivation

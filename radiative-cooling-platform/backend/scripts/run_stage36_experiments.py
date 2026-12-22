@@ -862,22 +862,36 @@ def run_fg4_data_pipeline(client: TestClient) -> dict:
 
 def run_fg5_contract_parity() -> dict:
     print("[FG5] Verifying OpenAPI contract parity against api-contract.json...", flush=True)
+    from fastapi import routing as fastapi_routing
     from fastapi.routing import APIRoute
 
     contract_path = REPO_ROOT / "api-contract.json"
     saved = json.loads(contract_path.read_text(encoding="utf-8"))
     live_openapi = json.loads(json.dumps(app.openapi(), sort_keys=True))
-    live_routes = [
-        {
-            "methods": sorted(
-                m for m in (route.methods or set()) if m not in {"HEAD", "OPTIONS"}
-            ),
-            "name": route.name,
-            "path": route.path,
-        }
-        for route in app.routes
-        if isinstance(route, APIRoute)
-    ]
+    if hasattr(fastapi_routing, "iter_route_contexts"):
+        live_routes = [
+            {
+                "methods": sorted(
+                    m for m in (ctx.methods or set()) if m not in {"HEAD", "OPTIONS"}
+                ),
+                "name": ctx.name,
+                "path": ctx.path,
+            }
+            for ctx in fastapi_routing.iter_route_contexts(app.routes)
+            if isinstance(ctx.original_route, APIRoute)
+        ]
+    else:
+        live_routes = [
+            {
+                "methods": sorted(
+                    m for m in (route.methods or set()) if m not in {"HEAD", "OPTIONS"}
+                ),
+                "name": route.name,
+                "path": route.path,
+            }
+            for route in app.routes
+            if isinstance(route, APIRoute)
+        ]
     saved_openapi = json.loads(json.dumps(saved.get("openapi", saved), sort_keys=True))
     routes_match = (
         True if "ordered_routes" not in saved else saved["ordered_routes"] == live_routes

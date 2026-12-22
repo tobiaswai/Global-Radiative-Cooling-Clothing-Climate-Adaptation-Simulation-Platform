@@ -157,8 +157,9 @@ def test_out_of_domain_point_falls_back_to_physics(bundle, hourly_weather):
     surrogate = inside.surrogate["mean_skin_cooling_c"]
     assert surrogate.lower <= surrogate.value <= surrogate.upper
     assert not outside.within_domain and outside.source == "physics"
+    assert outside.surrogate is None and outside.physics is not None
     assert outside.out_of_domain_features == ["solar_reflectance"]
-    assert not invalid.valid and invalid.source == "none"
+    assert not invalid.valid and invalid.source == "none" and invalid.surrogate is None
     assert response.physics_evaluations == 1
 
 
@@ -169,7 +170,17 @@ def test_rejected_model_never_reports_surrogate_source(bundle, hourly_weather):
     response = predict_from_weather(bundle=bundle, model_id="m", model_name="t", accepted=False,
                                     request=request, weather=hourly_weather)
     assert response.predictions[0].source == "physics"
+    assert response.predictions[0].surrogate is None
+    assert response.predictions[0].physics is not None
     assert any("validation thresholds" in w for w in response.warnings)
+
+    # Diagnostic mode="both" keeps surrogate alongside physics while preserving authoritative source="physics"
+    both_request = request.model_copy(update={"mode": "both"})
+    both_response = predict_from_weather(bundle=bundle, model_id="m", model_name="t", accepted=False,
+                                         request=both_request, weather=hourly_weather)
+    assert both_response.predictions[0].source == "physics"
+    assert both_response.predictions[0].surrogate is not None
+    assert both_response.predictions[0].physics is not None
 
 
 @pytest.mark.unit
@@ -181,6 +192,7 @@ def test_stale_model_is_flagged(bundle, hourly_weather):
     response = predict_from_weather(bundle=stale_bundle, model_id="m", model_name="t", accepted=True,
                                     request=request, weather=hourly_weather)
     assert response.stale and response.predictions[0].source == "none"
+    assert response.predictions[0].surrogate is None
     
 from app.services.surrogate.training import conformal_margin
 

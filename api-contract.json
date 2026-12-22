@@ -24323,6 +24323,825 @@
   "ordered_routes": [
     {
       "methods": [
+        "POST"
+      ],
+      "name": "estimate_atlas",
+      "path": "/api/v1/surrogate/atlases/estimate"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_atlas",
+      "path": "/api/v1/surrogate/atlases"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_atlases",
+      "path": "/api/v1/surrogate/atlases"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_atlas",
+      "path": "/api/v1/surrogate/atlases/{atlas_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_atlas",
+      "path": "/api/v1/surrogate/atlases/{atlas_id}/cancel"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "query",
+      "path": "/api/v1/surrogate/atlases/{atlas_id}/query"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "export_query",
+      "path": "/api/v1/surrogate/atlases/{atlas_id}/query/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "verify",
+      "path": "/api/v1/surrogate/atlases/{atlas_id}/verify"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "compare_verification",
+      "path": "/api/v1/surrogate/atlases/{atlas_id}/verifications/{batch_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "run_simulation",
+      "path": "/api/v1/simulations/run"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "run_weather_simulation",
+      "path": "/api/v1/simulations/run-weather"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_simulation_job",
+      "path": "/api/v1/simulations/jobs"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_simulation_job_batch",
+      "path": "/api/v1/simulations/jobs/batch"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_simulation_jobs",
+      "path": "/api/v1/simulations/jobs"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_simulation_job",
+      "path": "/api/v1/simulations/jobs/{job_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_simulation_result",
+      "path": "/api/v1/simulations/jobs/{job_id}/result"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_simulation_job",
+      "path": "/api/v1/simulations/jobs/{job_id}/cancel"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "simulation_job_events",
+      "path": "/api/v1/simulations/jobs/{job_id}/events"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_simulation_result",
+      "path": "/api/v1/simulations/jobs/{job_id}/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "compare_with_gagge",
+      "path": "/api/v1/benchmarks/gagge"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_cities",
+      "path": "/api/v1/weather/cities"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "weather_history",
+      "path": "/api/v1/weather/history"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_weather_history",
+      "path": "/api/v1/weather/history/export"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_weather_sources",
+      "path": "/api/v1/weather/sources"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_sites",
+      "path": "/api/v1/weather/sites"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_site",
+      "path": "/api/v1/weather/sites"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "name": "archive_site",
+      "path": "/api/v1/weather/sites/{site_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "weather_catalog",
+      "path": "/api/v1/weather/catalog"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "submit_prefetch",
+      "path": "/api/v1/weather/prefetch"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "prefetch_status",
+      "path": "/api/v1/weather/prefetch/{task_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "compare_sources",
+      "path": "/api/v1/weather/compare"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_weather_refresh_config",
+      "path": "/api/v1/weather/refresh-config"
+    },
+    {
+      "methods": [
+        "PUT"
+      ],
+      "name": "update_weather_refresh_config",
+      "path": "/api/v1/weather/refresh-config"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "refresh_weather_now",
+      "path": "/api/v1/weather/refresh"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_material_presets",
+      "path": "/api/v1/materials/presets"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "seed_presets",
+      "path": "/api/v1/materials/seed-presets"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_material_versions",
+      "path": "/api/v1/materials/versions"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "derive_standalone_spectra",
+      "path": "/api/v1/materials/derive-spectra"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_material",
+      "path": "/api/v1/materials"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_materials",
+      "path": "/api/v1/materials"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_material",
+      "path": "/api/v1/materials/{material_id}"
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "name": "update_material",
+      "path": "/api/v1/materials/{material_id}"
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "name": "delete_material",
+      "path": "/api/v1/materials/{material_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_material_version",
+      "path": "/api/v1/materials/{material_id}/versions"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "material_version_to_simulation_input",
+      "path": "/api/v1/materials/versions/{version_id}/simulation-input"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "upload_material_spectrum",
+      "path": "/api/v1/materials/versions/{version_id}/spectra"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_material_spectrum",
+      "path": "/api/v1/materials/versions/{version_id}/spectra/{spectrum_type}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_spectrum_band_summary",
+      "path": "/api/v1/materials/versions/{version_id}/spectra/{spectrum_type}/band-summary"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_solar_spectrum_summary",
+      "path": "/api/v1/materials/versions/{version_id}/spectra/{spectrum_type}/solar-summary"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_version_spectral_derivation",
+      "path": "/api/v1/materials/versions/{version_id}/spectral-derivation"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_supported_cities",
+      "path": "/api/v1/global-batches/cities"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "estimate_global_batch",
+      "path": "/api/v1/global-batches/estimate"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_global_batch",
+      "path": "/api/v1/global-batches"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_global_batch_series",
+      "path": "/api/v1/global-batches/series"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_global_batch_series",
+      "path": "/api/v1/global-batches/series"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_global_batch_series",
+      "path": "/api/v1/global-batches/series/{series_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_global_batch_series_geojson",
+      "path": "/api/v1/global-batches/series/{series_id}/geojson"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_global_batch_series",
+      "path": "/api/v1/global-batches/series/{series_id}/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_global_batch_diurnal",
+      "path": "/api/v1/global-batches/diurnal"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_global_batch_diurnal",
+      "path": "/api/v1/global-batches/diurnal"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_global_batch_diurnal",
+      "path": "/api/v1/global-batches/diurnal/{diurnal_group_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_global_batch_diurnal_geojson",
+      "path": "/api/v1/global-batches/diurnal/{diurnal_group_id}/geojson"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_global_batch_diurnal",
+      "path": "/api/v1/global-batches/diurnal/{diurnal_group_id}/export"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_global_batches",
+      "path": "/api/v1/global-batches"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_global_batch",
+      "path": "/api/v1/global-batches/{batch_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_city_checkpoints",
+      "path": "/api/v1/global-batches/{batch_id}/cities/{city_result_id}/checkpoints"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "global_batch_events",
+      "path": "/api/v1/global-batches/{batch_id}/events"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_global_batch",
+      "path": "/api/v1/global-batches/{batch_id}/cancel"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_global_batch_geojson",
+      "path": "/api/v1/global-batches/{batch_id}/geojson"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_global_batch",
+      "path": "/api/v1/global-batches/{batch_id}/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "retry_failed_cities",
+      "path": "/api/v1/global-batches/{batch_id}/retry-failed"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_model_metadata",
+      "path": "/api/v1/model/metadata"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_model_parameters",
+      "path": "/api/v1/model/parameters"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_model_parameter",
+      "path": "/api/v1/model/parameters/{name}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_material_fields",
+      "path": "/api/v1/model/material-fields"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_default_environment_assumptions",
+      "path": "/api/v1/model/environment-assumptions/defaults"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_environment_presets",
+      "path": "/api/v1/model/environment-assumptions/presets"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_activity_presets",
+      "path": "/api/v1/model/activity-presets"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "ops_status",
+      "path": "/api/v1/ops/status"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "recover_stale_cancellations_endpoint",
+      "path": "/api/v1/ops/recover-stale-cancellations"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "estimate",
+      "path": "/api/v1/optimizations/estimate"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_optimization",
+      "path": "/api/v1/optimizations"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_optimizations",
+      "path": "/api/v1/optimizations"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_optimization",
+      "path": "/api/v1/optimizations/{job_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_optimization",
+      "path": "/api/v1/optimizations/{job_id}/cancel"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_optimization",
+      "path": "/api/v1/optimizations/{job_id}/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "estimate_dataset",
+      "path": "/api/v1/surrogate/datasets/estimate"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_dataset",
+      "path": "/api/v1/surrogate/datasets"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_datasets",
+      "path": "/api/v1/surrogate/datasets"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_dataset",
+      "path": "/api/v1/surrogate/datasets/{dataset_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_dataset",
+      "path": "/api/v1/surrogate/datasets/{dataset_id}/cancel"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "backfill_anchors",
+      "path": "/api/v1/surrogate/datasets/{dataset_id}/backfill-anchors"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "train_model",
+      "path": "/api/v1/surrogate/models"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_models",
+      "path": "/api/v1/surrogate/models"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "list_compatible_models",
+      "path": "/api/v1/surrogate/models/compatible"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_model",
+      "path": "/api/v1/surrogate/models/{model_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_model_report",
+      "path": "/api/v1/surrogate/models/{model_id}/report.md"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_model_validation",
+      "path": "/api/v1/surrogate/models/{model_id}/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "predict",
+      "path": "/api/v1/surrogate/predict"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "estimate_screening_cost",
+      "path": "/api/v1/surrogate/screenings/estimate"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_screening",
+      "path": "/api/v1/surrogate/screenings"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_screenings",
+      "path": "/api/v1/surrogate/screenings"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_screening",
+      "path": "/api/v1/surrogate/screenings/{screening_id}"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_screening",
+      "path": "/api/v1/surrogate/screenings/{screening_id}/export"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_screening",
+      "path": "/api/v1/surrogate/screenings/{screening_id}/cancel"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_model_context",
+      "path": "/api/v1/surrogate/models/{model_id}/context"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "compare_global_batches",
+      "path": "/api/v1/comparisons/global-batches"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_global_batch_comparison",
+      "path": "/api/v1/comparisons/global-batches/export"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "compare_simulation_jobs",
+      "path": "/api/v1/comparisons/simulations"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_simulation_comparison",
+      "path": "/api/v1/comparisons/simulations/export"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "variant_presets",
+      "path": "/api/v1/robustness-studies/variant-presets"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "estimate",
+      "path": "/api/v1/robustness-studies/estimate"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "create_study",
+      "path": "/api/v1/robustness-studies"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "list_studies",
+      "path": "/api/v1/robustness-studies"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "get_study",
+      "path": "/api/v1/robustness-studies/{study_id}"
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "name": "cancel_study",
+      "path": "/api/v1/robustness-studies/{study_id}/cancel"
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "name": "export_study",
+      "path": "/api/v1/robustness-studies/{study_id}/export"
+    },
+    {
+      "methods": [
         "GET"
       ],
       "name": "health_check",

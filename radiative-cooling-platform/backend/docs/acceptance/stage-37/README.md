@@ -2,7 +2,7 @@
 
 - **Overall Verdict**: **`PASS`**
 - **Platform Release**: `v0.5.0` (`MODEL_VERSION = "0.11.0"`)
-- **Generated (UTC)**: `2026-12-18T08:41:20.603494+00:00` (`27.823s`)
+- **Generated (UTC)**: `2026-12-22T02:14:03.997452+00:00` (`26.682s`)
 
 ## Gate Summary
 
@@ -13,4 +13,4 @@
 | `GG2` Optional Shared API Token (`G9`) | `PASS` | Default unset pass-through; enforced `401 API_TOKEN_REQUIRED` (with CORS headers) + `Bearer` / `X-API-Token` / `?access_token=` `200` + `/api/v1/health` & `OPTIONS` exempt |
 | `GG3` Full-Stack Docker Topology (`G9`) | `PASS` | `compose.full.yaml` (`6` services, ports `5433/6380/8001/3001`, all `5` Celery queues) validated via `docker compose config`; dev `compose.yaml` untouched |
 | `GG4` Stale Cancellation Recovery & Audit (`G10`) | `PASS` | `cancelling_batches=0`, `186ec346-...` & `89edda68-...` transitioned to `cancelled` (`deletions_performed=0`), `backlog-inventory.md` clean |
-| `GG5` Release `v0.5.0` OpenAPI Contract Parity | `PASS` | `app.version=0.5.0`, `1` routes, `218` schemas match `api-contract.json` bit-for-bit |
+| `GG5` Release `v0.5.0` OpenAPI Contract Parity | `PASS` | `app.version=0.5.0`, `118` routes, `218` schemas match `api-contract.json` bit-for-bit |

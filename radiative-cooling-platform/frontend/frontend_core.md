@@ -11470,14 +11470,15 @@ export function extractPredictionMetric(
   target: MetricName,
 ): number | null {
   if (!prediction || !prediction.valid) return null;
-  if (prediction.source === "physics" && prediction.physics?.[target] !== undefined) {
-    const val = prediction.physics[target];
+  if (prediction.source === "physics") {
+    const val = prediction.physics?.[target];
     return typeof val === "number" && Number.isFinite(val) ? val : null;
   }
-  const sur = prediction.surrogate?.[target]?.value;
-  if (typeof sur === "number" && Number.isFinite(sur)) return sur;
-  const phy = prediction.physics?.[target];
-  return typeof phy === "number" && Number.isFinite(phy) ? phy : null;
+  if (prediction.source === "surrogate") {
+    const sur = prediction.surrogate?.[target]?.value;
+    return typeof sur === "number" && Number.isFinite(sur) ? sur : null;
+  }
+  return null;
 }
 
 export function reshape2DSweepMatrix(options: {

@@ -1,7 +1,7 @@
 # Global Radiative Cooling Clothing Climate Adaptation Simulation Platform — Consolidated Final Technical Report (`v0.5.0`)
 
 - **Platform Release**: `v0.5.0` (`MODEL_VERSION = "0.11.0"`, Parameter Fingerprint `4e08b169ffe11abb...`)
-- **Generated Dynamically (UTC)**: `2026-12-18 08:41:03 UTC` via `backend/scripts/build_final_report.py` (zero hardcoded evaluation numbers)
+- **Generated Dynamically (UTC)**: `2026-12-22 02:13:47 UTC` via `backend/scripts/build_final_report.py` (zero hardcoded evaluation numbers)
 - **Primary Requirements Baseline**: [sysetm_requirement.md](../../sysetm_requirement.md) (`§1`–`§6`)
 - **Top-Level Reproducibility Runner**: [scripts/reproduce_all.py](../../scripts/reproduce_all.py)
 

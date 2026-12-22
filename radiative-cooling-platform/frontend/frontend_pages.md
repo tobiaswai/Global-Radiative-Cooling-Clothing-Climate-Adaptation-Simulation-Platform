@@ -19145,8 +19145,11 @@ function SweepContent() {
   }, [sweepDimension, grid2D, sweep, target]);
 
   const xs = sweepDimension === "1d" ? sweep.map((p) => p.parameters[sweepVariable]) : [];
-  const value = (i: number) => sweep[i]?.surrogate?.[target];
-  const hasSurrogateValues = sweep.some((p) => p.surrogate?.[target] != null);
+  const value = (i: number) =>
+    sweep[i]?.source === "surrogate" ? sweep[i]?.surrogate?.[target] : undefined;
+  const hasSurrogateValues = sweep.some(
+    (p) => p.source === "surrogate" && p.surrogate?.[target] != null,
+  );
   const hasPhysicsFallback = sweep.some((p) => p.source === "physics");
   const allPhysicsFallback =
     sweep.length > 0 && sweep.every((p) => p.source === "physics");
@@ -19720,7 +19723,11 @@ function SweepContent() {
               </thead>
               <tbody>
                 {detail.targets.map((t) => {
-                  const s = point.surrogate?.[t];
+                  const s =
+                    point.source === "surrogate"
+                      ? point.surrogate?.[t]
+                      : checked?.surrogate?.[t] ?? point.surrogate?.[t];
+                  const surrogateUntrusted = point.source !== "surrogate" && s != null;
                   const physics = checked?.physics?.[t] ?? point.physics?.[t];
                   return (
                     <tr key={t} className="border-b border-slate-800">
@@ -19729,6 +19736,11 @@ function SweepContent() {
                       </td>
                       <td className="px-3 py-2 font-mono text-cyan-300">
                         {formatNumber(s?.value, 4)}
+                        {surrogateUntrusted && (
+                          <span className="ml-2 rounded bg-amber-950 px-1.5 py-0.5 font-sans text-[11px] text-amber-300">
+                            untrusted
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2 font-mono text-slate-400">
                         {s

@@ -16436,7 +16436,8 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
     def trusted(entry: _Entry) -> bool:
         return trusted_model and not entry.violations
 
-    if wants_surrogate and valid:
+    run_surrogate_table = wants_surrogate and (trusted_model or request.mode == "both")
+    if run_surrogate_table and valid:
         table = pd.DataFrame([{**e.features, "material_index": i} for i, e in enumerate(valid)])
         quantities = pd.DataFrame(
             [{"material_index": i, **material_quantities(e.material)} for i, e in enumerate(valid)]
@@ -16476,11 +16477,16 @@ def predict_from_weather(*, bundle: dict, model_id: str, model_name: str, accept
         message = entry.message
         if source == "none" and entry.material is not None and message is None:
             message = "surrogate not trusted for this point and no physics evaluation was run"
+        exposed_surrogate = (
+            entry.surrogate
+            if (source == "surrogate" or request.mode == "both")
+            else None
+        )
         predictions.append(MaterialPrediction(
             parameters=entry.parameters, valid=entry.material is not None,
             within_domain=entry.material is not None and not entry.violations,
             out_of_domain_features=entry.violations, source=source,
-            surrogate=entry.surrogate, physics=entry.physics, message=message,
+            surrogate=exposed_surrogate, physics=entry.physics, message=message,
             material_distance=entry.material_distance,
         ))
 

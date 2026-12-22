@@ -310,3 +310,19 @@ INFO:     127.0.0.1:64611 - "GET /api/v1/surrogate/atlases?limit=20&offset=0 HTT
 INFO:     127.0.0.1:51060 - "GET /api/v1/surrogate/atlases?limit=20&offset=0 HTTP/1.1" 200 OK
 INFO:     127.0.0.1:51060 - "GET /api/v1/surrogate/atlases/8fe0c8da-5bdf-4b46-992c-47561d5fe363 HTTP/1.1" 200 OK
 INFO:     127.0.0.1:51060 - "GET /api/v1/surrogate/models/0ef282e6-9593-435a-973a-b5b5fe541a05/context HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'scripts\build_final_report.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [6052]
+INFO:     Started server process [28072]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'scripts\build_final_report.py'. Reloading...
+ INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [28072]
+INFO:     Started server process [30900]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
