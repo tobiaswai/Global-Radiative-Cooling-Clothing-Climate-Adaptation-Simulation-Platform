@@ -1,0 +1,148 @@
+name: Deploy to GCE
+
+on:
+  workflow_run:
+    workflows: ["Platform CI"]
+    types: [completed]
+    branches: [main]
+
+  workflow_dispatch:
+    inputs:
+      start_if_stopped:
+        description: "Start GCE VM automatically if it is currently STOPPED"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: deploy-gce-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  GCP_PROJECT_ID: project-87a38422-8bc0-4579-98c
+  GCP_WORKLOAD_IDENTITY_PROVIDER: projects/426933428440/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider
+  GCP_SERVICE_ACCOUNT: github-deployer@project-87a38422-8bc0-4579-98c.iam.gserviceaccount.com
+  GCE_INSTANCE: rc-platform-hk
+  GCE_ZONE: asia-east2-a
+
+jobs:
+  deploy:
+    name: Deploy to Hong Kong GCE VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
+
+    steps:
+      - name: Resolve target commit SHA
+        id: target
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            SHA="${{ github.event.workflow_run.head_sha }}"
+          else
+            SHA="${{ github.sha }}"
+          fi
+          echo "sha=${SHA}" >> "${GITHUB_OUTPUT}"
+          echo "Target commit SHA: ${SHA}"
+
+      - name: Authenticate to Google Cloud (Keyless OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Check GCE VM power state and resolve external IP
+        id: vm
+        run: |
+          STATUS="$(gcloud compute instances describe "${GCE_INSTANCE}" \
+            --zone="${GCE_ZONE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --format="value(status)")"
+          echo "Current VM status: ${STATUS}"
+
+          if [[ "${STATUS}" != "RUNNING" ]]; then
+            if [[ "${{ inputs.start_if_stopped }}" == "true" ]]; then
+              echo "Starting stopped VM ${GCE_INSTANCE}..."
+              gcloud compute instances start "${GCE_INSTANCE}" \
+                --zone="${GCE_ZONE}" \
+                --project="${GCP_PROJECT_ID}" \
+                --quiet
+
+              echo "Waiting for SSH readiness..."
+              for i in $(seq 1 24); do
+                if gcloud compute ssh "rcadmin@${GCE_INSTANCE}" \
+                  --zone="${GCE_ZONE}" \
+                  --project="${GCP_PROJECT_ID}" \
+                  --quiet \
+                  --ssh-flag="-o ConnectTimeout=5" \
+                  --ssh-flag="-o StrictHostKeyChecking=no" \
+                  --command="true" 2>/dev/null; then
+                  break
+                fi
+                sleep 5
+              done
+            else
+              echo "should_deploy=false" >> "${GITHUB_OUTPUT}"
+              {
+                echo "### Deployment Skipped (VM Stopped)"
+                echo "- **Instance**: \`${GCE_INSTANCE}\` (\`${GCE_ZONE}\`)"
+                echo "- **Status**: \`${STATUS}\`"
+                echo "- **Reason**: VM is powered off to save costs. It will automatically sync \`origin/main\` on next boot, or you can run **Deploy to GCE** manually with \`start_if_stopped = true\`."
+              } >> "${GITHUB_STEP_SUMMARY}"
+              exit 0
+            fi
+          fi
+
+          NAT_IP="$(gcloud compute instances describe "${GCE_INSTANCE}" \
+            --zone="${GCE_ZONE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --format="value(networkInterfaces[0].accessConfigs[0].natIP)")"
+
+          echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+          echo "nat_ip=${NAT_IP}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved live VM external IP: ${NAT_IP}"
+
+      - name: Deploy latest code on GCE VM
+        if: steps.vm.outputs.should_deploy == 'true'
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+          NAT_IP: ${{ steps.vm.outputs.nat_ip }}
+        run: |
+          gcloud compute ssh "rcadmin@${GCE_INSTANCE}" \
+            --zone="${GCE_ZONE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --quiet \
+            --ssh-flag="-o ServerAliveInterval=30" \
+            --ssh-flag="-o StrictHostKeyChecking=no" \
+            --command="cd /opt/rc-platform && git fetch --depth=1 origin '${TARGET_SHA}' && git checkout -f FETCH_HEAD && bash /opt/rc-platform/radiative-cooling-platform/deploy/gce/deploy_remote.sh '${TARGET_SHA}' '${NAT_IP}'"
+
+      - name: Verify public HTTP health endpoint
+        if: steps.vm.outputs.should_deploy == 'true'
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
+          NAT_IP: ${{ steps.vm.outputs.nat_ip }}
+        run: |
+          HEALTH_JSON="$(curl -fsS --retry 6 --retry-delay 5 "http://${NAT_IP}/api/v1/health")"
+          echo "Public health response: ${HEALTH_JSON}"
+          {
+            echo "### Deployed to Google Compute Engine"
+            echo "| Property | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Live URL** | http://${NAT_IP} |"
+            echo "| **Instance** | \`${GCE_INSTANCE}\` (\`${GCE_ZONE}\`) |"
+            echo "| **Commit** | \`${TARGET_SHA}\` |"
+            echo "| **Health Check** | \`${HEALTH_JSON}\` |"
+          } >> "${GITHUB_STEP_SUMMARY}"
